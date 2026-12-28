@@ -1,0 +1,203 @@
+"""Shared helpers for the slice A acceptance tests.
+
+Everything here is synthetic. Tests build small tenants through the same import
+pipeline the seeded demo estate uses; nothing reads a live system.
+"""
+from __future__ import annotations
+
+import json
+from datetime import datetime, timezone
+
+import pytest
+import sqlalchemy as sa
+
+from alm import synthetic as syn
+from alm.authz import context_for_principal
+from alm.ingest import import_run
+from alm.projection import project
+from alm.service import InventoryService
+from alm.store import Store
+
+NOW = "2026-12-28T14:00:00Z"
+T_REG = "2026-12-01T09:00:00Z"
+D27 = "2026-12-27T06:00:00Z"
+D28 = "2026-12-28T06:00:00Z"
+D28_NOON = "2026-12-28T12:00:00Z"
+
+
+def parse(iso: str) -> datetime:
+    return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(timezone.utc)
+
+
+class FixedClock:
+    def __init__(self, iso: str) -> None:
+        self.now = parse(iso)
+
+    def set(self, iso: str) -> None:
+        self.now = parse(iso)
+
+    def __call__(self) -> datetime:
+        return self.now
+
+
+class World:
+    """One disposable in-memory store with a controllable clock."""
+
+    def __init__(self, now: str = NOW) -> None:
+        self.store = Store()
+        self.clock = FixedClock(now)
+        self.service = InventoryService(self.store, clock=self.clock, cursor_key=b"k" * 32)
+
+    def add_tenant(self, config: dict) -> "World":
+        self.store.put_tenant(config)
+        return self
+
+    def load(self, tenant_id: str, *envelopes: dict, received_at: str = NOW):
+        return [import_run(self.store, tenant_id, e, received_at=parse(received_at)) for e in envelopes]
+
+    def ctx(self, principal_key: str, client: str = "test"):
+        return context_for_principal(self.store, principal_key, client=client)
+
+    def digest(self, tenant_id: str) -> str:
+        return project(self.store, tenant_id).digest
+
+    def agents(self, principal_key: str, **kwargs) -> dict:
+        return self.service.agents_list(self.ctx(principal_key), **kwargs).model_dump(mode="json")
+
+    def deps(self, principal_key: str, agent_id: str, **kwargs) -> dict:
+        return self.service.agent_dependencies(self.ctx(principal_key), agent_id, **kwargs).model_dump(mode="json")
+
+    def evidence(self, principal_key: str, evidence_id: str) -> dict:
+        return self.service.evidence_get(self.ctx(principal_key), evidence_id).model_dump(mode="json")
+
+    def evidence_id(self, tenant_id: str, event_id: str, version: int = 1) -> str:
+        matches = [
+            o.evidence_id
+            for o in self.store.observations(tenant_id)
+            if o.event_id == event_id and o.event_version == version
+        ]
+        assert len(matches) == 1, f"expected one stored observation for {event_id} v{version}, got {len(matches)}"
+        return matches[0]
+
+
+def mini_tenant(tenant_id: str = "tx", *, boundaries=(), inv_sentinels=(), extra_scopes=()) -> dict:
+    return syn.tenant(
+        tenant_id,
+        environments=["prod", "test"],
+        scopes=[
+            syn.scope("reg", "alm.registry", "enrollment", "global", ["registry"],
+                      mode="incremental", freshness_seconds=30 * 86400),
+            syn.scope("inv", "dataverse", "org-prod", "prod", ["inventory", "relations"],
+                      sentinels=inv_sentinels),
+            syn.scope("inv-test", "dataverse", "org-test", "test", ["inventory", "relations"]),
+            syn.scope("dir", "entra.graph", "directory", "global", ["inventory", "relations"]),
+            syn.scope("audit", "audit.log", "audit-prod", "prod", ["activity", "attribution"],
+                      mode="incremental"),
+            *extra_scopes,
+        ],
+        principals=[
+            syn.principal(f"{tenant_id}-op", ["inventory.read", "evidence.read", "evidence.source"]),
+            syn.principal(f"{tenant_id}-reader", ["inventory.read"]),
+        ],
+        boundaries=boundaries,
+    )
+
+
+# --- compact row builders -------------------------------------------------
+
+def bot(n, *, instance: str = "org-prod", environment: str = "prod", generation: str = "1") -> dict:
+    return syn.ref("dataverse.bot", f"bot-{n}", instance=instance, environment=environment, generation=generation)
+
+
+MI = syn.ref("entra.managed_identity", "mi-1", instance="directory", environment="global")
+SITE = syn.ref("sharepoint.site", "site-1", instance="sharepoint", environment="prod")
+
+
+def declare(key: str, name: str, **kwargs) -> dict:
+    kwargs.setdefault("business_owner", "Maya Chen")
+    kwargs.setdefault("technical_owner", "Priya Nair")
+    kwargs.setdefault("deputy", "Jon Reyes")
+    return syn.agent_declared(f"agent:{key}", T_REG, key, name, **kwargs)
+
+
+def mapping(key: str, runtime: dict, **kwargs) -> dict:
+    event_id = f"map:{runtime['id']}:{runtime.get('generation', '1')}:{runtime['environment']}:{key}"
+    return syn.deployment_mapped(event_id, T_REG, runtime, key, **kwargs)
+
+
+def seen(run_id: str, at: str, target: dict, kind: str = "agent_runtime", **kwargs) -> dict:
+    event_id = f"{run_id}:{target['type']}:{target['id']}:{target.get('generation', '1')}"
+    return syn.object_seen(event_id, at, target, kind, **kwargs)
+
+
+def registry(*rows: dict, run_id: str = "reg-1", at: str = T_REG) -> dict:
+    return syn.run(run_id, "reg", at, list(rows))
+
+
+def snapshot(run_id: str, at: str, *rows: dict, scope: str = "inv", **kwargs) -> dict:
+    return syn.run(run_id, scope, at, list(rows), **kwargs)
+
+
+def base_runs() -> list[dict]:
+    """One registered agent with one production runtime seen in a fresh, complete snapshot."""
+    return [
+        registry(declare("CA-1", "Claims Assistant", risk_class="high", purpose="Triage inbound claims"),
+                 mapping("CA-1", bot(1), revision_label="v7")),
+        snapshot("inv-1", D28, seen("inv-1", D28, bot(1), display_name="Claims Assistant", state="published")),
+    ]
+
+
+# --- response helpers -----------------------------------------------------
+
+def agent_by_key(page: dict, key: str) -> dict:
+    matches = [a for a in page["agents"] if a["key"] == key]
+    assert len(matches) == 1, f"expected one agent with key {key}, got {len(matches)}"
+    return matches[0]
+
+
+def only(items):
+    items = list(items)
+    assert len(items) == 1, f"expected exactly one item, got {len(items)}: {items}"
+    return items[0]
+
+
+def all_edges(deps: dict) -> list[dict]:
+    return [edge for d in deps["deployments"] for edge in d["dependencies"]]
+
+
+def edge_to(deps: dict, predicate: str, native_id: str) -> dict:
+    return only(e for e in all_edges(deps)
+                if e["predicate"] == predicate and e["resource"]["native"]["id"] == native_id)
+
+
+def scope_coverage(coverage: dict, label: str) -> dict:
+    return only(s for s in coverage["scopes"] if s["label"] == label)
+
+
+def dump_database(store: Store) -> str:
+    """Every stored value in every table, as text, for 'never persisted' assertions."""
+    chunks: list[str] = []
+    with store.engine.connect() as conn:
+        for table in sa.inspect(conn).get_table_names():
+            for row in conn.exec_driver_sql(f'SELECT * FROM "{table}"'):
+                chunks.append(json.dumps([str(v) for v in row]))
+    return "\n".join(chunks)
+
+
+# --- fixtures -------------------------------------------------------------
+
+@pytest.fixture
+def world() -> World:
+    return World().add_tenant(mini_tenant("tx"))
+
+
+def seeded_world(now: str = syn.SYNTHETIC_NOW) -> World:
+    w = World(now)
+    w.reports = syn.seed_demo(w.store)
+    return w
+
+
+@pytest.fixture(scope="module")
+def demo() -> World:
+    """The seeded two-tenant estate. Module scoped: tests must treat it as read-only."""
+    return seeded_world()

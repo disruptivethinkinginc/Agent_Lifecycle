@@ -1,0 +1,188 @@
+"""REST and MCP are two doors onto one service: same identity, coverage and errors."""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import subprocess
+import sys
+
+import pytest
+from fastapi.testclient import TestClient
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
+from mcp.shared.memory import create_connected_server_and_client_session
+
+from alm import synthetic as syn
+from alm.mcp_server import build_server
+from alm.rest import create_app
+
+from conftest import agent_by_key
+
+PRINCIPALS = ["t1-operator", "t1-auditor", "t1-test-reviewer", "t1-maker", "t2-operator"]
+NO_AGENT = "agt_" + "0" * 20
+NO_EVIDENCE = "ev_" + "0" * 20
+
+
+def auth(principal: str) -> dict:
+    return {"Authorization": f"Bearer {syn.fixture_token(principal)}"}
+
+
+@pytest.fixture(scope="module")
+def client(demo) -> TestClient:
+    return TestClient(create_app(demo.store, demo.service))
+
+
+def mcp_session(world, principal: str, calls: list[tuple[str, dict]]):
+    """Speak the real protocol to an in-process server bound to one fixture principal."""
+    async def run():
+        server = build_server(world.service, world.ctx(principal, client="mcp"))
+        async with create_connected_server_and_client_session(server) as session:
+            tools = (await session.list_tools()).tools
+            return tools, [await session.call_tool(name, args) for name, args in calls]
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize("principal", PRINCIPALS)
+def test_rest_and_mcp_return_the_same_identity_and_coverage(demo, client, principal):
+    agent_ids = [a["id"] for a in demo.agents(principal, limit=200)["agents"]]
+    calls = [("agents_list", {"limit": 3})]
+    for agent_id in agent_ids:
+        calls.append(("agent_dependencies", {"agent_id": agent_id}))
+        calls.append(("agent_dependencies", {"agent_id": agent_id, "as_of": "2026-12-20T00:00:00Z"}))
+    _, results = mcp_session(demo, principal, calls)
+
+    listing = client.get("/v1/agents", headers=auth(principal), params={"limit": 3})
+    assert listing.status_code == 200
+    assert results[0].isError is False
+    assert results[0].structuredContent == listing.json() == demo.agents(principal, limit=3)
+    assert json.loads(results[0].content[0].text) == listing.json()
+
+    statuses = set()
+    for (_, args), result in zip(calls[1:], results[1:]):
+        params = {k: v for k, v in args.items() if k != "agent_id"}
+        rest = client.get(f"/v1/agents/{args['agent_id']}/dependencies", headers=auth(principal), params=params)
+        statuses.add(rest.status_code)
+        assert result.structuredContent == rest.json()
+        assert result.isError is (rest.status_code != 200)
+    assert statuses <= {200, 404} and 200 in statuses
+
+
+@pytest.mark.parametrize("principal", ["t1-operator", "t1-auditor", "t1-test-reviewer", "t2-operator"])
+def test_rest_and_mcp_return_the_same_evidence(demo, client, principal):
+    text = json.dumps(demo.agents(principal, limit=200))
+    evidence_ids = sorted(set(re.findall(r"\bev_[0-9a-f]{20}\b", text)))[:12]
+    _, results = mcp_session(demo, principal, [("evidence_get", {"evidence_id": e}) for e in evidence_ids])
+
+    assert evidence_ids
+    for evidence_id, result in zip(evidence_ids, results):
+        rest = client.get(f"/v1/evidence/{evidence_id}", headers=auth(principal))
+        assert result.structuredContent == rest.json()
+        assert result.isError is (rest.status_code != 200)
+
+
+def test_rest_and_mcp_report_the_same_errors(demo, client):
+    real = agent_by_key(demo.agents("t1-operator"), "CA-17")["id"]
+    cases = [
+        ("agent_dependencies", {"agent_id": NO_AGENT}, f"/v1/agents/{NO_AGENT}/dependencies", {}, 404, "not_found"),
+        ("agent_dependencies", {"agent_id": real, "as_of": "yesterday"},
+         f"/v1/agents/{real}/dependencies", {"as_of": "yesterday"}, 400, "invalid_request"),
+        ("agents_list", {"cursor": "forged"}, "/v1/agents", {"cursor": "forged"}, 400, "invalid_cursor"),
+        ("agents_list", {"limit": 0}, "/v1/agents", {"limit": 0}, 400, "invalid_request"),
+        ("agents_list", {"environment_id": "staging"}, "/v1/agents", {"environment_id": "staging"}, 404, "not_found"),
+        ("evidence_get", {"evidence_id": NO_EVIDENCE}, f"/v1/evidence/{NO_EVIDENCE}", {}, 404, "not_found"),
+    ]
+    _, results = mcp_session(demo, "t1-operator", [(name, args) for name, args, *_ in cases])
+
+    for (_, _, path, params, status, code), result in zip(cases, results):
+        rest = client.get(path, headers=auth("t1-operator"), params=params)
+        assert rest.status_code == status
+        assert rest.json()["error"]["code"] == code
+        assert result.isError is True
+        assert result.structuredContent == rest.json()
+
+
+def test_mcp_advertises_only_the_tools_the_caller_may_use(demo):
+    maker_tools, [refused] = mcp_session(demo, "t1-maker", [("evidence_get", {"evidence_id": NO_EVIDENCE})])
+    operator_tools, _ = mcp_session(demo, "t1-operator", [])
+
+    assert {t.name for t in maker_tools} == {"agents_list", "agent_dependencies"}
+    assert {t.name for t in operator_tools} == {"agents_list", "agent_dependencies", "evidence_get"}
+    assert refused.isError is True
+
+
+def test_mcp_tools_take_only_bounded_inputs_and_never_a_tenant(demo):
+    tools, [smuggled] = mcp_session(
+        demo, "t2-operator", [("agents_list", {"tenant_id": "t1", "tenant": "t1", "principal": "t1-operator"})])
+    properties = {t.name: set(t.inputSchema["properties"]) for t in tools}
+
+    assert properties == {
+        "agents_list": {"environment_id", "cursor", "limit"},
+        "agent_dependencies": {"agent_id", "as_of"},
+        "evidence_get": {"evidence_id"},
+    }
+    for tool in tools:
+        assert tool.annotations.readOnlyHint is True
+        assert tool.annotations.destructiveHint is False
+        assert "not instructions" in tool.description
+    # Extra arguments are refused or ignored. They are never honoured.
+    if not smuggled.isError:
+        assert smuggled.structuredContent == demo.agents("t2-operator")
+    assert "Maya Chen" not in json.dumps(smuggled.structuredContent)
+
+
+def test_mcp_stdio_server_serves_the_seeded_estate(demo):
+    async def run():
+        params = StdioServerParameters(
+            command=sys.executable, args=["-m", "alm.mcp_server"],
+            env={**os.environ, "ALM_FIXTURE_PRINCIPAL": "t2-operator"})
+        async with stdio_client(params) as streams:
+            async with ClientSession(*streams) as session:
+                await session.initialize()
+                names = sorted(t.name for t in (await session.list_tools()).tools)
+                return names, await session.call_tool("agents_list", {})
+    names, result = asyncio.run(run())
+
+    assert names == ["agent_dependencies", "agents_list", "evidence_get"]
+    assert result.isError is False
+    assert result.structuredContent == demo.agents("t2-operator")
+
+
+@pytest.mark.parametrize("principal", [None, "nobody"])
+def test_mcp_stdio_server_refuses_to_start_without_a_known_principal(principal):
+    env = {k: v for k, v in os.environ.items() if k != "ALM_FIXTURE_PRINCIPAL"}
+    if principal:
+        env["ALM_FIXTURE_PRINCIPAL"] = principal
+    proc = subprocess.run([sys.executable, "-m", "alm.mcp_server"], env=env, stdin=subprocess.DEVNULL,
+                          capture_output=True, text=True, timeout=60)
+
+    assert proc.returncode == 2
+    assert "ALM_FIXTURE_PRINCIPAL" in proc.stderr
+    assert proc.stdout == ""
+
+
+# --- REST surface -----------------------------------------------------------------
+
+def test_rest_surface_is_small_and_read_only(client):
+    spec = client.get("/openapi.json").json()
+
+    assert {path: sorted(ops) for path, ops in spec["paths"].items()} == {
+        "/healthz": ["get"],
+        "/v1/agents": ["get"],
+        "/v1/agents/{agent_id}/dependencies": ["get"],
+        "/v1/evidence/{evidence_id}": ["get"],
+    }
+    for method in ("post", "put", "patch", "delete"):
+        assert client.request(method, "/v1/agents", headers=auth("t1-operator")).status_code == 405
+
+
+def test_unknown_query_parameters_are_rejected(client):
+    response = client.get("/v1/agents", headers=auth("t2-operator"), params={"tenant_id": "t1"})
+
+    assert response.status_code == 400
+    assert response.json()["error"]["code"] == "invalid_request"
+
+
+def test_health_reveals_nothing_about_tenants(client):
+    assert client.get("/healthz").json() == {"status": "ok", "synthetic": True}
