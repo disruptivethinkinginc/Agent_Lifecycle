@@ -236,7 +236,7 @@ Classification = Literal["public", "internal", "confidential", "restricted", "un
 
 
 class _Observation(Strict):
-    spec: Literal["alm.observation/1"]
+    spec: Literal["deputyguard.observation/1"]
     event_id: SafeId
     event_version: int = Field(default=1, ge=1, le=1_000_000)
     occurred_at: Timestamp
@@ -382,7 +382,7 @@ OBSERVATION: TypeAdapter[Observation] = TypeAdapter(Observation)
 class RunManifest(Strict):
     """What a collector says about one run. Completeness is recomputed on import, not taken on trust."""
 
-    spec: Literal["alm.run/1"]
+    spec: Literal["deputyguard.run/1"]
     run_id: SafeId
     scope: Token
     collector_version: Token

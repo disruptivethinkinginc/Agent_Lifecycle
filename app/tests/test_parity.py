@@ -14,9 +14,9 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from alm import synthetic as syn
-from alm.mcp_server import build_server
-from alm.rest import create_app
+from deputyguard import synthetic as syn
+from deputyguard.mcp_server import build_server
+from deputyguard.rest import create_app
 
 from conftest import agent_by_key
 
@@ -145,8 +145,8 @@ def test_mcp_tools_take_only_bounded_inputs_and_never_a_tenant(demo):
 def test_mcp_stdio_server_serves_the_seeded_estate(demo):
     async def run():
         params = StdioServerParameters(
-            command=sys.executable, args=["-m", "alm.mcp_server"],
-            env={**os.environ, "ALM_FIXTURE_PRINCIPAL": "t2-operator"})
+            command=sys.executable, args=["-m", "deputyguard.mcp_server"],
+            env={**os.environ, "DEPUTYGUARD_FIXTURE_PRINCIPAL": "t2-operator"})
         async with stdio_client(params) as streams:
             async with ClientSession(*streams) as session:
                 await session.initialize()
@@ -161,14 +161,14 @@ def test_mcp_stdio_server_serves_the_seeded_estate(demo):
 
 @pytest.mark.parametrize("principal", [None, "nobody"])
 def test_mcp_stdio_server_refuses_to_start_without_a_known_principal(principal):
-    env = {k: v for k, v in os.environ.items() if k != "ALM_FIXTURE_PRINCIPAL"}
+    env = {k: v for k, v in os.environ.items() if k != "DEPUTYGUARD_FIXTURE_PRINCIPAL"}
     if principal:
-        env["ALM_FIXTURE_PRINCIPAL"] = principal
-    proc = subprocess.run([sys.executable, "-m", "alm.mcp_server"], env=env, stdin=subprocess.DEVNULL,
+        env["DEPUTYGUARD_FIXTURE_PRINCIPAL"] = principal
+    proc = subprocess.run([sys.executable, "-m", "deputyguard.mcp_server"], env=env, stdin=subprocess.DEVNULL,
                           capture_output=True, text=True, timeout=60)
 
     assert proc.returncode == 2
-    assert "ALM_FIXTURE_PRINCIPAL" in proc.stderr
+    assert "DEPUTYGUARD_FIXTURE_PRINCIPAL" in proc.stderr
     assert proc.stdout == ""
 
 

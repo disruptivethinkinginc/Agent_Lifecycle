@@ -1,8 +1,8 @@
 """Helpers for the small-business acceptance tests. Everything is synthetic."""
 from __future__ import annotations
 
-from alm import smb_fixture as fx
-from alm import synthetic as syn
+from deputyguard import smb_fixture as fx
+from deputyguard import synthetic as syn
 
 from conftest import NOW, World
 

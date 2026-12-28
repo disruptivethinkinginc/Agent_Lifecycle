@@ -9,7 +9,7 @@ resolution-markers = [
 ]
 
 [[package]]
-name = "agent-lifecycle-app"
+name = "deputyguard"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

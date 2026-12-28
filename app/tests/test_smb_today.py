@@ -3,8 +3,8 @@ from __future__ import annotations
 
 import json
 
-from alm import smb_fixture as fx
-from alm import synthetic as syn
+from deputyguard import smb_fixture as fx
+from deputyguard import synthetic as syn
 
 from conftest import only
 from smbkit import (D1, D2, D3, T0, TECH, W, all_findings, apps_run, card, changes, declare, devices_run, found,

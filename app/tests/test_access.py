@@ -7,9 +7,9 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from alm import synthetic as syn
-from alm.errors import Forbidden, InvalidCursor, InvalidRequest, NotFound
-from alm.rest import create_app
+from deputyguard import synthetic as syn
+from deputyguard.errors import Forbidden, InvalidCursor, InvalidRequest, NotFound
+from deputyguard.rest import create_app
 
 from conftest import World, agent_by_key, edge_to, only, seeded_world
 

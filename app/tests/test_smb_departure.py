@@ -5,8 +5,8 @@ import json
 
 import pytest
 
-from alm import smb_fixture as fx
-from alm.errors import NotFound
+from deputyguard import smb_fixture as fx
+from deputyguard.errors import NotFound
 
 from conftest import only
 from smbkit import D3, W, declare, impact, mapped, people, person_id, register, roster_run, smb_world, wf

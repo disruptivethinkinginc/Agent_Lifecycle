@@ -9,11 +9,11 @@ import pytest
 from fastapi.testclient import TestClient
 from mcp.shared.memory import create_connected_server_and_client_session
 
-from alm import smb_fixture as fx
-from alm import synthetic as syn
-from alm.errors import Forbidden
-from alm.mcp_server import build_server
-from alm.rest import create_app
+from deputyguard import smb_fixture as fx
+from deputyguard import synthetic as syn
+from deputyguard.errors import Forbidden
+from deputyguard.mcp_server import build_server
+from deputyguard.rest import create_app
 
 from smbkit import asset_id, dump, person_id
 

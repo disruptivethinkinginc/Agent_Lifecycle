@@ -102,7 +102,7 @@ def _event(run_id: str, tag: str, *parts: Any) -> str:
 
 
 def _observation(kind: str, event_id: str, at: str, **fields: Any) -> dict:
-    row = {"spec": "alm.observation/1", "kind": kind, "event_id": event_id, "event_version": 1, "occurred_at": at}
+    row = {"spec": "deputyguard.observation/1", "kind": kind, "event_id": event_id, "event_version": 1, "occurred_at": at}
     row.update({k: v for k, v in fields.items() if v is not None})
     return row
 
@@ -140,7 +140,7 @@ def to_observations(format_id: str, run_id: str, at: str, rows: list[_Row]) -> l
 def rejected_marker(run_id: str, row: int, fields: list[str], reason: str) -> dict:
     """Stands in for a row that failed the typed check. It fails the observation schema by design, so the
     import path counts it, records field names only and marks the snapshot incomplete."""
-    return {"spec": "alm.observation/1", "kind": "import_row_rejected", "event_id": f"{run_id}:x:{row}",
+    return {"spec": "deputyguard.observation/1", "kind": "import_row_rejected", "event_id": f"{run_id}:x:{row}",
             "row": row, "reason": reason, "fields": list(fields)}
 
 

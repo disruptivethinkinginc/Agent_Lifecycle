@@ -7,7 +7,7 @@ Two layers:
 * the seeded demo: a Claims estate (``t1``) and a second tenant (``t2``) that reuses the
   same external identifiers on purpose, so isolation is exercised on every run.
 
-The small-business workspace is seeded from :mod:`alm.smb_fixture`.
+The small-business workspace is seeded from :mod:`deputyguard.smb_fixture`.
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from .domain import parse_timestamp
 from .ingest import ImportReport, import_run
 from .store import Store
 
-OBSERVATION_SPEC = "alm.observation/1"
-RUN_SPEC = "alm.run/1"
+OBSERVATION_SPEC = "deputyguard.observation/1"
+RUN_SPEC = "deputyguard.run/1"
 SYNTHETIC_NOW = "2026-12-28T14:00:00Z"      # the fixed "now" of the seeded estates
 DAY = 86400
 
@@ -188,7 +188,7 @@ def _t1_tenant() -> dict:
     return tenant(
         "t1", label="Claims operations (synthetic)", environments=["prod", "test"],
         scopes=[
-            scope("registry", "alm.registry", "enrollment", "global", ["registry"], mode="incremental",
+            scope("registry", "deputyguard.registry", "enrollment", "global", ["registry"], mode="incremental",
                   freshness_seconds=30 * DAY, owner="platform-governance"),
             scope("dv-prod", "dataverse", "org-prod", "prod", ["inventory", "relations"],
                   sentinels=[ref("dataverse.bot", "bot-0001")], owner="maker-platform"),
@@ -325,7 +325,7 @@ def _t2_tenant() -> dict:
     return tenant(
         "t2", label="Second tenant with colliding identifiers (synthetic)", environments=["prod"],
         scopes=[
-            scope("registry", "alm.registry", "enrollment", "global", ["registry"], mode="incremental",
+            scope("registry", "deputyguard.registry", "enrollment", "global", ["registry"], mode="incremental",
                   freshness_seconds=30 * DAY, owner="platform-governance"),
             scope("dv-prod", "dataverse", "org-prod", "prod", ["inventory", "relations"], owner="maker-platform"),
             scope("entra", "entra.graph", "directory", "global", ["inventory", "relations"], owner="identity"),

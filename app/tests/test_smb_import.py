@@ -7,9 +7,9 @@ import io
 import pytest
 from fastapi.testclient import TestClient
 
-from alm import smb_fixture as fx
-from alm import synthetic as syn
-from alm.rest import create_app
+from deputyguard import smb_fixture as fx
+from deputyguard import synthetic as syn
+from deputyguard.rest import create_app
 
 from conftest import dump_database, only, seeded_world
 from smbkit import dump

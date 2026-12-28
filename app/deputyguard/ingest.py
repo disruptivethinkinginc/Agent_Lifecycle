@@ -25,7 +25,7 @@ from .domain import (OBSERVATION, Capability, RunManifest, SourceScopeConfig, Te
 from .redaction import describe_validation_errors, screen
 from .store import Store, Transaction
 
-log = logging.getLogger("alm.ingest")
+log = logging.getLogger("deputyguard.ingest")
 
 MAX_ROWS = 50_000
 

@@ -1091,7 +1091,7 @@ class WorkspaceService:
         # and nothing is concluded from what it did not list. The marker holds field names, never values.
         observations += [csvio.rejected_marker(run_id, e.row, e.fields, e.reason) for e in errors]
         envelope = {
-            "manifest": {"spec": "alm.run/1", "run_id": run_id, "scope": scope.key,
+            "manifest": {"spec": "deputyguard.run/1", "run_id": run_id, "scope": scope.key,
                          "collector_version": "console-import-1", "started_at": at, "ended_at": at, "watermark": at,
                          "observed_partitions": list(scope.expected_partitions), "pages": 1,
                          "rows": len(observations), "complete": complete, "reason_codes": []},

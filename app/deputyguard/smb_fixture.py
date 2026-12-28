@@ -26,7 +26,7 @@ ENV = "prod"
 
 def workspace_scopes(*extra: dict) -> list[dict]:
     return [
-        syn.scope("register", "alm.registry", "register", "global", ["registry"], mode="incremental",
+        syn.scope("register", "deputyguard.registry", "register", "global", ["registry"], mode="incremental",
                   freshness_seconds=30 * DAY, label="Asset register", owner="IT"),
         syn.scope("apps", "csv.aggregate_apps", "mdm", ENV, ["inventory"], freshness_seconds=8 * DAY,
                   label="Application summary export", owner="IT"),
@@ -420,7 +420,7 @@ def sample_files() -> dict[str, str]:
     }
 
 
-if __name__ == "__main__":   # python -m alm.smb_fixture <directory>: write the sample files
+if __name__ == "__main__":   # python -m deputyguard.smb_fixture <directory>: write the sample files
     import pathlib
     import sys
 

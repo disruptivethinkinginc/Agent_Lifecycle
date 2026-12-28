@@ -126,7 +126,7 @@ async function api(path, principal) {
   return response.json();
 }
 
-await import("../alm/web/app.js");            // starts the console and renders the first screen
+await import("../deputyguard/web/app.js");            // starts the console and renders the first screen
 await new Promise((resolve) => setTimeout(resolve, 300));
 
 for (const principal of ["acct-tech", "lab-tech", "t1-operator", "t1-test-reviewer", "t2-operator"]) {

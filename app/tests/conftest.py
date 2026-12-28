@@ -11,12 +11,12 @@ from datetime import datetime, timezone
 import pytest
 import sqlalchemy as sa
 
-from alm import synthetic as syn
-from alm.authz import context_for_principal
-from alm.ingest import import_run
-from alm.projection import project
-from alm.service import InventoryService
-from alm.store import Store
+from deputyguard import synthetic as syn
+from deputyguard.authz import context_for_principal
+from deputyguard.ingest import import_run
+from deputyguard.projection import project
+from deputyguard.service import InventoryService
+from deputyguard.store import Store
 
 NOW = "2026-12-28T14:00:00Z"
 T_REG = "2026-12-01T09:00:00Z"
@@ -85,7 +85,7 @@ def mini_tenant(tenant_id: str = "tx", *, boundaries=(), inv_sentinels=(), extra
         tenant_id,
         environments=["prod", "test"],
         scopes=[
-            syn.scope("reg", "alm.registry", "enrollment", "global", ["registry"],
+            syn.scope("reg", "deputyguard.registry", "enrollment", "global", ["registry"],
                       mode="incremental", freshness_seconds=30 * 86400),
             syn.scope("inv", "dataverse", "org-prod", "prod", ["inventory", "relations"],
                       sentinels=inv_sentinels),

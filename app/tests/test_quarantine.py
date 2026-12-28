@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from alm import quarantine as q
+from deputyguard import quarantine as q
 
 T = q.T0                                    # Monday 28 December 2026, 09:00 UTC
 MIN, HOUR, DAY = timedelta(minutes=1), timedelta(hours=1), timedelta(days=1)
@@ -810,7 +810,7 @@ def test_the_model_has_no_way_to_reach_a_network_a_process_or_a_file():
                       "os.system", "open(", "import os", "shutil"):
         assert forbidden not in source, forbidden
     for name in ("approve", "certif", "dispose", "destroy", "purge", "delete"):
-        assert not [op for op in __import__("alm.operations", fromlist=["OPERATIONS"]).OPERATIONS if name in op.name]
+        assert not [op for op in __import__("deputyguard.operations", fromlist=["OPERATIONS"]).OPERATIONS if name in op.name]
 
 
 def test_the_demo_walks_every_stage_the_design_asks_for():

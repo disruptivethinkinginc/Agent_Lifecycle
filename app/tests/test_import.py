@@ -5,8 +5,8 @@ import logging
 
 import pytest
 
-from alm import synthetic as syn
-from alm.ingest import ImportRejected
+from deputyguard import synthetic as syn
+from deputyguard.ingest import ImportRejected
 
 from conftest import (D28, D28_NOON, MI, SITE, T_REG, World, agent_by_key, base_runs, bot,
                       declare, dump_database, mapping, mini_tenant, only, registry, seen, snapshot)

@@ -14,16 +14,16 @@ import pytest
 import uvicorn
 from fastapi.testclient import TestClient
 
-from alm import csvio
-from alm import smb_fixture as fx
-from alm import synthetic as syn
-from alm.catalog import default_catalog
-from alm.rest import create_app
+from deputyguard import csvio
+from deputyguard import smb_fixture as fx
+from deputyguard import synthetic as syn
+from deputyguard.catalog import default_catalog
+from deputyguard.rest import create_app
 
 from conftest import only, seeded_world
 
 APP = Path(__file__).resolve().parents[1]
-WEB = APP / "alm" / "web"
+WEB = APP / "deputyguard" / "web"
 WEB_TESTS = APP / "web-tests"
 SAMPLES = APP / "samples"
 NODE = shutil.which("node")

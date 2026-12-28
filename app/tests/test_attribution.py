@@ -1,7 +1,7 @@
 """Identity resolution and attribution: nothing uncertain is promoted to a fact."""
 from __future__ import annotations
 
-from alm import synthetic as syn
+from deputyguard import synthetic as syn
 
 from conftest import (D28, MI, SITE, T_REG, agent_by_key, all_edges, bot, declare, edge_to, mapping,
                       mini_tenant, only, registry, seen, snapshot, World)

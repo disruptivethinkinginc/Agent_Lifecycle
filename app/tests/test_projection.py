@@ -7,7 +7,7 @@ import random
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from alm import synthetic as syn
+from deputyguard import synthetic as syn
 
 from conftest import (D27, D28, D28_NOON, World, agent_by_key, base_runs, bot, declare, mapping,
                       mini_tenant, only, registry, scope_coverage, seen, seeded_world, snapshot)

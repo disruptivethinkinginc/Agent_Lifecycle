@@ -1,6 +1,6 @@
 """Facts derived for the small-business views.
 
-One :class:`Analysis` wraps one caller's :class:`~alm.service.View`. The Today queue, the asset
+One :class:`Analysis` wraps one caller's :class:`~deputyguard.service.View`. The Today queue, the asset
 card and the departure preview all read the same derived facts from it, so a card cannot say
 something the queue contradicts.
 

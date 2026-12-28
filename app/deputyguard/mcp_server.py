@@ -33,7 +33,7 @@ def _result(payload: dict, *, is_error: bool) -> types.CallToolResult:
 
 
 def build_server(service, ctx: AuthContext) -> Server:
-    server = Server("agent-lifecycle", instructions=INSTRUCTIONS)
+    server = Server("deputyguard", instructions=INSTRUCTIONS)
     by_name = {op.name: op for op in OPERATIONS}
 
     @server.list_tools()
@@ -71,15 +71,15 @@ async def _serve(server: Server) -> None:
 def main() -> None:
     # The local stdio server acts for one fixture principal chosen by whoever launches it.
     # That is a stand-in for a verified caller; it is not an authentication protocol.
-    key = os.environ.get("ALM_FIXTURE_PRINCIPAL", "")
+    key = os.environ.get("DEPUTYGUARD_FIXTURE_PRINCIPAL", "")
     if not key:
-        print("Set ALM_FIXTURE_PRINCIPAL to a fixture principal, for example t1-operator.", file=sys.stderr)
+        print("Set DEPUTYGUARD_FIXTURE_PRINCIPAL to a fixture principal, for example t1-operator.", file=sys.stderr)
         raise SystemExit(2)
     from .runtime import demo
     world = demo()
     ctx = context_for_principal(world.store, key, client="mcp")
     if ctx is None:
-        print("ALM_FIXTURE_PRINCIPAL does not name a fixture principal.", file=sys.stderr)
+        print("DEPUTYGUARD_FIXTURE_PRINCIPAL does not name a fixture principal.", file=sys.stderr)
         raise SystemExit(2)
     anyio.run(_serve, build_server(world.service, ctx))
 

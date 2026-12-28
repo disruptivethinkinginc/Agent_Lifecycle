@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 import {
   buildImportRequest, detectFormat, mapRows, matchProduct, parseCsv, productToken, summarize,
-} from "../alm/web/preview.js";
+} from "../deputyguard/web/preview.js";
 import { WEB, catalog, formats, sample } from "./helpers.mjs";
 
 // Any attempt to reach a network during these tests is a failure.

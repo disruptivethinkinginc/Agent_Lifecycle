@@ -7,11 +7,11 @@ from pathlib import Path
 
 import pytest
 
-from alm import smb_fixture as fx
-from alm import synthetic as syn
-from alm.errors import NotFound
-from alm.exposure import reach
-from alm.findings import USAGE_LABELS, classify_signals
+from deputyguard import smb_fixture as fx
+from deputyguard import synthetic as syn
+from deputyguard.errors import NotFound
+from deputyguard.exposure import reach
+from deputyguard.findings import USAGE_LABELS, classify_signals
 
 from conftest import D28, World, mini_tenant, only
 from smbkit import D3, TECH, W, card, declare, dump, mapped, platform_run, register, runtime_run, smb_world
