@@ -167,10 +167,12 @@ def test_workspace_get_names_the_active_workspace_and_what_the_caller_may_do(dem
 
     assert acct["workspace"] == {"id": "acct", "label": fx.SAMPLE_LABEL, "synthetic": True, "edition": "Professional"}
     assert acct["plan"]["includes"] == {"groups": True, "digest": True, "mcp_reads": True, "approvals": True,
-                                        "verified_quarantine": True, "destroy": False}
+                                        "guided_release": True, "case_tools": True, "verified_quarantine": True,
+                                        "destroy": False}
     assert lab["plan"]["edition"] == "Free" and lab["plan"]["source"] == "workspace_record"
     assert lab["plan"]["includes"] == {"groups": False, "digest": False, "mcp_reads": False, "approvals": False,
-                                       "verified_quarantine": False, "destroy": False}
+                                       "guided_release": False, "case_tools": False, "verified_quarantine": False,
+                                       "destroy": False}
     assert acct["principal"]["permissions"] == ["evidence.read", "inventory.read"]
     # Every sample workspace is read-only: no sample sign-in is offered an import or any other write.
     assert acct["imports"] == lab["imports"] == {"allowed": False, "sources": []}

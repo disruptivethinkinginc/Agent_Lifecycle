@@ -148,6 +148,7 @@ def test_dg04_the_preview_has_four_panels_names_who_else_is_affected_and_changes
     assert {"stop_now", "preserve", "other_services_affected", "cannot_verify_yet"} <= set(page)
     for step in page["stop_now"]:
         assert step["native_control"] and step["who_can_change_it"] and step["confirmed_by"], step
+        assert step["how_to_reverse"], step                       # reversal is said, never left to be assumed
         assert step["effect"] in PROTECTIVE and step["reversible"] is True
     # Payroll shares the account. It is named as affected, and no step turns the account itself off.
     affected = only(s for s in page["other_services_affected"] if s["name"] == "Payroll Runner")
@@ -761,6 +762,12 @@ def test_dg04_partial_containment_reads_the_same_over_rest_and_mcp_with_the_same
     as_reviewer = case(q, case_id, REV)
     assert as_reviewer["headline"] == view["headline"] and as_reviewer["can"] == {"manage": False, "review": True}
     assert "5 of 7 confirmed" in view["status_report"] and "Simulation" in view["status_report"]
+    # The approved form of the sentence, and a status export laid out like the specification's example.
+    assert view["summary"] == over_mcp["summary"] == (
+        "5 of 7 checks confirmed. Existing access through Finance Automation and Payroll runner still working "
+        "still need review.")
+    for part in ("CONFIRMED", "STILL OPEN", "NEXT: ", "Destruction unavailable: 2 required checks remain unresolved."):
+        assert part in view["status_report"], part
     # Every reading can be reviewed, with whether it counted and why not.
     wrong = ok(readings(q, case_id, [row(view, "identity", source="Somebody's spreadsheet", covers_through=t(30)),
                                      {"control": "C99", "source": "Scheduler", "result": "paused", "occurred_at": t(1)}]))
@@ -843,7 +850,14 @@ def test_dg04_console_a_case_is_previewed_confirmed_and_read_from_imported_readi
     assert seen["today"]["listed"] is True and seen["passport"]["case_link"] is True
     assert seen["primary_actions"] and "Destroy" not in " ".join(seen["primary_actions"])
     assert seen["reviewer"]["controls"] == [] or set(seen["reviewer"]["controls"]) <= {"Download status (text)"}
-    assert set(seen["writes"]) <= set(seen["allowed_writes"])
+    assert seen["reviewer"]["headline"] == seen["partial"]["headline"]
+    assert set(seen["writes"]) <= set(seen["allowed_writes"]) and seen["requests_elsewhere"] == []
+    # A hand-off confirmed nothing, and a reading from a source that governs nothing counted for nothing and
+    # stayed text.
+    assert seen["handoff"]["headline"] == "Quarantine requested · 0 of 7 confirmed"
+    assert seen["partial"]["not_counted"] == 1 and seen["partial"]["note"] == "6 readings imported."
+    assert seen["hostile"] == {"injected_elements": 0, "script_ran": False}
+    assert seen["requests"]["listed"] is True
 
 
 def test_dg04_console_a_sample_sign_in_reads_the_preview_and_is_offered_no_control(browser):

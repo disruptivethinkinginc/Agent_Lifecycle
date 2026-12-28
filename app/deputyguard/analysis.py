@@ -169,6 +169,9 @@ class Step(BaseModel):
     responsible: str
     verified_by: str | None          # the source that would have to show the result
     blocked: bool
+    target: str | None = None        # the native identifier of what the step is on
+    name: str | None = None          # what people call it
+    generation: str | None = None    # the generation of that record when the step was worked out
 
 
 class AssetRef(BaseModel):
@@ -513,9 +516,12 @@ class Analysis:
         def step(kind: str, text: str, edge: Edge | None = None, node: Node | None = None, *,
                  responsible: str | None = None) -> None:
             source, owner = self._source_of(edge, node)
+            on = node or (p.nodes.get(edge.to_id) if edge else None)
             steps[kind].append(Step(kind=kind, text=text, responsible=responsible or owner, verified_by=source,
                                     blocked=source is None or not v.fresh(
-                                        self.config_scopes(edge) if edge else (node.scope_keys if node else []))))
+                                        self.config_scopes(edge) if edge else (node.scope_keys if node else [])),
+                                    target=on.native.id if on else None, name=self.name(on) if on else None,
+                                    generation=on.native.generation if on else None))
 
         def from_state(obligation: str, state: str, what: str, node: Node, evidence, *, subject: str,
                        edge: Edge | None = None) -> str:

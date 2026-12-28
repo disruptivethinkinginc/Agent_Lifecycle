@@ -124,6 +124,29 @@ class RequestNote(BaseModel):
     console: str
 
 
+class CaseNote(BaseModel):
+    """One quarantine case that is still being worked, as Today lists it."""
+
+    id: str
+    number: str
+    state: str                       # contradicted | collateral_impact | overdue | draft | not_verified |
+    title: str                       #   release_proposed | verified
+    detail: str
+    next_step: str
+    asset: AssetName
+    console: str
+
+
+class CaseBrief(BaseModel):
+    """The case open on one asset, for its card."""
+
+    id: str
+    number: str
+    state: str                       # draft | open
+    headline: str
+    console: str
+
+
 class ReviewDue(BaseModel):
     asset: AssetName
     next_review: str
@@ -140,6 +163,7 @@ class Today(BaseModel):
     awaiting_acceptance: list[Finding]   # an owner was proposed; the item stays open until they accept
     awaiting_review: list[Finding]       # new access someone was asked to remove or to review; still open
     access_requests: list[RequestNote]   # requests waiting for a reviewer, invalidated, or not matching what is in place
+    quarantines: list[CaseNote]          # quarantine cases still being worked, the most pressing first
     reviews_due: list[ReviewDue]         # assets whose recorded review date has passed
     waiting_for_evidence: list[Waiting]
 
@@ -289,6 +313,7 @@ class AssetCard(BaseModel):
     backup_assignment: Assignment | None
     review: ReviewRecord | None      # when it is next reviewed, as last recorded
     contract: ContractBrief | None   # the retirement contract's state, for an asset in the register
+    quarantine: CaseBrief | None     # the quarantine case open on it, if there is one
     people: list[OwnerChoice]        # who can be proposed: people on the current roster
 
 
@@ -546,10 +571,9 @@ _RECORDED = {
     "transfer": ("Transfer", "Propose a new owner. The transfer holds once their acceptance is recorded, and it "
                              "moves no access."),
 }
+_QUARANTINE = ("Quarantine", "Opens a case that lists what has to stop, who can change it and which system has to "
+                               "confirm each check. A simulation: DeputyGuard changes nothing in any other system.")
 _PLANNED = (
-    AssetAction(action="quarantine", label="Quarantine", available=False, status="planned",
-                reason="Stopping new work and containing access, then checking each control from its own source, "
-                       "comes in a later build. The checks below show what it would have to confirm."),
     AssetAction(action="retire", label="Retire", available=False, status="planned",
                 reason="This build shows what turning it off involves. It does not open a case or change any "
                        "system."),
@@ -581,7 +605,7 @@ class _Event(BaseModel):
 class WorkspaceService:
     def __init__(self, inventory) -> None:
         self.inv = inventory
-        self._history = self._groups = self._requests = self._contracts = None
+        self._history = self._groups = self._requests = self._contracts = self._quarantines = None
 
     @property
     def history(self):
@@ -611,6 +635,13 @@ class WorkspaceService:
             from .contracts import Contracts
             self._contracts = Contracts(self)
         return self._contracts
+
+    @property
+    def quarantines(self):
+        if self._quarantines is None:
+            from .quarantines import Quarantines
+            self._quarantines = Quarantines(self)
+        return self._quarantines
 
     # -- shared --
 
@@ -956,6 +987,7 @@ class WorkspaceService:
         return Today(context=self._context(view, "/#/today", next_actions=actions), summary=self._summary(view),
                      needs_decision=needs, baseline_review=review, awaiting_acceptance=awaiting,
                      awaiting_review=reviewing, access_requests=self.requests.notes(view, an),
+                     quarantines=self.quarantines.notes(ctx, view, an),
                      reviews_due=self._reviews_due(view, an), waiting_for_evidence=self._waiting(view))
 
     # -- the asset card --
@@ -1200,6 +1232,7 @@ class WorkspaceService:
             assignment=self._assignments(an).get(agent.key) if agent.key else None,
             backup_assignment=self._assignments(an, "backup").get(agent.key) if agent.key else None,
             review=self._review(an, agent.key), contract=self.contracts.brief(view, an, agent),
+            quarantine=self.quarantines.brief(view, an, agent) if agent.key else None,
             people=self._choices(view, an) if ctx.allows("ownership.assign") else [])
 
     def _choices(self, view: View, an: Analysis) -> list[OwnerChoice]:
@@ -1215,7 +1248,12 @@ class WorkspaceService:
                                 status="available" if may else "not_permitted",
                                 reason=reason if may else f"{reason} This sign-in cannot record it.")
                     for action, (label, reason) in _RECORDED.items()]
-        return recorded + list(_PLANNED)
+        can = ctx.allows("quarantine.manage") and agent.lifecycle == "registered"
+        label, reason = _QUARANTINE
+        quarantine = AssetAction(action="quarantine", label=label, available=can,
+                                 status="available" if can else "not_permitted",
+                                 reason=reason if can else f"{reason} This sign-in cannot open one.")
+        return [*recorded, quarantine, *_PLANNED]
 
     def _recorded_history(self, an: Analysis, agent: Agent) -> list[HistoryEntry]:
         """What members recorded about this asset. Decisions, not evidence: none of them cites a source."""

@@ -21,7 +21,7 @@ from deputyguard import accounts, entitlements, runtime
 from deputyguard import synthetic as syn
 from deputyguard.authz import context_for_principal
 from deputyguard.mcp_server import build_server
-from deputyguard.operations import MCP_TOOLS
+from deputyguard.operations import CASE_TOOLS, MCP_TOOLS
 from deputyguard.rest import create_app
 from deputyguard.service import InventoryService
 from deputyguard.store import Store
@@ -34,7 +34,9 @@ W1, W2, W3 = "2026-12-14T08:00:00Z", "2026-12-21T08:00:00Z", "2026-12-28T08:00:0
 CANARY = "ZQ-CANARY-4409"
 CHATGPT, CLAUDE = "ChatGPT desktop app", "Claude desktop app"       # the catalog's names for those two products
 RULES = ["owner_missing", "unreviewed_ai", "material_access_change", "exit_incomplete", "retired_activity_returned"]
-MCP_READS = tuple(name for name in MCP_TOOLS if name != "access_propose")     # the one tool that drafts came in DG-03
+# The reads of DG-01 and DG-02. The tool that drafts an access request came in DG-03 and the quarantine case tools
+# in DG-04; both are part of Professional.
+MCP_READS = tuple(name for name in MCP_TOOLS if name != "access_propose" and name not in CASE_TOOLS)
 
 
 def auth(key: str, workspace: str | None = None) -> dict:

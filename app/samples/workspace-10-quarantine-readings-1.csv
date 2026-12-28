@@ -1,0 +1,7 @@
+Check,Source,Kind,Result,Occurred at,Covers through,Until,Item,Collected at
+C1,Scheduler,state,paused,2026-12-28T14:00:00Z,,,,2026-12-28T14:00:00Z
+C2,Access export,state,blocked,2026-12-28T14:00:00Z,,,,2026-12-28T14:00:00Z
+C3,Business owner,state,reconciled,2026-12-28T14:00:00Z,,,,2026-12-28T14:00:00Z
+C4,Identity provider,change,issuance stopped,2026-12-28T14:00:00Z,,,,2026-12-28T14:00:00Z
+C5,Access export,state,contained,2026-12-28T14:00:00Z,,,,2026-12-28T14:00:00Z
+C6,Access export,state,contained,2026-12-28T14:00:00Z,,,,2026-12-28T14:00:00Z

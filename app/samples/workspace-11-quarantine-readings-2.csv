@@ -1,0 +1,5 @@
+Check,Source,Kind,Result,Occurred at,Covers through,Until,Item,Collected at
+C4,Resource owner,state,contained,2026-12-28T15:05:00Z,2026-12-28T15:05:00Z,,,2026-12-28T15:05:00Z
+C7,Timesheet reminder owner,state,healthy,2026-12-28T15:05:00Z,,,,2026-12-28T15:05:00Z
+,Records authority,hold,Kept for the year-end review,2026-12-28T15:05:00Z,,2027-03-31,Invoice run history,2026-12-28T15:05:00Z
+,Backup system,residual,recoverable until the backup expires,2026-12-28T15:05:00Z,,2027-01-27,Backup copy of its configuration,2026-12-28T15:05:00Z

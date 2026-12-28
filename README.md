@@ -14,7 +14,7 @@ not a verdict, and missing evidence never improves a result.
 
 | Path | What it is |
 |---|---|
-| `app/` | The DeputyGuard prototype at slice DG-03: read-only sample workspaces, plus a workspace of your own kept on this computer, with explicit imports, sample plan limits, owner and backup acceptance, retirement contracts, access requests decided by someone other than the requester, groups, import comparison and a digest preview. REST, six MCP read tools and one MCP tool that records a draft. Start with [app/README.md](app/README.md). |
+| `app/` | The DeputyGuard prototype at slice DG-04: read-only sample workspaces, plus a workspace of your own kept on this computer, with explicit imports, sample plan limits, owner and backup acceptance, retirement contracts, access requests decided by someone other than the requester, groups, import comparison, a digest preview and quarantine cases as a simulation: a preview, a confirmed plan, readings imported from the system that governs each check, two clocks and a reviewed release. REST and thirteen MCP tools: nine reads, three that record a draft and one that lists readings to ask for. Start with [app/README.md](app/README.md). |
 | `lab/` | Dependency-free reference decision model over synthetic retirement snapshots, with a local MCP stdio server. Kept unchanged as a regression oracle. |
 | `endpoint-fixtures.mjs` | Twelve synthetic contract tests for endpoint AI-use signal semantics. |
 

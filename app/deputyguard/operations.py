@@ -3,10 +3,12 @@
 REST routes and MCP tools are both generated from this table, so the two interfaces
 cannot disagree about names, inputs, permissions, plan checks or the service call behind
 them. Most operations are reads. Those that write (an owner and their answer, a keep
-decision, a saved group, an access request and its review, a retirement contract) write
-only to the workspace's own records. The operations named in ``MCP_TOOLS`` are also MCP
-tools: the reads, and ``access_propose``, which records a draft and nothing else. Sending a
-draft for review, deciding, approving and withdrawing are never offered to an MCP caller.
+decision, a saved group, an access request and its review, a retirement contract, a
+quarantine case and what is recorded on it) write only to the workspace's own records. The
+operations named in ``MCP_TOOLS`` are also MCP tools: the reads, and four that record a
+draft or a list of readings to ask for and nothing else. Sending a draft for review,
+confirming a plan, importing a reading, deciding, approving, closing and withdrawing are
+never offered to an MCP caller.
 Inputs are a closed list of bounded values. There is no tenant parameter and no plan
 parameter anywhere: both come from the authenticated caller's workspace record.
 """
@@ -62,6 +64,7 @@ class Operation:
     params: tuple[Param, ...] = ()
     method: str = "GET"             # "POST" writes to the workspace's own records, never to another system
     feature: str | None = None      # the plan feature this needs, if any (see entitlements.FEATURES)
+    mcp_feature: str | None = None  # a further plan feature it needs when the caller is an MCP client
 
     def input_schema(self) -> dict:
         return {
@@ -110,6 +113,8 @@ def admit(operation: Operation, service, ctx: AuthContext | None) -> None:
     if not operation.allowed(ctx):
         raise Forbidden()
     service.plan_check(ctx, operation.feature)
+    if ctx.client == "mcp" and operation.mcp_feature is not None:
+        service.plan_check(ctx, operation.mcp_feature)
 
 
 def execute(operation: Operation, service, ctx: AuthContext | None, raw: Mapping[str, Any]):
@@ -439,11 +444,203 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("review_on", "YYYY-MM-DD, after today and within a year.", max_length=10),
             Param("exits", "Exit actions, each {binding, action}.", type="list", maximum=50),
         )),
+    Operation(
+        name="quarantine_preview", path="/v1/assets/{asset_id}/quarantine-preview", permission="inventory.read",
+        mcp_feature="case_tools", title="Preview a quarantine",
+        description="What quarantining one asset would stop, what would be kept, which other services are affected "
+                    "and what cannot be shown yet, with the system that would have to confirm each check. A "
+                    "preview: it records nothing and changes nothing.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.preview(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier from agents_list.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="quarantines_list", path="/v1/quarantines", permission="inventory.read",
+        title="List quarantine cases",
+        description="Every quarantine case of this workspace, newest first, with its state and when it is next "
+                    "reviewed. A simulation: DeputyGuard contains nothing itself.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.cases_list(ctx, **a)),
+    Operation(
+        name="quarantine_request", path="/v1/quarantines", permission="quarantine.manage", method="POST",
+        mcp_feature="case_tools", title="Draft a quarantine case",
+        description="Record a draft case for one asset with its reason, mode and the scope as it stands now. A "
+                    "draft hands nothing off and approves nothing: a person confirms the plan elsewhere. The same "
+                    "operation_key with the same body returns the original draft. Never include a credential.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.request(ctx, **a),
+        params=(
+            Param("operation_key", "Your own identifier for this draft, so a retry does not create a second one.",
+                  required=True, max_length=64),
+            Param("asset_id", "Asset identifier from agents_list.", required=True, max_length=64),
+            Param("mode", "planned or emergency.", required=True, max_length=20),
+            Param("reason", "Why it is being taken out of service, in a sentence or two.", required=True,
+                  max_length=600),
+            Param("decision_owner_id", "Who decides what happens to it, from owners_list. Default: its accountable "
+                                       "owner.", max_length=64),
+            Param("review_on", "YYYY-MM-DD, after today and within a year. Planned cases only; default seven days.",
+                  max_length=10),
+            Param("retrospective_reviewer_id", "Emergency cases: who reviews it afterwards, from owners_list.",
+                  max_length=64),
+            Param("expected_cycle", "The business cycle that would show whether it is still needed.", max_length=200),
+        )),
+    Operation(
+        name="quarantine_status", path="/v1/quarantines/{case_id}", permission="inventory.read",
+        mcp_feature="case_tools", title="Open a quarantine case",
+        description="One case: operating state, assurance and disposition kept apart; each check with the reading "
+                    "that confirms it or the reason it is open; other services affected; both clocks; what remains; "
+                    "proposed hand-offs and every reading with whether it counted.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.status(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="quarantine_confirm", path="/v1/quarantines/{case_id}/confirmation", permission="quarantine.manage",
+        method="POST", title="Confirm a case's plan",
+        description="A person confirms the exact scope that was read, at first and again whenever the scope has "
+                    "changed. Until then nothing in it can be handed off.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.confirm(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_scope_revision", "The scope revision that was read.", type="integer", required=True,
+                  minimum=1),
+        )),
+    Operation(
+        name="quarantine_task", path="/v1/quarantines/{case_id}/tasks", permission="quarantine.manage",
+        method="POST", title="Record a hand-off for one check",
+        description="Record that the change for one check was handed to its named administrator, or what came "
+                    "back: acknowledged, or no response. Nothing is sent by DeputyGuard and nothing is verified by "
+                    "this: only a reading from the check's own system does that. After no response, the current "
+                    "state is read before anything is asked for again.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.task(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("control", "The check's reference, such as C3.", required=True, max_length=160),
+            Param("operation_key", "Your own identifier for this hand-off, so a repeat is the same hand-off.",
+                  required=True, max_length=64),
+            Param("state", "requested (the default), acknowledged or no_response.", max_length=20),
+        )),
+    Operation(
+        name="quarantine_readings", path="/v1/quarantines/{case_id}/readings", permission="quarantine.manage",
+        method="POST", title="Import readings for a case",
+        description="Import what the governing systems reported: one row per reading, each naming its source, when "
+                    "it occurred and how far the report reaches. A reading counts for a check only when its source "
+                    "is the system named for that check. Rows are weighed by the rules; none is taken on trust.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.readings(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("collected_at", "ISO 8601 timestamp with timezone: when these readings were taken. Not later than "
+                                  "now.", required=True, max_length=40),
+            Param("rows", "Readings, each {control, source, kind, result, occurred_at, covers_through, until, "
+                          "attributed, item}.", type="list", required=True, maximum=500),
+        )),
+    Operation(
+        name="quarantine_recheck", path="/v1/quarantines/{case_id}/rechecks", permission="quarantine.manage",
+        method="POST", mcp_feature="case_tools", title="Ask for fresh readings",
+        description="Record a request for fresh read-only readings of the checks named, or of every check that is "
+                    "open. It lists who to ask for what. Nothing is collected by asking.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.recheck(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("controls", "Check references. Default: every check without a current reading.", type="strings",
+                  maximum=60),
+        )),
+    Operation(
+        name="quarantine_outcome", path="/v1/quarantines/{case_id}/outcomes", permission="quarantine.manage",
+        method="POST", title="Record what happened to work in flight",
+        description="For one item that was in flight when the asset stopped: completed and reconciled, cancelled, "
+                    "held for review or handed to a substitute. Nothing is retried by recording it.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.outcome(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("item", "The item's identifier, as the reading named it.", required=True, max_length=160),
+            Param("outcome", "completed_reconciled, canceled, held_for_review or handed_to_substitute.",
+                  required=True, max_length=30),
+        )),
+    Operation(
+        name="quarantine_match", path="/v1/quarantines/{case_id}/matches", permission="quarantine.manage",
+        method="POST", title="Say whether a possible copy is the same workload",
+        description="A name or a shared account is a lead, not a match. A person says whether a possible copy is "
+                    "related. A related copy joins the scope, which then has to be confirmed again.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.match(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("match_id", "The possible copy's identifier.", required=True, max_length=64),
+            Param("decision", "related or not_related.", required=True, max_length=20),
+        )),
+    Operation(
+        name="quarantine_extend", path="/v1/quarantines/{case_id}/extension", permission="quarantine.manage",
+        method="POST", title="Extend a case's review date",
+        description="A reason, a later review date and the person accountable until then. Fresh readings are asked "
+                    "for. Nothing is released or restored.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.extend(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("reason", "Why more time is needed.", required=True, max_length=400),
+            Param("review_on", "YYYY-MM-DD, after today and within a year.", required=True, max_length=10),
+            Param("accountable_id", "Who is accountable until then, from owners_list.", required=True, max_length=64),
+        )),
+    Operation(
+        name="quarantine_release_draft", path="/v1/quarantines/{case_id}/release-plans",
+        permission="quarantine.manage", feature="guided_release", mcp_feature="case_tools", method="POST",
+        title="Draft a release plan",
+        description="A proposed return to service: how the original issue was resolved, the owner who accepts it, "
+                    "and the order in which controls would come back, with schedules last. Every item in flight "
+                    "must have an outcome and nothing is replayed unless named. A draft lifts nothing; someone who "
+                    "did not draft it has to approve it.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.release_draft(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("resolution", "How the reason for quarantine was resolved, in a sentence or two.", required=True,
+                  max_length=600),
+            Param("owner_id", "The owner who accepts responsibility, from owners_list.", required=True,
+                  max_length=64),
+            Param("replay", "Items held for review that should run again. Default: none.", type="strings",
+                  maximum=50),
+        )),
+    Operation(
+        name="quarantine_release_decide", path="/v1/quarantines/{case_id}/release-plans/decision",
+        permission="quarantine.review", feature="guided_release", method="POST", title="Review a release plan",
+        description="A reviewer approves or rejects a release plan. The person who drafted it can never decide "
+                    "it. An approval lists the steps for each administrator; the case counts as released only when "
+                    "readings taken afterwards show every check passed.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.release_decide(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("decision", "approve or reject.", required=True, max_length=20),
+            Param("note", "Why. Required to reject.", max_length=400),
+        )),
+    Operation(
+        name="quarantine_close", path="/v1/quarantines/{case_id}/closure", permission="quarantine.manage",
+        method="POST", title="Close a case",
+        description="Stop tracking a case, with a note and the person who looks after any control that stays in "
+                    "place. Closing releases, restores and removes nothing.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.close(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("note", "Why it is being closed.", required=True, max_length=400),
+            Param("handover_id", "Who looks after what stays in place, from owners_list.", required=True,
+                  max_length=64),
+        )),
+    Operation(
+        name="quarantine_disposition_preview", path="/v1/quarantines/{case_id}/disposition",
+        permission="inventory.read", mcp_feature="case_tools", title="Show what remains after quarantine",
+        description="What is known to remain (holds, recoverable copies) and why nothing can be disposed of from "
+                    "here. A read: it starts nothing, on any plan.",
+        call=lambda service, ctx, **a: service.workspace.quarantines.disposition(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+        )),
 )
 
-# The MCP surface of this build: six reads, and one tool that records a draft. No tool sends a draft for review,
-# decides, approves, changes or removes anything.
+# The quarantine tools: three reads, two drafts and a request for fresh readings. They need a plan that includes
+# case tools. None confirms a plan, imports a reading, decides a release or closes a case.
+CASE_TOOLS: tuple[str, ...] = ("quarantine_preview", "quarantine_request", "quarantine_status", "quarantine_recheck",
+                               "quarantine_release_draft", "quarantine_disposition_preview")
+# The MCP surface of this build: the reads, and tools that record a draft or a list of readings to ask for. No
+# tool sends a draft for review, confirms, decides, approves, changes or removes anything.
 MCP_TOOLS: tuple[str, ...] = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
-                              "change_compare", "access_propose")
+                              "change_compare", "access_propose", *CASE_TOOLS)
 MCP_OPERATIONS: tuple[Operation, ...] = tuple(
     next(op for op in OPERATIONS if op.name == name) for name in MCP_TOOLS)

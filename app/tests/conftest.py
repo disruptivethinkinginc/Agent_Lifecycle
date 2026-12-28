@@ -41,6 +41,18 @@ def parse(iso: str) -> datetime:
     return datetime.fromisoformat(iso.replace("Z", "+00:00")).astimezone(timezone.utc)
 
 
+# The quarantine case routes that write (DG-04). Each records in the workspace's own log; none reaches another
+# system, and none removes or disposes of anything.
+CASE_WRITES = (
+    "/v1/quarantines", "/v1/quarantines/{case_id}/confirmation", "/v1/quarantines/{case_id}/tasks",
+    "/v1/quarantines/{case_id}/readings", "/v1/quarantines/{case_id}/rechecks", "/v1/quarantines/{case_id}/outcomes",
+    "/v1/quarantines/{case_id}/matches", "/v1/quarantines/{case_id}/extension",
+    "/v1/quarantines/{case_id}/release-plans", "/v1/quarantines/{case_id}/release-plans/decision",
+    "/v1/quarantines/{case_id}/closure")
+CASE_READS = ("/v1/assets/{asset_id}/quarantine-preview", "/v1/quarantines", "/v1/quarantines/{case_id}",
+              "/v1/quarantines/{case_id}/disposition")
+NO_CASE = "qtn_" + "0" * 20
+
 class FixedClock:
     def __init__(self, iso: str) -> None:
         self.now = parse(iso)
@@ -246,7 +258,48 @@ class _Failed(dict):
         self.why = why
 
     def __getitem__(self, key):
-        raise AssertionError(f"the DG-03 browser run did not finish: {self.why}")
+        raise AssertionError(f"this part of the browser run did not finish: {self.why}")
+
+
+def _quarantine_estate(client, headers) -> None:
+    """Invoice assistant and Payroll runner, both running as Finance Automation, beside the sample assets."""
+    def post(path: str, body: dict) -> dict:
+        response = client.post(path, headers=headers, json=body)
+        assert response.status_code == 200, f"{path}: {response.text}"
+        return response.json()
+
+    def rows(name: str) -> list[dict]:
+        import csv
+        import io
+        with open(APP / "samples" / name, encoding="utf-8") as handle:
+            return list(csv.DictReader(io.StringIO(handle.read())))
+
+    register = [{"asset_key": r["Asset key"], "name": r["Name"], "type": r["Type"], "purpose": r["Purpose"],
+                 "status": r["Status"], **({"owner_id": r["Owner ID"], "owner": r["Owner"]} if r["Owner ID"] else {})}
+                for r in rows("workspace-5-asset-register.csv")]
+    register += [
+        {"asset_key": "A-3", "name": "Invoice assistant", "type": "automation", "owner_id": "P-1", "owner": "Ana Ruiz",
+         "purpose": "Matches invoices", "status": "active"},
+        {"asset_key": "A-4", "name": "Payroll runner", "type": "automation", "owner_id": "P-3", "owner": "Cy Okoro",
+         "status": "active"}]
+    access = [{"asset_key": r["Asset key"], "resource": r["Resource"], "operation": r["Operation"],
+               "resource_name": r["Resource name"], "resource_type": r["Resource type"]}
+              for r in rows("workspace-9-access-week-3.csv")]
+    access += [
+        {"asset_key": "A-3", "resource": "ap-invoices", "operation": "read", "resource_name": "Invoices folder"},
+        {"asset_key": "A-4", "resource": "ap-invoices", "operation": "read", "resource_name": "Invoices folder"},
+        {"asset_key": "A-3", "resource": "ap-mail-out", "operation": "send", "resource_name": "Outside recipients",
+         "resource_type": "external"}]
+    at = "2026-12-28T12:00:00Z"
+    post("/v1/imports", {"source": "register", "format": "asset_register", "collected_at": at, "rows": register})
+    post("/v1/imports", {"source": "access", "format": "access_grants", "collected_at": at, "rows": access})
+    assets = {a["key"]: a["id"] for a in client.get("/v1/agents", headers=headers, params={"limit": 50}).json()["agents"]}
+    people = {p["person_id"]: p["id"] for p in client.get("/v1/owners", headers=headers).json()["owners"]}
+    for key, answers in (("A-3", {"starts": "schedule", "runs_as": "Finance Automation", "verifier_id": people["P-3"]}),
+                         ("A-4", {"runs_as": "Finance Automation"})):
+        path = f"/v1/assets/{assets[key]}/contract"
+        revision = client.get(path, headers=headers).json()["revision"]
+        post(path, {"expected_revision": revision, **answers})
 
 
 @pytest.fixture(scope="session")
@@ -298,6 +351,21 @@ def browser():
                 | {f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST"})
         else:
             seen["dg03"] = _Failed(later.stderr[-3000:] or later.stdout[-3000:])
+        # DG-04 goes on in the same workspace. Two more assets are registered and listed by an access export,
+        # and their retirement contracts say what starts them and what they run as: the estate the service
+        # tests use. That is done here, over REST, because the console's own import and contract screens were
+        # already driven above.
+        try:
+            _quarantine_estate(client, {"Authorization": f"Bearer {syn.fixture_token('operator')}"})
+            last = subprocess.run([*script, "dg04"], capture_output=True, text=True, timeout=300)
+            if last.returncode == 0:
+                seen["dg04"] = json.loads(last.stdout)
+                seen["dg04"]["allowed_writes"] = sorted(
+                    f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
+            else:
+                seen["dg04"] = _Failed(last.stderr[-3000:] or last.stdout[-3000:])
+        except AssertionError as problem:
+            seen["dg04"] = _Failed(str(problem))
         yield seen
     finally:
         server.should_exit = True

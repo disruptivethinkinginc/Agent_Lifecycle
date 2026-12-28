@@ -4,7 +4,7 @@
 
 Find the AI your business uses. See what it can do. Turn it off safely when the work is done.
 
-This folder is the DeputyGuard prototype at slice **DG-03**. It has three parts.
+This folder is the DeputyGuard prototype at slice **DG-04**. It has four parts.
 
 - **Sample workspaces** (DG-01): read-only, on synthetic fixtures. In five minutes they show a
   generalist why a departing contractor's invoice agent is not safe to destroy, and why disabling
@@ -17,6 +17,11 @@ This folder is the DeputyGuard prototype at slice **DG-03**. It has three parts.
   gaps named, and, on the Professional sample plan, access is requested, decided by someone other
   than the person who asked and compared with what a source actually lists. Requested, approved and
   actual access are three records that are never merged.
+- **Quarantine, as a simulation** (DG-04): a preview of what stopping an asset would involve, a
+  draft case that a person confirms, hand-offs recorded for the named administrator of each check,
+  readings imported from the system that governs each check, a technical clock and a business clock,
+  and a release that is drafted by one person and approved by another. DeputyGuard contains
+  nothing itself. No date that passes releases, retires or removes anything.
 
 It is not a release. It connects to no live system, authenticates nobody, changes nothing outside
 its own local data file, bills nothing, sends nothing to a model and issues no certificate. The
@@ -183,6 +188,78 @@ headless browser test drives steps 2 to 8 with the same files.
 An approval grants nothing and an import grants nothing. DeputyGuard changes no access anywhere:
 it records what was asked and decided, and reads what a source reports.
 
+## Quarantine (DG-04)
+
+Quarantine takes an automation out of service without removing it: what starts it is stopped, its
+access is contained, and everything is kept so that it can come back. In this build it is a
+**simulation**. DeputyGuard stops and contains nothing. A case is a list of checks, the hand-offs
+you record for whoever can make each change, and readings you import from the system that governs
+each check. A check is *Confirmed* only by a current reading from that system. A request, an
+acknowledgment, a ticket and your own word never count.
+
+This continues in the workspace from the sections above, on the Professional sample plan with the
+reviewer added, using `workspace-10` and `workspace-11`. The headless browser test drives the same
+screens on a second pair of assets.
+
+1. Open **Invoice matcher**. Under **Record the contract**, answer *A schedule* for what starts it
+   and `Finance Automation` for what it runs as, name Cy Okoro as the person who confirms it has
+   stopped, and record it. A source shows neither fact, so a person has to say.
+2. On the passport choose **Preview a quarantine**. Four panels say what would stop now, what is
+   preserved, which other services are affected (Timesheet reminder shares the staff directory) and
+   what cannot be verified yet (access already handed out can outlive the change). Below them are
+   the seven checks and the system that has to confirm each. Looking records nothing.
+3. **Draft a case**: give a reason and choose Ana Ruiz as the person who decides. Its owner has
+   left, so nobody is assumed. **Save draft case**. A draft hands nothing off.
+4. **Confirm this plan**. The case is *Open* and reads *Quarantine requested · 0 of 7 confirmed*.
+   Each check now has one hand-off control. Record one: the headline does not move, because a
+   hand-off confirms nothing.
+5. Under **Import readings** choose `workspace-10-quarantine-readings-1.csv` and import it. The
+   case reads *Quarantine partial · 5 of 7 confirmed*. Two checks are still open, and the technical
+   clock says the earliest the access check can be confirmed: 15:00, an hour after the identity
+   provider stopped handing out new access.
+6. Stop the server and start it again an hour and ten minutes later, by the fixtures' clock:
+
+   ~~~sh
+   DEPUTYGUARD_CLOCK=2026-12-28T15:10:00Z uv run --frozen deputyguard-api
+   ~~~
+
+   The case is as you left it. Nothing was confirmed by the time passing. Import
+   `workspace-11-quarantine-readings-2.csv`: the resource owner reports past the bound and the
+   other service's owner reports it healthy. The case reads *Quarantined · verified within scope*,
+   a verification record is listed under **Records**, and **Kept, and what remains** names a hold
+   and a recoverable backup copy with who holds each.
+7. **Draft a release plan** with how the reason was resolved and the owner who accepts it. You
+   drafted it, so you are offered no decision. Change the sign-in to **Reviewer** and **Approve the
+   release plan**. The steps are listed in order, what starts it last. The case counts as released
+   only when readings taken after the approval show the downstream systems, the first cycle and
+   the other service all passed; a failed one sends it back to containment review.
+8. Or leave it. When the review date passes, Today lists the case as overdue and names who decides.
+   Nothing is released or removed. **Extend the review** takes a reason, a date and an accountable
+   person; **Close this case** stops tracking it and leaves every control as it is.
+
+Every step in the preview and every check on a case says how it is reversed. **Download status
+(text)** gives the case as a short report: what is confirmed, what is still open, which other
+services were checked, what remains, what can be done next, and how many required checks still
+stand between the case and any later disposal. The same text is the `status_report` field over REST
+and MCP.
+
+On the Free and Essentials sample plans the same screens work as a checklist: readings are shown as
+*Reported*, the case reads *not independently verified* and no verification record is issued. A
+contradiction, another service that failed its check and everything known to remain are shown on
+every plan. Free keeps one case at a time.
+
+A readings file has one row per reading:
+
+| Column | Meaning |
+|---|---|
+| Check | The check's reference on the case, such as `C4`. Empty for a row about the case as a whole. |
+| Source | The system that reported it. It counts for a check only if it is the system named for that check. |
+| Kind | `state` (the default), `change`, `block`, `unobservable`, `acknowledgment`, `denied`, `succeeded`, `copy`, `possible_copy`, `queued`, `hold`, `residual` or `release_check`. |
+| Result | What it reported, such as `paused`, `blocked`, `contained`, `healthy` or `failed`. |
+| Occurred at | When, in ISO 8601 with a timezone. |
+| Covers through | How far the report reaches. An access check with old access still valid needs this to pass the bound. |
+| Until, Item, Attributed | A review or recheck date; what a hold, a copy or queued work is about; `yes` if activity is tied to this asset by a run-specific identifier. |
+
 ## Sample requests
 
 A sign-in is a bearer token of the form `local-fixture-<sign-in>`. It is a stand-in for a verified
@@ -198,6 +275,8 @@ curl -s -H "$AUTH" http://127.0.0.1:8017/v1/findings
 curl -s -H "$AUTH" "http://127.0.0.1:8017/v1/agents?limit=50"
 curl -s -H "$AUTH" http://127.0.0.1:8017/v1/owners                      # find a person's id
 curl -s -H "$AUTH" http://127.0.0.1:8017/v1/agents/agt_d23545638bd027bca388/dependencies
+curl -s -H "$AUTH" http://127.0.0.1:8017/v1/assets/agt_d23545638bd027bca388/quarantine-preview
+curl -s -H "$AUTH" http://127.0.0.1:8017/v1/quarantines
 curl -s -H "$AUTH" http://127.0.0.1:8017/v1/owners/per_f4562fe6a6fe9eef1b73/impact
 ~~~
 
@@ -277,7 +356,7 @@ same derivations apply. For the sample workspaces:
 A missing row, an offline device, a failed import or an out-of-date source is reported as unknown.
 It never improves a result. No language model takes part in any of this.
 
-## The five file layouts
+## The file layouts
 
 The preview runs in the browser. For a sample sign-in the file is never sent. For a local operator
 only the recognized columns are sent, and only on **Import**; the server validates every row again.
@@ -294,6 +373,9 @@ Column headings are matched loosely. An optional date column such as *Report dat
 source time; an export more than eight days old is flagged as the last known state. A file with no
 such column is imported under a date the operator states. Regenerate the sample files with
 `uv run --frozen python -m deputyguard.smb_fixture samples`.
+
+A sixth layout, the readings file, is read on a quarantine case and nowhere else. It is described
+in the Quarantine section above; `samples/workspace-10-quarantine-readings-1.csv` is an example.
 
 ## Tests
 
@@ -314,6 +396,12 @@ path, requested, approved and actual kept apart, the review of new access, owner
 acceptance, keep decisions and review dates, retirement contracts and their gaps, and the plan
 check on REST, MCP and the console. `tests/test_regulated.py` holds the parts of the regulated
 extension that fall on what is already built (see the last section).
+`tests/test_dg04.py` holds the DG-04 acceptance tests: the preview, a draft that a person confirms,
+Q01 to Q20 of the quarantine specification at the product's own surface, the two clocks, release
+and its review, extension and closing, the plan rules, the same case over REST and MCP, a restart,
+isolation between workspaces, and the console. `tests/test_quarantine.py` holds the same twenty
+cases in the decision model, including the parts that turn on retirement and destruction, which no
+surface of this build reaches.
 
 Three kinds of check leave the Python process: a real MCP stdio handshake that calls the read
 tools; the preview module's own tests under Node (`tests/test_web.py`); and one headless run of the
@@ -322,7 +410,8 @@ acceptance files. That run checks the keyboard path, a 360-pixel screen, every s
 sign-in can reach, that a sample sign-in sends no write at all, and the operator path in the
 DG-02 section from creating a workspace to the second operator seeing none of it. The test
 fixture then puts that workspace on the Professional sample plan and adds the reviewer, on the
-server's side, and a second run drives the DG-03 section. Set
+server's side, and a second run drives the DG-03 section. A third run drives the quarantine
+screens, after the fixture has registered two more assets there. Set
 `DEPUTYGUARD_CHROME` to a browser path if Chrome is not in the usual place. Without Node or Chrome
 those tests are skipped and reported as skipped. The tests never touch `app/var/`.
 
@@ -356,9 +445,15 @@ node endpoint-fixtures.mjs
 | Groups (five default rules, saved rules from fixed lists) | Built, Essentials and above |
 | Comparing two imports of one source | Built, on every plan. Only complete imports with the same coverage are compared. |
 | Weekly digest | Preview only, Essentials and above. Nothing is sent. |
-| REST, and seven MCP tools | Built: six reads, and `access_propose`, which records a draft and nothing else. No MCP tool sends for review, decides, approves, withdraws, records an owner's answer or a contract. |
-| Quarantine decision model (`deputyguard/quarantine.py`) | A simulation over its own fixtures, written ahead of sequence for DG-04. Not connected to the console, the API or MCP. |
-| Quarantine, retirement, destruction, certificates | Not built. The console lists them as planned and offers no control for them. |
+| Quarantine preview | Built, on every plan, for every sign-in that can read the asset. What would stop, what is preserved, who else is affected and what cannot be verified yet. It records nothing. |
+| Quarantine cases | Built as a simulation. A draft with a frozen list of checks; a person confirms it; hand-offs are recorded for the named administrator and never sent; readings are imported from a file and count only from the system that governs the check. Kept in the workspace's append-only log and replayed through the decision model on every read. |
+| Two clocks | Built. The technical clock waits for the resource to report past the time access already handed out could have run out. The business clock is a review date: when it passes, a named person is asked to decide, and nothing is released, retired or removed. |
+| Release, extension and closing | Built. A release plan is drafted by one person and approved by another (Essentials and above); it completes only on readings taken after the approval. Extending and closing are on every plan and restore nothing. |
+| Independent verification of a quarantine | Professional and above: the verification record and the release record. Below that the same readings are shown as reported and nothing is called verified. |
+| REST, and thirteen MCP tools | Built: six reads, `access_propose`, and six case tools (Professional and above): three reads, a draft case, a draft release plan and a request for fresh readings. No MCP tool sends for review, confirms a plan, imports a reading, decides, approves, closes, withdraws, records an owner's answer or a contract. |
+| Quarantine decision model (`deputyguard/quarantine.py`) | The rules every case is replayed through. Its retirement, destruction and certificate parts are reached by no surface of this build. |
+| Containing anything in another system | Not built. DeputyGuard changes no schedule, account, grant or credential anywhere. A case records what people did and what systems reported. |
+| Retirement, destruction, certificates | Not built. The console lists retire and destroy as planned and offers no control for them. A case says why nothing can be disposed of and names what is known to remain. |
 | Granting, changing or removing access anywhere | Not built, and not planned for this prototype. |
 | Sign-in (including one for owners), billing, notifications, scheduled or background collection, team ownership, live connectors | Not built |
 | The regulated extension: compliance workspace, legal holds, deadlines, evidence requests, audit samples, notification routes, collecting from an MCP source | Not built. Planned as separate slices, on request (last section). |
@@ -385,6 +480,19 @@ How the plan wording was read, where it left a choice:
   undo the approval. Access beyond what was approved is reported as *more than approved*.
 - Drafting, sending for review, deciding and routing a change are Professional. Ownership, keep
   decisions, contracts, the access export, reading requests and withdrawing one are on every plan.
+- *One manual checklist at a time* on Free is one quarantine case that is a draft or open.
+- *Guided quarantine tasks* on Essentials are the same case with a release plan and its review.
+  *Verified quarantine* on Professional is the weighing of readings as independent evidence, the
+  verification and release records, and the case tools over MCP.
+- A reading enters as a row in a file that a workspace member imports. That stands in for a
+  connector. It counts only when it names the system that governs the check, and the member's own
+  statement is never a source. This is a simulation and proves nothing about a real system.
+- Access already handed out is assumed able to last sixty minutes after the change. That figure is
+  a fixture policy, not a property of any provider.
+- A case is requested as a draft on every surface, and a person confirms the plan in the console
+  or over REST. The preview is a read (a GET), so a sample sign-in can open it.
+- What a case checks is frozen when it is drafted. A later import does not add to it; a reading
+  that reports a copy does, and the plan then has to be confirmed again.
 
 Known limits of this slice:
 
@@ -406,6 +514,17 @@ Known limits of this slice:
   decide their own request is recorded on the request.
 - What is in place is known only as far as the newest access export reaches. When that export is
   more than eight days old, *Actual* reads *Not known*.
+- Five of the twenty quarantine cases (Q13 to Q16 and Q20) turn on destruction work. The product
+  holds their visible half at this slice: nothing can be disposed of, holds and recoverable copies
+  are named with who holds them, and the Premium boundary is stated. The full rule is held in the
+  decision model's own tests.
+- Readings arrive only as a file. There is no form for a single reading and no connector.
+- A case does not watch the inventory. If a later access export shows a new path for an asset in
+  quarantine, Today raises it as new access (DG-03); the case's own list of checks does not grow.
+- Ownership of an asset in quarantine is transferred with the ownership screens of DG-03. The case
+  shows the current owner beside the person who decides the case, and does not move by itself.
+- The demo clock is fixed, so time moves only when the server is restarted with a later
+  `DEPUTYGUARD_CLOCK`. No background job runs, which is also why no timer can act on a case.
 
 Assumptions that a production build would revisit:
 

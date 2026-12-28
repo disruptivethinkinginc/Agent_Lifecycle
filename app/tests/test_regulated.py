@@ -7,6 +7,8 @@ a legal conclusion, and no obligation, deadline, hold or notification exists in 
 """
 from __future__ import annotations
 
+import re
+
 from deputyguard import accounts
 from deputyguard.mcp_server import INSTRUCTIONS
 from deputyguard.operations import MCP_TOOLS, OPERATIONS
@@ -82,10 +84,17 @@ def test_an_assistant_is_told_to_keep_observation_possibility_and_unknown_apart_
 
 def test_no_tool_an_assistant_can_reach_decides_releases_files_or_notifies():
     reachable = {op.name: op for op in OPERATIONS if op.name in MCP_TOOLS}
-    for name, op in reachable.items():
-        assert op.method == "GET" or name == "access_propose", name     # one draft, and nothing else that writes
-        for word in ("approve", "decide", "release", "hold", "file", "submit", "notify", "send", "destroy", "certif"):
+    # What writes records a draft, or a list of readings to ask for. A release can be drafted where an assistant
+    # can reach; it is reviewed by a person, elsewhere, and never by whoever drafted it.
+    assert {name for name, op in reachable.items() if op.method != "GET"} == {
+        "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft"}
+    for name in reachable:
+        for word in ("approve", "decide", "confirm", "close", "hold", "file", "submit", "notify", "send", "destroy",
+                     "certif"):
             assert word not in name, (name, word)
+        assert "release" not in name or name.endswith("_draft"), name
+    settling = {op.name for op in OPERATIONS if re.search(r"decide|confirm|close|readings|outcome|extend", op.name)}
+    assert settling and not settling & set(reachable)
 
 
 # --- Small company: several roles in one person, never one person on both sides of a decision ----------

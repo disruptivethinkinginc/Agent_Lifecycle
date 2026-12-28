@@ -31,8 +31,13 @@ const WRITES = [/^\/v1\/workspaces$/, /^\/v1\/imports$/, /^\/v1\/groups$/, /^\/v
   /^\/v1\/assets\/agt_[0-9a-f]{20}\/keep$/, /^\/v1\/assets\/agt_[0-9a-f]{20}\/contract$/,
   /^\/v1\/access-requests$/, /^\/v1\/access-requests\/req_[0-9a-f]{20}\/submit$/,
   /^\/v1\/access-requests\/req_[0-9a-f]{20}\/decision$/, /^\/v1\/access-requests\/req_[0-9a-f]{20}\/withdraw$/,
-  /^\/v1\/findings\/fnd_[0-9a-f]{20}\/route$/, /^\/v1\/findings\/fnd_[0-9a-f]{20}\/approval$/];
-const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req)_[0-9a-f]{20}$/;
+  /^\/v1\/findings\/fnd_[0-9a-f]{20}\/route$/, /^\/v1\/findings\/fnd_[0-9a-f]{20}\/approval$/,
+  /^\/v1\/quarantines$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/confirmation$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/tasks$/,
+  /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/readings$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/rechecks$/,
+  /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/outcomes$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/matches$/,
+  /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/extension$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/release-plans$/,
+  /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/release-plans\/decision$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/closure$/];
+const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req|qtn)_[0-9a-f]{20}$/;
 const CONSOLE_PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const FILE_LIMIT = 5 * 1024 * 1024;
 const PREVIEW_FORMATS = ["aggregate_apps", "device_software", "roster", "asset_register", "access_grants"];
@@ -333,6 +338,22 @@ async function viewToday() {
             h("div", { class: "row" }, tag(REQUEST_NOTE[n.state] ? REQUEST_NOTE[n.state][0] : words(n.state), REQUEST_NOTE[n.state] ? REQUEST_NOTE[n.state][1] : "")),
             h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
           target ? h("a", { class: "next quiet q-next", href: target }, "Open the request") : null);
+      })),
+    ] : null,
+
+    page.quarantines.length ? [
+      h("h2", { id: "quarantine-cases" }, "Quarantine cases"),
+      h("p", { class: "muted small" }, "Cases still being worked. A date passing releases, retires and removes nothing: it asks a named person to decide."),
+      h("ul", { class: "queue plain" }, page.quarantines.map((n) => {
+        const target = fromConsole(n.console);
+        const [label, kind] = pair(CASE_NOTE, n.state);
+        return h("li", { class: kind === "ok" ? "" : kind || "medium" },
+          h("div", { class: "q-body" },
+            h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
+            h("p", { class: "q-detail" }, n.detail),
+            h("div", { class: "row" }, tag(label, kind)),
+            h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
+          target ? h("a", { class: "next quiet q-next", href: target }, "Open the case") : null);
       })),
     ] : null,
 
@@ -785,6 +806,11 @@ async function viewAsset(id) {
     ownershipCards(card, space),
     contractCard(card, contract, space),
     mayDraft ? h("p", {}, h("a", { class: "next quiet", id: "draft-for-asset", href: link("/requests/new", { asset: card.asset.id }) }, "Draft an access request for this asset")) : null,
+    card.quarantine && fromConsole(card.quarantine.console)
+      ? h("div", { class: "verdict medium", id: "case-on-asset" }, h("strong", {}, "A quarantine case is open on this asset"),
+        h("a", { id: "case-link", href: fromConsole(card.quarantine.console) }, `${card.quarantine.number}: ${card.quarantine.headline}`))
+      : h("p", {}, h("a", { class: "next quiet", id: "preview-quarantine", href: link(`/quarantine/new/${card.asset.id}`) }, "Preview a quarantine"),
+        h("span", { class: "muted small" }, " What stopping it would involve. Looking records nothing.")),
 
     h("h2", {}, "Passport"),
     section("Owner and deputy", null, true, ownerRows(a.owners)),
@@ -1040,7 +1066,7 @@ function requestGate(note) {
 }
 
 async function viewRequests() {
-  const page = await get("/v1/access-requests");
+  const [page, cases] = await Promise.all([get("/v1/access-requests"), get("/v1/quarantines")]);
   return h("div", {},
     head("Requests", "What was asked for, what a reviewer allowed and what a source lists as in place. The three are kept apart."),
     page.plan_note ? requestGate(page.plan_note) : null,
@@ -1058,6 +1084,11 @@ async function viewRequests() {
       ? "No access request has been recorded in this workspace yet."
       : "No access request has been recorded in this workspace. This sign-in cannot draft one."),
     h("p", { class: "muted small" }, "A request asks for access and grants none. An approval is a record of a decision. Only a source's own listing shows what is in place, and listed is not the same as used."),
+    h("h2", { id: "cases" }, "Quarantine cases"),
+    h("p", { class: "muted small" }, "Taking an automation out of service without removing it. A case lists what has to stop and reads each check from its own system. ", cases.simulation),
+    caseRows(cases.cases, cases.can_request
+      ? "No quarantine case has been opened in this workspace. Open one from an asset's passport."
+      : "No quarantine case has been opened in this workspace."),
     about(page.context));
 }
 
@@ -1219,6 +1250,434 @@ async function viewRequest(id) {
     h("h2", {}, "History"),
     h("ul", { class: "timeline" }, r.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${line.by}`))))),
     about(r.context));
+}
+
+// --- quarantine cases --------------------------------------------------------------------------
+//
+// A case is a record in this workspace. The console never contains anything: it shows what would have to
+// stop, records who a change was handed to, and reads each check from what its own system reported.
+
+const CASE_STATE = { draft: ["Draft", "medium"], open: ["Open", "plain"], released: ["Released", "ok"], closed: ["Closed", "plain"] };
+const OPERATING = { active: ["In service", "plain"], restricted: ["Restricted", "medium"], quarantined: ["Quarantined", "ok"] };
+const ASSURANCE = {
+  unknown: ["Nothing confirmed", "medium"], partial: ["Partly confirmed", "medium"], verified_in_scope: ["Verified within scope", "ok"],
+  stale: ["Evidence out of date", "medium"], contradicted: ["Contradicted", "high"], not_verified: ["Not independently verified", "medium"],
+};
+const DISPOSITION = { undecided: "No decision yet", release_proposed: "Release proposed", retention_required: "Something has to be kept" };
+const CHECK_STATE = {
+  verified: ["Confirmed", "ok"], reported: ["Reported", "plain"], open: ["Open", "medium"], stale: ["Out of date", "medium"],
+  unknown: ["Cannot be read", "medium"], contradicted: ["Contradicted", "high"],
+};
+const HANDOFF = {
+  not_started: "Nothing is handed off until the plan is confirmed.", open_native_control: "Not handed off yet.",
+  change_requested: "Handed off. No answer recorded.", provider_acknowledged: "Acknowledged. An acknowledgment is not a reading of the result.",
+  uncertain: "No response, so the outcome is not known. Read the current state before asking again.", verified: "",
+};
+const CASE_NOTE = {
+  contradicted: ["Contradicted", "high"], collateral_impact: ["Another service affected", "high"], overdue: ["Review overdue", "high"],
+  draft: ["Draft", "medium"], not_verified: ["Not yet confirmed", "medium"], release_proposed: ["Release proposed", "medium"],
+  verified: ["Verified within scope", "ok"],
+};
+const OUTCOME = { completed_reconciled: "Completed and reconciled", canceled: "Cancelled", held_for_review: "Held for review", handed_to_substitute: "Handed to a substitute" };
+const EFFECT = { pause: "Pause", block: "Block", restrict: "Restrict", detach: "Detach", protect: "Protect", reconcile: "Reconcile", check: "Check" };
+const READING_COLUMNS = {
+  control: ["check", "control", "check ref", "ref"], source: ["source", "system", "reported by"], kind: ["kind", "type"],
+  result: ["result", "state", "reading"], occurred_at: ["occurred at", "occurred", "as of", "time"],
+  covers_through: ["covers through", "covers up to", "complete through"], until: ["until", "review on", "recheck on"],
+  attributed: ["attributed", "attributed to it"], item: ["item", "subject"],
+};
+const newKey = () => `console-${Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+const pair = (map, code) => map[code] || [cap(words(code)), ""];
+const roster = (owners) => owners.owners.filter((p) => p.roster_status === "active" || p.roster_status === "on_leave").map((p) => ({ id: p.id, name: p.display_name }));
+
+function casePlanNote(note) {
+  return note ? h("p", { class: "muted small", id: "case-plan-note" }, note, " Plans here are sample records. Nothing is charged.") : null;
+}
+
+async function viewQuarantineNew(id) {
+  const page = await get(`/v1/assets/${id}/quarantine-preview`);
+  const name = page.asset.name || "this asset";
+  const open = page.open_case ? fromConsole(page.open_case.console) : null;
+  let form = null;
+  if (page.can_request && !page.open_case) {
+    const people = roster(await get("/v1/owners"));
+    const mode = h("select", { id: "case-mode" }, h("option", { value: "planned" }, "Planned: reviewed on a date you set"), h("option", { value: "emergency" }, "Emergency: reviewed within the hour, by a named person"));
+    const reason = h("input", { type: "text", id: "case-reason", maxlength: "400", autocomplete: "off" });
+    const owner = h("select", { id: "case-owner" }, options(people, "Its accountable owner"));
+    const review = h("input", { type: "date", id: "case-review" });
+    const reviewer = h("select", { id: "case-reviewer" }, options(people, "Choose a person"));
+    const cycle = h("input", { type: "text", id: "case-cycle", maxlength: "160", autocomplete: "off" });
+    const planned = field("case-review", "Review on (default: seven days from now). Nothing is released or removed when the date passes.", review);
+    const emergency = field("case-reviewer", "Who reviews this afterwards", reviewer);
+    emergency.hidden = true;
+    mode.addEventListener("change", () => { planned.hidden = mode.value !== "planned"; emergency.hidden = mode.value !== "emergency"; });
+    const key = newKey();
+    const build = () => {
+      const payload = { operation_key: key, asset_id: page.asset.id, mode: mode.value, reason: reason.value };
+      if (owner.value) payload.decision_owner_id = owner.value;
+      if (mode.value === "planned" && review.value) payload.review_on = review.value;
+      if (mode.value === "emergency" && reviewer.value) payload.retrospective_reviewer_id = reviewer.value;
+      if (cycle.value.trim()) payload.expected_cycle = cycle.value;
+      return payload;
+    };
+    form = [h("h2", {}, "Draft a case"),
+      h("div", { class: "card", id: "case-form" },
+        h("p", { class: "muted" }, "A draft freezes the list of checks above and hands nothing off. You confirm the plan on the next screen."),
+        field("case-mode", "Mode", mode),
+        field("case-reason", "Why it is being taken out of service, in a sentence or two", reason),
+        field("case-owner", "Who decides what happens to it", owner),
+        planned, emergency,
+        field("case-cycle", "The business cycle that would show whether it is still needed (optional)", cycle),
+        h("p", { class: "muted small" }, "Describe the reason. Never paste a password, a key or a token: a case that looks like it carries one is refused."),
+        h("div", { class: "row" }, recorder("save-case", "Save draft case", true, build, "/v1/quarantines", (made) => { location.hash = link(`/quarantine/${made.id}`); })))];
+  }
+  const stop = page.stop_now;
+  return h("div", {},
+    head(`Quarantine preview: ${name}`, "What stopping it would involve, before anything is decided. Asking records nothing and changes nothing.",
+      ID.test(page.asset.id) ? h("a", { href: link(`/asset/${page.asset.id}`) }, name) : null),
+    h("p", { class: "muted small" }, page.simulation),
+    open ? h("div", { class: "verdict medium", id: "open-case" }, h("strong", {}, "A case is already open on this asset"),
+      h("a", { href: open }, `${page.open_case.number}: ${page.open_case.headline}`)) : null,
+    h("div", { class: "four", id: "preview-panels" },
+      h("div", { class: "card" }, h("h3", {}, "Stop now"),
+        stop.length ? h("ul", { class: "steps" }, stop.map((s) => h("li", {}, h("strong", {}, s.label), h("div", {}, s.native_control),
+          h("div", { class: "muted small" }, `${EFFECT[s.effect] || cap(words(s.effect))} · changed by ${s.who_can_change_it} · confirmed by ${s.confirmed_by}`),
+          h("div", { class: "muted small" }, `To reverse: ${s.how_to_reverse}`))))
+          : h("p", { class: "muted" }, "No source shows anything to stop.")),
+      h("div", { class: "card" }, h("h3", {}, "Preserve"),
+        h("ul", { class: "unknowns" }, page.preserve.map((p) => h("li", {}, p)))),
+      h("div", { class: "card", id: "preview-affected" }, h("h3", {}, "Other services affected"),
+        page.other_services_affected.length
+          ? page.other_services_affected.map((a) => h("div", { class: "verdict medium" }, h("strong", {}, a.name), a.because))
+          : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply.")),
+      h("div", { class: "card" }, h("h3", {}, "Cannot verify yet"),
+        page.cannot_verify_yet.length
+          ? h("ul", { class: "unknowns" }, page.cannot_verify_yet.map((c) => h("li", {}, h("strong", {}, `${c.label}: `), c.why)))
+          : h("p", { class: "muted" }, "Every check has a system that can confirm it. Readings still have to arrive."))),
+    h("h2", {}, "Checks a case would have to confirm"),
+    table([
+      { label: "Ref", cell: (c) => h("span", { class: "mono" }, c.ref) },
+      { label: "Check", cell: (c) => c.label },
+      { label: "Confirmed by", cell: (c) => c.confirmed_by },
+    ], page.required_checks, "Nothing to check."),
+    h("p", { class: "muted small" }, "A check counts only from a current reading by the system named for it. A request, an acknowledgment and a person's own word never count."),
+    h("h2", {}, "Not authorized from here"),
+    h("ul", { class: "unknowns" }, page.not_authorized_here.map((n) => h("li", {}, n))),
+    casePlanNote(page.plan_note),
+    form,
+    about(page.context));
+}
+
+function caseRows(cases, emptyText) {
+  return table([
+    { label: "Case", cell: (c) => h("a", { href: link(`/quarantine/${c.id}`) }, c.number) },
+    { label: "Asset", cell: (c) => c.asset.name || "Unnamed" },
+    { label: "State", cell: (c) => tag(...pair(CASE_STATE, c.state)) },
+    { label: "Where it stands", cell: (c) => c.headline },
+    { label: "Review due", cell: (c) => [day(c.review_due), c.overdue ? [" ", tag("Overdue", "high")] : null] },
+  ], cases, emptyText);
+}
+
+// Readings come from a file the operator chose. It is read in this page and sent only when Import is pressed.
+function readingsCard(c, base) {
+  const input = h("input", { type: "file", id: "readings-file", accept: ".csv,text/csv" });
+  const collected = h("input", { type: "text", id: "readings-collected", maxlength: "40", autocomplete: "off", placeholder: "2026-12-28T14:15:00Z" });
+  const output = h("div", { class: "stack", id: "readings-preview", role: "status", "aria-live": "polite" });
+  input.addEventListener("change", async () => {
+    const file = input.files[0];
+    if (!file) return;
+    if (file.size > FILE_LIMIT) { output.replaceChildren(h("p", { class: "error" }, "That file is larger than this build reads (5 MB). Nothing was read or sent.")); return; }
+    const parsed = parseCsv(await file.text());
+    const normal = (v) => String(v).toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+    const at = {};
+    for (const [name, names] of Object.entries(READING_COLUMNS)) {
+      const index = parsed.headers.findIndex((header) => names.includes(normal(header)));
+      if (index >= 0) at[name] = index;
+    }
+    const stamp = parsed.headers.findIndex((header) => ["collected at", "collected", "report time"].includes(normal(header)));
+    const missing = ["source", "result", "occurred_at"].filter((name) => !(name in at));
+    if (missing.length || !parsed.rows.length) {
+      output.replaceChildren(h("p", { class: "error" }, missing.length
+        ? `This file has no column for ${list(missing.map(words))}. Nothing was sent.` : "This file has no rows. Nothing was sent."));
+      return;
+    }
+    const rows = parsed.rows.map((cells) => {
+      const row = {};
+      for (const [name, index] of Object.entries(at)) if ((cells[index] || "").trim() !== "") row[name] = cells[index].trim();
+      return row;
+    });
+    if (stamp >= 0 && !collected.value) collected.value = parsed.rows.map((cells) => (cells[stamp] || "").trim()).filter(Boolean).sort().pop() || "";
+    const status = h("span", { class: "muted small", role: "status" });
+    const button = h("button", { type: "button", class: "primary", id: "import-readings" }, `Import ${count(rows.length, "reading")}`);
+    button.addEventListener("click", async () => {
+      status.textContent = "Importing.";
+      try {
+        const made = await send(`${base}/readings`, { collected_at: collected.value.trim(), rows });
+        const refused = made.rejected.map((r) => `row ${r.row} (${words(r.reason)})`);
+        state.caseNote = { id: c.id, text: `${made.status === "replayed" ? "Already imported: nothing new was stored." : `${count(made.accepted, "reading")} imported.`}`
+          + (refused.length ? ` Not taken: ${list(refused)}.` : "") };
+        render();
+      } catch (error) {
+        status.textContent = `Not imported: ${error.message}`;
+      }
+    });
+    output.replaceChildren(
+      table([
+        { label: "Check", cell: (r) => r.control || "" }, { label: "Source", cell: (r) => r.source || "" }, { label: "Kind", cell: (r) => r.kind || "state" },
+        { label: "Result", cell: (r) => r.result || "" }, { label: "Occurred", cell: (r) => r.occurred_at || "" }, { label: "Covers through", cell: (r) => r.covers_through || "" },
+        { label: "Item", cell: (r) => r.item || "" },
+      ], rows.slice(0, 20)),
+      rows.length > 20 ? h("p", { class: "muted small" }, `and ${rows.length - 20} more`) : null,
+      h("div", { class: "row" }, button, status));
+  });
+  return h("div", { class: "card", id: "readings-import" },
+    h("h3", {}, "Import readings"),
+    h("p", { class: "muted" }, "A CSV of what each system reported: Check, Source, Result and Occurred at, with Kind, Covers through, Until, Attributed and Item where they apply. A reading counts for a check only when its source is the system named for that check."),
+    h("div", { class: "filebox" },
+      field("readings-file", "Readings file", input),
+      field("readings-collected", "When these readings were taken (ISO 8601, UTC). Not later than now.", collected)),
+    output);
+}
+
+async function viewQuarantine(id) {
+  const c = await get(`/v1/quarantines/${id}`);
+  const base = `/v1/quarantines/${c.id}`;
+  const offers = new Set(c.offers);
+  const people = c.offers.length ? roster(await get("/v1/owners")) : [];
+  const revision = () => ({ expected_revision: c.revision });
+  const note = state.caseNote && state.caseNote.id === c.id ? state.caseNote.text : null;
+  state.caseNote = null;
+  const done = (k) => k.state === "verified" || k.state === "reported";
+  const open = c.checks.filter((k) => !done(k));
+  const text = (elementId, max) => h("input", { type: "text", id: elementId, maxlength: String(max), autocomplete: "off" });
+  const independent = c.verification.in_plan;
+
+  // One hand-off control for each check that is still open. It records who was asked, and confirms nothing.
+  const handoff = (k) => {
+    if (!offers.has("hand_off") || done(k)) return null;
+    const choices = k.task === "open_native_control" ? [["requested", `Handed to ${k.administrator}`]]
+      : k.task === "uncertain" ? [["requested", "Hand it off again"]]
+        : [["acknowledged", "They acknowledged it"], ["no_response", "No response"]];
+    const what = h("select", { id: `task-${k.ref}`, "aria-label": `What to record for ${k.label}` }, choices.map(([value, label]) => h("option", { value }, label)));
+    const status = h("span", { class: "muted small", role: "status" });
+    const button = h("button", { type: "button", class: "task-control", id: `record-${k.ref}` }, "Record");
+    const key = newKey();
+    button.addEventListener("click", async () => {
+      status.textContent = "Recording.";
+      try {
+        await send(`${base}/tasks`, { control: k.ref, operation_key: key, state: what.value });
+        render();
+      } catch (error) {
+        status.textContent = error.code === "reconcile_first" ? error.message : `Not recorded: ${error.message}`;
+      }
+    });
+    return h("div", { class: "row" }, what, button, status);
+  };
+
+  const t = c.clocks.technical;
+  const b = c.clocks.business;
+  const release = c.release;
+  const passed = (value) => (value === true ? tag("Passed", "ok") : value === false ? tag("Failed", "high") : tag("No reading yet", "medium"));
+  const held = c.work_in_flight.filter((i) => i.outcome && i.outcome.outcome === "held_for_review");
+
+  let extend = null;
+  if (offers.has("extend")) {
+    const why = text("extend-reason", 300);
+    const until = h("input", { type: "date", id: "extend-date" });
+    const who = h("select", { id: "extend-person" }, options(people));
+    extend = h("details", { class: "evidence", id: "extend" }, h("summary", {}, "Extend the review"),
+      h("p", { class: "muted small" }, "A reason, a later date and who is accountable until then. Fresh readings are asked for. Nothing is released or restored."),
+      field("extend-reason", "Why more time is needed", why), field("extend-date", "New review date", until), field("extend-person", "Accountable until then", who),
+      h("div", { class: "row" }, recorder("extend-review", "Extend the review", false, () => ({ expected_revision: c.revision, reason: why.value, review_on: until.value, accountable_id: who.value }), `${base}/extension`)));
+  }
+
+  let releaseControls = null;
+  if (offers.has("draft_release")) {
+    const how = text("release-resolution", 400);
+    const who = h("select", { id: "release-owner" }, options(people));
+    const boxes = held.map((i) => {
+      const box = h("input", { type: "checkbox", id: `replay-${i.id}`, value: i.id });
+      return { box, node: h("label", { for: `replay-${i.id}` }, box, ` ${i.id}`) };
+    });
+    releaseControls = h("div", { class: "card", id: "release-form" },
+      h("h3", {}, "Draft a release plan"),
+      h("p", { class: "muted" }, "A proposal to bring it back: how the reason was resolved and which owner accepts it. Controls come back in a set order, what starts it last. A draft lifts nothing, and someone who did not draft it has to approve it."),
+      field("release-resolution", "How the reason for quarantine was resolved", how),
+      field("release-owner", "The owner who accepts responsibility", who),
+      boxes.length ? h("fieldset", { class: "field" }, h("legend", {}, "Run again (held items only; nothing runs again unless ticked)"), h("div", { class: "row" }, boxes.map((x) => x.node))) : null,
+      h("div", { class: "row" }, recorder("draft-release", "Draft release plan", false, () => {
+        const payload = { resolution: how.value, owner_id: who.value };
+        const again = boxes.filter((x) => x.box.checked).map((x) => x.box.value);
+        if (again.length) payload.replay = again;
+        return payload;
+      }, `${base}/release-plans`)));
+  } else if (offers.has("decide_release")) {
+    const why = text("release-note", 300);
+    const decided = (decision) => () => {
+      const payload = { expected_revision: c.revision, decision };
+      if (why.value.trim()) payload.note = why.value;
+      return payload;
+    };
+    releaseControls = h("div", { class: "card", id: "release-decide" },
+      h("h3", {}, "Your review"),
+      h("p", { class: "muted" }, "Approving lists the steps for each administrator. It lifts nothing by itself: the case counts as released only when readings taken afterwards show every check passed."),
+      field("release-note", "Why (needed to reject)", why),
+      h("div", { class: "row" }, recorder("approve-release", "Approve the release plan", true, decided("approve"), `${base}/release-plans/decision`),
+        recorder("reject-release", "Reject", false, decided("reject"), `${base}/release-plans/decision`)));
+  }
+
+  let close = null;
+  if (offers.has("close")) {
+    const why = text("close-note", 300);
+    const who = h("select", { id: "close-person" }, options(people));
+    close = h("details", { class: "card section", id: "close" }, h("summary", {}, "Close this case", h("span", { class: "hint" }, "Stops tracking it here")),
+      h("p", { class: "muted" }, "Closing releases, restores and removes nothing. Any control that was put in place stays as it is, and the person named here looks after it."),
+      field("close-note", "Why it is being closed", why), field("close-person", "Who looks after what stays in place", who),
+      h("div", { class: "row" }, recorder("close-case", "Close this case", false, () => ({ expected_revision: c.revision, note: why.value, handover_id: who.value }), `${base}/closure`)));
+  }
+
+  const activity = c.attempts_denied.length + c.successful_actions.length + c.historical_activity.length + c.uncertain_matches.length;
+  const says = (o) => `${o.result || o.name || ""}${o.source ? ` · ${o.source}` : ""}${o.occurred_at ? ` · ${when(o.occurred_at)}` : ""}`;
+  const statusButton = h("button", { type: "button", id: "download-status" }, "Download status (text)");
+  statusButton.addEventListener("click", () => download(c.status_report, "text/plain", `${c.number}-status.txt`));
+
+  return h("div", {},
+    head(`${c.number} · ${c.asset.name || "an asset"}`, c.reason, h("a", { href: link("/requests") }, "Requests")),
+    h("div", { class: "row" },
+      h("span", { id: "case-state", class: `tag ${pair(CASE_STATE, c.state)[1]}` }, pair(CASE_STATE, c.state)[0]),
+      tag(c.mode === "emergency" ? "Emergency" : "Planned", "plain"),
+      tag(...pair(OPERATING, c.operating_state)), tag(...pair(ASSURANCE, c.assurance)), tag(DISPOSITION[c.disposition] || cap(words(c.disposition)), "plain")),
+    h("p", { class: "case-headline", id: "case-headline" }, c.headline),
+    h("p", { id: "case-summary" }, c.summary),
+    h("p", { class: "muted small" }, `As of ${when(c.as_of)} · asked by ${c.requested_by} on ${day(c.requested_at)} through ${c.requested_through === "mcp" ? "an assistant over MCP, as a draft" : "the console or the REST interface"}`,
+      ` · decided by ${c.decision_owner.name || "nobody named"}`,
+      c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the passport")] : null),
+    h("p", { class: "muted small", id: "simulation" }, c.simulation),
+    note ? h("div", { class: "verdict", id: "case-note" }, note) : null,
+    casePlanNote(c.verification.note),
+
+    c.collateral_impact.map((x) => h("div", { class: "verdict high" }, h("strong", {}, `${x.name} failed its check after a control change`),
+      "Check it with its owner before anything else. Nothing is put back by this console.")),
+    c.assurance === "contradicted" ? h("div", { class: "verdict high", id: "contradicted" }, h("strong", {}, "Activity attributed to it was reported after containment"),
+      "The earlier record is kept and marked, not replaced. ", c.investigate.join(" ")) : null,
+
+    offers.has("confirm") ? h("div", { class: "card", id: "confirm" },
+      h("p", {}, c.state === "draft"
+        ? "This is a draft. Read the checks below: confirming the plan lets each one be handed to its administrator. Nothing is sent by this console."
+        : "The scope changed after the plan was confirmed. Read the checks again: nothing more can be handed off until the revised plan is confirmed."),
+      h("div", { class: "row" }, recorder("confirm-plan", c.state === "draft" ? "Confirm this plan" : "Confirm the revised plan", true, () => ({ expected_scope_revision: c.scope.revision }), `${base}/confirmation`))) : null,
+
+    h("h2", {}, `Checks · ${independent ? c.controls.verified : c.checks.filter(done).length} of ${c.controls.required} ${independent ? "confirmed" : "reported"}`),
+    table([
+      { label: "Ref", cell: (k) => h("span", { class: "mono" }, k.ref) },
+      { label: "Check", cell: (k) => [h("strong", {}, k.label), h("div", { class: "muted small" }, k.native_control),
+        h("div", { class: "muted small" }, `${EFFECT[k.effect] || cap(words(k.effect))} · changed by ${k.administrator}`),
+        k.how_to_reverse ? h("div", { class: "muted small" }, `To reverse: ${k.how_to_reverse}`) : null] },
+      { label: "Confirmed by", cell: (k) => [k.authority, k.residual_minutes ? h("div", { class: "muted small" }, `after ${k.change_source} reports the change, and past ${k.residual_minutes} minutes of access already handed out`) : null] },
+      { label: "State", cell: (k) => [tag(...pair(CHECK_STATE, k.state)), k.reason ? h("div", { class: "muted small" }, k.reason) : null, evidence(k.evidence, "Readings")] },
+      { label: "Hand-off", cell: (k) => [HANDOFF[k.task] ? h("div", { class: "muted small" }, HANDOFF[k.task]) : null, handoff(k)] },
+    ], c.checks),
+
+    open.length && c.state !== "draft" ? h("div", { class: "card", id: "still-open-card" },
+      h("h3", {}, "Still open"),
+      h("ul", { class: "unknowns", id: "still-open" }, open.map((k) => h("li", {}, h("strong", {}, k.label), `: ${k.reason || "No current reading."} Ask ${k.authority}.`))),
+      offers.has("recheck") ? h("div", { class: "row" }, recorder("ask-readings", "Ask for fresh readings", false, () => ({}), `${base}/rechecks`),
+        h("span", { class: "muted small" }, "Lists who to ask for what. Nothing is collected by asking.")) : null) : null,
+
+    offers.has("readings") ? readingsCard(c, base) : null,
+
+    h("h2", {}, "Two clocks"),
+    h("div", { class: "two", id: "clocks" },
+      h("div", { class: "card" }, h("h3", {}, "Technical: is it contained?"),
+        h("p", {}, tag(cap(words(t.state)), t.state === "verified" ? "ok" : "medium"), " ", t.text),
+        t.waiting_until ? h("p", { class: "muted small", id: "waiting-until" }, `Earliest the open access check can be confirmed: ${when(t.waiting_until)}.`) : null,
+        t.verified_as_of ? h("p", { class: "muted small" }, `Verified as of ${when(t.verified_as_of)}.`) : null),
+      h("div", { class: "card" }, h("h3", {}, "Business: is it still needed?"),
+        h("p", {}, tag(cap(words(b.state)), b.state === "overdue" ? "high" : "plain"), " ", b.text),
+        h("p", { class: "muted small" }, `Review due ${b.review_on || when(b.review_due)}.`, b.expected_cycle ? ` Watching: ${b.expected_cycle}.` : "",
+          c.retrospective_reviewer ? ` Reviewed afterwards by ${c.retrospective_reviewer.name}.` : ""),
+        extend)),
+
+    h("h2", {}, "Other services"),
+    c.other_services_affected.length
+      ? c.other_services_affected.map((a) => {
+        const now = c.survivors.find((s) => s.name === a.name);
+        return h("div", { class: "verdict medium" }, h("strong", {}, a.name, now ? ` · ${words(now.status)}` : ""), a.because);
+      })
+      : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply."),
+
+    activity ? [h("h2", {}, "Activity since containment"),
+      h("div", { class: "card", id: "activity" },
+        c.successful_actions.length ? [h("h4", {}, "Ran after containment"), h("ul", { class: "unknowns" }, c.successful_actions.map((o) => h("li", {}, says(o))))] : null,
+        c.attempts_denied.length ? [h("h4", {}, "Tried and was refused"), h("ul", { class: "unknowns" }, c.attempts_denied.map((o) => h("li", {}, says(o))))] : null,
+        c.historical_activity.length ? [h("h4", {}, "Reported late, from before containment"), h("ul", { class: "unknowns" }, c.historical_activity.map((o) => h("li", {}, says(o))))] : null,
+        c.uncertain_matches.length ? [h("h4", {}, "Possible copies"),
+          h("p", { class: "muted small" }, "A name or a shared account is a lead, not a match. A related copy joins the scope, which then has to be confirmed again."),
+          c.uncertain_matches.map((m) => h("div", { class: "row" }, h("span", {}, `${m.name} · ${m.source}`),
+            offers.has("match") ? [recorder(`match-yes-${m.id}`, "Same workload", false, () => ({ match_id: m.id, decision: "related" }), `${base}/matches`),
+              recorder(`match-no-${m.id}`, "Not related", false, () => ({ match_id: m.id, decision: "not_related" }), `${base}/matches`)] : null))] : null)] : null,
+
+    c.work_in_flight.length ? [h("h2", {}, "Work in flight"),
+      h("div", { class: "card", id: "work-in-flight" },
+        h("p", { class: "muted small" }, "What it had started and not finished. Each item needs an outcome before a release can be drafted, and nothing runs again unless a release plan names it."),
+        c.work_in_flight.map((i) => {
+          if (i.outcome) return h("div", { class: "row" }, h("span", { class: "mono" }, i.id), i.note, tag(OUTCOME[i.outcome.outcome] || cap(words(i.outcome.outcome)), "plain"), h("span", { class: "muted small" }, `by ${i.outcome.by}`));
+          const what = h("select", { id: `outcome-${i.id}`, "aria-label": `Outcome for ${i.id}` }, Object.entries(OUTCOME).map(([value, label]) => h("option", { value }, label)));
+          return h("div", { class: "row" }, h("span", { class: "mono" }, i.id), i.note,
+            offers.has("outcome") ? [what, recorder(`record-outcome-${i.id}`, "Record outcome", false, () => ({ item: i.id, outcome: what.value }), `${base}/outcomes`)] : tag("No outcome yet", "medium"));
+        }))] : null,
+
+    h("h2", {}, "Kept, and what remains"),
+    h("div", { class: "card", id: "remains" },
+      h("h4", {}, "Kept in place"), h("ul", { class: "unknowns" }, c.preserve.map((p) => h("li", {}, p))),
+      c.holds.length ? [h("h4", {}, "Under a hold"), h("ul", { class: "unknowns" }, c.holds.map((x) => h("li", {}, h("strong", {}, x.item), ` · held by ${x.custodian}${x.review_on ? ` · review ${x.review_on}` : ""}. ${x.note}`)))] : null,
+      c.residuals.length ? [h("h4", {}, "Still recoverable elsewhere"), h("ul", { class: "unknowns" }, c.residuals.map((x) => h("li", {}, h("strong", {}, x.item), ` · ${x.custodian} · ${x.state}${x.next_recheck ? ` · check again ${x.next_recheck}` : ""}`)))] : null,
+      h("p", { class: "muted small", id: "no-destruction" }, c.destruction.reason, " Quarantine keeps the evidence: nothing here deletes or purges anything.")),
+
+    release || releaseControls || c.state === "open" ? h("h2", {}, "Release") : null,
+    release ? h("div", { class: "card", id: "release" },
+      h("div", { class: "row" }, tag(cap(words(release.state)), release.state === "complete" ? "ok" : release.state === "failed" || release.state === "rejected" ? "high" : "medium"),
+        h("span", { class: "muted small" }, `Drafted by ${release.author}${release.approver ? ` · approved by ${release.approver}` : ""} · accepted by ${release.owner}`)),
+      release.resolution ? h("p", {}, release.resolution) : null,
+      release.note ? h("p", { class: "muted" }, `Reviewer's note: ${release.note}`) : null,
+      h("h4", {}, "Order of return"),
+      h("ol", { class: "steps" }, release.steps.map((s) => h("li", {}, h("span", { class: "mono" }, s.control), ` ${s.label} · ${s.who}`))),
+      h("p", { class: "muted small" }, release.access, " ", release.replay.length ? `Runs again: ${list(release.replay)}.` : "Nothing runs again.", " ", release.rollback),
+      release.checks ? [h("h4", {}, "Checks after the approval"),
+        h("dl", { class: "kv" }, h("dt", {}, "Downstream systems"), h("dd", {}, passed(release.checks.downstream)), h("dt", {}, "First cycle"), h("dd", {}, passed(release.checks.first_cycle)),
+          h("dt", {}, "Other services"), h("dd", {}, passed(release.checks.survivors))),
+        h("p", { class: "muted small" }, "Each is read from readings taken after the approval. If one fails, the case goes back to containment review.")] : null) : null,
+    releaseControls,
+    !release && !releaseControls && c.state === "open" ? h("p", { class: "muted", id: "no-release" }, "No release plan has been drafted. Nothing returns to service by itself: a date passing releases nothing.") : null,
+
+    c.closure ? [h("h2", {}, "Closed"), h("div", { class: "card", id: "closure" }, h("p", {}, c.closure.statement),
+      h("p", { class: "muted small" }, `Closed by ${c.closure.by} on ${day(c.closure.at)}. ${c.closure.handover.name || "Someone"} looks after what stays in place. ${c.closure.note}`))] : null,
+    close,
+
+    section("Proposed hand-offs", `${c.handoffs.length} · none sent by DeputyGuard`, false,
+      c.handoffs.length ? h("ul", { class: "unknowns" }, c.handoffs.map((x) => h("li", {}, h("strong", {}, `${cap(words(x.kind))}: `), `${x.subject} · for ${x.to} · ${when(x.at)}`, x.native_control ? h("div", {}, x.native_control) : null)))
+        : h("p", { class: "muted" }, "Nothing has been handed off."),
+      c.notices.length ? [h("h4", {}, "Notices this would raise"), h("p", { class: "muted small" }, "Simulated. Nothing is sent to anyone."),
+        h("ul", { class: "unknowns" }, c.notices.map((n) => h("li", {}, `${n.to || "Someone"}: ${n.text || words(n.kind || "")}`)))] : null),
+
+    section("Readings", `${c.readings.length} imported`, false,
+      table([
+        { label: "Check", cell: (r) => (r.check ? [h("span", { class: "mono" }, r.check), ` ${r.label}`] : (r.item || "The case")) },
+        { label: "Source", cell: (r) => r.source },
+        { label: "Reading", cell: (r) => `${r.kind === "state" ? "" : `${words(r.kind)}: `}${r.result}` },
+        { label: "Occurred", cell: (r) => when(r.occurred_at) },
+        { label: "Counted", cell: (r) => (r.counted ? tag("Weighed", "plain") : [tag("Not counted", "medium"), h("div", { class: "muted small" }, r.why)]) },
+      ], c.readings, "No reading has been imported.")),
+
+    c.records.length ? section("Records", `${c.records.length}`, false,
+      c.records.map((r) => h("div", { class: "card" }, h("h4", {}, cap(words(r.kind))),
+        h("p", {}, r.claim || `Recorded as of ${r.as_of}.`),
+        h("p", { class: "muted small" }, `As of ${r.as_of} · scope revision ${r.scope_revision || c.scope.revision} · ${words(r.validity)}${r.claims_destruction === false ? " · claims nothing was destroyed" : ""}`)))) : null,
+
+    h("h2", {}, "History"),
+    h("ul", { class: "timeline" }, c.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${line.by}`))))),
+    h("div", { class: "row" }, statusButton, h("span", { class: "muted small" }, "A plain-text summary of this page, made in this browser. Nothing is sent.")),
+    about(c.context));
 }
 
 // --- Reports, Settings -------------------------------------------------------------------------
@@ -1732,6 +2191,8 @@ const ROUTES = [
   [/^\/requests$/, viewRequests, "requests"],
   [/^\/requests\/new$/, viewRequestNew, "requests"],
   [/^\/requests\/(req_[0-9a-f]{20})$/, viewRequest, "requests"],
+  [/^\/quarantine\/new\/(agt_[0-9a-f]{20})$/, viewQuarantineNew, "requests"],
+  [/^\/quarantine\/(qtn_[0-9a-f]{20})$/, viewQuarantine, "requests"],
   [/^\/groups$/, viewGroups, "groups"],
   [/^\/reports$/, viewReports, "reports"],
   [/^\/sources$/, viewSources, "settings"],

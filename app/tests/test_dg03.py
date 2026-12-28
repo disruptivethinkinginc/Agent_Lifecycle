@@ -14,9 +14,9 @@ import re
 import pytest
 
 from deputyguard import accounts
-from deputyguard.operations import MCP_TOOLS, OPERATIONS
+from deputyguard.operations import CASE_TOOLS, MCP_TOOLS, OPERATIONS
 
-from conftest import only
+from conftest import CASE_WRITES, only
 from test_dg02 import (OP, OP2, _demo, asset_id, auth, create, events, imp, mcp, ok, person_id, plan, read,
                        send, status, today)
 from test_dg02 import register as _register
@@ -234,19 +234,23 @@ def test_dg03_02_a_proposal_never_carries_a_secret_and_names_real_people_and_ass
 def test_dg03_02_the_mcp_tool_drafts_the_same_proposal_and_can_do_nothing_more(owned):
     listed, (made,) = mcp(owned, OP, [("access_propose", proposal(owned, "k-mcp"))])
 
-    assert listed == [*READS, "access_propose"] and tuple(listed) == MCP_TOOLS
+    assert listed == [*READS, "access_propose", *CASE_TOOLS] and tuple(listed) == MCP_TOOLS
     draft = made.structuredContent
     assert not made.isError and (draft["state"], draft["requested"]["client"]) == ("draft", "mcp")
     assert get(owned, draft["id"]) == {**draft, "replayed": False}
     assert ok(propose(owned, "k-mcp"))["replayed"] is True               # one proposal, whichever client asked
-    # Nothing on the MCP surface submits, decides, withdraws, approves or removes.
+    # Nothing on the MCP surface submits, decides, withdraws, approves or removes. What writes records a draft,
+    # or (DG-04) a list of readings to ask for.
     writes = {op.name for op in OPERATIONS if op.method == "POST"}
-    assert writes & set(MCP_TOOLS) == {"access_propose"}
-    assert not [name for name in MCP_TOOLS if re.search(r"submit|decid|approv|withdraw|delete|remove|execute", name)]
+    assert writes & set(MCP_TOOLS) == {"access_propose", "quarantine_request", "quarantine_recheck",
+                                       "quarantine_release_draft"}
+    assert not [name for name in MCP_TOOLS
+                if re.search(r"submit|decid|approv|withdraw|delete|remove|execute|confirm|close", name)]
     _, (refused,) = mcp(owned, OP, [("access_request_decide", {"request_id": draft["id"], "decision": "approve"})])
     assert refused.isError and get(owned, draft["id"])["state"] == "draft"
-    # A reviewer and a sample sign-in are offered the reads and no way to draft.
-    assert mcp(owned, REV, [])[0] == list(READS) and mcp(owned, "acct-tech", [])[0] == list(READS)
+    # A reviewer and a sample sign-in are offered the reads, the case reads among them, and no way to draft.
+    case_reads = ["quarantine_preview", "quarantine_status", "quarantine_disposition_preview"]
+    assert mcp(owned, REV, [])[0] == [*READS, *case_reads] and mcp(owned, "acct-tech", [])[0] == [*READS, *case_reads]
     _, (blocked,) = mcp(owned, REV, [("access_propose", proposal(owned, "k-rev"))])
     assert blocked.isError and blocked.structuredContent["error"]["code"] == "forbidden"
 
@@ -787,9 +791,10 @@ def test_dg03_12_reads_write_nothing_and_no_route_acts_on_another_system(owned):
         "/v1/access-requests", "/v1/access-requests/{request_id}/decision", "/v1/access-requests/{request_id}/submit",
         "/v1/access-requests/{request_id}/withdraw", "/v1/assets/{asset_id}/contract", "/v1/assets/{asset_id}/keep",
         "/v1/assets/{asset_id}/owner", "/v1/assets/{asset_id}/owner/response", "/v1/findings/{finding_id}/approval",
-        "/v1/findings/{finding_id}/route", "/v1/groups", "/v1/groups/{group_id}/remove"])
+        "/v1/findings/{finding_id}/route", "/v1/groups", "/v1/groups/{group_id}/remove", *CASE_WRITES])
+    # A quarantine case (DG-04) is a record here. No operation provisions, revokes, contains or removes anything.
     names = " ".join(op.name for op in OPERATIONS)
-    assert not re.search(r"provision|execute|revoke|grant_|quarantine|retire_|destroy|delete|send_", names)
+    assert not re.search(r"provision|execute|revoke|grant_|contain|retire_|destroy|delete|send_", names)
     for method in ("put", "patch", "delete"):
         assert owned.client.request(method, f"/v1/access-requests/{request_id}", headers=auth(REV)).status_code == 405
     text = json.dumps(get(owned, request_id)) + json.dumps(read(owned, f"/v1/assets/{owned.a1}/contract"))

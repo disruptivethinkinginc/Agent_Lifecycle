@@ -110,6 +110,19 @@ class ApprovalInvalidated(Conflict):
                        "longer describes it. Propose it again.")
 
 
+class NotConfirmed(Conflict):
+    code = "not_confirmed"
+    default_message = "This case is a draft. A person confirms its plan before anything is handed off."
+
+
+class CaseRefused(Conflict):
+    """A step the case rules will not take as things stand. The code names the rule that stopped it."""
+
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
 class OwnerRequired(Conflict):
     code = "owner_required"
     default_message = "This asset has no accountable owner on the current roster. Record an accepted owner first."

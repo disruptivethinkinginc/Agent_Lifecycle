@@ -523,7 +523,7 @@ def _csv(rows: list[dict]) -> str:
 
 
 def operator_samples() -> dict[str, str]:
-    """Nine small files for a local operator's own workspace, in the order the walkthroughs import them.
+    """Eleven small files for a local operator's own workspace, in the order the walkthroughs import them.
 
     Week one names thirty devices, five more than the Free plan covers, so the operator has to choose
     which to keep. Weeks two and three fit and differ, so they can be compared. The roster carries its
@@ -543,6 +543,8 @@ def operator_samples() -> dict[str, str]:
         return "\n".join(lines) + "\n"
 
     access_head = "Asset key,Resource,Operation,Resource name,Resource type,Report date"
+    readings_head = "Check,Source,Kind,Result,Occurred at,Covers through,Until,Item,Collected at"
+    at_1, at_2 = "2026-12-28T14:00:00Z", "2026-12-28T15:05:00Z"
 
     def access_rows(day: str) -> list[str]:
         return [f"A-1,share-invoices,read,Invoices folder,store,{day}",
@@ -575,6 +577,24 @@ def operator_samples() -> dict[str, str]:
         "workspace-9-access-week-3.csv": text([access_head, *access_rows("2026-12-26"),
                                                "A-2,mail-out,send,Outside recipients,external,2026-12-26",
                                                "A-2,hr-timesheets,write,Timesheet records,store,2026-12-26"]),
+        # Readings for the quarantine walkthrough: what each system reported about its own check on the case
+        # opened for Invoice matcher. The first leaves two checks open. The second arrives after access that
+        # was already handed out could have run out, and names what has to be kept.
+        "workspace-10-quarantine-readings-1.csv": text([
+            readings_head,
+            f"C1,Scheduler,state,paused,{at_1},,,,{at_1}",
+            f"C2,Access export,state,blocked,{at_1},,,,{at_1}",
+            f"C3,Business owner,state,reconciled,{at_1},,,,{at_1}",
+            f"C4,Identity provider,change,issuance stopped,{at_1},,,,{at_1}",
+            f"C5,Access export,state,contained,{at_1},,,,{at_1}",
+            f"C6,Access export,state,contained,{at_1},,,,{at_1}"]),
+        "workspace-11-quarantine-readings-2.csv": text([
+            readings_head,
+            f"C4,Resource owner,state,contained,{at_2},{at_2},,,{at_2}",
+            f"C7,Timesheet reminder owner,state,healthy,{at_2},,,,{at_2}",
+            f",Records authority,hold,Kept for the year-end review,{at_2},,2027-03-31,Invoice run history,{at_2}",
+            f",Backup system,residual,recoverable until the backup expires,{at_2},,2027-01-27,"
+            f"Backup copy of its configuration,{at_2}"]),
     }
 
 

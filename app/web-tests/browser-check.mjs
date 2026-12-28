@@ -1,9 +1,11 @@
-// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium> [dg03]
+// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium> [dg03|dg04]
 //
 // With no third argument it walks the sample workspaces and then a local operator's first workspace.
 // With "dg03" it continues in that operator's workspace, which the caller has meanwhile put on the
 // Professional plan and given a reviewer: ownership, the retirement contract, access requests and the
-// review of new access.
+// review of new access. With "dg04" it goes on, once the caller has registered two more assets there: a
+// quarantine is previewed, drafted and confirmed, readings are imported from a file, and the case is read
+// back on Today, on the passport and as a reviewer.
 //
 // Drives the real console in a real headless browser over the DevTools protocol and prints what it
 // saw as JSON. It uses a throwaway profile, resolves no host except loopback, and installs nothing.
@@ -123,9 +125,9 @@ async function go(hash, ready, what) {
   await until(ready, what);
 }
 
-async function choose(name) {
+async function choose(name, selector = "#file") {
   const { root } = await send("DOM.getDocument", { depth: 1 });
-  const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "#file" });
+  const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector });
   await send("DOM.setFileInputFiles", { nodeId, files: [join(work, `${name}.csv`)] });
 }
 
@@ -138,7 +140,7 @@ const CRAWL_FROM = ["#/", "#/today", "#/inventory/assets", "#/inventory/applicat
   "#/groups?as=lab-tech", "#/reports?as=lab-tech"];
 // The sample crawl stays in the sample workspaces. A local operator's screens are driven separately below.
 const OPERATOR_LINK = /[?&]as=operator/;
-const PER_KIND = { asset: 6, owners: 4, product: 3, evidence: 3 };
+const PER_KIND = { asset: 6, owners: 4, product: 3, evidence: 3, quarantine: 2 };
 
 async function crawl() {
   const report = { visited: 0, kinds: {}, unavailable: [], untitled: [], dead_controls: [], buttons: [] };
@@ -474,6 +476,109 @@ async function dg03() {
   return out;
 }
 
+// DG-04: one quarantine case, from the preview to a partial result read from an imported file.
+async function dg04() {
+  await connect();
+  const out = { dead_controls: [] };
+  const scan = async () => {
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    out.dead_controls.push(...dead);
+  };
+  const api = (path, who = "operator") => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
+  const set = (id, value) => js(`(document.getElementById(${JSON.stringify(id)}).value = ${JSON.stringify(value)}, true)`);
+  const texts = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).map((e) => e.textContent.trim().replace(/\\s+/g, " "))`);
+  const taskControls = () => js('document.querySelectorAll("#main .task-control").length');
+  const stateIs = (label) => `(document.getElementById("case-state") || {}).textContent === ${JSON.stringify(label)}`;
+  const fresh = async (hash, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), location.hash = ${JSON.stringify(hash)}, true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+  };
+
+  await send("Page.navigate", { url: `${base}/#/today?as=operator` });
+  await until('document.querySelector("#main h1") && document.getElementById("workspace-plan").textContent.includes("Professional")', "the operator's workspace");
+  const assistant = (await api("/v1/agents?limit=50")).agents.find((a) => a.display_name === "Invoice assistant").id;
+
+  // The passport leads to a preview. Nothing on it is called Destroy.
+  await fresh(`#/asset/${assistant}?as=operator`, 'document.getElementById("preview-quarantine")', "the passport with its way to a preview");
+  out.primary_actions = await texts("#main a.next, #main button.primary");
+  await scan();
+  await click("#preview-quarantine");
+  await until('document.getElementById("preview-panels") && document.getElementById("case-form")', "the quarantine preview");
+  out.preview = { panels: await texts("#preview-panels h3"), affected: await js(textOf("#preview-affected")) };
+  await scan();
+
+  // A draft hands nothing off. Confirming it offers one hand-off for each check.
+  await set("case-reason", "Its owner is leaving and nobody has accepted it");
+  await click("#save-case");
+  await until(stateIs("Draft"), "the draft case");
+  const caseId = (await js("location.hash")).match(/qtn_[0-9a-f]{20}/)[0];
+  out.draft = { state: await js(textOf("#case-state")), task_controls: await taskControls() };
+  await scan();
+  await click("#confirm-plan");
+  await until(stateIs("Open"), "the confirmed case");
+  out.open = { state: await js(textOf("#case-state")), task_controls: await taskControls() };
+  await scan();
+
+  // Handing a check to its administrator is recorded and confirms nothing.
+  await click("#record-C1");
+  await until('document.querySelector("#task-C1 option[value=acknowledged]")', "the recorded hand-off");
+  out.handoff = { headline: await js(textOf("#case-headline")) };
+
+  // Readings arrive as a file: five systems report their own check. One row names a source that governs
+  // nothing and carries markup, which has to stay text and count for nothing.
+  const opened = await api(`/v1/quarantines/${caseId}`);
+  const lines = ["Check,Source,Result,Occurred at,Collected at"];
+  for (const check of opened.checks) {
+    if (check.residual_minutes || check.key.startsWith("survivor:")) continue;
+    lines.push(`${check.ref},${check.authority},${check.desired},${opened.as_of},${opened.as_of}`);
+  }
+  const waiting = opened.checks.find((check) => check.residual_minutes);
+  lines.push(`${waiting.ref},"<img src=x onerror=""window.__ran=1"">",${waiting.desired},${opened.as_of},${opened.as_of}`);
+  writeFileSync(join(work, "readings.csv"), `${lines.join("\n")}\n`, "utf8");
+  await choose("readings", "#readings-file");
+  await until('document.getElementById("import-readings")', "the readings preview");
+  await click("#import-readings");
+  await until('(document.getElementById("case-headline") || {}).textContent !== ' + JSON.stringify(out.handoff.headline), "the case after the readings");
+  out.partial = { headline: await js(textOf("#case-headline")), still_open: await texts("#still-open li strong"), badges: await texts("#main .tag"),
+    note: await js(textOf("#case-note")), not_counted: await js('Array.from(document.querySelectorAll("#main .tag")).filter((e) => e.textContent === "Not counted").length') };
+  await scan();
+  out.hostile = {
+    injected_elements: await js('document.querySelectorAll("#main img, #main script, #main iframe").length'),
+    script_ran: await js("Boolean(window.__ran)"),
+  };
+
+  // The case is on Today, on the passport and under Requests.
+  await fresh("#/today?as=operator", 'document.querySelector("#main h1")', "Today with the case");
+  out.today = { listed: await js(`Boolean(document.getElementById("quarantine-cases")) && document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`) };
+  await scan();
+  await fresh(`#/asset/${assistant}?as=operator`, 'document.querySelector("#main h1")', "the passport with the case");
+  out.passport = { case_link: await js('Boolean(document.querySelector("#case-link[href*=quarantine]"))') };
+  await scan();
+  await fresh("#/requests?as=operator", 'document.getElementById("cases")', "Requests with the case");
+  out.requests = { listed: await js(`document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`) };
+  await scan();
+
+  // A reviewer reads the same case and is offered nothing to record on it.
+  await fresh(`#/quarantine/${caseId}?as=reviewer`, 'document.getElementById("case-headline")', "the case as a reviewer");
+  out.reviewer = { headline: await js(textOf("#case-headline")),
+    controls: await js('Array.from(document.querySelectorAll("#main button, #main input, #main select")).map((e) => e.textContent.trim() || e.id)') };
+  await scan();
+
+  // A sample sign-in reads a preview of its own workspace, and nothing on the screen can be pressed.
+  const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
+  const mark = requests.length;
+  await fresh(`#/quarantine/new/${invoice}`, 'document.getElementById("preview-panels")', "the preview for a sample sign-in");
+  out.sample = { panels: await texts("#preview-panels h3"), buttons: await texts("#main button"),
+    posts: requests.slice(mark).filter((r) => r.method !== "GET").length };
+  await scan();
+
+  const inline = (r) => r.url.startsWith("data:") || r.url.startsWith("blob:");
+  out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank" && !inline(r)).map((r) => r.url);
+  out.writes = requests.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.url.slice(base.length).split("?")[0].replace(/[a-z]+_[0-9a-f]{20}/g, "{id}")}`);
+  out.console_errors = consoleErrors;
+  return out;
+}
+
 async function run() {
   await connect();
   const out = {};
@@ -576,7 +681,7 @@ async function run() {
 
 let code = 0;
 try {
-  console.log(JSON.stringify(await (phase === "dg03" ? dg03() : run()), null, 2));
+  console.log(JSON.stringify(await (phase === "dg03" ? dg03() : phase === "dg04" ? dg04() : run()), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));
   code = 1;

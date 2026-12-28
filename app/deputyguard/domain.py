@@ -151,7 +151,7 @@ def sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-ID_PATTERN = re.compile(r"^(agt|dep|res|edg|ev|scp|rev|prd|per|fnd|imp|grp|req)_[0-9a-f]{20}$")
+ID_PATTERN = re.compile(r"^(agt|dep|res|edg|ev|scp|rev|prd|per|fnd|imp|grp|req|qtn|rdg)_[0-9a-f]{20}$")
 
 
 def make_id(prefix: str, *parts: str) -> str:

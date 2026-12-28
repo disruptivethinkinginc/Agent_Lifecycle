@@ -15,8 +15,9 @@ Three things are kept apart for every case, because they answer different questi
                       partial_disposal | certified
 
 A control counts as verified only from a fresh reading by the authority that governs it. A request,
-an acknowledgment, an operator's word and the agent's own word never count. The module is not wired
-into the REST or MCP surface; that is a later slice.
+an acknowledgment, an operator's word and the agent's own word never count. The product reaches this
+model through ``quarantines.py``, which replays each workspace case through it. The parts about retirement
+and destruction are reached by nothing yet.
 """
 from __future__ import annotations
 
@@ -90,6 +91,7 @@ class Control:
     change_result: str | None = None
     freshness: timedelta = timedelta(hours=24)
     survivor: str | None = None            # the protected workload this check is about
+    trigger: bool = False                  # it starts work: a release brings these back last
 
 
 @dataclass(frozen=True)
@@ -154,7 +156,7 @@ def invoice_assistant() -> Estate:
         configuration_reference="ref:config/invoice-assistant/v7#rev-7",
         controls=(
             c("schedule", "Scheduled workflow stopped", "execution", "sched/invoice-weekday", "paused", "scheduler",
-              "Scheduler: pause the weekday invoice job", "scheduler administrator", "pause"),
+              "Scheduler: pause the weekday invoice job", "scheduler administrator", "pause", trigger=True),
             c("launch", "Interactive launch blocked", "execution", "platform/invoice-assistant", "blocked", "platform",
               "Agent platform: block this deployment", "platform administrator", "block"),
             c("queue", "In-flight payments reconciled", "execution", "queue/invoice-approvals", "reconciled", "finance",
@@ -257,6 +259,12 @@ class Simulation:
 
     def _refresh(self, case: Case, subject: str) -> None:
         self._handoff("evidence_refresh", case, subject, "read-only verifier")
+
+    def recheck(self, case: Case, subject: str) -> None:
+        """Ask for a fresh reading. A proposed read-only hand-off: nothing is collected by asking."""
+        if subject not in [c.key for c in case.controls]:
+            self._refuse("unknown_control", f"{subject} is not in this case's scope.")
+        self._refresh(case, subject)
 
     def _control(self, case: Case, key: str) -> Control:
         for control in case.controls:
@@ -527,7 +535,7 @@ class Simulation:
 
     def request(self, *, reason: str, actor: str, mode: str = "planned", decision_owner: str | None = None,
                 review_at: datetime | None = None, retrospective_reviewer: str | None = None,
-                from_retirement: list[Observation] | None = None) -> Case:
+                from_retirement: list[Observation] | None = None, case_id: str | None = None) -> Case:
         now = self.clock.now()
         if mode not in ("planned", "emergency"):
             raise ValueError("Unknown mode")
@@ -542,7 +550,7 @@ class Simulation:
         self._case_number += 1
         controls = list(self.estate.controls)
         case = Case(
-            id=f"DG-{self._case_number}", reason=reason, mode=mode, requested_by=actor, requested_at=now,
+            id=case_id or f"DG-{self._case_number}", reason=reason, mode=mode, requested_by=actor, requested_at=now,
             decision_owner=decision_owner, owner=decision_owner, review_at=review_at or now + timedelta(days=7),
             retrospective_reviewer=retrospective_reviewer, controls=controls,
             control_revision={c.key: 1 for c in controls}, tasks={c.key: {"state": "open_native_control"} for c in controls})
@@ -723,7 +731,7 @@ class Simulation:
             self._refuse("issue_unresolved", "The reason for quarantine has not been resolved.")
         if not owner:
             self._refuse("owner_required", "A current owner must accept responsibility before release.")
-        order = sorted((c for c in case.controls if c.path != "continuity"), key=lambda c: (c.key == "schedule", c.path != "access"))
+        order = sorted((c for c in case.controls if c.path != "continuity"), key=lambda c: (c.trigger, c.path != "access"))
         case.release = {
             "state": "draft", "author": by, "owner": owner, "revision": self.estate.configuration_reference,
             "steps": [{"control": c.key, "native_control": c.native_control, "who": c.administrator} for c in order],
