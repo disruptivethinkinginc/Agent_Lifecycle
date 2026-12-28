@@ -21,7 +21,7 @@ from . import csvio
 from .analysis import (SENSITIVE, Analysis, AttemptView, CapabilityView, DataView, ExitCheck, IdentityView,
                        ObservedOperation, OwnerSlot, SharedView, Step, TriggerView, UsageLabel, phrase)
 from .authz import AuthContext
-from .domain import Presence, ResourceKind, ScopeStatus, iso, normalize_name, parse_timestamp
+from .domain import Capability, Presence, ResourceKind, ScopeStatus, iso, normalize_name, parse_timestamp
 from .errors import InvalidRequest, NotFound
 from .exposure import ACTION, DELEGATION, IDENTITY, configured, removed
 from .findings import Finding, NextAction, Subject, evaluate
@@ -676,7 +676,7 @@ class WorkspaceService:
         if known:
             phrases = list(dict.fromkeys(self._capability_phrase(c) for c in known))
             shown, more = phrases[:5], len(phrases) - 5
-            text = f"It can {_join(shown)}" + (f", and {more} more." if more > 0 else ".")
+            text = "It can " + (", ".join(shown) + f", and {more} more." if more > 0 else _join(shown) + ".")
             if not all(c.current for c in known):
                 text += " Part of this is the last known state from a source that is not current."
             out.append(statement("capability", text + " This is what it could do, not what it did.",
@@ -809,7 +809,9 @@ class WorkspaceService:
 
     def _transfer_steps(self, an: Analysis, agent: Agent, person: Person, successors: list[Successor]) -> list[Step]:
         plan = an.exit_plan(agent)
-        gaps = plan.blocked_by
+        # A transfer is confirmed from the register and the roster; a later run from the runtime summaries.
+        gaps = an.stale_sources(Capability.REGISTRY, Capability.ROSTER)
+        runtime_gaps = an.stale_sources(Capability.ACTIVITY)
         name = agent.display_name or agent.key
         named = ", ".join(f"{s.name} ({s.role}, {s.roster_status.replace('_', ' ')})" for s in successors)
         steps = [
@@ -830,9 +832,9 @@ class WorkspaceService:
                 text=f"Leave {identity} enabled. {_plural(others, 'other automation')} "
                      f"use{'s' if others == 1 else ''} it, so it is not the leaver's to switch off."))
         steps.append(Step(
-            kind="confirm_next_run", responsible="New owner", verified_by="Runtime summaries",
-            blocked="Runtime summaries" in gaps,
-            text=f"After the handover, confirm that {name} still runs, from a fresh runtime summary."))
+            kind="confirm_next_run", responsible="New owner", verified_by=None, blocked=bool(runtime_gaps),
+            text=f"After the handover, confirm from a fresh runtime summary that {name} still runs." + (
+                " These sources are not current: " + ", ".join(runtime_gaps) + "." if runtime_gaps else "")))
         steps.append(Step(
             kind="recheck", responsible="IT generalist", verified_by=None, blocked=bool(gaps),
             text="Import a fresh register and roster and confirm the new owner is recorded." + (
@@ -841,6 +843,8 @@ class WorkspaceService:
 
     def _impact_asset(self, an: Analysis, agent: Agent, person: Person) -> ImpactAsset:
         roles = an.roles_of(agent, person)
+        held = " and ".join({"business": "accountable owner", "technical": "technical owner", "backup": "backup"}[r]
+                            for r in roles)
         slots = an.owner_slots(agent)
         order = {"backup": 0, "technical": 1, "business": 2}
         successors = [Successor(name=s.name, role=s.role, person_id=s.person_id, roster_status=s.roster_status,
@@ -861,13 +865,11 @@ class WorkspaceService:
             steps = self._transfer_steps(an, agent, person, successors)
         elif business.roster_status in ("active", "on_leave"):
             recommended = "transfer"
-            reason = (f"{person.display_name} holds the {' and '.join(roles)} role. {business.name} remains "
-                      "accountable.")
+            reason = f"{person.display_name} is its {held}. {business.name} remains accountable."
             steps = self._transfer_steps(an, agent, person, successors)
         else:
             recommended = "confirm"
-            reason = (f"{person.display_name} is named as {' and '.join(roles)} only. Nobody is recorded as "
-                      "accountable for it.")
+            reason = f"{person.display_name} is named as {held} only. Nobody is recorded as accountable for it."
             unknowns.insert(0, "No accountable owner is recorded. Having written or maintained it does not make "
                                f"{person.display_name} accountable for it.")
             if not an.has_done(agent)[0]:

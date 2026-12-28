@@ -222,10 +222,15 @@ class Analysis:
         visible, hidden = self.v.consumers(node)
         return len(visible) + hidden
 
+    def stale_sources(self, *capabilities: Capability) -> list[str]:
+        """Sources that could answer a question of this kind and are not current."""
+        return [self.label(key) for key, cfg in self.v.scope_cfg.items()
+                if any(cfg.has(c) for c in capabilities) and not self.v.fresh([key])
+                and self.v.ctx.can_see(cfg.environment)]
+
     def relation_gaps(self) -> list[str]:
         """Sources that could hold a trigger, binding or grant and are not current."""
-        return [self.label(key) for key, cfg in self.v.scope_cfg.items()
-                if cfg.has(Capability.RELATIONS) and not self.v.fresh([key]) and self.v.ctx.can_see(cfg.environment)]
+        return self.stale_sources(Capability.RELATIONS)
 
     def deployments(self, agent: Agent) -> list[Deployment]:
         return [d for d in self.v.deployments_of(agent)[0] if d.status == "established"]
