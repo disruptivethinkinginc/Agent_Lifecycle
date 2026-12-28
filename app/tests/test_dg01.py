@@ -27,7 +27,7 @@ from deputyguard.mcp_server import build_server
 from deputyguard.operations import CASE_TOOLS, MCP_TOOLS, OPERATIONS
 from deputyguard.rest import create_app
 
-from conftest import CASE_WRITES, NO_CASE, only, seeded_world
+from conftest import CASE_WRITES, NO_CASE, NO_RETIREMENT, RETIREMENT_WRITES, only, seeded_world
 from smbkit import all_findings, asset_id, card, dump, found, impact, person_id, products, today
 
 APP = Path(__file__).resolve().parents[1]
@@ -359,11 +359,13 @@ def test_dg01_09_no_request_leaves_this_machine_and_no_model_is_called(browser):
 def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
     # DG-01 shipped the first four. DG-02 adds the two change reads from the same vocabulary. DG-03 adds one
     # tool that records a draft access request; a draft asks nobody for anything and changes no access. DG-04
-    # adds the quarantine case tools: three reads, two drafts and a request for fresh readings.
+    # adds the quarantine case tools: three reads, two drafts and a request for fresh readings. DG-05 adds two
+    # retirement reads and no tool that drafts, approves, hands off or imports for a retirement.
     assert MCP_TOOLS == ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
                          "change_compare", "access_propose", *CASE_TOOLS)
     assert CASE_TOOLS == ("quarantine_preview", "quarantine_request", "quarantine_status", "quarantine_recheck",
-                          "quarantine_release_draft", "quarantine_disposition_preview")
+                          "quarantine_release_draft", "quarantine_disposition_preview",
+                          "retirement_preview", "case_status")
     assert [op.name for op in OPERATIONS if op.name in MCP_TOOLS and op.method != "GET"] == [
         "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft"]
     by_name = {op.name: op for op in OPERATIONS}
@@ -374,12 +376,20 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
     # of this workspace: every operation on one is named for the case, and none contains anything itself. A
     # decision is a person's, through REST and a role the requester cannot use: no MCP tool submits, confirms,
     # decides, approves, imports a reading or closes a case.
-    assert not [name for name in by_name if re.search(r"certif|destroy|delete|purge|execute|retire|contain", name)]
+    assert not [name for name in by_name if re.search(r"certif|destroy|delete|purge|execute|contain", name)]
     assert all(name.startswith(("quarantine_", "quarantines_")) for name in by_name if "quarantine" in name)
+    # Since DG-05 a retirement case is a record too. The operations that mention retiring are exactly these, each
+    # named for the case and none for the act; over MCP there are two, both reads.
+    assert sorted(name for name in by_name if "retire" in name) == sorted([
+        "retirement_preview", "retirements_list", "retirement_request", "retirement_revise", "retirement_decide",
+        "retirement_task", "retirement_readings", "retirement_sign", "retirement_cancel"])
+    assert [(name, by_name[name].method) for name in MCP_TOOLS if "retire" in name or name == "case_status"] == [
+        ("retirement_preview", "GET"), ("case_status", "GET")]
     assert not [name for name in MCP_TOOLS if re.search(
-        r"approve|decide|submit|withdraw|route|record|respond|confirm|close|readings|outcome|extend|task|match", name)]
+        r"approve|decide|submit|withdraw|route|record|respond|confirm|close|readings|outcome|extend|task|match"
+        r"|revise|sign|cancel", name)]
     deciding = {op.permission for op in OPERATIONS if "approve" in op.name or "decide" in op.name}
-    assert deciding == {"requests.decide", "quarantine.review"}
+    assert deciding == {"requests.decide", "quarantine.review", "retirement.review"}
 
 
 def test_dg01_08_a_real_stdio_handshake_returns_what_rest_returns(demo, client):
@@ -457,9 +467,9 @@ def test_dg01_10_the_edition_comes_from_the_workspace_record_and_never_from_the_
 
 def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
     # Since DG-02 a member can write to their own workspace's records, and since DG-03 those records include
-    # ownership answers, access requests with their review, retirement contracts and, since DG-04, quarantine
-    # cases. Nothing else is written anywhere, no route deletes, and every sample workspace stays read-only for
-    # every sample sign-in.
+    # ownership answers, access requests with their review, retirement contracts, since DG-04 quarantine cases
+    # and since DG-05 retirement cases. Nothing else is written anywhere, no route deletes, and every sample
+    # workspace stays read-only for every sample sign-in.
     app = create_app(demo.store, demo.service)
     methods = {m for route in app.routes for m in getattr(route, "methods", None) or ()}
     assert methods <= {"GET", "HEAD", "POST"}
@@ -469,8 +479,10 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
                              "/v1/assets/{asset_id}/keep", "/v1/assets/{asset_id}/contract", "/v1/access-requests",
                              "/v1/access-requests/{request_id}/submit", "/v1/access-requests/{request_id}/decision",
                              "/v1/access-requests/{request_id}/withdraw", "/v1/findings/{finding_id}/route",
-                             "/v1/findings/{finding_id}/approval", *CASE_WRITES])
-    assert not [path for path in writes if re.search(r"certif|destroy|delete|purge|execute|provision|retire", path)]
+                             "/v1/findings/{finding_id}/approval", *CASE_WRITES, *RETIREMENT_WRITES])
+    assert not [path for path in writes if re.search(r"certif|destroy|delete|purge|execute|provision", path)]
+    # The only writes that mention retirement are the records of a retirement case. None of them retires anything.
+    assert [path for path in writes if "retire" in path] == sorted(RETIREMENT_WRITES)
     inv_02, someone = asset_id(demo, "INV-02", SAMPLE), person_id(demo, fx.LEAVER, SAMPLE)
     for principal in (SAMPLE, PREMIUM, OTHER, EMPTY):
         for path, body in (("/v1/imports", {}), ("/v1/workspaces", {"name": "x"}), ("/v1/groups", {}),
@@ -482,16 +494,17 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
                            (f"/v1/access-requests/req_{'0' * 20}/decision", {}),
                            (f"/v1/access-requests/req_{'0' * 20}/withdraw", {}),
                            (f"/v1/findings/fnd_{'0' * 20}/route", {}), (f"/v1/findings/fnd_{'0' * 20}/approval", {}),
-                           *((path.replace("{case_id}", NO_CASE), {}) for path in CASE_WRITES)):
+                           *((path.replace("{case_id}", NO_CASE), {}) for path in CASE_WRITES),
+                           *((path.replace("{case_id}", NO_RETIREMENT), {}) for path in RETIREMENT_WRITES)):
             assert client.post(path, headers=auth(principal), json=body).status_code == 403, (principal, path)
 
     c = card(demo, "INV-02", SAMPLE)
     # Nothing is offered to a sample sign-in. A quarantine case is opened by a member of an operator workspace
-    # (DG-04). Retire and destroy are not offered to anyone.
+    # (DG-04) and a retirement case drafted by one (DG-05). Destroy is not offered to anyone.
     assert c["actions"] and all(a["available"] is False for a in c["actions"])
     assert {a["action"]: a["status"] for a in c["actions"]} == {
-        "keep": "not_permitted", "transfer": "not_permitted", "quarantine": "not_permitted", "retire": "planned",
-        "destroy": "planned"}
+        "keep": "not_permitted", "transfer": "not_permitted", "quarantine": "not_permitted",
+        "retire": "not_permitted", "destroy": "planned"}
     assert [a["action"] for a in c["actions"]][-1] == "destroy"       # never the first thing offered
     said = " ".join(texts([c, today(demo, SAMPLE), impact(demo, fx.LEAVER, SAMPLE)]))
     web = "\n".join(p.read_text(encoding="utf-8") for p in WEB.iterdir() if p.suffix in (".js", ".html", ".css"))

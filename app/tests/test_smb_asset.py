@@ -143,14 +143,15 @@ def test_history_and_actions_do_not_overstate_this_build(invoice):
     assert ("access_added", "2026-12-28T07:00:00Z") in history
     assert [h["at"] for h in invoice["history"]] == sorted((h["at"] for h in invoice["history"]), reverse=True)
     assert list(actions) == ["keep", "transfer", "quarantine", "retire", "destroy"]
-    # Keep and transfer are recorded by a member of an operator workspace (DG-03), and a quarantine case is
-    # opened by one (DG-04); a sample sign-in is offered none of them. Retire and destroy are described and
-    # offered to nobody.
+    # Keep and transfer are recorded by a member of an operator workspace (DG-03), a quarantine case is opened
+    # by one (DG-04) and a retirement case drafted by one (DG-05); a sample sign-in is offered none of them.
+    # Destroy is described and offered to nobody.
     assert all(a["available"] is False and a["reason"] for a in actions.values())
     assert {name: a["status"] for name, a in actions.items()} == {
-        "keep": "not_permitted", "transfer": "not_permitted", "quarantine": "not_permitted", "retire": "planned",
-        "destroy": "planned"}
+        "keep": "not_permitted", "transfer": "not_permitted", "quarantine": "not_permitted",
+        "retire": "not_permitted", "destroy": "planned"}
     assert "simulation" in actions["quarantine"]["reason"].lower()
+    assert "simulation" in actions["retire"]["reason"].lower() and "changes" in actions["retire"]["reason"]
     assert "Premium" in actions["destroy"]["reason"]
 
 

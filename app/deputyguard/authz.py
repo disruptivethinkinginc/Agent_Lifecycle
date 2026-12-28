@@ -18,9 +18,10 @@ from .store import Store
 ROLE_PERMISSIONS = {
     "technician": frozenset({"inventory.read", "inventory.import", "evidence.read", "ownership.assign",
                              "groups.manage", "requests.propose", "changes.route", "contracts.manage",
-                             "quarantine.manage"}),
+                             "quarantine.manage", "retirement.manage"}),
     "viewer": frozenset({"inventory.read", "evidence.read"}),
-    "reviewer": frozenset({"inventory.read", "evidence.read", "requests.decide", "quarantine.review"}),
+    "reviewer": frozenset({"inventory.read", "evidence.read", "requests.decide", "quarantine.review",
+                           "retirement.review"}),
 }
 
 

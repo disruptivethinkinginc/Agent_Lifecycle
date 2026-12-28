@@ -109,6 +109,12 @@ HISTORY = {
 }
 
 
+def next_number(store, tenant_id: str) -> str:
+    """Case numbers run in one sequence across every kind of case in a workspace."""
+    n = sum(1 for e in store.events(tenant_id) if e.kind in ("quarantine_requested", "retirement_requested"))
+    return f"DG-{FIRST_CASE + n}"
+
+
 def _rank(edition: str) -> int:
     return EDITIONS.index(edition)
 
@@ -1036,6 +1042,21 @@ class Quarantines:
                                  console=f"/#/quarantine/{v.id}")
         return None
 
+    def kept(self, view: View, an, agent: Agent) -> list[dict]:
+        """What the newest case still being worked on this asset records as held or still recoverable."""
+        cases, plans = self._log(view.tenant.id)
+        for record in sorted(cases.values(), key=lambda r: r.seq, reverse=True):
+            if record.body["asset_key"] != agent.key:
+                continue
+            run = self._replay(view, record, plans, view.now)
+            if self._state(run) in ("draft", "open"):
+                v = self._view(view.ctx, view, an, record, run)
+                return ([{"case": v.number, "item": h["item"], "kind": "hold", "custodian": h["custodian"],
+                          "review_on": h.get("review_on")} for h in v.holds]
+                        + [{"case": v.number, "item": x["item"], "kind": "recoverable", "custodian": x["custodian"],
+                            "review_on": x.get("next_recheck")} for x in v.residuals])
+        return []
+
     def notes(self, ctx: AuthContext, view: View, an) -> list[CaseNote]:
         notes = []
         for _, v in self._rows(ctx, view, an):
@@ -1143,7 +1164,7 @@ class Quarantines:
                 "retrospective_reviewer_name": reviewer.display_name if reviewer else None}
         self.inv.store.append_event(
             view.tenant.id, "quarantine_requested", subject=case_id, actor=ctx.principal, at=now,
-            payload={"key": key, "digest": digest, "client": ctx.client, "number": f"DG-{FIRST_CASE + len(cases)}",
+            payload={"key": key, "digest": digest, "client": ctx.client, "number": next_number(self.inv.store, view.tenant.id),
                      "body": body, "scope": self._scope(view, an, agent)})
         return self.status(ctx, case_id)
 

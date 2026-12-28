@@ -721,8 +721,10 @@ def test_dg04_free_keeps_one_case_at_a_time_and_every_plan_sees_the_preview_and_
 
 
 def test_dg04_case_tools_over_mcp_need_professional_and_only_ever_draft_or_ask_for_readings(q):
-    assert set(CASE_TOOLS) == {"quarantine_preview", "quarantine_request", "quarantine_status", "quarantine_recheck",
-                               "quarantine_release_draft", "quarantine_disposition_preview"}
+    # DG-05 adds two retirement reads to the same plan gate; the quarantine tools are these six, as before.
+    assert set(CASE_TOOLS) - {"retirement_preview", "case_status"} == {
+        "quarantine_preview", "quarantine_request", "quarantine_status", "quarantine_recheck",
+        "quarantine_release_draft", "quarantine_disposition_preview"}
     assert set(CASE_TOOLS) <= set(MCP_TOOLS)
     listed, results = mcp(q, OP, [
         ("quarantine_preview", {"asset_id": q.a1}),

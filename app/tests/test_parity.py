@@ -18,7 +18,7 @@ from deputyguard import synthetic as syn
 from deputyguard.mcp_server import build_server
 from deputyguard.rest import create_app
 
-from conftest import CASE_WRITES, NO_CASE, agent_by_key
+from conftest import CASE_WRITES, NO_CASE, NO_RETIREMENT, RETIREMENT_WRITES, agent_by_key
 
 PRINCIPALS = ["t1-operator", "t1-auditor", "t1-test-reviewer", "t1-maker", "t2-operator"]
 NO_AGENT = "agt_" + "0" * 20
@@ -210,6 +210,10 @@ def test_rest_surface_is_exactly_the_declared_operations(client):
         "/v1/quarantines/{case_id}": ["get"],
         "/v1/quarantines/{case_id}/disposition": ["get"],
         **{path: ["post"] for path in CASE_WRITES[1:]},
+        "/v1/assets/{asset_id}/retirement-preview": ["get"],
+        "/v1/retirements": ["get", "post"],
+        "/v1/retirements/{case_id}": ["get"],
+        **{path: ["post"] for path in RETIREMENT_WRITES[1:]},
         "/v1/imports": ["get", "post"],
         "/v1/account": ["get"],
         "/v1/workspaces": ["post"],
@@ -226,9 +230,11 @@ WRITES = ("/v1/imports", "/v1/workspaces", "/v1/groups", f"/v1/groups/grp_{'0' *
           f"/v1/assets/agt_{'0' * 20}/keep", f"/v1/access-requests/req_{'0' * 20}/submit",
           f"/v1/access-requests/req_{'0' * 20}/decision", f"/v1/access-requests/req_{'0' * 20}/withdraw",
           f"/v1/findings/fnd_{'0' * 20}/route", f"/v1/findings/fnd_{'0' * 20}/approval",
-          *(path.replace("{case_id}", NO_CASE) for path in CASE_WRITES[1:]))
+          *(path.replace("{case_id}", NO_CASE) for path in CASE_WRITES[1:]),
+          *(path.replace("{case_id}", NO_RETIREMENT) for path in RETIREMENT_WRITES[1:]))
 # These paths also answer a GET, so only the POST is refused.
-WRITES_WITH_A_READ = ("/v1/access-requests", f"/v1/assets/agt_{'0' * 20}/contract", "/v1/quarantines")
+WRITES_WITH_A_READ = ("/v1/access-requests", f"/v1/assets/agt_{'0' * 20}/contract", "/v1/quarantines",
+                      "/v1/retirements")
 
 
 def test_the_only_writes_are_to_a_workspaces_own_records_and_no_sample_sign_in_can_make_one(demo, client):
@@ -238,7 +244,7 @@ def test_the_only_writes_are_to_a_workspaces_own_records_and_no_sample_sign_in_c
         "/v1/assets/{asset_id}/keep", "/v1/assets/{asset_id}/contract", "/v1/access-requests",
         "/v1/access-requests/{request_id}/submit", "/v1/access-requests/{request_id}/decision",
         "/v1/access-requests/{request_id}/withdraw", "/v1/findings/{finding_id}/route",
-        "/v1/findings/{finding_id}/approval", *CASE_WRITES])
+        "/v1/findings/{finding_id}/approval", *CASE_WRITES, *RETIREMENT_WRITES])
     for path in WRITES_WITH_A_READ:
         assert client.post(path, json={}).status_code == 401, path
         for principal in ("t1-operator", "acct-tech", "premium-tech", "lab-tech"):

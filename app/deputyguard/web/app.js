@@ -36,8 +36,11 @@ const WRITES = [/^\/v1\/workspaces$/, /^\/v1\/imports$/, /^\/v1\/groups$/, /^\/v
   /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/readings$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/rechecks$/,
   /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/outcomes$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/matches$/,
   /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/extension$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/release-plans$/,
-  /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/release-plans\/decision$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/closure$/];
-const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req|qtn)_[0-9a-f]{20}$/;
+  /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/release-plans\/decision$/, /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/closure$/,
+  /^\/v1\/retirements$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/revision$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/approval$/,
+  /^\/v1\/retirements\/ret_[0-9a-f]{20}\/tasks$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/readings$/,
+  /^\/v1\/retirements\/ret_[0-9a-f]{20}\/closure$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/cancellation$/];
+const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req|qtn|ret)_[0-9a-f]{20}$/;
 const CONSOLE_PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const FILE_LIMIT = 5 * 1024 * 1024;
 const PREVIEW_FORMATS = ["aggregate_apps", "device_software", "roster", "asset_register", "access_grants"];
@@ -347,6 +350,22 @@ async function viewToday() {
       h("ul", { class: "queue plain" }, page.quarantines.map((n) => {
         const target = fromConsole(n.console);
         const [label, kind] = pair(CASE_NOTE, n.state);
+        return h("li", { class: kind === "ok" ? "" : kind || "medium" },
+          h("div", { class: "q-body" },
+            h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
+            h("p", { class: "q-detail" }, n.detail),
+            h("div", { class: "row" }, tag(label, kind)),
+            h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
+          target ? h("a", { class: "next quiet q-next", href: target }, "Open the case") : null);
+      })),
+    ] : null,
+
+    page.retirements.length ? [
+      h("h2", { id: "retirement-cases" }, "Retirement cases"),
+      h("p", { class: "muted small" }, "Cases that are not signed off. A date passing retires, removes and accepts nothing: it asks a named person to decide."),
+      h("ul", { class: "queue plain" }, page.retirements.map((n) => {
+        const target = fromConsole(n.console);
+        const [label, kind] = pair(RETIRE_NOTE, n.state);
         return h("li", { class: kind === "ok" ? "" : kind || "medium" },
           h("div", { class: "q-body" },
             h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
@@ -811,6 +830,11 @@ async function viewAsset(id) {
         h("a", { id: "case-link", href: fromConsole(card.quarantine.console) }, `${card.quarantine.number}: ${card.quarantine.headline}`))
       : h("p", {}, h("a", { class: "next quiet", id: "preview-quarantine", href: link(`/quarantine/new/${card.asset.id}`) }, "Preview a quarantine"),
         h("span", { class: "muted small" }, " What stopping it would involve. Looking records nothing.")),
+    card.retirement && fromConsole(card.retirement.console)
+      ? h("div", { class: "verdict medium", id: "retirement-on-asset" }, h("strong", {}, "This asset has a retirement case"),
+        h("a", { id: "retirement-link", href: fromConsole(card.retirement.console) }, `${card.retirement.number}: ${card.retirement.headline}`))
+      : h("p", {}, h("a", { class: "next quiet", id: "preview-retirement", href: link(`/retirement/new/${card.asset.id}`) }, "Preview a retirement"),
+        h("span", { class: "muted small" }, " What ending it for good would involve. Looking records nothing.")),
 
     h("h2", {}, "Passport"),
     section("Owner and deputy", null, true, ownerRows(a.owners)),
@@ -1066,7 +1090,7 @@ function requestGate(note) {
 }
 
 async function viewRequests() {
-  const [page, cases] = await Promise.all([get("/v1/access-requests"), get("/v1/quarantines")]);
+  const [page, cases, retirements] = await Promise.all([get("/v1/access-requests"), get("/v1/quarantines"), get("/v1/retirements")]);
   return h("div", {},
     head("Requests", "What was asked for, what a reviewer allowed and what a source lists as in place. The three are kept apart."),
     page.plan_note ? requestGate(page.plan_note) : null,
@@ -1089,6 +1113,11 @@ async function viewRequests() {
     caseRows(cases.cases, cases.can_request
       ? "No quarantine case has been opened in this workspace. Open one from an asset's passport."
       : "No quarantine case has been opened in this workspace."),
+    h("h2", { id: "retirements" }, "Retirement cases"),
+    h("p", { class: "muted small" }, "Ending an automation for good. A case lists what has to end and what it leaves behind, and reads each check from its own system. ", retirements.simulation),
+    retirementRows(retirements.cases, retirements.can_request
+      ? "No retirement case has been drafted in this workspace. Draft one from an asset's passport."
+      : "No retirement case has been drafted in this workspace."),
     about(page.context));
 }
 
@@ -1378,8 +1407,15 @@ function caseRows(cases, emptyText) {
   ], cases, emptyText);
 }
 
-// Readings come from a file the operator chose. It is read in this page and sent only when Import is pressed.
-function readingsCard(c, base) {
+const READINGS = {
+  title: "Import readings", noun: "reading", file: "Readings file", columns: READING_COLUMNS, lists: [],
+  lede: "A CSV of what each system reported: Check, Source, Result and Occurred at, with Kind, Covers through, Until, Attributed and Item where they apply. A reading counts for a check only when its source is the system named for that check.",
+  taken: "When these readings were taken (ISO 8601, UTC). Not later than now.",
+};
+
+// Readings and receipts come from a file the operator chose. It is read in this page and sent only when Import
+// is pressed.
+function readingsCard(c, base, kind = READINGS) {
   const input = h("input", { type: "file", id: "readings-file", accept: ".csv,text/csv" });
   const collected = h("input", { type: "text", id: "readings-collected", maxlength: "40", autocomplete: "off", placeholder: "2026-12-28T14:15:00Z" });
   const output = h("div", { class: "stack", id: "readings-preview", role: "status", "aria-live": "polite" });
@@ -1390,7 +1426,7 @@ function readingsCard(c, base) {
     const parsed = parseCsv(await file.text());
     const normal = (v) => String(v).toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
     const at = {};
-    for (const [name, names] of Object.entries(READING_COLUMNS)) {
+    for (const [name, names] of Object.entries(kind.columns)) {
       const index = parsed.headers.findIndex((header) => names.includes(normal(header)));
       if (index >= 0) at[name] = index;
     }
@@ -1403,18 +1439,21 @@ function readingsCard(c, base) {
     }
     const rows = parsed.rows.map((cells) => {
       const row = {};
-      for (const [name, index] of Object.entries(at)) if ((cells[index] || "").trim() !== "") row[name] = cells[index].trim();
+      for (const [name, index] of Object.entries(at)) {
+        const cell = (cells[index] || "").trim();
+        if (cell !== "") row[name] = kind.lists.includes(name) ? cell.split(/[;\s]+/).filter(Boolean) : cell;
+      }
       return row;
     });
     if (stamp >= 0 && !collected.value) collected.value = parsed.rows.map((cells) => (cells[stamp] || "").trim()).filter(Boolean).sort().pop() || "";
     const status = h("span", { class: "muted small", role: "status" });
-    const button = h("button", { type: "button", class: "primary", id: "import-readings" }, `Import ${count(rows.length, "reading")}`);
+    const button = h("button", { type: "button", class: "primary", id: "import-readings" }, `Import ${count(rows.length, kind.noun)}`);
     button.addEventListener("click", async () => {
       status.textContent = "Importing.";
       try {
         const made = await send(`${base}/readings`, { collected_at: collected.value.trim(), rows });
         const refused = made.rejected.map((r) => `row ${r.row} (${words(r.reason)})`);
-        state.caseNote = { id: c.id, text: `${made.status === "replayed" ? "Already imported: nothing new was stored." : `${count(made.accepted, "reading")} imported.`}`
+        state.caseNote = { id: c.id, text: `${made.status === "replayed" ? "Already imported: nothing new was stored." : `${count(made.accepted, kind.noun)} imported.`}`
           + (refused.length ? ` Not taken: ${list(refused)}.` : "") };
         render();
       } catch (error) {
@@ -1426,16 +1465,17 @@ function readingsCard(c, base) {
         { label: "Check", cell: (r) => r.control || "" }, { label: "Source", cell: (r) => r.source || "" }, { label: "Kind", cell: (r) => r.kind || "state" },
         { label: "Result", cell: (r) => r.result || "" }, { label: "Occurred", cell: (r) => r.occurred_at || "" }, { label: "Covers through", cell: (r) => r.covers_through || "" },
         { label: "Item", cell: (r) => r.item || "" },
+        ...kind.lists.map((name) => ({ label: cap(name), num: true, cell: (r) => (r[name] ? r[name].length : "") })),
       ], rows.slice(0, 20)),
       rows.length > 20 ? h("p", { class: "muted small" }, `and ${rows.length - 20} more`) : null,
       h("div", { class: "row" }, button, status));
   });
   return h("div", { class: "card", id: "readings-import" },
-    h("h3", {}, "Import readings"),
-    h("p", { class: "muted" }, "A CSV of what each system reported: Check, Source, Result and Occurred at, with Kind, Covers through, Until, Attributed and Item where they apply. A reading counts for a check only when its source is the system named for that check."),
+    h("h3", {}, kind.title),
+    h("p", { class: "muted" }, kind.lede),
     h("div", { class: "filebox" },
-      field("readings-file", "Readings file", input),
-      field("readings-collected", "When these readings were taken (ISO 8601, UTC). Not later than now.", collected)),
+      field("readings-file", kind.file, input),
+      field("readings-collected", kind.taken, collected)),
     output);
 }
 
@@ -1676,6 +1716,341 @@ async function viewQuarantine(id) {
 
     h("h2", {}, "History"),
     h("ul", { class: "timeline" }, c.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${line.by}`))))),
+    h("div", { class: "row" }, statusButton, h("span", { class: "muted small" }, "A plain-text summary of this page, made in this browser. Nothing is sent.")),
+    about(c.context));
+}
+
+// --- Retirement (DG-05) ------------------------------------------------------------------------
+//
+// A retirement case is a record in this workspace too. The console retires nothing: it shows the plan, records
+// who approved it and who each change was handed to, and reads every check from what its own system reported.
+
+const DECISION = {
+  draft: ["Draft", "medium"], incomplete: ["Incomplete", "medium"], observing: ["Waiting on old access", "medium"],
+  checklist_complete: ["Checklist complete", "plain"], retired_with_obligations: ["Retired within scope · items remain", "ok"],
+  retired_verified_in_scope: ["Retired within scope", "ok"], reopened: ["Reopened", "high"], closed: ["Signed off", "plain"],
+  cancelled: ["Cancelled", "plain"],
+};
+const RETIRE_CHECK = {
+  verified: ["Confirmed", "ok"], reported: ["Reported", "plain"], open: ["Open", "medium"], stale: ["Out of date", "medium"],
+  unknown: ["Cannot be read", "medium"], waiting: ["Waiting on old access", "medium"], changed: ["Not the approved target", "high"],
+  conflict: ["Conflicts with a hold", "high"], collateral: ["Others affected", "high"],
+};
+const RETIRE_TASK = {
+  requested: "Handed off. No answer recorded.", acknowledged: "Acknowledged. An acknowledgment is not a reading of the result.",
+  outcome_unknown: "No response, so the outcome is not known. The current state is read before anything is asked again.",
+  applied: "The earlier request had been applied. Nothing was asked again.",
+};
+const RETIRE_NOTE = {
+  collateral_impact: ["Another service affected", "high"], reopened: ["Reopened", "high"], obligation_overdue: ["Review overdue", "high"],
+  plan_changed: ["Plan out of date", "medium"], draft: ["Draft", "medium"], incomplete: ["Incomplete", "medium"],
+  observing: ["Waiting on old access", "medium"], retired: ["Retired within scope", "ok"],
+};
+const APPROVAL = {
+  none: ["Not approved", "medium"], current: ["Approved", "ok"], stale: ["Approval out of date", "medium"],
+  expired: ["Approval lapsed", "medium"], rejected: ["Rejected", "high"],
+};
+const REMAINS = { hold: "Under a hold", recoverable: "Still recoverable", transfer: "Custody transferred" };
+const VERDICTS = [["execution", "Execution"], ["access", "Access"], ["data", "Data"], ["coverage", "Coverage"]];
+const EVIDENCE_CLASS = { observation: "Reading", confirmation: "Provider's confirmation", attestation: "Attestation", record: "Record" };
+const RECEIPTS = {
+  title: "Import receipts", noun: "receipt", file: "Receipts file",
+  lede: "A CSV of what each system reported: Check, Source, Result and Occurred at, with Kind, Covers through, Until, Item, Evidence, Attested by, Excludes, Basis, Custodian, Generation and Operation where they apply. Lists of entries (Items, Owned, Survivors) are separated by semicolons. A receipt counts for a check only from the system named for it.",
+  taken: "When these receipts were taken (ISO 8601, UTC). Not later than now.",
+  columns: {
+    ...READING_COLUMNS, evidence: ["evidence", "evidence class"], attested_by: ["attested by"], excludes: ["excludes"],
+    basis: ["basis"], custodian: ["custodian", "held by"], generation: ["generation", "incarnation"], operation: ["operation", "operation id"],
+    items: ["items", "entries present"], owned: ["owned", "its entries"], survivors: ["survivors", "other entries"],
+  },
+  lists: ["items", "owned", "survivors"],
+};
+
+async function viewRetirementNew(id) {
+  const page = await get(`/v1/assets/${id}/retirement-preview`);
+  const name = page.asset.name || "this asset";
+  const open = page.open_case ? fromConsole(page.open_case.console) : null;
+  const quarantine = page.quarantine ? fromConsole(page.quarantine.console) : null;
+  let form = null;
+  if (page.can_request && !page.open_case) {
+    const people = roster(await get("/v1/owners"));
+    const reason = h("input", { type: "text", id: "case-reason", maxlength: "400", autocomplete: "off" });
+    const owner = h("select", { id: "case-owner" }, options(people, "Its accountable owner"));
+    const key = newKey();
+    const build = () => {
+      const payload = { operation_key: key, asset_id: page.asset.id, reason: reason.value };
+      if (owner.value) payload.decision_owner_id = owner.value;
+      return payload;
+    };
+    form = [h("h2", {}, "Draft a retirement case"),
+      h("div", { class: "card", id: "case-form" },
+        h("p", { class: "muted" }, "A draft records the plan above and hands nothing off. Someone who did not draft it approves the exact plan before any change is handed to an administrator."),
+        field("case-reason", "Why it is being retired, in a sentence or two", reason),
+        field("case-owner", "Who decides for this case", owner),
+        h("p", { class: "muted small" }, "Describe the reason. Never paste a password, a key or a token: a case that looks like it carries one is refused."),
+        h("div", { class: "row" }, recorder("save-case", "Save draft case", true, build, "/v1/retirements", (made) => { location.hash = link(`/retirement/${made.id}`); })))];
+  }
+  const steps = (items) => h("ul", { class: "steps" }, items.map((s) => h("li", {}, h("strong", {}, s.label), h("div", {}, s.native_action),
+    h("div", { class: "muted small" }, `${s.who_can_change_it ? `changed by ${s.who_can_change_it} · ` : ""}confirmed by ${s.confirmed_by}`))));
+  return h("div", {},
+    head(`Retirement preview: ${name}`, "What ending it for good would involve, before anything is decided. Asking records nothing and changes nothing.",
+      ID.test(page.asset.id) ? h("a", { href: link(`/asset/${page.asset.id}`) }, name) : null),
+    h("p", { class: "muted small" }, page.simulation),
+    open ? h("div", { class: "verdict medium", id: "open-case" }, h("strong", {}, "This asset already has a retirement case"),
+      h("a", { href: open }, `${page.open_case.number}: ${page.open_case.headline}`)) : null,
+    quarantine ? h("div", { class: "verdict", id: "quarantine-first" }, h("strong", {}, "It is in quarantine"),
+      h("a", { href: quarantine }, `${page.quarantine.number}: ${page.quarantine.headline}`)) : null,
+    h("div", { class: "four", id: "preview-panels" },
+      h("div", { class: "card" }, h("h3", {}, "Ends for good"),
+        page.end_for_good.length ? steps(page.end_for_good) : h("p", { class: "muted" }, "No source shows anything to end.")),
+      h("div", { class: "card" }, h("h3", {}, "Left behind, to decide"),
+        page.left_behind.length ? steps(page.left_behind) : h("p", { class: "muted" }, "No connected source lists anything it leaves behind. That is not the same as nothing: declare memory, copies, credentials, exports and backups on the case."),
+        inQuarantine(page.recorded_in_quarantine),
+        h("h4", {}, "Stays where it is"), h("ul", { class: "unknowns" }, page.preserve.map((p) => h("li", {}, p)))),
+      h("div", { class: "card", id: "preview-affected" }, h("h3", {}, "Other services affected"),
+        page.other_services_affected.length
+          ? page.other_services_affected.map((a) => h("div", { class: "verdict medium" }, h("strong", {}, a.name), a.because))
+          : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply.")),
+      h("div", { class: "card" }, h("h3", {}, "Cannot verify yet"),
+        h("ul", { class: "unknowns" }, page.cannot_verify_yet.map((c) => h("li", {}, h("strong", {}, `${c.label}: `), c.why))))),
+    h("h2", {}, "Checks a case would have to confirm"),
+    table([
+      { label: "Ref", cell: (c) => h("span", { class: "mono" }, c.ref) },
+      { label: "Check", cell: (c) => c.label },
+      { label: "Confirmed by", cell: (c) => c.confirmed_by },
+    ], page.required_checks, "Nothing to check."),
+    h("p", { class: "muted small" }, "A check counts only from a current reading by the system named for it. A request, an acknowledgment and a person's own word never count. ",
+      h("span", { class: "mono" }, `Plan ${page.plan_digest.slice(0, 19)}…`)),
+    h("h2", {}, "Never done from here"),
+    h("ul", { class: "unknowns" }, page.never_done_here.map((n) => h("li", {}, n))),
+    casePlanNote(page.plan_note),
+    form,
+    about(page.context));
+}
+
+// What its quarantine case already records as kept. Seeing it here is not declaring it on this case.
+function inQuarantine(items) {
+  if (!items.length) return null;
+  return [h("h4", {}, `On quarantine case ${items[0].case}`),
+    h("ul", { class: "unknowns", id: "in-quarantine" }, items.map((k) => h("li", {}, h("strong", {}, k.item),
+      ` · ${REMAINS[k.kind] || cap(words(k.kind))} · ${k.custodian}${k.review_on ? ` · review ${k.review_on}` : ""}`))),
+    h("p", { class: "muted small" }, "Declare each one on the retirement case, so that it is decided there and not forgotten.")];
+}
+
+function retirementRows(cases, emptyText) {
+  return table([
+    { label: "Case", cell: (c) => h("a", { href: link(`/retirement/${c.id}`) }, c.number) },
+    { label: "Asset", cell: (c) => c.asset.name || "Unnamed" },
+    { label: "Decision", cell: (c) => [tag(...pair(DECISION, c.decision)), c.generation > 1 ? h("div", { class: "muted small" }, `generation ${c.generation}`) : null] },
+    { label: "Where it stands", cell: (c) => c.headline },
+  ], cases, emptyText);
+}
+
+async function viewRetirement(id) {
+  const c = await get(`/v1/retirements/${id}`);
+  const base = `/v1/retirements/${c.id}`;
+  const offers = new Set(c.offers);
+  const people = offers.has("revise") ? roster(await get("/v1/owners")) : [];
+  const note = state.caseNote && state.caseNote.id === c.id ? state.caseNote.text : null;
+  state.caseNote = null;
+  const done = (k) => k.state === "verified" || k.state === "reported";
+  const open = c.checks.filter((k) => !done(k));
+  const text = (elementId, max) => h("input", { type: "text", id: elementId, maxlength: String(max), autocomplete: "off" });
+  const independent = c.verification.in_plan;
+  const approval = c.plan.approval;
+
+  // One hand-off control for each check that is still open. It records who was asked, and confirms nothing.
+  const handoff = (k) => {
+    if (!offers.has("hand_off") || done(k)) return null;
+    const choices = k.task === "not_started" || k.task === "applied" ? [["requested", `Handed to ${k.administrator}`]]
+      : k.task === "outcome_unknown" ? [["requested", "Hand it off again"]]
+        : [["acknowledged", "They acknowledged it"], ["no_response", "No response"]];
+    const what = h("select", { id: `task-${k.ref}`, "aria-label": `What to record for ${k.label}` }, choices.map(([value, label]) => h("option", { value }, label)));
+    const status = h("span", { class: "muted small", role: "status" });
+    const button = h("button", { type: "button", class: "task-control", id: `record-${k.ref}` }, "Record");
+    const key = newKey();
+    button.addEventListener("click", async () => {
+      status.textContent = "Recording.";
+      try {
+        await send(`${base}/tasks`, { control: k.ref, operation_key: key, state: what.value });
+        render();
+      } catch (error) {
+        status.textContent = error.code === "reconcile_first" ? error.message : `Not recorded: ${error.message}`;
+      }
+    });
+    return h("div", { class: "row" }, what, button, status);
+  };
+
+  let plan = null;
+  if (offers.has("approve")) {
+    const why = text("approval-note", 300);
+    const decided = (decision) => () => {
+      const payload = { expected_digest: c.plan.digest, decision };
+      if (why.value.trim()) payload.note = why.value;
+      return payload;
+    };
+    plan = h("div", { id: "approve" },
+      h("p", { class: "muted" }, "Approving lets each change be handed to its administrator. It retires nothing by itself: the case counts as retired only when every check is confirmed by its own system."),
+      field("approval-note", "Why (needed to reject)", why),
+      h("div", { class: "row" }, recorder("approve-plan", "Approve this plan", true, decided("approve"), `${base}/approval`),
+        recorder("reject-plan", "Reject", false, decided("reject"), `${base}/approval`)));
+  } else if (approval.state !== "current" && c.decision !== "cancelled" && c.decision !== "closed") {
+    plan = h("p", { class: "muted", id: "awaiting-approval" }, c.plan.changed
+      ? "The plan has to be revised to what the sources show now before anyone can approve it."
+      : "Someone who did not draft this case approves the plan. Nothing is handed off before that.");
+  }
+  let revise = null;
+  if (offers.has("revise")) {
+    const who = h("select", { id: "revise-owner" }, options(people, "Keep who decides now"));
+    revise = h("div", { id: "revise" },
+      field("revise-owner", "Who decides for this case", who),
+      h("div", { class: "row" }, recorder("revise-plan", "Revise the plan to what the sources show now", false, () => {
+        const payload = { expected_digest: c.plan.current_digest };
+        if (who.value) payload.decision_owner_id = who.value;
+        return payload;
+      }, `${base}/revision`), h("span", { class: "muted small" }, "An approval of the earlier plan stops counting.")));
+  }
+
+  let sign = null;
+  if (offers.has("sign")) {
+    const why = text("sign-note", 300);
+    sign = h("div", { class: "card", id: "sign" }, h("h3", {}, "Your sign-off"),
+      h("p", { class: "muted" }, "An independent sign-off of a retirement that is verified within its checked scope with nothing outstanding. It removes nothing and is not a certificate."),
+      field("sign-note", "What you checked before signing", why),
+      h("div", { class: "row" }, recorder("sign-off", "Sign off this retirement", true, () => ({ expected_revision: c.revision, note: why.value }), `${base}/closure`)));
+  }
+  let cancel = null;
+  if (offers.has("cancel")) {
+    const why = text("cancel-note", 300);
+    cancel = h("details", { class: "card section", id: "cancel" }, h("summary", {}, "Cancel this case", h("span", { class: "hint" }, "Only before anything is handed off")),
+      h("p", { class: "muted" }, "Cancelling stops the case. Once a change has been handed off it is refused: nothing that was removed is put back automatically."),
+      field("cancel-note", "Why it is being cancelled", why),
+      h("div", { class: "row" }, recorder("cancel-case", "Cancel this case", false, () => ({ expected_revision: c.revision, note: why.value }), `${base}/cancellation`)));
+  }
+
+  const says = (o) => `${o.what} · ${o.source} · ${when(o.at)}`;
+  const activity = c.activity.after_retirement.length + c.activity.before_retirement.length + c.activity.denied.length + c.investigate.length;
+  const statusButton = h("button", { type: "button", id: "download-status" }, "Download status (text)");
+  statusButton.addEventListener("click", () => download(c.status_report, "text/plain", `${c.number}-status.txt`));
+  const coverage = c.verdicts.coverage;
+
+  return h("div", {},
+    head(`${c.number} · ${c.asset.name || "an asset"}`, c.reason, h("a", { href: link("/requests") }, "Requests")),
+    h("div", { class: "row" },
+      h("span", { id: "case-state", class: `tag ${pair(DECISION, c.decision)[1]}` }, pair(DECISION, c.decision)[0]),
+      tag(`Generation ${c.generation}`, "plain"), tag(...pair(APPROVAL, approval.state)),
+      independent ? null : tag("Not independently verified", "medium")),
+    h("p", { class: "case-headline", id: "case-headline" }, c.headline),
+    h("p", { id: "case-summary" }, c.summary),
+    h("p", { class: "muted small" }, `As of ${when(c.as_of)} · drafted by ${c.requested_by} on ${day(c.requested_at)} · decided by ${c.decision_owner.name || "nobody named"}`,
+      c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the passport")] : null),
+    h("p", { class: "muted small", id: "simulation" }, c.simulation),
+    note ? h("div", { class: "verdict", id: "case-note" }, note) : null,
+    casePlanNote(c.verification.note),
+
+    c.collateral_impact.map((x) => h("div", { class: "verdict high" }, h("strong", {}, "Another service was affected. Nothing more is handed off."), x.text)),
+    c.decision === "reopened" ? h("div", { class: "verdict high", id: "reopened" }, h("strong", {}, `Generation ${c.generation} opened`),
+      "The earlier record is kept and marked superseded, not replaced. ", c.milestones.length ? c.milestones[c.milestones.length - 1].text : "") : null,
+    c.suppression ? h("div", { class: "verdict high", id: "suppression" }, h("strong", {}, `${c.suppression.reported_by} reports a restored copy`),
+      `${c.suppression.text} ${c.suppression.entries} ${c.suppression.entries === 1 ? "entry is" : "entries are"} on the list already removed.`) : null,
+    c.blocked_by.length ? h("div", { class: "card", id: "blocked-by" }, h("h3", {}, "Waiting on"),
+      h("ul", { class: "unknowns" }, c.blocked_by.map((b) => h("li", {}, b.reason, h("strong", {}, ` ${b.resolver}.`))))) : null,
+
+    h("h2", {}, "Four answers, never one"),
+    h("ul", { class: "verdicts", id: "verdicts" }, VERDICTS.map(([key, label]) => h("li", {}, h("strong", {}, `${label}: `), `${cap(words(c.verdicts[key].state))}. ${c.verdicts[key].text}`))),
+    h("p", { class: "muted small", id: "coverage" }, coverage.scope,
+      coverage.silent.length ? ` Not yet heard from: ${list(coverage.silent)}.` : ""),
+
+    h("h2", {}, "The plan"),
+    h("div", { class: "card", id: "plan" },
+      h("p", {}, h("span", { class: "mono" }, `${c.plan.digest.slice(0, 19)}…`), ` · revision ${c.plan.revision} · `, tag(...pair(APPROVAL, approval.state)),
+        approval.by ? h("span", { class: "muted small" }, ` ${approval.state === "rejected" ? "by" : "approved by"} ${approval.by} on ${day(approval.at)}${approval.state === "current" ? ` · lasts until ${day(approval.expires_at)}` : ""}`) : null),
+      approval.note ? h("p", { class: "muted" }, `Reviewer's note: ${approval.note}`) : null,
+      c.plan.changed ? h("div", { class: "verdict medium", id: "plan-changed" }, h("strong", {}, "What the sources show has changed since this plan was written"),
+        h("ul", { class: "unknowns" }, c.plan.changes.map((x) => h("li", {}, x)))) : null,
+      c.escalated_to ? h("p", { class: "muted" }, `${c.decision_owner.name} has left. ${c.escalated_to.name ? `${c.escalated_to.name}, the backup owner, is asked to take it.` : "Nobody is named to take it."}`) : null,
+      revise, plan),
+
+    h("h2", {}, `Checks · ${c.checks.filter(done).length} of ${c.checks.length} ${independent ? "confirmed" : "reported"}`),
+    h("div", { id: "checks" }, table([
+      { label: "Ref", cell: (k) => h("span", { class: "mono" }, k.ref) },
+      { label: "Check", cell: (k) => [h("strong", {}, k.label), h("div", { class: "muted small" }, k.native_action),
+        h("div", { class: "muted small" }, `changed by ${k.administrator}${k.generation ? ` · incarnation ${k.generation}` : ""}`),
+        k.manifest ? h("div", { class: "muted small" }, `${k.manifest.owned} of its own entries among ${k.manifest.owned + k.manifest.survivors}`
+          + (k.manifest.remaining ? ` · ${k.manifest.remaining.length} still present · ${k.manifest.survivors_intact} of ${k.manifest.survivors} others intact` : "")) : null] },
+      { label: "Confirmed by", cell: (k) => [k.authority, k.residual_minutes ? h("div", { class: "muted small" }, `after ${k.change_source} reports the change, and past ${k.residual_minutes} minutes of access already handed out`) : null,
+        k.evidence_policy === "machine" ? null : h("div", { class: "muted small" }, "or an attestation that says who attests and what it leaves out")] },
+      { label: "State", cell: (k) => [tag(...pair(RETIRE_CHECK, k.state)), k.held ? [" ", tag("Under a hold", "medium")] : null,
+        k.reason ? h("div", { class: "muted small" }, k.reason) : null,
+        k.evidence_class ? h("div", { class: "muted small" }, `${EVIDENCE_CLASS[k.evidence_class] || cap(words(k.evidence_class))}${k.last_confirmed_at ? ` · ${when(k.last_confirmed_at)}` : ""}`) : null,
+        evidence(k.evidence, "Receipts")] },
+      { label: "Hand-off", cell: (k) => [RETIRE_TASK[k.task] ? h("div", { class: "muted small" }, RETIRE_TASK[k.task]) : null, handoff(k)] },
+    ], c.checks)),
+
+    open.length && c.decision !== "draft" && c.decision !== "cancelled" ? h("div", { class: "card", id: "still-open-card" },
+      h("h3", {}, "Still open"),
+      h("ul", { class: "unknowns", id: "still-open" }, open.map((k) => h("li", {}, h("strong", {}, k.label), `: ${k.reason || "No current reading."} Ask ${k.authority}.`)))) : null,
+
+    offers.has("readings") ? readingsCard(c, base, RECEIPTS) : null,
+
+    h("h2", {}, "What remains"),
+    h("div", { class: "card", id: "remains" },
+      c.obligations.length
+        ? h("ul", { class: "unknowns", id: "remains-list" }, c.obligations.map((o) => h("li", {}, h("strong", {}, o.item), ` · ${REMAINS[o.kind] || cap(words(o.kind))} · ${o.custodian}${o.basis ? ` · ${o.basis}` : ""} · review ${o.review_on}`,
+          o.overdue ? [" ", tag("Review overdue", "high"), ` Nothing was assumed gone. ${o.escalated_to || "A named person"} decides what happens next.`] : null)))
+        : h("p", { class: "muted", id: "nothing-remains" }, "Nothing is recorded as remaining. That covers what was declared, and nothing else."),
+      c.holds.length ? [h("h4", {}, "Holds"), h("ul", { class: "unknowns", id: "holds" }, c.holds.map((x) => h("li", {}, h("strong", {}, x.item),
+        ` · ${x.basis || "no basis recorded"} · placed by ${x.placed_by}${x.custodian ? ` · ${x.custodian}` : ""}${x.review_on ? ` · review ${x.review_on}` : ""} · ${x.applied === "confirmed" ? "confirmed held by its system" : x.applied === "unknown" ? "its system could not be read" : "not yet confirmed by its system"}`,
+        x.complete ? null : ` · missing: ${list(x.missing)}`)))] : null,
+      inQuarantine(c.recorded_in_quarantine),
+      h("h4", {}, "Stays where it is"), h("ul", { class: "unknowns" }, c.preserve.map((p) => h("li", {}, p))),
+      h("p", { class: "muted small", id: "no-destruction" }, c.destruction.reasons.join(" "))),
+
+    c.records.length ? [h("h2", {}, "Records"),
+      h("div", { id: "records" }, c.records.map((r) => h("div", { class: "card record" }, h("h4", {}, `Retirement Evidence Record · generation ${r.generation}`),
+        h("p", {}, r.statement),
+        h("p", { class: "muted small" }, `As of ${when(r.as_of)} · ${count(r.checks, "check")}${r.attested_checks ? ` · ${r.attested_checks} by attestation` : ""} · ${words(r.validity)}${r.signed_by ? ` · signed off by ${r.signed_by}` : ""} · not a certificate and not a statement that anything was erased`))))] : null,
+    sign,
+
+    h("h2", {}, "Other services"),
+    c.other_services_affected.length
+      ? c.other_services_affected.map((a) => {
+        const now = c.survivors.find((s) => s.name === a.name);
+        return h("div", { class: "verdict medium" }, h("strong", {}, a.name, now ? ` · ${words(now.status)}` : ""), a.because);
+      })
+      : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply."),
+
+    c.frozen_requests.length ? [h("h2", {}, "Access requests frozen"),
+      h("div", { class: "card", id: "frozen" }, c.frozen_requests.map((r) => h("p", {}, fromConsole(r.console) ? h("a", { href: fromConsole(r.console) }, `A request ${words(r.state)}`) : `A request ${words(r.state)}`, `: ${r.next_step}`)))] : null,
+
+    activity ? [h("h2", {}, "Activity"),
+      h("div", { class: "card", id: "activity" },
+        c.activity.after_retirement.length ? [h("h4", {}, "Ran after it was retired"), h("ul", { class: "unknowns" }, c.activity.after_retirement.map((o) => h("li", {}, says(o))))] : null,
+        c.activity.denied.length ? [h("h4", {}, "Tried and was refused"), h("ul", { class: "unknowns" }, c.activity.denied.map((o) => h("li", {}, says(o))))] : null,
+        c.activity.before_retirement.length ? [h("h4", {}, "Reported from before it was retired"), h("ul", { class: "unknowns" }, c.activity.before_retirement.map((o) => h("li", {}, says(o))))] : null,
+        c.investigate.length ? [h("h4", {}, "To look into"), h("ul", { class: "unknowns" }, c.investigate.map((x) => h("li", {}, x)))] : null)] : null,
+
+    section("Proposed hand-offs", `${c.handoffs.length} · none sent by DeputyGuard`, false,
+      c.handoffs.length ? h("ul", { class: "unknowns" }, c.handoffs.map((x) => h("li", {}, h("strong", {}, `${cap(words(x.kind))}: `), `${x.subject} · for ${x.to} · ${when(x.at)}`, h("div", {}, x.native_action))))
+        : h("p", { class: "muted" }, "Nothing has been handed off."),
+      c.notices.length ? [h("h4", {}, "Notices this would raise"), h("p", { class: "muted small" }, "Simulated. Nothing is sent to anyone."),
+        h("ul", { class: "unknowns" }, c.notices.map((n) => h("li", {}, `${n.to || "Someone"}: ${n.text}`)))] : null),
+
+    section("Receipts", `${c.readings.length} imported`, false,
+      table([
+        { label: "Check", cell: (r) => (r.check ? [h("span", { class: "mono" }, r.check), ` ${r.label}`] : (r.item || "The case")) },
+        { label: "Source", cell: (r) => [r.source, r.attested_by ? h("div", { class: "muted small" }, `attested by ${r.attested_by}`) : null] },
+        { label: "Receipt", cell: (r) => [`${r.kind === "state" ? "" : `${words(r.kind)}: `}${r.result || ""}${r.entries !== null && r.entries !== undefined ? ` · ${r.entries} entries listed` : ""}`,
+          h("div", { class: "muted small" }, EVIDENCE_CLASS[r.evidence] || cap(words(r.evidence || "record")))] },
+        { label: "Occurred", cell: (r) => when(r.occurred_at) },
+        { label: "What it shows", cell: (r) => [r.counted ? tag("Weighed", "plain") : (r.why ? [tag("Not counted", "medium"), h("div", { class: "muted small" }, r.why)] : tag("Recorded", "plain")),
+          r.proves ? h("div", { class: "muted small" }, `Shows: ${r.proves}`) : null, r.does_not_prove ? h("div", { class: "muted small" }, `Does not show: ${r.does_not_prove}`) : null] },
+      ], c.readings, "No receipt has been imported.")),
+
+    section("Never done from here", null, false, h("ul", { class: "unknowns" }, c.never_done_here.map((n) => h("li", {}, n)))),
+
+    h("h2", {}, "History"),
+    h("ul", { class: "timeline" }, c.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${line.by}`))))),
+    cancel,
     h("div", { class: "row" }, statusButton, h("span", { class: "muted small" }, "A plain-text summary of this page, made in this browser. Nothing is sent.")),
     about(c.context));
 }
@@ -2193,6 +2568,8 @@ const ROUTES = [
   [/^\/requests\/(req_[0-9a-f]{20})$/, viewRequest, "requests"],
   [/^\/quarantine\/new\/(agt_[0-9a-f]{20})$/, viewQuarantineNew, "requests"],
   [/^\/quarantine\/(qtn_[0-9a-f]{20})$/, viewQuarantine, "requests"],
+  [/^\/retirement\/new\/(agt_[0-9a-f]{20})$/, viewRetirementNew, "requests"],
+  [/^\/retirement\/(ret_[0-9a-f]{20})$/, viewRetirement, "requests"],
   [/^\/groups$/, viewGroups, "groups"],
   [/^\/reports$/, viewReports, "reports"],
   [/^\/sources$/, viewSources, "settings"],

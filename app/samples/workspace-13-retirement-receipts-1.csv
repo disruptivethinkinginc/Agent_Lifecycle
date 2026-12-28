@@ -1,0 +1,7 @@
+Check,Source,Kind,Result,Occurred at,Covers through,Until,Custodian,Basis,Collected at
+R1,Scheduler,state,removed,2026-12-28T15:10:00Z,,,,,2026-12-28T15:10:00Z
+R2,Access export,state,removed,2026-12-28T15:10:00Z,,,,,2026-12-28T15:10:00Z
+R3,Business owner,state,reconciled,2026-12-28T15:10:00Z,,,,,2026-12-28T15:10:00Z
+R4,Identity provider,change,issuance stopped,2026-12-28T15:10:00Z,,,,,2026-12-28T15:10:00Z
+R5,Access export,state,removed,2026-12-28T15:10:00Z,,,,,2026-12-28T15:10:00Z
+R6,Access export,state,removed,2026-12-28T15:10:00Z,,,,,2026-12-28T15:10:00Z

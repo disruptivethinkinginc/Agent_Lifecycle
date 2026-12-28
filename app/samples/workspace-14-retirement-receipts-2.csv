@@ -1,0 +1,7 @@
+Check,Source,Kind,Result,Occurred at,Covers through,Until,Custodian,Basis,Collected at
+R4,Resource owner,state,detached,2026-12-28T16:20:00Z,2026-12-28T16:20:00Z,,,,2026-12-28T16:20:00Z
+R7,Timesheet reminder owner,state,healthy,2026-12-28T16:20:00Z,,,,,2026-12-28T16:20:00Z
+R8,Records authority,hold,Kept for the year-end review,2026-12-28T16:20:00Z,,2027-03-15,Records authority,Year-end review,2026-12-28T16:20:00Z
+R8,Records authority,state,held,2026-12-28T16:20:00Z,,,,,2026-12-28T16:20:00Z
+R9,Backup system,state,recoverable,2026-12-28T16:20:00Z,,,,,2026-12-28T16:20:00Z
+R9,Backup system,residual,Expires with the backup rotation,2026-12-28T16:20:00Z,,2027-01-27,Backup administrator,Backup rotation,2026-12-28T16:20:00Z

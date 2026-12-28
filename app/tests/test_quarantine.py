@@ -812,13 +812,14 @@ def test_the_model_has_no_way_to_reach_a_network_a_process_or_a_file():
     operations = __import__("deputyguard.operations", fromlist=["OPERATIONS"])
     for name in ("certif", "dispose", "destroy", "purge", "delete"):
         assert not [op for op in operations.OPERATIONS if name in op.name]
-    # Since DG-03 a reviewer can record a decision on an access request or on new access, and since DG-04 on a
-    # release plan. Each is a person's decision: it is held by one role, it is never an MCP tool, and it
-    # disposes of nothing.
+    # Since DG-03 a reviewer can record a decision on an access request or on new access, since DG-04 on a
+    # release plan and since DG-05 on a retirement plan. Each is a person's decision: it is held by one role, it
+    # is never an MCP tool, and it disposes of nothing.
     deciding = [op for op in operations.OPERATIONS if "approve" in op.name or "decide" in op.name]
-    assert {op.permission for op in deciding} == {"requests.decide", "quarantine.review"}
+    reviewing = {"requests.decide", "quarantine.review", "retirement.review"}
+    assert {op.permission for op in deciding} == reviewing
     roles = __import__("deputyguard.authz", fromlist=["ROLE_PERMISSIONS"]).ROLE_PERMISSIONS
-    assert [role for role, held in roles.items() if {"requests.decide", "quarantine.review"} & held] == ["reviewer"]
+    assert [role for role, held in roles.items() if reviewing & held] == ["reviewer"]
     assert not {op.name for op in deciding} & set(operations.MCP_TOOLS)
 
 

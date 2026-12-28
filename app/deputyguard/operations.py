@@ -632,12 +632,133 @@ OPERATIONS: tuple[Operation, ...] = (
         params=(
             Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
         )),
+    Operation(
+        name="retirement_preview", path="/v1/assets/{asset_id}/retirement-preview", permission="inventory.read",
+        mcp_feature="case_tools", title="Preview a retirement",
+        description="What retiring one asset would end for good, what it leaves behind, which other services are "
+                    "affected and what cannot be shown yet, with the system that would have to confirm each check "
+                    "and the digest of that plan. A preview: it records nothing and changes nothing.",
+        call=lambda service, ctx, **a: service.workspace.retirements.preview(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier from agents_list.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="retirements_list", path="/v1/retirements", permission="inventory.read",
+        title="List retirement cases",
+        description="Every retirement case of this workspace, newest first, with its decision. A simulation: "
+                    "DeputyGuard retires nothing itself.",
+        call=lambda service, ctx, **a: service.workspace.retirements.cases_list(ctx, **a)),
+    Operation(
+        name="retirement_request", path="/v1/retirements", permission="retirement.manage", method="POST",
+        title="Draft a retirement case",
+        description="Record a draft case for one asset with its reason and the plan as the sources show it now. A "
+                    "draft hands nothing off: someone who did not draft it approves the exact plan first. The same "
+                    "operation_key with the same body returns the original draft. Never include a credential.",
+        call=lambda service, ctx, **a: service.workspace.retirements.request(ctx, **a),
+        params=(
+            Param("operation_key", "Your own identifier for this draft, so a retry does not create a second one.",
+                  required=True, max_length=64),
+            Param("asset_id", "Asset identifier from agents_list.", required=True, max_length=64),
+            Param("reason", "Why it is being retired, in a sentence or two.", required=True, max_length=400),
+            Param("decision_owner_id", "Who decides for this case, from owners_list. Default: its accountable owner.",
+                  max_length=64),
+        )),
+    Operation(
+        name="case_status", path="/v1/retirements/{case_id}", permission="inventory.read",
+        mcp_feature="case_tools", title="Open a retirement case",
+        description="One retirement case: the decision as computed from its evidence; execution, access, data and "
+                    "coverage as four separate verdicts; each check with the receipt that confirms it or the reason "
+                    "it is open; the plan, its digest and its approval; holds and what remains with who holds it; "
+                    "other services affected; and every receipt with what it proves and what it does not.",
+        call=lambda service, ctx, **a: service.workspace.retirements.status(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="retirement_revise", path="/v1/retirements/{case_id}/revision", permission="retirement.manage",
+        method="POST", title="Revise a case's plan",
+        description="Take the plan to what the sources show now, or name someone on the roster who decides. An "
+                    "approval of the earlier plan stops counting.",
+        call=lambda service, ctx, **a: service.workspace.retirements.revise(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_digest", "The current digest that was read.", required=True, max_length=80),
+            Param("decision_owner_id", "Who decides for this case from now on, from owners_list.", max_length=64),
+        )),
+    Operation(
+        name="retirement_decide", path="/v1/retirements/{case_id}/approval", permission="retirement.review",
+        method="POST", title="Review a retirement plan",
+        description="A reviewer approves or rejects the exact plan that was read, by its digest. The person who "
+                    "drafted the case can never decide it. An approval lapses, and stops counting when the plan or "
+                    "what the sources show changes.",
+        call=lambda service, ctx, **a: service.workspace.retirements.decide(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_digest", "The plan digest that was read.", required=True, max_length=80),
+            Param("decision", "approve or reject.", required=True, max_length=20),
+            Param("note", "Why. Required to reject.", max_length=300),
+        )),
+    Operation(
+        name="retirement_task", path="/v1/retirements/{case_id}/tasks", permission="retirement.manage",
+        method="POST", title="Record a hand-off for one check",
+        description="Record that the change for one check was handed to its named administrator, or what came "
+                    "back: acknowledged, or no response. Nothing is sent by DeputyGuard and nothing is verified by "
+                    "this. It needs a current approval of the plan, and is refused for anything under a hold. After "
+                    "no response, the current state is read before anything is asked for again.",
+        call=lambda service, ctx, **a: service.workspace.retirements.task(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("control", "The check's reference, such as R3.", required=True, max_length=160),
+            Param("operation_key", "Your own identifier for this hand-off, so a repeat is the same hand-off.",
+                  required=True, max_length=64),
+            Param("state", "requested (the default), acknowledged or no_response.", max_length=20),
+        )),
+    Operation(
+        name="retirement_readings", path="/v1/retirements/{case_id}/readings", permission="retirement.manage",
+        method="POST", title="Import receipts for a case",
+        description="Import what the governing systems reported, one row per receipt: a state, a complete or partial "
+                    "inventory of entries, a hold or its release, something that remains with its custodian, "
+                    "activity, a restored copy, or a declaration of something the asset leaves behind. A receipt "
+                    "counts for a check only from the system named for it; an attestation says who attests and "
+                    "what it excludes. Rows are weighed by the rules; none is taken on trust.",
+        call=lambda service, ctx, **a: service.workspace.retirements.readings(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("collected_at", "ISO 8601 timestamp with timezone: when these receipts were taken. Not later than "
+                                  "now.", required=True, max_length=40),
+            Param("rows", "Receipts, each {control, source, kind, result, occurred_at, ...}.", type="list",
+                  required=True, maximum=500),
+        )),
+    Operation(
+        name="retirement_sign", path="/v1/retirements/{case_id}/closure", permission="retirement.review",
+        method="POST", title="Sign off a retirement",
+        description="An independent sign-off of a retirement that is verified within its checked scope with "
+                    "nothing left outstanding. Never the drafter's. It removes nothing and is not a certificate.",
+        call=lambda service, ctx, **a: service.workspace.retirements.sign(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("note", "What was checked before signing.", required=True, max_length=300),
+        )),
+    Operation(
+        name="retirement_cancel", path="/v1/retirements/{case_id}/cancellation", permission="retirement.manage",
+        method="POST", title="Cancel a retirement case",
+        description="Stop a case before anything was handed off. Once a change has been handed off this is "
+                    "refused: nothing that was removed is put back automatically.",
+        call=lambda service, ctx, **a: service.workspace.retirements.cancel(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("note", "Why it is being cancelled.", required=True, max_length=300),
+        )),
 )
 
-# The quarantine tools: three reads, two drafts and a request for fresh readings. They need a plan that includes
-# case tools. None confirms a plan, imports a reading, decides a release or closes a case.
+# The case tools. Quarantine: three reads, two drafts and a request for fresh readings. Retirement: two reads, and
+# nothing that drafts. They need a plan that includes case tools. None confirms or approves a plan, imports a
+# reading or a receipt, hands anything off, decides a release, signs off or closes a case.
 CASE_TOOLS: tuple[str, ...] = ("quarantine_preview", "quarantine_request", "quarantine_status", "quarantine_recheck",
-                               "quarantine_release_draft", "quarantine_disposition_preview")
+                               "quarantine_release_draft", "quarantine_disposition_preview",
+                               "retirement_preview", "case_status")
 # The MCP surface of this build: the reads, and tools that record a draft or a list of readings to ask for. No
 # tool sends a draft for review, confirms, decides, approves, changes or removes anything.
 MCP_TOOLS: tuple[str, ...] = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",

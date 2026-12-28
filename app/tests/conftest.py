@@ -52,6 +52,15 @@ CASE_WRITES = (
 CASE_READS = ("/v1/assets/{asset_id}/quarantine-preview", "/v1/quarantines", "/v1/quarantines/{case_id}",
               "/v1/quarantines/{case_id}/disposition")
 NO_CASE = "qtn_" + "0" * 20
+# The retirement case routes that write (DG-05). Each records in the workspace's own log: a draft, a revision, a
+# reviewer's decision, a hand-off note, imported receipts, a sign-off, a cancellation. None reaches another system
+# and none removes anything.
+RETIREMENT_WRITES = (
+    "/v1/retirements", "/v1/retirements/{case_id}/revision", "/v1/retirements/{case_id}/approval",
+    "/v1/retirements/{case_id}/tasks", "/v1/retirements/{case_id}/readings", "/v1/retirements/{case_id}/closure",
+    "/v1/retirements/{case_id}/cancellation")
+RETIREMENT_READS = ("/v1/assets/{asset_id}/retirement-preview", "/v1/retirements", "/v1/retirements/{case_id}")
+NO_RETIREMENT = "ret_" + "0" * 20
 
 class FixedClock:
     def __init__(self, iso: str) -> None:
@@ -366,6 +375,15 @@ def browser():
                 seen["dg04"] = _Failed(last.stderr[-3000:] or last.stdout[-3000:])
         except AssertionError as problem:
             seen["dg04"] = _Failed(str(problem))
+        # DG-05 retires the same asset in the same workspace: preview, draft, the reviewer's approval, a
+        # hand-off and receipts imported as files.
+        final = subprocess.run([*script, "dg05"], capture_output=True, text=True, timeout=300)
+        if final.returncode == 0:
+            seen["dg05"] = json.loads(final.stdout)
+            seen["dg05"]["allowed_writes"] = sorted(
+                f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
+        else:
+            seen["dg05"] = _Failed(final.stderr[-3000:] or final.stdout[-3000:])
         yield seen
     finally:
         server.should_exit = True

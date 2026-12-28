@@ -20,7 +20,7 @@ from deputyguard import synthetic as syn
 from deputyguard.catalog import default_catalog
 from deputyguard.rest import create_app
 
-from conftest import CASE_WRITES, World, only, seeded_world, writable_lab
+from conftest import CASE_WRITES, RETIREMENT_WRITES, World, only, seeded_world, writable_lab
 
 APP = Path(__file__).resolve().parents[1]
 WEB = APP / "deputyguard" / "web"
@@ -89,11 +89,13 @@ def test_the_console_sends_data_through_one_door_only():
                      "/v1/findings/fnd_[0-9a-f]{20}/approval", "/v1/findings/fnd_[0-9a-f]{20}/route",
                      "/v1/groups", "/v1/groups/grp_[0-9a-f]{20}/remove", "/v1/imports",
                      # Quarantine cases (DG-04): records of this workspace, like the rest.
-                     *(path.replace("{case_id}", "qtn_[0-9a-f]{20}") for path in CASE_WRITES), "/v1/workspaces"])
+                     *(path.replace("{case_id}", "qtn_[0-9a-f]{20}") for path in CASE_WRITES),
+                     # Retirement cases (DG-05): the same kind of record.
+                     *(path.replace("{case_id}", "ret_[0-9a-f]{20}") for path in RETIREMENT_WRITES), "/v1/workspaces"])
     world = World()
     served = {re.sub(r"\{[a-z_]+\}", "{}", r.path) for r in create_app(world.store, world.service).routes
               if "POST" in getattr(r, "methods", ())}
-    assert {re.sub(r"(agt|grp|req|fnd|qtn)_\[0-9a-f\]\{20\}", "{}", p) for p in wrote} == served  # no more, no fewer
+    assert {re.sub(r"(agt|grp|req|fnd|qtn|ret)_\[0-9a-f\]\{20\}", "{}", p) for p in wrote} == served  # no more, no fewer
     for token in ("sendBeacon", "WebSocket", "XMLHttpRequest", "EventSource", "innerHTML", "outerHTML",
                   "insertAdjacentHTML", "document.write", "eval(", "localStorage"):
         assert token not in source, token

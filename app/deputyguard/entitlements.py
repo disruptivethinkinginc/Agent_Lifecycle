@@ -7,7 +7,8 @@ plan fixtures. There is no billing here and no price.
 
 What a plan never gates: known risks, source gaps, shared users, exports, earlier evidence, the
 change comparison, basic ownership (a proposed owner, their acceptance, a keep decision), the
-retirement contract, the quarantine preview, a case's checklist and what is known to remain. The limits
+retirement contract, the quarantine and retirement previews, a case's checklist, a hold, a contradiction and
+what is known to remain. The limits
 below apply when something new is stored, never when something already stored is read.
 """
 from __future__ import annotations
@@ -25,8 +26,9 @@ FEATURES: dict[str, str] = {
     "mcp_reads": "Essentials",             # MCP reads of the caller's own workspace; samples answer on every plan
     "approvals": "Professional",           # access requests, their approval, and recorded review of a change
     "guided_release": "Essentials",        # a release plan for a quarantine case, and its review
-    "case_tools": "Professional",          # quarantine case and preview tools over MCP
+    "case_tools": "Professional",          # case and preview tools over MCP: quarantine, and retirement reads
     "verified_quarantine": "Professional",  # readings weighed as independent evidence; the records that follow
+    "verified_retirement": "Professional",  # receipts weighed as independent evidence; the Retirement Evidence Record
     "destroy": "Premium",                  # later builds
 }
 FEATURE_SAYS = {
@@ -39,8 +41,8 @@ FEATURE_SAYS = {
                  "New access is still shown on Today on every plan, and requests already recorded stay readable.",
     "guided_release": "A release plan and its review are part of the Essentials plan. A case on this plan can still "
                       "be read, extended and closed, and what is known about it stays visible.",
-    "case_tools": "Quarantine case and preview tools over MCP are part of the Professional plan. Every case stays "
-                  "readable in the console and over REST.",
+    "case_tools": "Case and preview tools over MCP are part of the Professional plan. Every case stays readable "
+                  "in the console and over REST.",
 }
 LIMIT_NAMES = ("managed_devices", "tracked_agents", "inventory_sources", "technicians")
 LIMITS: dict[str, dict[str, int]] = {

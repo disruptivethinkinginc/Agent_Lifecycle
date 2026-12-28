@@ -4,7 +4,7 @@
 
 Find the AI your business uses. See what it can do. Turn it off safely when the work is done.
 
-This folder is the DeputyGuard prototype at slice **DG-04**. It has four parts.
+This folder is the DeputyGuard prototype at slice **DG-05**. It has five parts.
 
 - **Sample workspaces** (DG-01): read-only, on synthetic fixtures. In five minutes they show a
   generalist why a departing contractor's invoice agent is not safe to destroy, and why disabling
@@ -22,6 +22,13 @@ This folder is the DeputyGuard prototype at slice **DG-04**. It has four parts.
   readings imported from the system that governs each check, a technical clock and a business clock,
   and a release that is drafted by one person and approved by another. DeputyGuard contains
   nothing itself. No date that passes releases, retires or removes anything.
+- **Retirement, as a simulation** (DG-05): a preview of what ending an asset for good would involve,
+  a draft plan that someone other than its author approves by its digest, hand-offs recorded for
+  the named administrator of each check, and receipts imported from the system that governs each
+  check. Execution, access, data and coverage are four separate answers. What remains is listed
+  with who holds it and until when, a hold stops any disposal, and evidence that contradicts a
+  retirement opens a new generation and keeps the earlier record. DeputyGuard retires and removes
+  nothing itself.
 
 It is not a release. It connects to no live system, authenticates nobody, changes nothing outside
 its own local data file, bills nothing, sends nothing to a model and issues no certificate. The
@@ -260,6 +267,95 @@ A readings file has one row per reading:
 | Covers through | How far the report reaches. An access check with old access still valid needs this to pass the bound. |
 | Until, Item, Attributed | A review or recheck date; what a hold, a copy or queued work is about; `yes` if activity is tied to this asset by a run-specific identifier. |
 
+## Retirement (DG-05)
+
+Retirement ends an automation for good: what starts it and what it runs on are removed, its access
+is removed, and everything it leaves behind is decided. In this build it is a **simulation**.
+DeputyGuard removes nothing. A case is a plan, an approval of that exact plan by someone who did
+not draft it, the hand-offs you record for whoever can make each change, and receipts you import
+from the system that governs each check.
+
+A case never gives one answer where there are four:
+
+| Answer | What it says |
+|---|---|
+| Execution | Whether every path that could start or run it is confirmed ended. |
+| Access | Whether every access path is confirmed removed, including access already handed out. |
+| Data | Whether everything declared as left behind is gone, transferred, or kept under a named custodian. |
+| Coverage | Whether every system named in the plan has reported. Silence is not a result. |
+
+This continues from the quarantine section above, steps 1 to 6, with the server still started at
+15:10 by the fixtures' clock, using `workspace-12` to `workspace-15`. The headless browser test
+drives the same screens on a second asset.
+
+1. Open **Invoice matcher** and choose **Preview a retirement**. Four panels say what ends for
+   good, what is left behind to decide, which other services are affected and what cannot be
+   verified yet. The second panel lists what the quarantine case already keeps: a run history
+   under a hold and a backup copy. Seeing them is not declaring them. Looking records nothing.
+2. **Draft a retirement case**: give a reason and choose Ana Ruiz as the person who decides. **Save
+   draft case**. The case is *DG-1043*, a draft with seven checks and no hand-off control.
+3. Under **Import receipts** choose `workspace-12-retirement-declared.csv` and import it. It
+   declares the run history and the backup copy, which no connected source lists. Each becomes a
+   check, so the plan now has nine and a new digest.
+4. You drafted the plan, so you are offered no approval. Change the sign-in to **Reviewer**, open
+   the case from Requests and **Approve this plan**. Change back to **Operator**: each check now
+   has one hand-off control. Record one. The headline does not move, because a hand-off confirms
+   nothing.
+5. Import `workspace-13-retirement-receipts-1.csv`. The case reads *Retirement incomplete · 5 of 9
+   confirmed*. The four answers say why: execution is stopped within scope, access is not yet
+   known, data needs a decision and coverage is incomplete.
+6. Stop the server and start it again later, by the fixtures' clock:
+
+   ~~~sh
+   DEPUTYGUARD_CLOCK=2026-12-28T16:30:00Z uv run --frozen deputyguard-api
+   ~~~
+
+   Nothing was confirmed by the time passing. Import `workspace-14-retirement-receipts-2.csv`: the
+   resource owner reports past the lifetime of access already handed out, the other service's
+   owner reports it working, the records authority places a hold on the run history and confirms
+   it is held, and the backup system reports the copy still recoverable with who holds it and when
+   it is looked at again. The case reads *Retired · verified within scope · 2 items remain*. A
+   Retirement Evidence Record is listed under **Records**, and **What remains** names the hold and
+   the recoverable backup. It is not signed off as finished while something remains, and nothing
+   on the page says erased.
+7. To see a recurrence, start the server again at `DEPUTYGUARD_CLOCK=2026-12-28T18:00:00Z` and
+   import `workspace-15-retirement-activity.csv`: the scheduler reports a run attributed to the
+   asset after it was retired. The case reads *Activity returned after retirement. We reopened
+   DG-1043 and preserved the earlier record.* It is generation 2, the earlier record is marked
+   superseded and kept, and the plan has to be approved again before anything is handed off.
+
+Things worth trying on a case:
+
+- A receipt from a system that does not govern the check is listed as *Not counted*, with the
+  reason. So is an acknowledgment, and an attestation offered for a check that takes a reading.
+- A receipt with `Kind` `unobservable` makes the check *Cannot be read*. That is never an absence.
+- A hold on something left behind stops every hand-off for it, a retry included, and only the
+  system that placed the hold can lift it. Two holds on one item are lifted one at a time.
+- A review date that passes on something that remains marks it overdue on the case and on Today,
+  and asks the person who decides. Nothing is assumed gone and nothing is accepted by default.
+- While an asset has a retirement case, no new access request for it can be approved.
+- **Download status (text)** gives the case as a short report, the same text as the
+  `status_report` field over REST and MCP.
+
+On the Free and Essentials sample plans the same screens work as a checklist: receipts are shown as
+*Reported*, a finished case reads *Checklist complete*, and no Retirement Evidence Record is
+issued. Holds, a contradiction, another service that was affected and everything known to remain
+are shown on every plan. Free keeps one retirement checklist being worked at a time.
+
+A receipts file has one row per receipt:
+
+| Column | Meaning |
+|---|---|
+| Check | The check's reference on the case, such as `R4`. Empty for a declaration and for activity. |
+| Source | The system that reported it. It counts for a check only if it is the system named for that check. |
+| Kind | `state` (the default), `change`, `inventory`, `unobservable`, `acknowledgment`, `hold`, `hold_released`, `residual`, `transfer`, `item` (a declaration), `succeeded`, `denied` or `restored`. |
+| Result | What it reported, such as `removed`, `detached`, `revoked`, `held`, `recoverable` or `transferred`. For an `item`, what kind of thing it is: `credential`, `local_copy`, `entries`, `memory`, `transcripts`, `export`, `backup` or `other`. |
+| Occurred at, Covers through | When, in ISO 8601 with a timezone, and how far the report reaches. An access check with old access still valid needs the second to pass the bound. |
+| Until, Custodian, Basis | For a hold, a transfer or something still recoverable: its review date (within 90 days), who holds it and on what basis. |
+| Evidence, Attested by, Excludes | `observation` (the default), `confirmation` or `attestation`. An attestation says who attests and what the statement leaves out, and never shows that something was removed. |
+| Item, Items, Owned, Survivors | The name of a declared item; and for entries in a shared store, lists of identifiers separated by semicolons: its own, everyone else's, and what a complete inventory found. |
+| Generation, Operation, Attributed | The incarnation a reading is about, a provider's operation identifier, and `yes` if activity is tied to this asset by a run-specific identifier. |
+
 ## Sample requests
 
 A sign-in is a bearer token of the form `local-fixture-<sign-in>`. It is a stand-in for a verified
@@ -304,7 +400,9 @@ until the request names a subset.
 Six reads are MCP tools on a local stdio server: `findings_list`, `agents_list`,
 `agent_dependencies` (`agent_id`), `owner_impact` (`owner_id`), `changes_list` and `change_compare`.
 They return the same facts, blockers and scope as the REST routes and the console. There is no
-write, approve, execute or delete tool. The sample workspaces answer over MCP on every plan; MCP
+write, approve, execute or delete tool. On the Professional sample plan an operator's workspace
+also offers the case tools; for a retirement those are two reads, `retirement_preview` (`asset_id`)
+and `case_status` (`case_id`). The sample workspaces answer over MCP on every plan; MCP
 reads of an operator's own workspace are part of the Essentials sample plan.
 
 ~~~json
@@ -400,8 +498,14 @@ extension that fall on what is already built (see the last section).
 Q01 to Q20 of the quarantine specification at the product's own surface, the two clocks, release
 and its review, extension and closing, the plan rules, the same case over REST and MCP, a restart,
 isolation between workspaces, and the console. `tests/test_quarantine.py` holds the same twenty
-cases in the decision model, including the parts that turn on retirement and destruction, which no
-surface of this build reaches.
+cases in the decision model, including the parts that turn on destruction, which no surface of this
+build reaches.
+`tests/test_dg05.py` holds the DG-05 acceptance tests: the preview, a draft approved by someone
+else by its digest, the four answers, the seven snapshots of the kit's lab reproduced through the
+product with their history kept across a restart, the twelve retirement failure cases, two holds
+on one item, what remains and its review date, sign-off and cancelling, the freeze on new access,
+the plan rules, the same case over REST and MCP, isolation between workspaces, the README
+walkthrough on the sample files, and the console.
 
 Three kinds of check leave the Python process: a real MCP stdio handshake that calls the read
 tools; the preview module's own tests under Node (`tests/test_web.py`); and one headless run of the
@@ -411,7 +515,8 @@ sign-in can reach, that a sample sign-in sends no write at all, and the operator
 DG-02 section from creating a workspace to the second operator seeing none of it. The test
 fixture then puts that workspace on the Professional sample plan and adds the reviewer, on the
 server's side, and a second run drives the DG-03 section. A third run drives the quarantine
-screens, after the fixture has registered two more assets there. Set
+screens, after the fixture has registered two more assets there, and a fourth retires one of them.
+Set
 `DEPUTYGUARD_CHROME` to a browser path if Chrome is not in the usual place. Without Node or Chrome
 those tests are skipped and reported as skipped. The tests never touch `app/var/`.
 
@@ -450,10 +555,17 @@ node endpoint-fixtures.mjs
 | Two clocks | Built. The technical clock waits for the resource to report past the time access already handed out could have run out. The business clock is a review date: when it passes, a named person is asked to decide, and nothing is released, retired or removed. |
 | Release, extension and closing | Built. A release plan is drafted by one person and approved by another (Essentials and above); it completes only on readings taken after the approval. Extending and closing are on every plan and restore nothing. |
 | Independent verification of a quarantine | Professional and above: the verification record and the release record. Below that the same readings are shown as reported and nothing is called verified. |
-| REST, and thirteen MCP tools | Built: six reads, `access_propose`, and six case tools (Professional and above): three reads, a draft case, a draft release plan and a request for fresh readings. No MCP tool sends for review, confirms a plan, imports a reading, decides, approves, closes, withdraws, records an owner's answer or a contract. |
-| Quarantine decision model (`deputyguard/quarantine.py`) | The rules every case is replayed through. Its retirement, destruction and certificate parts are reached by no surface of this build. |
-| Containing anything in another system | Not built. DeputyGuard changes no schedule, account, grant or credential anywhere. A case records what people did and what systems reported. |
-| Retirement, destruction, certificates | Not built. The console lists retire and destroy as planned and offers no control for them. A case says why nothing can be disposed of and names what is known to remain. |
+| Retirement preview | Built, on every plan, for every sign-in that can read the asset. What ends for good, what is left behind to decide, who else is affected and what cannot be verified yet, with what its quarantine case already keeps. It records nothing. |
+| Retirement cases | Built as a simulation. A draft plan with a digest; someone who did not draft it approves that exact plan, and the approval lapses after seven days or when the plan or the evidence changes; hand-offs are recorded for the named administrator and never sent; receipts are imported from a file and count only from the system that governs the check. Kept in the workspace's append-only log and replayed on every read. |
+| Four answers | Built. Execution, access, data and coverage are computed separately and never merged into one. An unreadable system is unknown, never clean. |
+| What it leaves behind | Built. Declared on the case, since no connected source lists it. Entries in a shared store are compared identifier by identifier against a complete inventory, and everyone else's entries have to be intact. |
+| Holds, and what remains | Built, on every plan. A hold stops every hand-off for the item and is lifted only by whoever placed it. Something kept, transferred or still recoverable is listed with its custodian and a review date; a date that passes escalates and assumes nothing. |
+| Reopening | Built. Attributed activity after retirement, a restored copy or a contradicting reading opens a new generation, supersedes the earlier record and keeps it. |
+| Independent verification of a retirement | Professional and above: the Retirement Evidence Record, and a reviewer's sign-off when nothing remains. Below that the same receipts are shown as reported and a finished case is a completed checklist. No certificate is issued on any plan. |
+| REST, and fifteen MCP tools | Built: six reads, `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
+| Quarantine decision model (`deputyguard/quarantine.py`) | The rules every quarantine case is replayed through. Its destruction and certificate parts are reached by no surface of this build. Retirement has its own rules in `deputyguard/retirements.py`. |
+| Containing or retiring anything in another system | Not built. DeputyGuard changes no schedule, account, grant, credential or stored data anywhere. A case records what people did and what systems reported. |
+| Destruction, certificates | Not built. The console lists destroy as planned and offers no control for it. A case says why nothing can be disposed of and names what is known to remain. |
 | Granting, changing or removing access anywhere | Not built, and not planned for this prototype. |
 | Sign-in (including one for owners), billing, notifications, scheduled or background collection, team ownership, live connectors | Not built |
 | The regulated extension: compliance workspace, legal holds, deadlines, evidence requests, audit samples, notification routes, collecting from an MCP source | Not built. Planned as separate slices, on request (last section). |
@@ -493,6 +605,19 @@ How the plan wording was read, where it left a choice:
   or over REST. The preview is a read (a GET), so a sample sign-in can open it.
 - What a case checks is frozen when it is drafted. A later import does not add to it; a reading
   that reports a copy does, and the plan then has to be confirmed again.
+- *Guided retirement tasks* on Essentials and *one manual checklist* on Free are the retirement case
+  as a checklist: the same plan, approval, hand-offs, holds and list of what remains, with receipts
+  shown as reported. Free keeps one retirement being worked at a time, counted apart from the one
+  quarantine case. The *Retirement Evidence Record* and the two MCP reads are Professional.
+- A retirement plan is rebuilt from current evidence on every read and compared with the plan that
+  was approved. A difference stops hand-offs until the plan is revised and approved again.
+- The kit's lab waits a fixed 72 hours before it calls access gone. That figure is illustrative.
+  Here the resource has to report past the time access already handed out could have lasted, and
+  time passing proves nothing.
+- An approval lasts seven days, a review date for something that remains is at most 90 days ahead,
+  and a reading is current for 24 hours while a case is being worked. These are fixture policies.
+- A retirement that is recorded is not undone by its evidence growing old. It is reopened only by
+  evidence against it.
 
 Known limits of this slice:
 
@@ -525,6 +650,17 @@ Known limits of this slice:
   shows the current owner beside the person who decides the case, and does not move by itself.
 - The demo clock is fixed, so time moves only when the server is restarted with a later
   `DEPUTYGUARD_CLOCK`. No background job runs, which is also why no timer can act on a case.
+- Receipts arrive only as a file, and returning activity reaches a retirement case only as a
+  receipt. An operator workspace has no activity feed, so nothing reopens a case by itself.
+- What an asset leaves behind is known only as far as someone declares it. The preview shows what
+  its quarantine case keeps, and does not copy it into the retirement plan.
+- A retirement case does not close the quarantine case on the same asset. That is closed by hand.
+- There is no MCP tool that drafts a retirement. Drafting, approving, handing off, importing and
+  signing off are done in the console or over REST.
+- The holds here are records on a case. The legal-hold service of the regulated extension, with its
+  own authority and release rules across cases, is a separate slice and is not built.
+- Cancelling is offered only before anything is handed off. Stopping a retirement part-way has no
+  screen of its own: the case stays open and says what is still in place.
 
 Assumptions that a production build would revisit:
 

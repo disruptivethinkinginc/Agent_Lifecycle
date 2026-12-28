@@ -25,7 +25,7 @@ from .analysis import SENSITIVE, Analysis, CapabilityView
 from .authz import AuthContext
 from .decisions import OPERATIONS, PENDING, RequestRecord, path_key
 from .domain import Capability, ResourceKind, canonical_json, make_id, sha256
-from .errors import (ApprovalInvalidated, InvalidRequest, KeyConflict, NotFound, NotPending, OwnerRequired,
+from .errors import (ApprovalInvalidated, CaseRefused, InvalidRequest, KeyConflict, NotFound, NotPending, OwnerRequired,
                      SelfApproval, StaleRevision)
 from .findings import Finding, material, paths_revision
 from .projection import Agent
@@ -515,6 +515,9 @@ class Requests:
                     or not all(isinstance(op, str) for op in approved) or not set(approved) <= requested):
                 raise InvalidRequest("An approval can cover what was asked for or less, never more.")
             agent = self._agent(view, record)
+            if self.ws.retirements.retiring(view, an, agent):
+                raise CaseRefused("retiring", "This asset has a retirement case. No new access is approved for it; "
+                                              "withdraw the request, or cancel the retirement first.")
             foreign = self._foreign(an, agent, record)
             if agent is None or foreign:
                 if agent is not None:

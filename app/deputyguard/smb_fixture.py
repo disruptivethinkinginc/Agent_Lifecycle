@@ -545,6 +545,9 @@ def operator_samples() -> dict[str, str]:
     access_head = "Asset key,Resource,Operation,Resource name,Resource type,Report date"
     readings_head = "Check,Source,Kind,Result,Occurred at,Covers through,Until,Item,Collected at"
     at_1, at_2 = "2026-12-28T14:00:00Z", "2026-12-28T15:05:00Z"
+    receipts_head = "Check,Source,Kind,Result,Occurred at,Covers through,Until,Custodian,Basis,Collected at"
+    at_3, at_4, at_5, at_6 = ("2026-12-28T15:10:00Z", "2026-12-28T16:20:00Z", "2026-12-28T17:40:00Z",
+                              "2026-12-28T17:45:00Z")
 
     def access_rows(day: str) -> list[str]:
         return [f"A-1,share-invoices,read,Invoices folder,store,{day}",
@@ -595,6 +598,35 @@ def operator_samples() -> dict[str, str]:
             f",Records authority,hold,Kept for the year-end review,{at_2},,2027-03-31,Invoice run history,{at_2}",
             f",Backup system,residual,recoverable until the backup expires,{at_2},,2027-01-27,"
             f"Backup copy of its configuration,{at_2}"]),
+        # Receipts for the retirement walkthrough, on the same asset after its quarantine. The first file declares
+        # what it leaves behind, which no connected source lists. The second is what each system reported about its
+        # own check. The third arrives once access already handed out could have run out, and says who holds what
+        # remains. The fourth is activity reported after the retirement.
+        "workspace-12-retirement-declared.csv": text([
+            "Kind,Item,Result,Source,Occurred at,Collected at",
+            f"item,Invoice run history,other,Records authority,{at_3},{at_3}",
+            f"item,Backup copy of its configuration,backup,Backup system,{at_3},{at_3}"]),
+        "workspace-13-retirement-receipts-1.csv": text([
+            receipts_head,
+            f"R1,Scheduler,state,removed,{at_3},,,,,{at_3}",
+            f"R2,Access export,state,removed,{at_3},,,,,{at_3}",
+            f"R3,Business owner,state,reconciled,{at_3},,,,,{at_3}",
+            f"R4,Identity provider,change,issuance stopped,{at_3},,,,,{at_3}",
+            f"R5,Access export,state,removed,{at_3},,,,,{at_3}",
+            f"R6,Access export,state,removed,{at_3},,,,,{at_3}"]),
+        "workspace-14-retirement-receipts-2.csv": text([
+            receipts_head,
+            f"R4,Resource owner,state,detached,{at_4},{at_4},,,,{at_4}",
+            f"R7,Timesheet reminder owner,state,healthy,{at_4},,,,,{at_4}",
+            f"R8,Records authority,hold,Kept for the year-end review,{at_4},,2027-03-15,Records authority,"
+            f"Year-end review,{at_4}",
+            f"R8,Records authority,state,held,{at_4},,,,,{at_4}",
+            f"R9,Backup system,state,recoverable,{at_4},,,,,{at_4}",
+            f"R9,Backup system,residual,Expires with the backup rotation,{at_4},,2027-01-27,Backup administrator,"
+            f"Backup rotation,{at_4}"]),
+        "workspace-15-retirement-activity.csv": text([
+            "Check,Source,Kind,Result,Occurred at,Attributed,Collected at",
+            f",Scheduler,succeeded,Ran the invoice match,{at_5},yes,{at_6}"]),
     }
 
 

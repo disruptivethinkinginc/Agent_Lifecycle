@@ -1,11 +1,13 @@
-// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium> [dg03|dg04]
+// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium> [dg03|dg04|dg05]
 //
 // With no third argument it walks the sample workspaces and then a local operator's first workspace.
 // With "dg03" it continues in that operator's workspace, which the caller has meanwhile put on the
 // Professional plan and given a reviewer: ownership, the retirement contract, access requests and the
 // review of new access. With "dg04" it goes on, once the caller has registered two more assets there: a
 // quarantine is previewed, drafted and confirmed, readings are imported from a file, and the case is read
-// back on Today, on the passport and as a reviewer.
+// back on Today, on the passport and as a reviewer. With "dg05" the same asset is retired: previewed, drafted,
+// approved by the reviewer, handed off, and read from receipts imported as files until it is retired within its
+// checked scope with one item still recoverable.
 //
 // Drives the real console in a real headless browser over the DevTools protocol and prints what it
 // saw as JSON. It uses a throwaway profile, resolves no host except loopback, and installs nothing.
@@ -108,8 +110,9 @@ async function until(expression, what, tries = 200) {
     await sleep(50);
   }
   const shown = await js('(document.getElementById("import-area") || document.getElementById("main") || document.body).textContent.trim().replace(/\\s+/g, " ").slice(-500)').catch(() => "");
+  const said = await js('Array.from(document.querySelectorAll("#main [role=status]")).map((e) => e.textContent.trim()).filter(Boolean).join(" | ")').catch(() => "");
   throw new Error(`timed out waiting for ${what}. Screen at ${await js("location.hash").catch(() => "?")} ends: ${shown}`
-    + (consoleErrors.length ? ` Console: ${consoleErrors.join(" | ").slice(0, 600)}` : ""));
+    + (said ? ` Status lines: ${said}` : "") + (consoleErrors.length ? ` Console: ${consoleErrors.join(" | ").slice(0, 600)}` : ""));
 }
 
 async function key(name, code, windowsCode) {
@@ -679,9 +682,150 @@ async function run() {
   return out;
 }
 
+// --- DG-05: a retirement, from preview to a record -------------------------------------------------
+
+async function dg05() {
+  await connect();
+  const out = { dead_controls: [] };
+  const scan = async () => {
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    out.dead_controls.push(...dead);
+  };
+  const api = (path, who = "operator") => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
+  const set = (id, value) => js(`(document.getElementById(${JSON.stringify(id)}).value = ${JSON.stringify(value)}, true)`);
+  const texts = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).map((e) => e.textContent.trim().replace(/\\s+/g, " "))`);
+  const taskControls = () => js('document.querySelectorAll("#main .task-control").length');
+  const checkRows = () => js('document.querySelectorAll("#checks tbody tr").length');
+  const decisionIs = (label) => `(document.getElementById("case-state") || {}).textContent === ${JSON.stringify(label)}`;
+  const fresh = async (hash, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), location.hash = ${JSON.stringify(hash)}, true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+  };
+  // Receipts reach the console as a file, the way an operator would bring them.
+  const receipts = async (name, header, lines, ready, what) => {
+    writeFileSync(join(work, `${name}.csv`), `${[header, ...lines].join("\n")}\n`, "utf8");
+    await js('(window.__before = document.querySelector("#main > *"), true)');
+    await choose(name, "#readings-file");
+    await until('document.getElementById("import-readings")', `the preview of ${what}`);
+    await click("#import-readings");
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+  };
+
+  await send("Page.navigate", { url: `${base}/#/today?as=operator` });
+  await until('document.querySelector("#main h1") && document.getElementById("workspace-plan").textContent.includes("Professional")', "the operator's workspace");
+  const assistant = (await api("/v1/agents?limit=50")).agents.find((a) => a.display_name === "Invoice assistant").id;
+
+  // The passport leads to a preview. Nothing on it is called Destroy.
+  await fresh(`#/asset/${assistant}?as=operator`, 'document.getElementById("preview-retirement")', "the passport with its way to a retirement preview");
+  out.primary_actions = await texts("#main a.next, #main button.primary");
+  await scan();
+  await click("#preview-retirement");
+  await until('document.getElementById("preview-panels") && document.getElementById("case-form")', "the retirement preview");
+  out.preview = { panels: await texts("#preview-panels h3") };
+  await scan();
+
+  // A draft hands nothing off, and the person who drafted it is not offered its approval.
+  await set("case-reason", "Replaced by the finance system's own matching");
+  await click("#save-case");
+  await until(decisionIs("Draft"), "the draft case");
+  const caseId = (await js("location.hash")).match(/ret_[0-9a-f]{20}/)[0];
+  out.draft = { decision: await js(textOf("#case-state")), task_controls: await taskControls() };
+  await scan();
+
+  // Something no connected source lists is declared, so that it is decided and not forgotten: a backup.
+  let opened = await api(`/v1/retirements/${caseId}`);
+  const now = opened.as_of;
+  await receipts("declared", "Kind,Item,Result,Source,Occurred at,Collected at", [`item,Nightly backup,backup,Backup service,${now},${now}`],
+    `document.querySelectorAll("#checks tbody tr").length === ${opened.checks.length + 1}`, "the declared backup");
+  out.technician_cannot_approve = !(await js('Boolean(document.getElementById("approve-plan"))'));
+  await scan();
+
+  // A reviewer approves the exact plan, and is offered nothing to hand off.
+  await fresh(`#/retirement/${caseId}?as=reviewer`, 'document.getElementById("case-headline")', "the case as a reviewer");
+  out.reviewer = { approve_offered: await js('Boolean(document.getElementById("approve-plan"))'), task_controls: await taskControls() };
+  await scan();
+  await click("#approve-plan");
+  await until(`!document.getElementById("approve-plan") && document.getElementById("case-headline") && !(${decisionIs("Draft")})`, "the approved plan");
+  await scan();
+
+  // Back as the operator: one hand-off for each check, and recording one confirms nothing.
+  await fresh(`#/retirement/${caseId}?as=operator`, 'document.querySelector("#main .task-control")', "the approved case as the operator");
+  out.approved = { task_controls: await taskControls(), checks: await checkRows() };
+  await scan();
+  await click("#record-R1");
+  await until('document.querySelector("#task-R1 option[value=acknowledged]")', "the recorded hand-off");
+  out.handoff = { headline: await js(textOf("#case-headline")) };
+
+  // The first receipts: each system that changes at once reports its own check. One row names a source that
+  // governs nothing and carries markup, which has to stay text and count for nothing.
+  opened = await api(`/v1/retirements/${caseId}`);
+  const header = "Check,Source,Kind,Result,Occurred at,Covers through,Until,Custodian,Basis,Collected at";
+  const waiting = opened.checks.filter((check) => check.residual_minutes);
+  const later = opened.checks.filter((check) => check.key.startsWith("survivor:") || check.path === "data");
+  const first = opened.checks.filter((check) => !waiting.includes(check) && !later.includes(check))
+    .map((check) => `${check.ref},${check.authority},state,${check.desired},${now},,,,,${now}`);
+  first.push(`${waiting[0].ref},"<img src=x onerror=""window.__ran=1"">",state,${waiting[0].desired},${now},,,,,${now}`);
+  await receipts("first", header, first,
+    `(document.getElementById("case-headline") || {}).textContent !== ${JSON.stringify(out.handoff.headline)}`, "the case after the first receipts");
+  out.partial = { headline: await js(textOf("#case-headline")), still_open: await texts("#still-open li strong"),
+    verdicts: await texts("#verdicts li"), badges: await texts("#main .tag") };
+  await scan();
+  out.hostile = {
+    injected_elements: await js('document.querySelectorAll("#main img, #main script, #main iframe").length'),
+    script_ran: await js("Boolean(window.__ran)"),
+  };
+
+  // The rest: each resource reports past the lifetime of access already handed out, the other service is
+  // working, and the backup is still recoverable, with who holds it and when it is looked at again.
+  const stopped = new Date(Date.parse(now) - (Math.max(...waiting.map((check) => check.residual_minutes)) + 5) * 60000).toISOString().replace(".000Z", "Z");
+  const review = new Date(Date.parse(now) + 30 * 86400000).toISOString().slice(0, 10);
+  const rest = [];
+  for (const check of waiting) {
+    rest.push(`${check.ref},${check.change_source},change,issuance stopped,${stopped},,,,,${now}`);
+    rest.push(`${check.ref},${check.authority},state,${check.desired},${now},${now},,,,${now}`);
+  }
+  for (const check of later) {
+    if (check.path === "data") {
+      rest.push(`${check.ref},${check.authority},state,recoverable,${now},,,,,${now}`);
+      rest.push(`${check.ref},${check.authority},residual,Kept by the nightly rotation,${now},,${review},Backup administrator,Backup rotation,${now}`);
+    } else {
+      rest.push(`${check.ref},${check.authority},state,${check.desired},${now},,,,,${now}`);
+    }
+  }
+  await receipts("rest", header, rest, '(document.getElementById("case-headline") || {}).textContent.startsWith("Retired")', "the retired case");
+  out.retired = { headline: await js(textOf("#case-headline")), record: await js('Boolean(document.querySelector("#records .record"))'),
+    remains: await texts("#remains-list li"), task_controls: await taskControls() };
+  await scan();
+
+  // The case is on Today, on the passport and under Requests.
+  await fresh("#/today?as=operator", 'document.querySelector("#main h1")', "Today with the retirement");
+  out.today = await js(`Boolean(document.getElementById("retirement-cases")) && document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`);
+  await scan();
+  await fresh(`#/asset/${assistant}?as=operator`, 'document.querySelector("#main h1")', "the passport with the retirement");
+  out.passport = await js('Boolean(document.querySelector("#retirement-link[href*=retirement]"))');
+  await scan();
+  await fresh("#/requests?as=operator", 'document.getElementById("retirements")', "Requests with the retirement");
+  out.requests = await js(`document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`);
+  await scan();
+
+  // A sample sign-in reads a preview of its own workspace, and nothing on the screen can be pressed.
+  const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
+  const mark = requests.length;
+  await fresh(`#/retirement/new/${invoice}`, 'document.getElementById("preview-panels")', "the retirement preview for a sample sign-in");
+  out.sample = { panels: (await texts("#preview-panels h3")).length, buttons: await texts("#main button"),
+    posts: requests.slice(mark).filter((r) => r.method !== "GET").length };
+  await scan();
+
+  const inline = (r) => r.url.startsWith("data:") || r.url.startsWith("blob:");
+  out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank" && !inline(r)).map((r) => r.url);
+  out.writes = requests.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.url.slice(base.length).split("?")[0].replace(/[a-z]+_[0-9a-f]{20}/g, "{id}")}`);
+  out.console_errors = consoleErrors;
+  return out;
+}
+
 let code = 0;
 try {
-  console.log(JSON.stringify(await (phase === "dg03" ? dg03() : phase === "dg04" ? dg04() : run()), null, 2));
+  console.log(JSON.stringify(await (phase === "dg03" ? dg03() : phase === "dg04" ? dg04() : phase === "dg05" ? dg05() : run()), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));
   code = 1;

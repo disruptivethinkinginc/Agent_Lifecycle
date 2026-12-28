@@ -272,5 +272,9 @@ input[type="date"] { font: inherit; padding: 5px 8px; border: 1px solid var(--li
 .four .card + .card, .two .card + .card { margin-top: 0; }
 .four h3, .two h3 { margin-top: 0; }
 .case-headline { font-size: 1.15rem; font-weight: 650; margin: 10px 0 4px; }
+.verdicts { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.verdicts li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 14px; }
+.verdicts strong { display: block; }
+@media (max-width: 720px) { .verdicts { grid-template-columns: 1fr; } }
 
 @media (max-width: 720px) { .three, .four, .two { grid-template-columns: 1fr; } }

@@ -125,7 +125,7 @@ class RequestNote(BaseModel):
 
 
 class CaseNote(BaseModel):
-    """One quarantine case that is still being worked, as Today lists it."""
+    """One quarantine or retirement case that still needs someone, as Today lists it."""
 
     id: str
     number: str
@@ -142,7 +142,7 @@ class CaseBrief(BaseModel):
 
     id: str
     number: str
-    state: str                       # draft | open
+    state: str                       # a quarantine case's state, or a retirement case's decision
     headline: str
     console: str
 
@@ -164,6 +164,7 @@ class Today(BaseModel):
     awaiting_review: list[Finding]       # new access someone was asked to remove or to review; still open
     access_requests: list[RequestNote]   # requests waiting for a reviewer, invalidated, or not matching what is in place
     quarantines: list[CaseNote]          # quarantine cases still being worked, the most pressing first
+    retirements: list[CaseNote]          # retirement cases that are not signed off, the most pressing first
     reviews_due: list[ReviewDue]         # assets whose recorded review date has passed
     waiting_for_evidence: list[Waiting]
 
@@ -314,6 +315,7 @@ class AssetCard(BaseModel):
     review: ReviewRecord | None      # when it is next reviewed, as last recorded
     contract: ContractBrief | None   # the retirement contract's state, for an asset in the register
     quarantine: CaseBrief | None     # the quarantine case open on it, if there is one
+    retirement: CaseBrief | None     # its retirement case, if it has one that was not cancelled
     people: list[OwnerChoice]        # who can be proposed: people on the current roster
 
 
@@ -573,10 +575,10 @@ _RECORDED = {
 }
 _QUARANTINE = ("Quarantine", "Opens a case that lists what has to stop, who can change it and which system has to "
                                "confirm each check. A simulation: DeputyGuard changes nothing in any other system.")
+_RETIRE = ("Retire", "Opens a case with the plan for ending it for good: what is removed, what it leaves behind and "
+                     "who else is affected. Someone else approves the plan. A simulation: DeputyGuard changes "
+                     "nothing in any other system.")
 _PLANNED = (
-    AssetAction(action="retire", label="Retire", available=False, status="planned",
-                reason="This build shows what turning it off involves. It does not open a case or change any "
-                       "system."),
     AssetAction(action="destroy", label="Destroy Agent", available=False, status="planned",
                 reason="A Premium capability in a later build, after verified quarantine and retirement and with "
                        "a second person's approval. Nothing here deletes anything."),
@@ -606,6 +608,7 @@ class WorkspaceService:
     def __init__(self, inventory) -> None:
         self.inv = inventory
         self._history = self._groups = self._requests = self._contracts = self._quarantines = None
+        self._retirements = None
 
     @property
     def history(self):
@@ -642,6 +645,13 @@ class WorkspaceService:
             from .quarantines import Quarantines
             self._quarantines = Quarantines(self)
         return self._quarantines
+
+    @property
+    def retirements(self):
+        if self._retirements is None:
+            from .retirements import Retirements
+            self._retirements = Retirements(self)
+        return self._retirements
 
     # -- shared --
 
@@ -988,6 +998,7 @@ class WorkspaceService:
                      needs_decision=needs, baseline_review=review, awaiting_acceptance=awaiting,
                      awaiting_review=reviewing, access_requests=self.requests.notes(view, an),
                      quarantines=self.quarantines.notes(ctx, view, an),
+                     retirements=self.retirements.notes(ctx, view, an),
                      reviews_due=self._reviews_due(view, an), waiting_for_evidence=self._waiting(view))
 
     # -- the asset card --
@@ -1233,6 +1244,7 @@ class WorkspaceService:
             backup_assignment=self._assignments(an, "backup").get(agent.key) if agent.key else None,
             review=self._review(an, agent.key), contract=self.contracts.brief(view, an, agent),
             quarantine=self.quarantines.brief(view, an, agent) if agent.key else None,
+            retirement=self.retirements.brief(view, an, agent) if agent.key else None,
             people=self._choices(view, an) if ctx.allows("ownership.assign") else [])
 
     def _choices(self, view: View, an: Analysis) -> list[OwnerChoice]:
@@ -1253,7 +1265,12 @@ class WorkspaceService:
         quarantine = AssetAction(action="quarantine", label=label, available=can,
                                  status="available" if can else "not_permitted",
                                  reason=reason if can else f"{reason} This sign-in cannot open one.")
-        return [*recorded, quarantine, *_PLANNED]
+        ends = ctx.allows("retirement.manage") and bool(agent.key)
+        label, reason = _RETIRE
+        retire = AssetAction(action="retire", label=label, available=ends,
+                             status="available" if ends else "not_permitted",
+                             reason=reason if ends else f"{reason} This sign-in cannot open one.")
+        return [*recorded, quarantine, retire, *_PLANNED]
 
     def _recorded_history(self, an: Analysis, agent: Agent) -> list[HistoryEntry]:
         """What members recorded about this asset. Decisions, not evidence: none of them cites a source."""

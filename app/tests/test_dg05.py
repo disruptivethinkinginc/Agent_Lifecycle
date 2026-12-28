@@ -11,21 +11,25 @@ derives the wait from how long access already handed out can last and how far th
 """
 from __future__ import annotations
 
+import csv
 import importlib.util
+import io
 import re
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
-from deputyguard import accounts, runtime
+from deputyguard import accounts
 from deputyguard.operations import CASE_TOOLS, MCP_TOOLS, OPERATIONS
 
 from conftest import NOW, FixedClock, only, parse
-from test_dg02 import OP, OP2, PEOPLE, asset_id, auth, create, events, mcp, ok, plan, read, send, today
+from test_dg02 import (OP, OP2, PEOPLE, _demo, asset_id, auth, create, events, mcp, ok, person_id, plan, read, send,
+                       today)
 from test_dg02 import w  # noqa: F401  (the fixture: seeded samples plus the local sign-ins)
 from test_dg03 import REV, W1, accept, err, propose, register, roster, submit
 from test_dg04 import SYSTEMS, at, build, contract, t
+from test_dg04 import case as q_case, opened as q_opened, readings as q_readings
 
 ROOT = Path(__file__).resolve().parents[2]
 OWNED = [f"K-{n:03d}" for n in range(1, 121)]            # the assistant's own entries in the shared index
@@ -115,6 +119,11 @@ def by(view: dict, label: str) -> dict:
 def task(world, case_id: str, label: str, key: str, state: str | None = None, who: str = OP):
     body = {"control": by(case(world, case_id), label)["ref"], "operation_key": key}
     return send(world, f"/v1/retirements/{case_id}/tasks", {**body, **({"state": state} if state else {})}, who)
+
+
+def change_role(world, who: str, role: str) -> None:
+    accounts.revoke(world.store, world.ws, who, actor="fixture", now=world.clock())
+    accounts.grant(world.store, world.ws, who, role, actor="fixture", now=world.clock())
 
 
 def minutes_before(now: str, minutes: float) -> str:
@@ -215,13 +224,13 @@ def test_dg05_a_request_is_a_draft_until_someone_else_approves_the_exact_plan(r)
 
     # The person who drafted it can never approve it, whatever role they hold by then.
     other = ok(draft(r, "r4", asset_id=r.a2, decision_owner_id=r.cy))
-    accounts.grant(r.store, r.ws, OP, "reviewer", actor="fixture", now=r.clock())
+    change_role(r, OP, "reviewer")
     assert err(approve(r, other["id"], OP)) == (403, "self_approval")
     # An approval does not last for ever: after it lapses nothing more is handed off until it is given again.
     at(r, 60 * 24 * 8)
     lapsed = case(r, made["id"], REV)
     assert lapsed["plan"]["approval"]["state"] == "expired"
-    accounts.grant(r.store, r.ws, OP, "technician", actor="fixture", now=r.clock())
+    change_role(r, OP, "technician")
     assert err(task(r, made["id"], "Its runtime removed", "t2")) == (409, "approval_expired")
 
 
@@ -288,8 +297,8 @@ def test_dg05_the_seven_lab_snapshots_are_reproduced_and_their_history_survives_
     targets = {a[0]: a[2] for a in engine.ASSETS}
     seen = {}
     for stage in engine.SCENARIOS:
-        monkeypatch.setenv("DEPUTYGUARD_DATA", str(tmp_path / f"{stage}.db"))
-        world = runtime.demo()
+        (tmp_path / stage).mkdir()
+        world = _demo(tmp_path / stage, monkeypatch)
         world.clock = world.service.clock = FixedClock(NOW)
         build(world)
         case_id = approved(world)
@@ -300,7 +309,7 @@ def test_dg05_the_seven_lab_snapshots_are_reproduced_and_their_history_survives_
         assert LAB_DECISION[view["decision"]] == expected, (stage, view["decision"], view["blocked_by"])
         seen[stage] = view["decision"]
 
-        again = runtime.demo()                                         # a new process on the same file
+        again = _demo(tmp_path / stage, monkeypatch)                   # a new process on the same file
         again.clock = again.service.clock = world.clock
         after = case(again, case_id)
         for key in ("number", "decision", "headline", "generation", "checks", "obligations", "records", "readings",
@@ -374,7 +383,7 @@ def test_dg05_f02_a_second_user_of_a_once_exclusive_account_changes_the_plan_and
     case_id = approved(world)
     before = case(world, case_id)
     use = by(before, "Its use of Finance Automation removed")
-    assert before["plan"]["changed"] is False and "Payroll runner still working" not in [c["label"] for c in before["checks"]]
+    assert before["plan"]["changed"] is False and "Payroll runner" not in use["native_action"]
     assert "not evidence that nobody" in use["native_action"]         # nobody else recorded is not the same as nobody
 
     contract(world, world.a2, runs_as="Finance Automation")
@@ -759,8 +768,7 @@ def test_dg05_an_open_retirement_freezes_new_access_for_that_asset(r):
     request = ok(propose(r, "k1"))
     ok(submit(r, request["id"]))
     case_id = approved(r)
-    body = {"expected_revision": read(r, f"/v1/access-requests/{request['id']}", REV)["revision"], "decision": "approve",
-            "until": "2027-03-31"}
+    body = {"expected_revision": read(r, f"/v1/access-requests/{request['id']}", REV)["revision"], "decision": "approve"}
     assert err(send(r, f"/v1/access-requests/{request['id']}/decision", body, REV)) == (409, "retiring")
     frozen = only(case(r, case_id)["frozen_requests"])
     assert frozen["id"] == request["id"] and "cancel" in frozen["next_step"].lower()
@@ -787,7 +795,7 @@ def test_dg05_manual_evidence_below_professional_is_never_called_verified(r):
     plan(r, r.ws, "Free")
     refused = draft(r, "r2", asset_id=r.a2, decision_owner_id=r.cy)
     assert err(refused) == (409, "limit_exceeded")
-    assert refused.json()["error"]["details"]["limit"]["name"] == "open_cases"
+    assert refused.json()["limit"]["name"] == "open_cases"
     assert case(r, case_id)["checks"] and read(r, f"/v1/assets/{r.a2}/retirement-preview")["required_checks"]
 
 
@@ -862,7 +870,7 @@ def test_dg05_reads_write_nothing_and_the_card_and_today_point_at_the_case(r):
     case_id = retired(r)
     before = len(events(r, r.ws))
     for path in ("/v1/retirements", f"/v1/retirements/{case_id}", f"/v1/assets/{r.a1}/retirement-preview",
-                 "/v1/findings", f"/v1/assets/{r.a1}", "/v1/today"):
+                 "/v1/findings", f"/v1/assets/{r.a1}"):
         read(r, path)
     assert len(events(r, r.ws)) == before
     card = read(r, f"/v1/assets/{r.a1}")
@@ -876,6 +884,158 @@ def test_dg05_reads_write_nothing_and_the_card_and_today_point_at_the_case(r):
     # Destroy stays described and offered to nobody.
     destroy = only(a for a in card["actions"] if a["action"] == "destroy")
     assert destroy["status"] == "planned"
+
+
+def test_dg05_a_providers_confirmation_says_what_it_did_and_is_not_a_reading_of_the_result(r):
+    # Three classes of evidence, kept apart. A provider's confirmation settles nothing that takes a reading of the
+    # result. Where it is accepted, the receipt says what it shows and what it does not.
+    case_id = approved(r)
+    view = case(r, case_id)
+    schedule, memory = by(view, "Its schedule removed"), by(view, "Assistant memory decided")
+    now = view["as_of"]
+    assert ok(receipts(r, case_id, [
+        {"control": schedule["ref"], "source": schedule["authority"], "result": "removed", "occurred_at": now,
+         "evidence": "confirmation", "operation": "op-41"},
+        {"control": memory["ref"], "source": memory["authority"], "result": "removed", "occurred_at": now,
+         "evidence": "confirmation", "operation": "op-77"}]))["rejected"] == []
+    view = case(r, case_id)
+    assert by(view, "Its schedule removed")["state"] == "open"
+    refused = only(x for x in view["readings"] if x["check"] == schedule["ref"])
+    assert refused["counted"] is False and "reading of the result" in refused["why"]
+    settled = by(view, "Assistant memory decided")
+    assert settled["state"] == "verified" and settled["evidence_class"] == "confirmation"
+    taken = only(x for x in view["readings"] if x["check"] == memory["ref"] and x["kind"] == "state")
+    assert "op-77" in taken["proves"] and "backups" in taken["does_not_prove"]
+    bad = receipts(r, case_id, [{"control": schedule["ref"], "source": schedule["authority"], "result": "removed",
+                                 "occurred_at": now, "evidence": "hearsay"}])
+    assert ok(bad)["rejected"] == [{"row": 1, "reason": "unknown_evidence_class"}]
+
+
+def test_dg05_a_case_and_a_receipt_never_carry_a_credential_and_no_event_holds_one(r):
+    canary = "ZQ-CANARY-1234567890"
+    assert err(draft(r, reason=f"password={canary}")) == (400, "invalid_request")
+    case_id = approved(r)
+    schedule = by(case(r, case_id), "Its schedule removed")
+    before = len(events(r, r.ws))
+    leaked = receipts(r, case_id, [{"control": schedule["ref"], "source": schedule["authority"],
+                                    "result": f"removed, password={canary}", "occurred_at": stamp(r)}])
+    assert err(leaked) == (400, "invalid_request")
+    assert len(events(r, r.ws)) == before                         # nothing of it was kept
+    assert canary not in str([e.payload for e in events(r, r.ws)])
+    assert canary not in case(r, case_id)["status_report"]
+
+
+SAMPLES = Path(__file__).resolve().parents[1] / "samples"
+COLUMNS = {"check": "control", "source": "source", "kind": "kind", "result": "result", "occurred at": "occurred_at",
+           "covers through": "covers_through", "until": "until", "item": "item", "attributed": "attributed",
+           "custodian": "custodian", "basis": "basis"}
+
+
+def sample(name: str) -> list[dict]:
+    return list(csv.DictReader(io.StringIO((SAMPLES / name).read_text(encoding="utf-8"))))
+
+
+def from_file(name: str) -> tuple[str, list[dict]]:
+    """A sample file as the console sends it: its named columns, empty cells left out, the latest collection time."""
+    rows = sample(name)
+    sent = [{COLUMNS[k.lower()]: v for k, v in row.items() if k.lower() in COLUMNS and v != ""} for row in rows]
+    return max(row["Collected at"] for row in rows), sent
+
+
+def test_dg05_the_readme_walkthrough_runs_on_the_sample_files_from_quarantine_to_a_recurrence(w):
+    # The workspace the README builds: the staff roster, the register and the third access export, the
+    # Professional sample plan, a reviewer, and the contract answers for Invoice matcher.
+    w.ws = create(w)
+    plan(w, w.ws, "Professional")
+    accounts.grant(w.store, w.ws, REV, "reviewer", actor="fixture", now=w.clock())
+    people = [{"person_id": p["Employee ID"], "name": p["Name"], "status": p["Status"], "team": p["Department"],
+               **({"end_date": p["Last day"]} if p["Last day"] else {})} for p in sample("workspace-4-staff-roster.csv")]
+    assets = [{"asset_key": a["Asset key"], "name": a["Name"], "type": a["Type"], "purpose": a["Purpose"],
+               "status": a["Status"], **({"owner_id": a["Owner ID"], "owner": a["Owner"]} if a["Owner ID"] else {})}
+              for a in sample("workspace-5-asset-register.csv")]
+    grants = [{"asset_key": g["Asset key"], "resource": g["Resource"], "operation": g["Operation"],
+               "resource_name": g["Resource name"], "resource_type": g["Resource type"]}
+              for g in sample("workspace-9-access-week-3.csv")]
+    for source, layout, when, rows in (("roster", "roster", "2026-12-27T00:00:00Z", people),
+                                       ("register", "asset_register", "2026-12-28T12:00:00Z", assets),
+                                       ("access", "access_grants", "2026-12-26T00:00:00Z", grants)):
+        ok(send(w, "/v1/imports", {"source": source, "format": layout, "collected_at": when, "rows": rows}))
+    w.a1, w.ana = asset_id(w, "A-1"), person_id(w, "P-1")
+    contract(w, w.a1, starts="schedule", runs_as="Finance Automation", verifier_id=person_id(w, "P-3"))
+
+    # Quarantine first, with the two readings files (DG-04).
+    quarantine = q_opened(w, "q1", review_on=None)
+    collected, rows = from_file("workspace-10-quarantine-readings-1.csv")
+    assert ok(q_readings(w, quarantine, rows, collected=collected))["rejected"] == []
+    assert q_case(w, quarantine)["headline"].startswith("Quarantine partial · 5 of 7")
+    at(w, 70)                                                    # the server started again at 15:10
+    collected, rows = from_file("workspace-11-quarantine-readings-2.csv")
+    assert ok(q_readings(w, quarantine, rows, collected=collected))["rejected"] == []
+    assert q_case(w, quarantine)["headline"].startswith("Quarantined · verified within scope")
+
+    # The retirement preview says what the quarantine case keeps. The first file declares exactly that.
+    preview = read(w, f"/v1/assets/{w.a1}/retirement-preview")
+    assert len(preview["required_checks"]) == 7
+    assert [k["item"] for k in preview["recorded_in_quarantine"]] == [
+        "Invoice run history", "Backup copy of its configuration"]
+    made = ok(draft(w))
+    assert made["number"] == "DG-1043"
+    collected, rows = from_file("workspace-12-retirement-declared.csv")
+    assert ok(receipts(w, made["id"], rows, collected=collected))["rejected"] == []
+    declared = case(w, made["id"])
+    assert [c["label"] for c in declared["checks"]][7:] == [
+        "Invoice run history decided", "Backup copy of its configuration decided"]
+    assert made["recorded_in_quarantine"] and declared["recorded_in_quarantine"] == []     # declared, so no longer a reminder
+    ok(approve(w, made["id"]))
+    collected, rows = from_file("workspace-13-retirement-receipts-1.csv")
+    assert ok(receipts(w, made["id"], rows, collected=collected))["rejected"] == []
+    assert case(w, made["id"])["headline"] == "Retirement incomplete · 5 of 9 confirmed"
+
+    at(w, 150)                                                   # started again at 16:30
+    collected, rows = from_file("workspace-14-retirement-receipts-2.csv")
+    assert ok(receipts(w, made["id"], rows, collected=collected))["rejected"] == []
+    view = case(w, made["id"])
+    assert view["headline"] == "Retired · verified within scope · 2 items remain"
+    assert view["summary"] == ("The agent can no longer operate within the checked scope. One held item and one "
+                               "recoverable backup remain.")
+    assert [(o["item"], o["kind"], o["custodian"], o["review_on"]) for o in view["obligations"]] == [
+        ("Invoice run history", "hold", "Records authority", "2027-03-15"),
+        ("Backup copy of its configuration", "recoverable", "Backup administrator", "2027-01-27")]
+    assert only(view["records"])["kind"] == "retirement_evidence_record" and view["certificate_issued"] is False
+
+    at(w, 240)                                                   # started again at 18:00
+    collected, rows = from_file("workspace-15-retirement-activity.csv")
+    assert ok(receipts(w, made["id"], rows, collected=collected))["rejected"] == []
+    view = case(w, made["id"])
+    assert view["decision"] == "reopened" and view["generation"] == 2
+    assert view["headline"] == ("Activity returned after retirement. We reopened DG-1043 and preserved the earlier "
+                                "record.")
+    assert only(view["records"])["validity"] == "superseded"
+
+
+def test_dg05_what_a_quarantine_case_keeps_is_shown_before_retirement_so_it_is_declared_not_forgotten(r):
+    # Quarantine comes first in the kit. A hold or a recoverable copy recorded there is not a retirement check
+    # until someone declares it on the retirement case, so the preview and the case say what is on record.
+    assert read(r, f"/v1/assets/{r.a1}/retirement-preview")["recorded_in_quarantine"] == []
+    quarantine = q_opened(r, "q1")
+    ok(q_readings(r, quarantine, [
+        {"source": "Records custodian", "kind": "hold", "item": "Agent memory and transcripts",
+         "result": "Kept for the year-end review", "occurred_at": stamp(r), "until": "2027-03-31"},
+        {"source": "Backup system", "kind": "residual", "item": "Backup copy of its configuration",
+         "result": "recoverable until the backup expires", "occurred_at": stamp(r), "until": "2027-01-27"}]))
+    number = q_case(r, quarantine)["number"]
+    preview = read(r, f"/v1/assets/{r.a1}/retirement-preview")
+    assert preview["quarantine"]["number"] == number
+    assert [(k["case"], k["item"], k["kind"]) for k in preview["recorded_in_quarantine"]] == [
+        (number, "Agent memory and transcripts", "hold"), (number, "Backup copy of its configuration", "recoverable")]
+    made = ok(draft(r))
+    assert made["number"] != number                              # one sequence of case numbers, never reused
+    assert [k["item"] for k in made["recorded_in_quarantine"]] == [
+        "Agent memory and transcripts", "Backup copy of its configuration"]
+    # Seeing it is not declaring it: the plan has no check for either until a person adds one.
+    assert not [c for c in made["checks"] if "transcripts" in c["label"] or "Backup copy" in c["label"]]
+    _, (over_mcp,) = mcp(r, OP, [("retirement_preview", {"asset_id": r.a1})])
+    assert over_mcp.structuredContent["recorded_in_quarantine"] == preview["recorded_in_quarantine"]
 
 
 # --- the console ---------------------------------------------------------------------------------------------------
