@@ -37,7 +37,7 @@ def changes(world: World, principal: str = TECH, **kwargs) -> list[dict]:
 
 
 def people(world: World, principal: str = TECH) -> list[dict]:
-    return dump(world.service.workspace.people_list(world.ctx(principal)))["people"]
+    return dump(world.service.workspace.owners_list(world.ctx(principal)))["owners"]
 
 
 def asset_id(world: World, key: str, principal: str = TECH) -> str:

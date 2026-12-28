@@ -226,7 +226,7 @@ def test_dg01_04_a_removed_register_entry_does_not_end_the_assistant(demo):
     assert (delegated["obligation"], delegated["source"], delegated["responsible"]) == (
         "access", "Delegated access export", "Directory administrator")
     assert "delegated" in delegated["text"].lower()
-    assert off["blocked_by"] == ["Delegated access export", "Endpoint task inventory"]
+    assert sorted(off["blocked_by"]) == ["Delegated access export", "Endpoint task inventory"]
 
     finding = only(found(today(demo, SAMPLE), "exit_incomplete", "Invoice Assistant"))
     assert finding["consequence"] == "high" and "removed from the register" in finding["title"]
@@ -457,7 +457,9 @@ def test_dg01_10_professional_and_premium_stay_blocked_on_the_same_missing_evide
         assert professional[action]["status"] == premium[action]["status"] == "blocked"
         assert professional[action]["reasons"] == premium[action]["reasons"] != []
     # The warnings themselves are never behind a plan.
-    strip = lambda off: {k: v for k, v in off.items() if k != "gates"}          # noqa: E731
+    # Identifiers are per workspace; everything else must read the same.
+    scrub = lambda v: json.loads(re.sub(r"\b([a-z]{2,4})_[0-9a-f]{20}\b", r"\1", json.dumps(v)))   # noqa: E731
+    strip = lambda off: scrub({k: v for k, v in off.items() if k != "gates"})          # noqa: E731
     assert strip(turned_off(demo, SAMPLE)) == strip(turned_off(demo, PREMIUM))
 
 
@@ -504,6 +506,20 @@ def contrast(a: str, b: str) -> float:
     return (high + 0.05) / (low + 0.05)
 
 
+def test_dg01_10_every_screen_the_console_links_to_renders_and_offers_no_dead_control(browser):
+    seen = browser["seen"]
+    assert seen["brand"] == {"lockup_drawn": True, "name": "DeputyGuard", "height": 32, "tab_icon": "/ui/mark.svg"}
+    crawl = seen["crawl"]
+    assert crawl["visited"] >= 30 and crawl["left_unvisited"] == 0
+    for kind in ("welcome", "today", "inventory", "asset", "owners", "product", "evidence", "reports", "sources", "preview"):
+        assert crawl["kinds"].get(kind, 0) >= 1, kind
+    assert crawl["unavailable"] == [] and crawl["untitled"] == []
+    assert crawl["dead_controls"] == []
+    # Every button in the product does something local and reversible; none proposes a change.
+    assert sorted(crawl["buttons"]) == ["Clear preview", "Close preview", "Download inventory (CSV)"]
+    assert seen["writes"] == [] and seen["requests_elsewhere"] == [] and seen["console_errors"] == []
+
+
 def test_brand_the_name_is_one_word_everywhere():
     assert (brand.NAME, brand.TAGLINE) == ("DeputyGuard", "Every agent needs supervision.")
     assert brand.CATEGORY == "AI agent management for IT generalists."
@@ -525,10 +541,21 @@ def test_brand_the_console_carries_the_wordmark_the_mark_and_the_approved_copy()
     for line in ("Find the AI tools and automations your team relies on.", "Try sample workspace",
                  "Preview inventory file", "How to turn this off", "Clear preview"):
         assert line in script, line
-    mark = (WEB / "mark.svg").read_text(encoding="utf-8")
-    assert "<svg" in mark and "viewBox" in mark and "<title>" in mark
-    assert not re.search(r"<(image|text|script|foreignObject)\b", mark)
-    assert set(re.findall(r'fill="([^"]+)"', mark)) <= {"currentColor", "none"}       # one colour, set by the page
+    # The supplied logo, as vector artwork: the badge with its shield opening and one hexagon, and the lockup.
+    art = {name: (WEB / name).read_text(encoding="utf-8") for name in ("mark.svg", "mark-mono.svg", "lockup.svg")}
+    for name, text in art.items():
+        assert "<svg" in text and "viewBox" in text and "<title>DeputyGuard</title>" in text, name
+        assert not re.search(r"<(image|text|script|style|foreignObject)\b", text), name
+        assert "evenodd" in text, name                                    # the shield is an opening, not a white shape
+    colours = {name: set(re.findall(r'(?:fill|stroke)="([^"]+)"', text)) for name, text in art.items()}
+    t = brand.TOKENS
+    assert colours["mark.svg"] == {t["action"], t["safety"]}
+    assert colours["lockup.svg"] == {t["action"], t["safety"], t["ink"]}
+    assert colours["mark-mono.svg"] == {"currentColor"}                   # still reads in one colour
+    assert 'src="/ui/lockup.svg" alt="DeputyGuard"' in page and 'href="/ui/mark.svg"' in page
+    # The one-colour mark in the footer is the same drawing as the file, so the two cannot drift apart.
+    for d in re.findall(r' d="([^"]+)"', art["mark-mono.svg"]):
+        assert d in page
 
 
 def test_brand_the_design_tokens_are_the_agreed_ones_and_readable():

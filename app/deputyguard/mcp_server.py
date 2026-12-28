@@ -18,12 +18,12 @@ from mcp.server.stdio import stdio_server
 
 from .authz import AuthContext, context_for_principal
 from .errors import NotFound, ServiceError
-from .operations import DATA_NOTICE, OPERATIONS, execute
+from .operations import DATA_NOTICE, MCP_OPERATIONS, execute
 
 INSTRUCTIONS = (
-    "Read-only view of a synthetic agent inventory. Results describe what sources reported and how current "
-    "that is; 'unknown' and 'not_observed' are answers, not errors. " + DATA_NOTICE + " No tool here can "
-    "approve, change or remove anything.")
+    "DeputyGuard sample server: a read-only view of a synthetic workspace. Results describe what sources "
+    "reported and how current that is; 'unknown' and 'not_observed' are answers, not errors. " + DATA_NOTICE
+    + " No tool here can approve, change, quarantine or remove anything, and no live system is queried.")
 
 
 def _result(payload: dict, *, is_error: bool) -> types.CallToolResult:
@@ -34,7 +34,7 @@ def _result(payload: dict, *, is_error: bool) -> types.CallToolResult:
 
 def build_server(service, ctx: AuthContext) -> Server:
     server = Server("deputyguard", instructions=INSTRUCTIONS)
-    by_name = {op.name: op for op in OPERATIONS}
+    by_name = {op.name: op for op in MCP_OPERATIONS}
 
     @server.list_tools()
     async def list_tools() -> list[types.Tool]:
@@ -44,7 +44,7 @@ def build_server(service, ctx: AuthContext) -> Server:
                 inputSchema=op.input_schema(),
                 annotations=types.ToolAnnotations(title=op.title, readOnlyHint=True, destructiveHint=False,
                                                   idempotentHint=True, openWorldHint=False))
-            for op in OPERATIONS if op.allowed(ctx)
+            for op in MCP_OPERATIONS if op.allowed(ctx)
         ]
 
     # Inputs are checked by the shared binder so that a bad argument gets the same structured
@@ -73,7 +73,7 @@ def main() -> None:
     # That is a stand-in for a verified caller; it is not an authentication protocol.
     key = os.environ.get("DEPUTYGUARD_FIXTURE_PRINCIPAL", "")
     if not key:
-        print("Set DEPUTYGUARD_FIXTURE_PRINCIPAL to a fixture principal, for example t1-operator.", file=sys.stderr)
+        print("Set DEPUTYGUARD_FIXTURE_PRINCIPAL to a fixture principal, for example acct-tech.", file=sys.stderr)
         raise SystemExit(2)
     from .runtime import demo
     world = demo()

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="DeputyGuard">
+  <title>DeputyGuard</title>
+  <path fill="currentColor" fill-rule="evenodd" d="M1.75 0 L31.92 0 C54.11 0 63.62 17.28 63.62 32 C63.62 46.72 54.11 64 31.92 64 L1.75 64 Q0.38 64 0.38 62.63 L0.38 1.37 Q0.38 0 1.75 0 Z M29.79 11.58 Q20.5 17.52 11.66 19.35 L11.66 30.32 C11.66 44.8 20.8 50.59 29.79 56.23 C38.78 50.59 47.92 44.8 47.92 30.32 L47.92 19.35 Q39.09 17.52 29.79 11.58 Z"/>
+  <path fill="currentColor" stroke="currentColor" stroke-width="0.91" stroke-linejoin="round" d="M29.79 24.99 L36.19 28.69 L36.19 36.08 L29.79 39.77 L23.39 36.08 L23.39 28.69 Z"/>
+</svg>

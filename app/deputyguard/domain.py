@@ -306,7 +306,8 @@ class AgentDeclared(_Observation):
     technical_owner_ref: SafeId | None = None
     deputy_ref: SafeId | None = None
     review_due: DateStr | None = None
-    lifecycle: Literal["proposed", "active", "retiring", "retired"] = "active"
+    # "removed": the register entry was withdrawn. That is a record, not evidence that anything stopped.
+    lifecycle: Literal["proposed", "active", "retiring", "retired", "removed"] = "active"
 
 
 class DeploymentMapped(_Observation):
@@ -351,6 +352,7 @@ class PersonListed(_Observation):
     status: Literal["active", "departed", "on_leave"]
     team: Text | None = None
     end_date: DateStr | None = None
+    worker_type: Literal["employee", "contractor"] | None = None
 
 
 class ProductReviewed(_Observation):
@@ -440,10 +442,15 @@ class PolicyConfig(Strict):
     disappearance_confirmations: int = Field(default=2, ge=1, le=30)
 
 
+EDITIONS = ("Free", "Essentials", "Professional", "Premium")
+
+
 class TenantConfig(Strict):
     id: Token
     label: Text
     synthetic: bool = True
+    # The plan is a fact about the workspace record. No request, header or tool argument can supply it.
+    edition: Literal["Free", "Essentials", "Professional", "Premium"] = "Free"
     environments: tuple[Token, ...]
     scopes: tuple[SourceScopeConfig, ...]
     principals: tuple[PrincipalConfig, ...] = ()

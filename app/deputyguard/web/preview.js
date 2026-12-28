@@ -134,6 +134,32 @@ export function mapRows(parsed, format, mapping) {
   return { rows, errors, warnings };
 }
 
+// --- source time -------------------------------------------------------------------------------
+
+export const STALE_AFTER_DAYS = 8;
+
+// When the export says it was taken: the newest readable date in one optional column the format
+// names. `now` is passed in (milliseconds), so this module still reads no clock of its own.
+// Returns { column, newest, unreadable, ageDays, stale, future }.
+export function sourceTime(parsed, format, now) {
+  const wanted = new Set(((format.source_time && format.source_time.synonyms) || []).map(normalHeader));
+  const column = parsed.headers.find((header) => wanted.has(normalHeader(header)));
+  if (column === undefined) return { column: null, newest: null, unreadable: 0, ageDays: null, stale: false, future: false };
+  const at = parsed.headers.indexOf(column);
+  let newest = null;
+  let unreadable = 0;
+  for (const cells of parsed.rows) {
+    const value = (cells[at] === undefined ? "" : cells[at]).trim();
+    if (value === "") continue;
+    const match = /^(\d{4}-\d{2}-\d{2})(?:[T ][0-9:.]+(?:Z|[+-]\d{2}:?\d{2})?)?$/.exec(value);
+    if (!match || Number.isNaN(Date.parse(`${match[1]}T00:00:00Z`))) { unreadable += 1; continue; }
+    if (newest === null || match[1] > newest) newest = match[1];
+  }
+  const ageDays = newest === null ? null : Math.floor((now - Date.parse(`${newest}T00:00:00Z`)) / 86400000);
+  return { column, newest, unreadable, ageDays, stale: ageDays !== null && ageDays > STALE_AFTER_DAYS,
+    future: ageDays !== null && ageDays < 0 };
+}
+
 // --- product matching: the same rule the server applies ---------------------------------------------
 
 const PARENTHETICAL = /[(\[][^)\]]*[)\]]/g;

@@ -1,1 +1,1 @@
-"""Agent lifecycle prototype. Synthetic fixtures only; see app/README.md."""
+"""DeputyGuard local prototype. Synthetic fixtures only; see app/README.md."""

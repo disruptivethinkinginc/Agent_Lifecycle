@@ -1,15 +1,30 @@
-"""Synthetic small-business workspaces.
+"""The DeputyGuard sample workspaces. Every organization, person and system here is invented.
 
-``acct`` is a 94-person accounting firm that does not exist. It is loaded from five kinds of
-export: an aggregate application summary, a device-level software inventory, a staff roster, a
-scheduler snapshot and an independently sourced access-grant snapshot, plus an asset register
-and optional runtime summaries. ``lab`` is an empty test workspace that accepts imports, so
-demonstration data and imported data never share a workspace.
+``acct`` is the sample workspace: a fictional 94-person accounting firm on the Professional plan.
+It is loaded through the ordinary import path from exports a small firm could produce: an asset
+register, an application summary, a device software inventory, a staff roster, an automation
+platform export, a scheduler export, an access-grant export, runtime summaries, an endpoint task
+inventory and a delegated-access export.
 
-The story the data tells: an approved payroll workflow and a retiring invoice agent share one
-service identity; their owner leaves on Friday; a retired expense bot still has an enabled job
-and ran after its retirement; an invoice agent gained a path to send mail outside the firm; a
-new AI application appeared on six devices after the baseline.
+The story the data tells:
+
+* A contractor, Morgan Ellis, leaves on Friday. They own Payroll Runner and Invoice Assistant v7 and
+  wrote a reconciliation script nobody is accountable for.
+* The register shows Invoice Assistant as removed. Its external schedule is still enabled, a local
+  runner was last seen on FIN-14, which is offline, and a delegated mailbox grant comes from an
+  export that is nine days old.
+* Payroll Runner and Invoice Assistant share one account, Finance Automation.
+* The assistant reads the original invoice files and queries a finance index that payroll also uses.
+* One AI application appeared on six devices after the baseline. A separate application summary
+  gives counts only and names no device.
+* The reconciliation script carries an AI SDK. A different workload has a confirmed model response.
+
+Supplied demo facts, not derived from anything: 94 managed devices of which 81 reported in the
+latest inventory, the roster, the register entries and the plan each workspace is on.
+
+``acct-premium`` is the same evidence on the Premium plan, so that the two can be compared.
+``north`` is a separate organization that reuses the same external agent identifier and display
+name. ``lab`` is an empty Free workspace. Sample data and imported data never share a workspace.
 """
 from __future__ import annotations
 
@@ -47,9 +62,10 @@ def workspace_scopes(*extra: dict) -> list[dict]:
     ]
 
 
-def workspace(tenant_id: str, label: str, *, principals, extra_scopes=(), boundaries=()) -> dict:
+def workspace(tenant_id: str, label: str, *, principals, extra_scopes=(), boundaries=(),
+              edition: str | None = None) -> dict:
     return syn.tenant(tenant_id, label=label, environments=[ENV], scopes=workspace_scopes(*extra_scopes),
-                      principals=principals, boundaries=boundaries)
+                      principals=principals, boundaries=boundaries, edition=edition)
 
 
 # --- native references ---------------------------------------------------------------------------
@@ -72,9 +88,11 @@ def folder(id: str) -> dict:
 
 
 def device(n: int) -> dict:
-    return syn.ref("device.managed", f"dev-{n:03d}", instance="rmm", environment=ENV)
+    return syn.ref("device.managed", device_id(n), instance="rmm", environment=ENV)
 
 
+# FIN-14 is the fourteenth finance workstation. It is one of the 13 devices that did not report.
+FIN_14 = "FIN-14"
 WF_PAYROLL = runtime("workflow", "wf-payroll")
 WF_HELPER = runtime("workflow", "wf-payroll-helper")
 AGENT_INVOICE = runtime("agent", "agent-invoice")
@@ -84,10 +102,13 @@ TOOL_MAIL = syn.ref("automation.connector", "tool-mail", instance="automation-pl
 MEM_INVOICE = syn.ref("automation.memory", "mem-invoice", instance="automation-platform", environment=ENV)
 SVC_FINANCE = identity("svc-finance-automation")
 SVC_EXPENSE = identity("svc-expense")
+SVC_REMINDERS = identity("svc-reminders")
+FIN_INDEX = syn.ref("automation.index", "idx-finance", instance="automation-platform", environment=ENV)
+LOCAL_RUNNER = syn.ref("endpoint.scheduled_task", "FIN-14.invoice-runner", instance="rmm", environment=ENV)
+AP_MAILBOX = syn.ref("mail.mailbox", "mbx-accounts-payable", instance="directory-consent", environment=ENV)
 FS_INVOICES, FS_PAYROLL, FS_RECEIPTS = folder("fs-invoices"), folder("fs-payroll-export"), folder("fs-expense-receipts")
 HR_TIMESHEETS = syn.ref("hr.dataset", "hr-timesheets", instance="hr-system", environment=ENV)
 EXTERNAL = syn.ref("mail.recipient_scope", "ext-any-recipient", instance="mail", environment=ENV)
-LEDGER = syn.ref("bookkeeping.ledger", "ledger-main", instance="bookkeeping", environment=ENV)
 
 # --- people and devices ----------------------------------------------------------------------------
 
@@ -103,6 +124,10 @@ _NAMED = {
 }
 _TEAMS = ("Audit", "Tax", "Advisory", "Payroll", "Finance operations", "Admin")
 STAFF = 94
+
+
+# How each person is engaged is a roster fact. Anyone not listed here is an employee.
+WORKER_TYPE = {LEAVER: "contractor"}
 
 
 def people() -> list[dict]:
@@ -121,11 +146,27 @@ def people() -> list[dict]:
     return rows
 
 
-def device_team(n: int) -> str:
-    for upper, team in ((15, "Audit"), (35, "Tax"), (39, "Admin"), (43, "IT"), (60, "Advisory"), (70, "Payroll")):
+_DEVICE_BLOCKS = ((15, "Audit", "AUD"), (35, "Tax", "TAX"), (39, "Admin", "ADM"), (43, "IT", "IT"),
+                  (60, "Advisory", "ADV"), (70, "Payroll", "PRL"), (94, "Finance operations", "FIN"))
+
+
+def _device_block(n: int) -> tuple[int, str, str]:
+    lower = 0
+    for upper, team, code in _DEVICE_BLOCKS:
         if n <= upper:
-            return team
-    return "Finance operations"
+            return n - lower, team, code
+        lower = upper
+    raise ValueError("no such device")
+
+
+def device_team(n: int) -> str:
+    return _device_block(n)[1]
+
+
+def device_id(n: int) -> str:
+    """Asset tags by team: AUD-01, TAX-01 ... FIN-24. Device 84 is FIN-14."""
+    index, _, code = _device_block(n)
+    return f"{code}-{index:02d}"
 
 
 MANAGED_DEVICES, REPORTING_DEVICES = 94, 81
@@ -147,14 +188,14 @@ def device_software(second_snapshot: bool) -> list[dict]:
     rows = []
     for product, publisher, version, devices in _BASELINE_SOFTWARE + (_NEW_SOFTWARE if second_snapshot else ()):
         for n in devices:
-            rows.append({"device_id": f"dev-{n:03d}", "product": product, "publisher": publisher,
+            rows.append({"device_id": device_id(n), "product": product, "publisher": publisher,
                          "version": version, "team": device_team(n),
                          "device_status": "reporting" if n <= REPORTING_DEVICES else "not_reporting"})
     return rows
 
 
 def device_list() -> list[dict]:
-    return [{"device_id": f"dev-{n:03d}", "team": device_team(n),
+    return [{"device_id": device_id(n), "team": device_team(n),
              "device_status": "reporting" if n <= REPORTING_DEVICES else "not_reporting"}
             for n in range(1, MANAGED_DEVICES + 1)]
 
@@ -178,7 +219,8 @@ def _slug(text: str) -> str:
 
 def roster_rows(run_id: str, at: str, rows: list[dict] | None = None) -> list[dict]:
     return [syn.person_listed(f"{run_id}:{r['person_id']}", at, r["person_id"], r["name"], r["status"],
-                              team=r["team"] or None, end_date=r["end_date"] or None)
+                              team=r["team"] or None, end_date=r["end_date"] or None,
+                              worker_type=r.get("worker_type") or WORKER_TYPE.get(r["person_id"]))
             for r in (people() if rows is None else rows)]
 
 
@@ -201,13 +243,14 @@ def aggregate_rows(run_id: str, at: str, summary: list[dict] | None = None) -> l
             for r in (application_summary() if summary is None else summary)]
 
 
-T_ENROL, T_RETIRED, T_RETIRING = "2026-11-02T10:00:00Z", "2026-12-10T16:00:00Z", "2026-12-22T11:00:00Z"
+T_ENROL, T_RETIRED, T_REMOVED = "2026-11-02T10:00:00Z", "2026-12-10T16:00:00Z", "2026-12-22T11:00:00Z"
+T_FIN14_LAST = "2026-12-21T07:30:00Z"       # the last complete endpoint task inventory, before FIN-14 went quiet
 
 
 def _register_runs() -> list[dict]:
     declare = syn.agent_declared
     enrol = syn.run("reg-1", "register", T_ENROL, [
-        declare("reg-1:PAY-01", T_ENROL, "PAY-01", "Payroll run", asset_type="automation", approval="approved",
+        declare("reg-1:PAY-01", T_ENROL, "PAY-01", "Payroll Runner", asset_type="automation", approval="approved",
                 risk_class="high", purpose="Prepare the weekly payroll export", business_owner="Morgan Ellis",
                 business_owner_ref=LEAVER, technical_owner="Priyanka Rao", technical_owner_ref=GENERALIST,
                 deputy="Sam Whitaker", deputy_ref=PAYROLL_LEAD, review_due="2027-02-01"),
@@ -227,7 +270,7 @@ def _register_runs() -> list[dict]:
                 business_owner_ref=DEPARTED, technical_owner="Priyanka Rao", technical_owner_ref=GENERALIST,
                 deputy="Sam Whitaker", deputy_ref=PAYROLL_LEAD),
         syn.deployment_mapped("reg-1:map:wf-payroll", T_ENROL, WF_PAYROLL, "PAY-01", revision_label="r12"),
-        syn.deployment_mapped("reg-1:map:agent-invoice", T_ENROL, AGENT_INVOICE, "INV-02", revision_label="r4"),
+        syn.deployment_mapped("reg-1:map:agent-invoice", T_ENROL, AGENT_INVOICE, "INV-02", revision_label="v7"),
         syn.deployment_mapped("reg-1:map:agent-expense", T_ENROL, AGENT_EXPENSE, "EXP-03", revision_label="r2"),
         syn.deployment_mapped("reg-1:map:script-recon", T_ENROL, SCRIPT_RECON, "REC-04"),
         syn.deployment_mapped("reg-1:map:wf-payroll-helper", T_ENROL, WF_HELPER, "HLP-05", revision_label="r3"),
@@ -243,27 +286,32 @@ def _register_runs() -> list[dict]:
                 business_owner_ref=DEPARTED, technical_owner="Priyanka Rao", technical_owner_ref=GENERALIST,
                 lifecycle="retired"),
     ])
-    retiring = syn.run("reg-3", "register", T_RETIRING, [
-        declare("reg-3:INV-02", T_RETIRING, "INV-02", "Invoice Assistant", asset_type="agent", approval="approved",
+    # The contractor withdrew the register entry before leaving. Nothing else was changed.
+    removed = syn.run("reg-3", "register", T_REMOVED, [
+        declare("reg-3:INV-02", T_REMOVED, "INV-02", "Invoice Assistant", asset_type="agent", approval="approved",
                 risk_class="medium", purpose="Read supplier invoices and draft ledger entries",
                 business_owner="Morgan Ellis", business_owner_ref=LEAVER, technical_owner="Priyanka Rao",
-                technical_owner_ref=GENERALIST, lifecycle="retiring"),
+                technical_owner_ref=GENERALIST, lifecycle="removed"),
     ])
-    return [enrol, retired, retiring]
+    return [enrol, retired, removed]
 
 
 def _platform_run(run_id: str, at: str, *, expense_listed: bool, mail_bound: bool) -> dict:
     rows = [
-        syn.seen(run_id, at, WF_PAYROLL, display_name="Payroll run", state="on"),
+        syn.seen(run_id, at, WF_PAYROLL, display_name="Payroll Runner", state="on"),
         syn.seen(run_id, at, WF_HELPER, display_name="Payroll helper", state="on"),
         syn.seen(run_id, at, AGENT_INVOICE, display_name="Invoice Assistant", state="on"),
         syn.seen(run_id, at, TOOL_MAIL, "tool", display_name="Mail connector"),
         syn.seen(run_id, at, MEM_INVOICE, "store", display_name="Invoice Assistant memory",
                  classification="confidential"),
+        syn.seen(run_id, at, FIN_INDEX, "store", display_name="Shared finance index", classification="confidential"),
         syn.relation(f"{run_id}:runs-as:wf-payroll", at, WF_PAYROLL, "RUNS_AS", SVC_FINANCE),
-        syn.relation(f"{run_id}:runs-as:wf-payroll-helper", at, WF_HELPER, "RUNS_AS", SVC_FINANCE),
+        syn.relation(f"{run_id}:runs-as:wf-payroll-helper", at, WF_HELPER, "RUNS_AS", SVC_REMINDERS),
         syn.relation(f"{run_id}:runs-as:agent-invoice", at, AGENT_INVOICE, "RUNS_AS", SVC_FINANCE),
         syn.relation(f"{run_id}:writes:agent-invoice:mem-invoice", at, AGENT_INVOICE, "WRITES", MEM_INVOICE),
+        # Two workloads query one index. The index is not the assistant's to remove.
+        syn.relation(f"{run_id}:queries:agent-invoice:idx-finance", at, AGENT_INVOICE, "QUERIES", FIN_INDEX),
+        syn.relation(f"{run_id}:queries:wf-payroll:idx-finance", at, WF_PAYROLL, "QUERIES", FIN_INDEX),
     ]
     if expense_listed:
         rows += [syn.seen(run_id, at, AGENT_EXPENSE, display_name="Expense Bot", state="on"),
@@ -274,26 +322,57 @@ def _platform_run(run_id: str, at: str, *, expense_listed: bool, mail_bound: boo
     return syn.run(run_id, "platform", at, rows)
 
 
-def _scheduler_run(run_id: str, at: str) -> dict:
-    jobs = (
-        ("task-payroll-monday", "Payroll run (Mondays 06:00)", WF_PAYROLL),
-        ("task-invoice-weekday", "Invoice intake (weekdays 09:00)", AGENT_INVOICE),
-        ("task-expense-nightly", "Expense sweep (nightly)", AGENT_EXPENSE),
-        ("task-recon-monthend", "Month-end reconciliation", SCRIPT_RECON),
-        ("task-payroll-reminders", "Timesheet reminders (Thursdays)", WF_HELPER),
-    )
+SCHEDULES = (
+    ("task-payroll-monday", "Payroll schedule (Mondays 06:00)", WF_PAYROLL),
+    # Lives on the scheduler host, outside the automation platform that holds the assistant.
+    ("task-invoice-external", "External invoice schedule (weekdays 09:00)", AGENT_INVOICE),
+    ("task-expense-nightly", "Expense sweep (nightly)", AGENT_EXPENSE),
+    ("task-recon-monthend", "Month-end reconciliation", SCRIPT_RECON),
+    ("task-payroll-reminders", "Timesheet reminders (Thursdays)", WF_HELPER),
+)
+
+
+def scheduler_run(run_id: str, at: str, *, omit=(), complete: bool = True) -> dict:
+    """One scheduler export. ``omit`` leaves jobs out, to show what an export that does not list them proves."""
     rows = []
-    for task_id, name, target in jobs:
+    for task_id, name, target in SCHEDULES:
+        if task_id in omit:
+            continue
         rows.append(syn.seen(run_id, at, task(task_id), "scheduler", display_name=name, state="enabled"))
         rows.append(syn.relation(f"{run_id}:triggers:{task_id}", at, task(task_id), "TRIGGERS", target))
-    return syn.run(run_id, "scheduler", at, rows)
+    return syn.run(run_id, "scheduler", at, rows, complete=complete)
+
+
+ENDPOINT_PARTITIONS = ("FIN-02", "FIN-09", FIN_14)
+
+
+def _endpoint_run(run_id: str, at: str, *, reporting=ENDPOINT_PARTITIONS) -> dict:
+    """Local scheduled tasks, one partition per enrolled workstation. A workstation that is offline is absent."""
+    rows = []
+    if FIN_14 in reporting:
+        rows.append(syn.seen(run_id, at, LOCAL_RUNNER, "scheduler", display_name="Local invoice runner on FIN-14",
+                             state="enabled", partition=FIN_14))
+        rows.append(syn.relation(f"{run_id}:triggers:fin-14-runner", at, LOCAL_RUNNER, "TRIGGERS", AGENT_INVOICE))
+    return syn.run(run_id, "endpoints", at, rows, observed_partitions=list(reporting))
+
+
+def _delegated_run(run_id: str, at: str) -> dict:
+    """Access a person granted on their own behalf. The contractor let the assistant read a mailbox."""
+    return syn.run(run_id, "delegated", at, [
+        syn.seen(run_id, at, AP_MAILBOX, "store", display_name="Accounts payable mailbox (delegated access)",
+                 classification="confidential"),
+        syn.relation(f"{run_id}:consent:agent-invoice:mailbox", at, AGENT_INVOICE, "READS", AP_MAILBOX,
+                     grant_ref="consent-7", rights=["read"]),
+    ])
 
 
 def _grants_run(run_id: str, at: str) -> dict:
     return syn.run(run_id, "grants", at, [
-        syn.seen(run_id, at, SVC_FINANCE, "service_principal", display_name="svc-finance-automation"),
+        syn.seen(run_id, at, SVC_FINANCE, "service_principal", display_name="Finance Automation"),
         syn.seen(run_id, at, SVC_EXPENSE, "service_principal", display_name="svc-expense"),
-        syn.seen(run_id, at, FS_INVOICES, "store", display_name="Invoices folder", classification="confidential"),
+        syn.seen(run_id, at, SVC_REMINDERS, "service_principal", display_name="svc-reminders"),
+        syn.seen(run_id, at, FS_INVOICES, "store", display_name="Original invoice files",
+                 classification="confidential"),
         syn.seen(run_id, at, FS_PAYROLL, "store", display_name="Payroll export folder", classification="restricted"),
         syn.seen(run_id, at, FS_RECEIPTS, "store", display_name="Expense receipts", classification="confidential"),
         syn.seen(run_id, at, HR_TIMESHEETS, "store", display_name="Timesheets", classification="confidential"),
@@ -304,6 +383,8 @@ def _grants_run(run_id: str, at: str) -> dict:
                      grant_ref="grant-102", rights=["write"]),
         syn.relation(f"{run_id}:grant:finance:timesheets", at, SVC_FINANCE, "READS", HR_TIMESHEETS,
                      grant_ref="grant-103", rights=["read"]),
+        syn.relation(f"{run_id}:grant:reminders:timesheets", at, SVC_REMINDERS, "READS", HR_TIMESHEETS,
+                     grant_ref="grant-104", rights=["read"]),
         syn.relation(f"{run_id}:grant:expense:receipts", at, SVC_EXPENSE, "READS", FS_RECEIPTS,
                      grant_ref="grant-201", rights=["read"]),
         syn.relation(f"{run_id}:grant:mail:external", at, TOOL_MAIL, "SENDS_TO", EXTERNAL, grant_ref="grant-301",
@@ -346,38 +427,87 @@ def _acct_runs() -> list[dict]:
         _platform_run("plat-1", "2026-12-08T07:00:00Z", expense_listed=True, mail_bound=False),
         _platform_run("plat-2", "2026-12-27T07:00:00Z", expense_listed=False, mail_bound=False),
         _platform_run("plat-3", "2026-12-28T07:00:00Z", expense_listed=False, mail_bound=True),
-        _scheduler_run("sched-1", "2026-12-27T06:30:00Z"),
-        _scheduler_run("sched-2", "2026-12-28T06:30:00Z"),
+        scheduler_run("sched-1", "2026-12-27T06:30:00Z"),
+        scheduler_run("sched-2", "2026-12-28T06:30:00Z"),
         _grants_run("grants-1", "2026-12-27T06:45:00Z"),
         _grants_run("grants-2", "2026-12-28T06:45:00Z"),
         _runtime_run(),
+        # Every enrolled workstation reported a week ago. FIN-14 has not reported since.
+        _endpoint_run("endpoints-1", T_FIN14_LAST),
+        _endpoint_run("endpoints-2", "2026-12-28T07:30:00Z", reporting=("FIN-02", "FIN-09")),
         # Last received nine days before the seeded "now".
-        syn.run("book-1", "bookkeeping", "2026-12-19T09:00:00Z", [
-            syn.seen("book-1", "2026-12-19T09:00:00Z", LEDGER, "store", display_name="Bookkeeping ledger",
-                     classification="confidential"),
-            syn.relation("book-1:grant:finance:ledger", "2026-12-19T09:00:00Z", SVC_FINANCE, "WRITES", LEDGER,
-                         grant_ref="bk-grant-7", rights=["write"]),
+        _delegated_run("delegated-1", "2026-12-19T09:00:00Z"),
+    ]
+
+
+SAMPLE_LABEL = "Alder & Finch Accounting (sample workspace)"
+
+
+def _firm(tenant_id: str, label: str, principal: str, who: str, edition: str) -> dict:
+    return workspace(
+        tenant_id, label, edition=edition,
+        principals=[syn.principal(principal, ["inventory.read", "evidence.read"], label=who)],
+        extra_scopes=[
+            syn.scope("endpoints", "export.endpoint_tasks", "rmm", ENV, ["inventory", "relations"],
+                      freshness_seconds=8 * DAY, label="Endpoint task inventory", owner="IT",
+                      expected_partitions=ENDPOINT_PARTITIONS),
+            syn.scope("delegated", "export.delegated_access", "directory-consent", ENV, ["inventory", "relations"],
+                      freshness_seconds=7 * DAY, label="Delegated access export", owner="Directory administrator"),
+        ],
+        boundaries=[{"key": "unmanaged", "label": "Personal and unmanaged devices", "owner": "IT"}])
+
+
+# --- a separate organization that reuses the same identifiers ---------------------------------------
+
+NORTH_OWNER = "n-0003"
+
+
+def _north_runs() -> list[dict]:
+    """Another firm's own Invoice Assistant: same external identifier, same name, same asset key."""
+    at, enrol = "2026-12-28T07:00:00Z", "2026-11-16T10:00:00Z"
+    own_account = identity("svc-invoices")
+    return [
+        syn.run("reg-1", "register", enrol, [
+            syn.agent_declared("reg-1:INV-02", enrol, "INV-02", "Invoice Assistant", asset_type="agent",
+                               approval="approved", risk_class="low", purpose="Sort incoming supplier invoices",
+                               business_owner="Robin Vale", business_owner_ref=NORTH_OWNER),
+            syn.deployment_mapped("reg-1:map:agent-invoice", enrol, AGENT_INVOICE, "INV-02", revision_label="v2"),
         ]),
+        syn.run("roster-1", "roster", at, [
+            syn.person_listed("roster-1:n-0003", at, NORTH_OWNER, "Robin Vale", team="Operations"),
+            syn.person_listed("roster-1:n-0004", at, "n-0004", "Ellis Morgan", team="Operations"),
+        ]),
+        syn.run("plat-1", "platform", at, [
+            syn.seen("plat-1", at, AGENT_INVOICE, display_name="Invoice Assistant", state="on"),
+            syn.relation("plat-1:runs-as:agent-invoice", at, AGENT_INVOICE, "RUNS_AS", own_account),
+        ]),
+        syn.run("grants-1", "grants", at, [
+            syn.seen("grants-1", at, own_account, "service_principal", display_name="svc-invoices"),
+        ]),
+        syn.run("sched-1", "scheduler", at, []),
+        syn.run("devices-1", "devices", at, []),
+        syn.run("apps-1", "apps", at, []),
+        syn.run("rt-1", "runtime", at, []),
     ]
 
 
 def tenants() -> list[dict]:
-    acct = workspace(
-        "acct", "Alder & Finch Accounting (synthetic demo)",
-        principals=[syn.principal("acct-tech", ["inventory.read", "evidence.read"], label="IT generalist (demo)")],
-        extra_scopes=[syn.scope("bookkeeping", "export.access_grants", "bookkeeping", ENV,
-                                ["inventory", "relations"], freshness_seconds=7 * DAY, label="Bookkeeping export",
-                                owner="Finance operations")],
-        boundaries=[{"key": "unmanaged", "label": "Personal and unmanaged devices", "owner": "IT"}])
+    acct = _firm("acct", SAMPLE_LABEL, "acct-tech", "IT generalist (sample workspace, read only)", "Professional")
+    # The same evidence on another plan. It exists to show that a plan never changes what the evidence says.
+    premium = _firm("acct-premium", "Alder & Finch Accounting (sample workspace, Premium plan)", "premium-tech",
+                    "IT generalist (same evidence, Premium plan)", "Premium")
+    north = workspace(
+        "north", "Northfield Bookkeeping (separate sample organization)", edition="Essentials",
+        principals=[syn.principal("north-tech", ["inventory.read"], label="Office manager (separate organization)")])
     lab = workspace(
-        "lab", "Test workspace (accepts imports)",
+        "lab", "Empty workspace (Free plan)", edition="Free",
         principals=[syn.principal("lab-tech", ["inventory.read", "inventory.import", "evidence.read"],
-                                  label="IT generalist (test workspace)")])
-    return [acct, lab]
+                                  label="IT generalist (empty workspace)")])
+    return [acct, premium, north, lab]
 
 
 def runs() -> dict[str, list[dict]]:
-    return {"acct": _acct_runs(), "lab": []}
+    return {"acct": _acct_runs(), "acct-premium": _acct_runs(), "north": _north_runs(), "lab": []}
 
 
 # --- sample files for the browser-local preview --------------------------------------------------------
@@ -417,6 +547,14 @@ def sample_files() -> dict[str, str]:
             "person_id": "Employee ID", "name": "Name", "team": "Team", "status": "Status",
             "end_date": "End date"})),
         "untrusted-names.csv": _csv(hostile),
+        # The two tiny examples the file preview documents. Each states when the export was taken.
+        "example-application-counts.csv": (
+            "Application name,Publisher,Device count,Report date\n"
+            "ChatGPT,OpenAI,17,2026-12-22\nOtter.ai,Otter.ai Inc.,4,2026-12-22\n"),
+        "example-device-application-records.csv": (
+            "Device ID,Application,Publisher,Version,Department,Status,Report date\n"
+            "FIN-02,ChatGPT,OpenAI,1.2026.330,Finance operations,reporting,2026-12-28\n"
+            "ADV-07,Perplexity,Perplexity AI,2.41.0,Advisory,reporting,2026-12-28\n"),
     }
 
 

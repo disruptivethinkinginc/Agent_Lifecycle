@@ -18,8 +18,9 @@ from typing import Any
 from pydantic import BaseModel
 
 from . import csvio
-from .analysis import (SENSITIVE, Analysis, AttemptView, CapabilityView, DataView, ExitCheck, IdentityView,
-                       ObservedOperation, OwnerSlot, SharedView, Step, TriggerView, UsageLabel, phrase)
+from .analysis import (SENSITIVE, Analysis, AssetRef, AttemptView, CapabilityView, DataView, ExitCheck, ExitPlan,
+                       IdentityView, ObservedOperation, OwnerSlot, PreserveView, SharedView, Step, Survivor,
+                       TriggerView, UsageLabel, phrase)
 from .authz import AuthContext
 from .domain import Capability, Presence, ResourceKind, ScopeStatus, iso, normalize_name, parse_timestamp
 from .errors import InvalidRequest, NotFound
@@ -45,6 +46,7 @@ class WorkspaceRef(BaseModel):
     id: str
     label: str
     synthetic: bool
+    edition: str                     # from the workspace record; never from the caller
 
 
 class SourceHealth(BaseModel):
@@ -76,6 +78,7 @@ class Summary(BaseModel):
     devices_reporting: int | None
     sources_overdue: int
     last_import_at: str | None
+    coverage_note: str | None        # what the device count does and does not cover, in one sentence
 
 
 class BaselineReview(BaseModel):
@@ -140,15 +143,39 @@ class HasDone(BaseModel):
     note: str
 
 
+class GateReason(BaseModel):
+    text: str
+    status: str                      # open | unverified
+    source: str | None
+    responsible: str
+    as_of: str | None
+
+
+class Gate(BaseModel):
+    """Whether the evidence would allow a later step. This build performs none of them."""
+
+    action: str                      # verified_quarantine | destroy
+    label: str
+    status: str                      # blocked | clear_in_scope
+    available: bool                  # always False here: nothing in this build quarantines or destroys
+    in_plan: bool                    # whether the workspace's plan includes the capability at all
+    plan_note: str
+    text: str
+    reasons: list[GateReason]
+
+
 class TurnedOff(BaseModel):
     starts_it: list[TriggerView]
     shared: list[SharedView]
+    survivors: list[Survivor]
+    preserve: list[PreserveView]
     data_remaining: list[DataView]
     exit_checks: list[ExitCheck]
     steps: list[Step]
     verification: str                # open | blocked | clear_in_scope
     blocked_by: list[str]
     scope_limits: list[str]
+    gates: list[Gate]
 
 
 class HistoryEntry(BaseModel):
@@ -159,9 +186,10 @@ class HistoryEntry(BaseModel):
 
 
 class AssetAction(BaseModel):
-    action: str                      # keep | transfer | retire | destroy
+    action: str                      # keep | transfer | quarantine | retire | destroy
     label: str
     available: bool
+    status: str                      # planned: described here, not offered as a control
     reason: str
 
 
@@ -177,6 +205,7 @@ class AssetCard(BaseModel):
     history: list[HistoryEntry]
     findings: list[Finding]
     actions: list[AssetAction]
+    questions: dict[str, str]        # the three questions the card answers separately
 
 
 class PersonView(BaseModel):
@@ -186,6 +215,7 @@ class PersonView(BaseModel):
     status: str                      # what the roster says: active | departed | on_leave
     roster_status: str               # what follows from it today: active | leaving | departed | on_leave | not_on_roster
     team: str | None
+    worker_type: str | None          # employee | contractor, when the roster says
     end_date: str | None
     departing: bool
     owned_assets: int
@@ -194,9 +224,9 @@ class PersonView(BaseModel):
     evidence: list[str]
 
 
-class PeoplePage(BaseModel):
+class OwnersPage(BaseModel):
     context: Context
-    people: list[PersonView]
+    owners: list[PersonView]
 
 
 class Successor(BaseModel):
@@ -236,9 +266,21 @@ class Totals(BaseModel):
     confirm: int = 0
 
 
+class Headline(BaseModel):
+    """The one thing in the way and the one thing to do next, for a screen with no room for more."""
+
+    asset: AssetRef | None
+    confirmed: int
+    total: int
+    blocker: str
+    next_action: str
+    responsible: str
+
+
 class OwnerImpact(BaseModel):
     context: Context
     preview: bool
+    headline: Headline
     person: PersonView
     same_name: list[PersonView]
     assets: list[ImpactAsset]
@@ -336,11 +378,19 @@ class Imports(BaseModel):
     sources: list[ImportSource]
 
 
+class PlanView(BaseModel):
+    edition: str                     # Free | Essentials | Professional | Premium
+    source: str                      # always "workspace_record"
+    includes: dict[str, bool]        # capabilities a later build gates by plan; none is offered in this build
+    note: str
+
+
 class WorkspaceInfo(BaseModel):
     workspace: WorkspaceRef
     principal: PrincipalView
     operations: list[str]
     imports: Imports
+    plan: PlanView
 
 
 class RowError(BaseModel):
@@ -385,20 +435,28 @@ def _worst(values, order=("unknown", "potential", "declared", "observed", "confi
     return next((v for v in order if v in present), "unknown")
 
 
+# Described, not offered. The console lists these as text and draws no control for them.
 _ACTIONS = (
-    AssetAction(action="keep", label="Keep", available=False,
-                reason="Recording a keep decision with a review date is not part of this build. Nothing here "
-                       "changes the register."),
-    AssetAction(action="transfer", label="Transfer", available=False,
-                reason="Transfer with the successor's acceptance is not part of this build. The departure "
-                       "preview shows what a transfer involves."),
-    AssetAction(action="retire", label="Retire", available=False,
-                reason="This build shows what turning it off involves. It does not open a retirement case or "
-                       "change any system."),
-    AssetAction(action="destroy", label="Destroy Agent", available=False,
-                reason="Premium only, and not part of this build. Destruction starts from an impact preview and "
-                       "needs a second authorized reviewer. Nothing here deletes anything."),
+    AssetAction(action="keep", label="Keep", available=False, status="planned",
+                reason="Recording a keep decision with an owner and a review date comes in a later build. "
+                       "Nothing here changes the register."),
+    AssetAction(action="transfer", label="Transfer", available=False, status="planned",
+                reason="Transfer with the new owner's acceptance comes in a later build. The departure preview "
+                       "shows what a transfer involves."),
+    AssetAction(action="quarantine", label="Quarantine", available=False, status="planned",
+                reason="Stopping new work and containing access, then checking each control from its own source, "
+                       "comes in a later build. The checks below show what it would have to confirm."),
+    AssetAction(action="retire", label="Retire", available=False, status="planned",
+                reason="This build shows what turning it off involves. It does not open a case or change any "
+                       "system."),
+    AssetAction(action="destroy", label="Destroy Agent", available=False, status="planned",
+                reason="A Premium capability in a later build, after verified quarantine and retirement and with "
+                       "a second person's approval. Nothing here deletes anything."),
 )
+# Which plans include a capability. Being in the plan never unblocks it: the evidence decides that.
+PLAN_INCLUDES = {"verified_quarantine": ("Professional", "Premium"), "destroy": ("Premium",)}
+QUESTIONS = {"can_do": "What can it do?", "has_done": "What did it do?",
+             "if_turned_off": "What else would break if removed?"}
 
 
 class _Event(BaseModel):
@@ -423,7 +481,8 @@ class WorkspaceService:
 
     @staticmethod
     def _workspace(view: View) -> WorkspaceRef:
-        return WorkspaceRef(id=view.tenant.id, label=view.tenant.label, synthetic=view.tenant.synthetic)
+        return WorkspaceRef(id=view.tenant.id, label=view.tenant.label, synthetic=view.tenant.synthetic,
+                            edition=view.tenant.edition)
 
     def _context(self, view: View, console: str, unknowns=(), next_actions=()) -> Context:
         sources = []
@@ -485,7 +544,13 @@ class WorkspaceService:
                 key=ctx.principal, label=config.label if config else None, permissions=sorted(ctx.permissions),
                 environments=["*"] if ctx.all_environments else sorted(ctx.environments)),
             operations=[op.name for op in OPERATIONS if op.allowed(ctx)],
-            imports=Imports(allowed=may_import, sources=sources))
+            imports=Imports(allowed=may_import, sources=sources),
+            plan=PlanView(
+                edition=view.tenant.edition, source="workspace_record",
+                includes={capability: view.tenant.edition in editions
+                          for capability, editions in PLAN_INCLUDES.items()},
+                note="The plan is read from the workspace record. Known risks, source gaps, shared users and "
+                     "exports are shown on every plan."))
 
     # -- Today --
 
@@ -501,7 +566,10 @@ class WorkspaceService:
                           "state, not a current fact.")
                 step = "Refresh source"
             elif gap.status == "degraded":
-                detail = ("The latest import was incomplete (" + ", ".join(gap.reason_codes) + "). The last "
+                cfg = view.scope_cfg[keys[gap.scope_id]]
+                absent = sorted(set(cfg.expected_partitions) - set(state.observed_partitions))
+                detail = ((f"{', '.join(absent)} did not report. " if absent else "")
+                          + "The latest import was incomplete (" + ", ".join(gap.reason_codes) + "). The last "
                           "complete state is kept. Nothing is concluded from what this import did not list.")
                 step = "Fix and import again"
             elif gap.status == "never_collected":
@@ -521,7 +589,15 @@ class WorkspaceService:
                    and not (n.presence is Presence.NOT_OBSERVED and n.disappearance_confirmed)]
         attempts = [s.last_attempt_at for key, s in view.states.items()
                     if s.last_attempt_at and view.ctx.can_see(view.scope_cfg[key].environment)]
+        reporting = sum(1 for n in devices if n.state == "reporting")
+        note = None
+        if devices and reporting < len(devices):
+            note = (f"{reporting} of {len(devices)} managed devices reported. We don’t know what ran on the "
+                    f"other {len(devices) - reporting}.")
+        elif devices:
+            note = f"All {len(devices)} managed devices reported. Unmanaged devices are not counted."
         return Summary(
+            coverage_note=note,
             ai_tools=len(ai), automations=sum(1 for a in registered if a.asset_type == "automation"),
             agents=sum(1 for a in registered if a.asset_type == "agent"),
             candidates=sum(1 for a in view.agents() if a.lifecycle == "discovered_candidate"),
@@ -582,7 +658,7 @@ class WorkspaceService:
                     add(record.occurred_at, "lifecycle_changed", f"Lifecycle recorded as {now.get('lifecycle')} "
                         f"(was {previous.get('lifecycle')}).", [evidence_id], certainty="declared")
                 for role, label in (("business_owner", "Accountable owner"), ("technical_owner", "Technical owner"),
-                                    ("deputy", "Backup")):
+                                    ("deputy", "Deputy")):
                     if now.get(role) != previous.get(role):
                         add(record.occurred_at, "owner_changed", f"{label} recorded as "
                             f"{now.get(role) or 'nobody'} (was {previous.get(role) or 'nobody'}).", [evidence_id],
@@ -656,6 +732,12 @@ class WorkspaceService:
                              as_of=as_of(evidence), evidence=evidence)
 
         out = []
+        if agent.declared_lifecycle == "removed":
+            on = (agent.lifecycle_since or "")[:10]
+            out.append(statement(
+                "register", f"The register shows {name} as removed on {on}. That is a record of an intention, not "
+                "evidence that it stopped: its triggers, access and copies are checked separately below.",
+                agent.evidence[:1], ["declared"], "declared"))
         triggers = [t for run in runs for t in run.triggers]
         if triggers:
             parts = [f"{t.resource.display_name or t.resource.native.id} ({t.state or 'state not reported'})"
@@ -699,7 +781,7 @@ class WorkspaceService:
         }.get(business.roster_status, f"{business.name} is recorded as its owner. The roster cannot confirm this.")
         if business.roster_status == "unassigned" and slots["technical"].name:
             text += f" {slots['technical'].name} is named as technical owner, which is not the same thing."
-        text += f" Backup: {backup.name}." if backup.name else " No backup is named."
+        text += f" Deputy: {backup.name}." if backup.name else " No deputy is named."
         out.append(statement("owner", text, agent.evidence[:1] + business.evidence + backup.evidence, ["declared"],
                              "declared"))
 
@@ -756,7 +838,7 @@ class WorkspaceService:
                             "agent_dependencies", f"/#/asset/{agent.id}", agent.id)]
         if person:
             actions.append(self._go("preview_departure", "Preview the owner's departure", "owner_impact",
-                                    f"/#/people/{person}", person))
+                                    f"/#/owners/{person}", person))
         return AssetCard(
             context=self._context(view, f"/#/asset/{agent.id}", unknowns, actions),
             asset=view.agent_summary(agent),
@@ -773,9 +855,38 @@ class WorkspaceService:
                      "Activity on a shared identity with no such tie is shown as unattributed."),
             if_turned_off=TurnedOff(
                 starts_it=[t for run in runs for t in run.triggers], shared=plan.shared,
+                survivors=plan.survivors, preserve=plan.preserve,
                 data_remaining=plan.data_remaining, exit_checks=plan.checks, steps=plan.steps,
-                verification=plan.verification, blocked_by=plan.blocked_by, scope_limits=plan.scope_limits),
-            history=history, findings=mine, actions=list(_ACTIONS))
+                verification=plan.verification, blocked_by=plan.blocked_by, scope_limits=plan.scope_limits,
+                gates=self._gates(view, plan)),
+            history=history, findings=mine, actions=list(_ACTIONS), questions=dict(QUESTIONS))
+
+    @staticmethod
+    def _gates(view: View, plan: ExitPlan) -> list[Gate]:
+        """What the evidence would allow. The plan a workspace is on is reported beside it and changes nothing."""
+        reasons = [GateReason(text=c.text, status=c.status, source=c.source,
+                              responsible=c.responsible or "IT generalist", as_of=c.as_of)
+                   for c in plan.checks if c.status != "met"]
+        status = "blocked" if reasons else "clear_in_scope"
+        count = f"{_plural(len(reasons), 'check')} {'is' if len(reasons) == 1 else 'are'} open or cannot be made"
+        labels = {"verified_quarantine": "Verified quarantine", "destroy": "Destroy Agent"}
+        texts = {
+            "verified_quarantine": (f"Containment cannot be verified: {count}." if reasons else
+                                    "Nothing in connected sources stands in the way. This build does not quarantine."),
+            "destroy": (f"Not safe to destroy: {count}. Missing evidence is not permission." if reasons else
+                        "Nothing in connected sources stands in the way. This build does not destroy anything."),
+        }
+        gates = []
+        for action, editions in PLAN_INCLUDES.items():
+            included = view.tenant.edition in editions
+            if included:
+                note = f"Included in the {view.tenant.edition} plan. The plan does not change what the evidence says."
+            else:
+                note = (f"{labels[action]} is a {editions[0]} capability. It would be blocked here on any plan, "
+                        "for the reasons listed.") if reasons else f"{labels[action]} is a {editions[0]} capability."
+            gates.append(Gate(action=action, label=labels[action], status=status, available=False, in_plan=included,
+                              plan_note=note, text=texts[action], reasons=reasons))
+        return gates
 
     # -- people and the departure preview --
 
@@ -783,7 +894,8 @@ class WorkspaceService:
         state = an.person_state(person)
         return PersonView(
             id=person.id, person_id=person.person_id, display_name=person.display_name, status=person.status,
-            roster_status=state, team=person.team, end_date=person.end_date, departing=state == "leaving",
+            roster_status=state, team=person.team, worker_type=person.worker_type, end_date=person.end_date,
+            departing=state == "leaving",
             owned_assets=owned[person.person_id], name_shared=names[normalize_name(person.display_name)] > 1,
             last_listed_at=person.last_listed_at, evidence=an.v.evidence_ids(person.evidence[:1]))
 
@@ -796,16 +908,16 @@ class WorkspaceService:
         names = Counter(normalize_name(person.display_name) for person in people)
         return people, owned, names
 
-    def people_list(self, ctx: AuthContext) -> PeoplePage:
+    def owners_list(self, ctx: AuthContext) -> OwnersPage:
         view, an = self._open(ctx)
         people, owned, names = self._people_index(view)
         people.sort(key=lambda person: (normalize_name(person.display_name), person.person_id))
         unknowns = []
         if not people:
             unknowns.append("No roster has been imported. Owners cannot be checked against one.")
-        return PeoplePage(
-            context=self._context(view, "/#/people", unknowns),
-            people=[self._person_view(an, person, owned, names) for person in people])
+        return OwnersPage(
+            context=self._context(view, "/#/inventory/owners", unknowns),
+            owners=[self._person_view(an, person, owned, names) for person in people])
 
     def _transfer_steps(self, an: Analysis, agent: Agent, person: Person, successors: list[Successor]) -> list[Step]:
         plan = an.exit_plan(agent)
@@ -813,14 +925,15 @@ class WorkspaceService:
         gaps = an.stale_sources(Capability.REGISTRY, Capability.ROSTER)
         runtime_gaps = an.stale_sources(Capability.ACTIVITY)
         name = agent.display_name or agent.key
-        named = ", ".join(f"{s.name} ({s.role}, {s.roster_status.replace('_', ' ')})" for s in successors)
+        named = ", ".join(f"{s.name} ({'deputy' if s.role == 'backup' else s.role}, "
+                          f"{s.roster_status.replace('_', ' ')})" for s in successors)
         steps = [
             Step(kind="choose_successor", responsible="Business sponsor", verified_by="Asset register", blocked=False,
                  text=f"Choose who becomes accountable for {name} and get their acceptance before "
                       f"{person.end_date or 'the last day'}. " + (f"Already named on it: {named}." if named else
                                                                   "Nobody else is named on it.")),
             Step(kind="record_transfer", responsible="IT generalist", verified_by="Asset register", blocked=False,
-                 text="Record the new owner and a backup in the asset register."),
+                 text="Record the new owner and a deputy in the asset register."),
         ]
         for shared in plan.shared:
             if shared.relationship not in {p.value for p in IDENTITY}:
@@ -843,7 +956,7 @@ class WorkspaceService:
 
     def _impact_asset(self, an: Analysis, agent: Agent, person: Person) -> ImpactAsset:
         roles = an.roles_of(agent, person)
-        held = " and ".join({"business": "accountable owner", "technical": "technical owner", "backup": "backup"}[r]
+        held = " and ".join({"business": "accountable owner", "technical": "technical owner", "backup": "deputy"}[r]
                             for r in roles)
         slots = an.owner_slots(agent)
         order = {"backup": 0, "technical": 1, "business": 2}
@@ -856,9 +969,10 @@ class WorkspaceService:
         unknowns = [c.text for c in plan.checks if c.status == "unverified"]
         unknowns.append(f"Whether it depends on {person.display_name}'s own account or sign-in is not shown by "
                         "any connected source.")
-        if agent.declared_lifecycle in ("retiring", "retired"):
+        if agent.declared_lifecycle in ("retiring", "retired", "removed"):
             recommended = "retire"
-            reason = f"The register already records it as {agent.declared_lifecycle}."
+            reason = (f"The register already records it as {agent.declared_lifecycle}. That is a record, not "
+                      "evidence that it has stopped.")
             steps = list(plan.steps)
         elif "business" in roles:
             recommended, reason = "transfer", f"{person.display_name} is its accountable owner."
@@ -888,9 +1002,39 @@ class WorkspaceService:
         return ImpactAsset(asset=an.v.agent_summary(agent), roles=roles, recommended=recommended, reason=reason,
                            successor_candidates=successors, steps=steps, unknowns=unknowns)
 
-    def owner_impact(self, ctx: AuthContext, person_id: str) -> OwnerImpact:
+    def _headline(self, an: Analysis, person: Person, assets: list[ImpactAsset]) -> Headline:
+        if not assets:
+            return Headline(asset=None, confirmed=0, total=0, responsible="IT generalist",
+                            blocker=f"No asset names {person.display_name} by staff reference.",
+                            next_action="Nothing to do from current evidence.")
+        plans = {item.asset.id: an.exit_plan(an.p.agents[item.asset.id]) for item in assets}
+        # Lead with the asset that is being switched off and has the most left unresolved.
+        lead = max(assets, key=lambda item: (item.recommended == "retire",
+                                             sum(c.status != "met" for c in plans[item.asset.id].checks)))
+        name = lead.asset.display_name or lead.asset.key or "This asset"
+        ref = AssetRef(id=lead.asset.id, key=lead.asset.key, display_name=lead.asset.display_name)
+        step = next((s for s in lead.steps if not s.blocked), lead.steps[0])
+        checks = plans[lead.asset.id].checks
+        if lead.recommended != "retire":
+            when = f" and leaves on {person.end_date}" if person.end_date else ""
+            return Headline(asset=ref, confirmed=0, total=0, next_action=step.text, responsible=step.responsible,
+                            blocker=f"{person.display_name} is tied to {_plural(len(assets), 'asset')}{when}. "
+                                    f"{name} needs a new accountable owner first.")
+        met = sum(c.status == "met" for c in checks)
+        still = [c.short for c in checks if c.status == "open"]
+        unknown = [c.short for c in checks if c.status == "unverified"]
+        blocker = f"{met} of {len(checks)} checks confirmed for {name}."
+        if still:
+            blocker += " Still in place: " + "; ".join(still) + "."
+        if unknown:
+            blocker += " Not confirmed: " + "; ".join(unknown) + "."
+        return Headline(asset=ref, confirmed=met, total=len(checks), blocker=blocker, next_action=step.text,
+                        responsible=step.responsible)
+
+    def owner_impact(self, ctx: AuthContext, owner_id: str) -> OwnerImpact:
         self.inv.require(ctx, "inventory.read")
         view = self.inv.view(ctx)
+        person_id = owner_id
         if not valid_id(person_id, "per"):
             raise NotFound()
         people, owned, names = self._people_index(view)
@@ -935,7 +1079,8 @@ class WorkspaceService:
         actions = [self._go("open_asset", f"Open {a.asset.display_name or a.asset.key}", "asset_get",
                             f"/#/asset/{a.asset.id}", a.asset.id) for a in assets]
         return OwnerImpact(
-            context=self._context(view, f"/#/people/{person.id}", unknowns, actions), preview=True,
+            context=self._context(view, f"/#/owners/{person.id}", unknowns, actions), preview=True,
+            headline=self._headline(an, person, assets),
             person=self._person_view(an, person, owned, names), same_name=same_name, assets=assets,
             possible_matches=sorted(possible, key=lambda m: (m.asset.key or "", m.role)),
             shared_identities=sorted(shared.values(), key=lambda s: s.identity.native.id),

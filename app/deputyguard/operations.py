@@ -2,6 +2,8 @@
 
 REST routes and MCP tools are both generated from this table, so the two interfaces
 cannot disagree about names, inputs, permissions or the service call behind them.
+Every operation is a REST read. The four named in ``MCP_TOOLS`` are also MCP tools;
+the rest exist for the console and are not offered to an MCP caller in this build.
 Inputs are a closed list of bounded scalars. There is no tenant parameter anywhere:
 the workspace comes from the authenticated caller.
 """
@@ -151,19 +153,20 @@ OPERATIONS: tuple[Operation, ...] = (
                   max_length=64),
         )),
     Operation(
-        name="people_list", path="/v1/people", permission="inventory.read",
-        title="List the roster",
+        name="owners_list", path="/v1/owners", permission="inventory.read",
+        title="List owners",
         description="People on the imported roster, with how many assets name each of them by staff reference.",
-        call=lambda service, ctx, **a: service.workspace.people_list(ctx, **a)),
+        call=lambda service, ctx, **a: service.workspace.owners_list(ctx, **a)),
     Operation(
-        name="owner_impact", path="/v1/people/{person_id}/impact", permission="inventory.read",
+        name="owner_impact", path="/v1/owners/{owner_id}/impact", permission="inventory.read",
         title="Preview an owner's departure",
         description="What one person is tied to: assets to transfer, retire or confirm, shared identities that "
-                    "must not be disabled, name-only matches, and activity that cannot be attributed. A preview "
-                    "only: it records nothing and changes nothing.",
+                    "must not be disabled, name-only matches, activity that cannot be attributed, and the one "
+                    "blocker and next action to lead with. A preview only: it records nothing and changes nothing.",
         call=lambda service, ctx, **a: service.workspace.owner_impact(ctx, **a),
         params=(
-            Param("person_id", "Person identifier from people_list.", required=True, in_path=True, max_length=64),
+            Param("owner_id", "Owner identifier from a finding or from the owners list.", required=True,
+                  in_path=True, max_length=64),
         )),
     Operation(
         name="products_list", path="/v1/products", permission="inventory.read",
@@ -183,3 +186,8 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("since", "ISO 8601 timestamp with timezone. Only changes after it.", max_length=40),
         )),
 )
+
+# The MCP surface of this build: four reads and nothing else. No tool approves, changes or removes anything.
+MCP_TOOLS: tuple[str, ...] = ("findings_list", "agents_list", "agent_dependencies", "owner_impact")
+MCP_OPERATIONS: tuple[Operation, ...] = tuple(
+    next(op for op in OPERATIONS if op.name == name) for name in MCP_TOOLS)

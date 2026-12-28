@@ -493,6 +493,8 @@ class View:
                 agent_id=agent.id if agent else None, agent_key=agent.key if agent else None,
                 agent_name=agent.display_name if agent else None, deployment_id=deployment.id,
                 environment=deployment.environment, attribution=deployment.status))
+        # Ordered by register key, not by opaque id, so the same evidence reads the same in every workspace.
+        visible.sort(key=lambda c: (c.agent_key is None, c.agent_key or "", c.deployment_id))
         return visible, omitted
 
     def ownership_mode(self, known_consumers: int) -> str:

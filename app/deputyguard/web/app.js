@@ -1,25 +1,30 @@
-// Console for the local prototype.
+// DeputyGuard console for the local prototype.
 //
 // It reads through one request helper, renders every imported string as text, keeps nothing in
-// browser storage and loads nothing from another origin. The only thing it can send besides a
-// read is one explicit action on the Sources page, after a preview that runs in this page.
+// browser storage and loads nothing from another origin. It sends reads only. A file chosen for
+// preview is parsed in this page and is never sent anywhere.
 
-import { buildImportRequest, detectFormat, mapRows, parseCsv, summarize } from "./preview.js";
+import { detectFormat, mapRows, parseCsv, sourceTime, summarize } from "./preview.js";
 
+const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
-// Fixture principals from the seeded demo. Picking one is not authentication.
+// Sample sign-ins seeded on the server. Picking one is not authentication.
 const PRINCIPALS = [
-  { key: "acct-tech", label: "Accounting firm demo · IT generalist (read only)" },
-  { key: "lab-tech", label: "Test workspace · accepts imports" },
-  { key: "t1-operator", label: "Enterprise fixture · operator" },
-  { key: "t1-test-reviewer", label: "Enterprise fixture · test environment only" },
-  { key: "t2-operator", label: "Second tenant · operator" },
+  { key: "acct-tech", label: "Sample workspace · Professional plan" },
+  { key: "premium-tech", label: "Same evidence · Premium plan" },
+  { key: "north-tech", label: "Separate organization · Essentials plan" },
+  { key: "lab-tech", label: "Empty workspace · Free plan" },
 ];
 const ID = /^(?:agt|per|prd|ev|fnd|res|dep)_[0-9a-f]{20}$/;
-const CONSOLE_PATH = /^\/#(\/[a-z]+(?:\/[a-z]+_[0-9a-f]{20})?)$/;
+const CONSOLE_PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const FILE_LIMIT = 5 * 1024 * 1024;
+// The two schemas this build previews. Other formats the server knows are not offered here.
+const PREVIEW_FORMATS = ["aggregate_apps", "device_software"];
 
-const state = { principal: DEFAULT_PRINCIPAL, ticket: 0, statics: null, preview: null, lastPath: null };
+const state = {
+  principal: DEFAULT_PRINCIPAL, ticket: 0, statics: null, preview: null, lastPath: null,
+  current: null, previous: null, clicked: null, opener: null, focus: null, workspaces: {},
+};
 
 // --- requests ----------------------------------------------------------------------------------
 
@@ -31,13 +36,11 @@ class ApiError extends Error {
   }
 }
 
-async function call(path, { method = "GET", body, text = false, signed = true } = {}) {
+async function call(path, { text = false, signed = true } = {}) {
   const headers = {};
   if (signed) headers.Authorization = `Bearer local-fixture-${state.principal}`;
-  if (body !== undefined) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {
-    method, headers, body: body === undefined ? undefined : JSON.stringify(body),
-    cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+    method: "GET", headers, cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
   });
   if (text && response.ok) return response.text();
   let data = null;
@@ -58,9 +61,14 @@ async function statics() {
   if (!state.statics) {
     const [formats, catalog] = await Promise.all([
       call("/ui/formats.json", { signed: false }), call("/ui/catalog.json", { signed: false })]);
-    state.statics = { formats: formats.formats, catalog };
+    state.statics = { formats: formats.formats.filter((f) => PREVIEW_FORMATS.includes(f.id)), catalog };
   }
   return state.statics;
+}
+
+async function workspace() {
+  if (!state.workspaces[state.principal]) state.workspaces[state.principal] = await get("/v1/workspace");
+  return state.workspaces[state.principal];
 }
 
 // --- small helpers -----------------------------------------------------------------------------
@@ -121,27 +129,32 @@ function table(columns, rows, emptyText) {
 }
 
 function head(title, lede, crumbs) {
-  document.title = `${title} · Agent lifecycle console (synthetic)`;
+  document.title = `${title} · ${PRODUCT}`;
   return [crumbs ? h("p", { class: "crumbs" }, crumbs) : null, h("h1", {}, title), lede ? h("p", { class: "lede" }, lede) : null];
 }
 
-function about(context) {
+function asOf(context) {
   const stale = context.sources.filter((s) => s.status !== "fresh");
+  return `As of ${when(context.generated_at)} · ${context.sources.length - stale.length} of ${context.sources.length} sources current`
+    + (stale.length ? ` · not current: ${stale.map((s) => s.label).join(", ")}` : "");
+}
+
+function about(context) {
   return h("details", { class: "card section" },
-    h("summary", {}, "About this answer",
-      h("span", { class: "hint" }, `${context.workspace.label} · as of ${when(context.generated_at)} · ${context.sources.length - stale.length} of ${context.sources.length} sources current`)),
+    h("summary", {}, "About this answer", h("span", { class: "hint" }, `${context.workspace.label} · ${asOf(context)}`)),
     context.unknowns.length
       ? [h("h4", {}, "What this does not show"), h("ul", { class: "unknowns" }, context.unknowns.map((u) => h("li", {}, u)))]
       : h("p", { class: "muted" }, "Every connected source is current and no boundary is unconnected."),
     h("h4", {}, "Sources"),
     table([
       { label: "Source", cell: (s) => s.label },
-      { label: "Status", cell: (s) => tag(words(s.status), s.status === "fresh" ? "ok" : "medium") },
+      { label: "Status", cell: (s) => tag(SOURCE[s.status] || words(s.status), s.status === "fresh" ? "ok" : "medium") },
       { label: "Last checked", cell: (s) => when(s.last_checked_at) },
       { label: "Covers up to", cell: (s) => when(s.last_observed_at) },
     ], context.sources, "No source is configured."));
 }
 
+const SOURCE = { fresh: "Current", stale: "Out of date", degraded: "Incomplete", never_collected: "Nothing received", not_connected: "Not connected" };
 const CONFIDENCE = { confirmed: "Confirmed", potential: "Potential", unknown: "Unknown" };
 const CERTAINTY = { confirmed: "Confirmed by a source", declared: "Declared by the owner", observed: "Observed", potential: "Potential", unknown: "Unknown" };
 const ROSTER = {
@@ -149,11 +162,34 @@ const ROSTER = {
   not_matched: "Reference not on any roster", name_only: "Name only, no staff reference", unassigned: "Nobody named",
   roster_unavailable: "No roster imported",
 };
+const REGISTER = { active: "In the register", proposed: "Proposed", retiring: "Being retired", retired: "Recorded as retired", removed: "Removed from the register" };
+
+// --- first visit -------------------------------------------------------------------------------
+
+async function viewWelcome() {
+  document.title = PRODUCT;
+  return h("div", { class: "welcome" },
+    h("h1", {}, "Find the AI tools and automations your team relies on."),
+    h("p", { class: "pitch" }, "Find the AI your business uses. See what it can do. Turn it off safely when the work is done."),
+    h("div", { class: "choices" },
+      h("a", { class: "next", href: link("/today") }, "Try sample workspace"),
+      h("a", { class: "next quiet", href: link("/preview") }, "Preview inventory file")),
+    h("div", { class: "card" },
+      h("h3", {}, "What you are looking at"),
+      h("ul", { class: "unknowns" },
+        h("li", {}, "The sample workspace is a fictional 94-person accounting firm. Its people, devices and systems are invented."),
+        h("li", {}, "Supplied as demo facts: 94 managed devices, 81 of which reported; the staff roster; the asset register; the plan each workspace is on."),
+        h("li", {}, "Worked out from the sample evidence: every item on Today, every passport, and the departure preview."),
+        h("li", {}, "A file you preview is read in this browser and is not sent or saved. This build has no live connection to any system."))));
+}
 
 // --- Today -------------------------------------------------------------------------------------
 
+// The button says where it goes. What to do next is stated in words beside it, because this build
+// opens views and changes nothing.
 function findingItem(f) {
-  const target = f.next_actions.map((a) => fromConsole(a.console)).find(Boolean);
+  const action = f.next_actions.find((a) => fromConsole(a.console));
+  const target = action ? fromConsole(action.console) : null;
   return h("li", { class: f.consequence },
     h("div", { class: "q-body" },
       h("div", { class: "q-title" }, target ? h("a", { href: target }, f.title) : f.title),
@@ -165,37 +201,40 @@ function findingItem(f) {
         f.due ? tag(`Due ${f.due}`, "plain") : null,
         h("span", { class: "muted small" }, count(f.supporting_records, "supporting record"),
           f.first_seen ? ` · first seen ${day(f.first_seen)}` : "")),
+      h("p", { class: "q-step" }, h("strong", {}, "Next: "), f.next_step),
       f.unknowns.length ? h("ul", { class: "unknowns" }, f.unknowns.map((u) => h("li", {}, u))) : null,
       evidence(f.evidence)),
-    target ? h("a", { class: "next q-next", href: target }, f.next_step) : h("span", { class: "q-next muted" }, f.next_step));
+    target ? h("a", { class: "next q-next", href: target }, action.label) : null);
 }
 
 async function viewToday() {
   const page = await get("/v1/findings");
   const s = page.summary;
-  const devices = s.devices_managed === null
-    ? "No device-level source has listed a device"
-    : `${s.devices_reporting} of ${s.devices_managed} managed devices reporting`;
   const base = page.baseline_review;
+  const empty = !page.needs_decision.length && !base && s.last_import_at === null;
   return h("div", {},
     head("Today", `${page.context.workspace.label}. Last import: ${when(s.last_import_at)}.`),
     h("dl", { class: "facts" },
       h("div", {}, h("dt", {}, "AI tools"), h("dd", { class: "num" }, s.ai_tools)),
       h("div", {}, h("dt", {}, "Automations"), h("dd", { class: "num" }, s.automations)),
       h("div", {}, h("dt", {}, "Agents"), h("dd", { class: "num" }, s.agents)),
-      h("div", {}, h("dt", {}, "Unregistered runtimes"), h("dd", { class: "num" }, s.candidates)),
-      h("div", {}, h("dt", {}, "Coverage"), h("dd", {}, `${devices} · ${count(s.sources_overdue, "source")} overdue`))),
+      h("div", {}, h("dt", {}, "Not in the register"), h("dd", { class: "num" }, s.candidates)),
+      h("div", {}, h("dt", {}, "Sources not current"), h("dd", { class: "num" }, s.sources_overdue))),
+    h("p", { class: s.devices_managed !== null && s.devices_reporting < s.devices_managed ? "warning" : "muted" },
+      s.coverage_note || "No device-level source has listed a device, so nothing here says how many devices are covered."),
 
     h("h2", {}, "Needs a decision"),
     page.needs_decision.length
       ? h("ol", { class: "queue" }, page.needs_decision.map(findingItem))
-      : h("p", { class: "empty" }, "Nothing needs a decision from current evidence. That is a statement about connected sources only."),
+      : h("p", { class: "empty" }, empty
+        ? "Nothing has been received for this workspace yet, so there is nothing to decide. Importing into a workspace comes in a later build; the sample workspace shows what this page looks like with evidence."
+        : "Nothing needs a decision from current evidence. That is a statement about connected sources only."),
 
     base ? [
       h("h2", {}, "Baseline review"),
       h("details", { class: "card section" },
         h("summary", {}, base.title, h("span", { class: "hint" }, base.next_step)),
-        h("p", { class: "muted" }, "These were already present at the first import, so they are not reported as changes. Unreviewed does not mean prohibited."),
+        h("p", { class: "muted" }, "These were already here at the first import, so they are not reported as changes. Unreviewed does not mean prohibited."),
         h("ul", { class: "queue plain" }, base.findings.map(findingItem))),
     ] : null,
 
@@ -205,8 +244,8 @@ async function viewToday() {
         h("div", { class: "q-body" },
           h("div", { class: "q-title" }, w.boundary),
           h("p", { class: "q-detail" }, w.detail),
-          h("div", { class: "row" }, tag(words(w.status), "medium"), h("span", { class: "muted small" }, `Owner: ${w.owner}`))),
-        h("a", { class: "next quiet q-next", href: link("/sources") }, w.next_step))))
+          h("div", { class: "row" }, tag(SOURCE[w.status] || words(w.status), "medium"), h("span", { class: "muted small" }, `Next: ${w.next_step} · ${w.owner}`))),
+        h("a", { class: "next quiet q-next", href: link("/sources") }, "See sources"))))
       : h("p", { class: "empty" }, "Every connected source is current."),
 
     h("h2", {}, "More"),
@@ -218,38 +257,45 @@ async function viewToday() {
 
 // --- Inventory ---------------------------------------------------------------------------------
 
-const TABS = [["assets", "Automations and agents"], ["applications", "Applications"], ["people", "People"], ["changes", "What changed"]];
+const TABS = [["assets", "Automations and agents"], ["applications", "Applications"], ["owners", "Owners"], ["changes", "What changed"]];
 
 function filterBox(container) {
   const input = h("input", { type: "search", placeholder: "Filter this list", "aria-label": "Filter this list" });
+  const status = h("span", { class: "muted small", role: "status" });
   input.addEventListener("input", () => {
     const needle = input.value.trim().toLowerCase();
-    for (const row of container.querySelectorAll("tbody tr")) row.hidden = needle !== "" && !row.textContent.toLowerCase().includes(needle);
+    let shown = 0;
+    const rows = container.querySelectorAll("tbody tr");
+    for (const row of rows) {
+      row.hidden = needle !== "" && !row.textContent.toLowerCase().includes(needle);
+      if (!row.hidden) shown += 1;
+    }
+    status.textContent = needle === "" ? "" : `${shown} of ${rows.length} shown`;
   });
-  return input;
+  return [status, input];
 }
 
 async function assetsTab() {
   const page = await get("/v1/agents", { limit: 200 });
   const total = page.total.estate === "unknown"
-    ? `${page.total.returned} shown. The total for the whole estate is unknown while coverage is incomplete.`
+    ? `${page.total.returned} shown. The total for the whole organization is unknown while coverage is incomplete.`
     : `${page.total.returned} of ${page.total.estate}.`;
   return [h("p", { class: "muted small" }, total, page.next_cursor ? " More exist than this page shows." : ""),
     table([
       { label: "Name", cell: (a) => h("a", { href: link(`/asset/${a.id}`) }, a.display_name || a.key || "Unnamed runtime") },
       { label: "Key", cell: (a) => h("span", { class: "mono" }, a.key || "") },
       { label: "Type", cell: (a) => words(a.asset_type) },
-      { label: "Register", cell: (a) => (a.lifecycle === "registered" ? words(a.declared_lifecycle) : tag(words(a.lifecycle), "medium")) },
+      { label: "Register", cell: (a) => (a.lifecycle === "registered" ? (a.declared_lifecycle === "active" ? "In the register" : tag(REGISTER[a.declared_lifecycle] || words(a.declared_lifecycle), "medium")) : tag("Not in the register", "medium")) },
       { label: "Approval", cell: (a) => words(a.approval) },
       { label: "Owner", cell: (a) => a.owners.business || tag("No owner", "medium") },
       { label: "Runtimes", num: true, cell: (a) => a.deployments.length },
       { label: "Open reviews", num: true, cell: (a) => a.open_reviews },
-    ], page.agents, "No automation or agent is registered or listed by a connected source.")];
+    ], page.agents, "No automation or agent is in the register or listed by a connected source.")];
 }
 
 async function applicationsTab() {
   const page = await get("/v1/products");
-  return [h("p", { class: "muted small" }, "Installed is not the same as used. Counts from an aggregate source are shown beside device records and never added to them."),
+  return [h("p", { class: "muted small" }, "Installed is not the same as used. Counts from a summary are shown beside device records and never added to them."),
     table([
       { label: "Application", cell: (p) => h("a", { href: link(`/product/${p.id}`) }, p.name) },
       { label: "AI capable", cell: (p) => (p.ai_capable ? tag("AI capable") : p.match === "ambiguous" ? tag("Unclear match", "plain") : "") },
@@ -258,30 +304,30 @@ async function applicationsTab() {
       { label: "Reported (count only)", num: true, cell: (p) => p.reported.reduce((sum, r) => sum + r.device_count, 0) || "" },
       { label: "Teams", cell: (p) => Object.entries(p.installations.teams).map(([team, n]) => `${team} ${n}`).join(", ") },
       { label: "Since baseline", cell: (p) => (p.new_since_baseline ? tag(`New ${day(p.appeared_at)}`, "medium") : "") },
-    ], page.products, "No application inventory has been imported.")];
+    ], page.products, "No application inventory has been received.")];
 }
 
-async function peopleTab() {
-  const page = await get("/v1/people");
-  const people = [...page.people].sort((a, b) => b.owned_assets - a.owned_assets || a.display_name.localeCompare(b.display_name));
+async function ownersTab() {
+  const page = await get("/v1/owners");
+  const owners = [...page.owners].sort((a, b) => b.owned_assets - a.owned_assets || a.display_name.localeCompare(b.display_name));
   return [h("p", { class: "muted small" }, "People are tied to assets by staff reference only. Open a person to preview what their departure involves."),
     table([
-      { label: "Name", cell: (p) => [h("a", { href: link(`/people/${p.id}`) }, p.display_name), p.name_shared ? [" ", tag("Shared name", "plain")] : null] },
+      { label: "Name", cell: (p) => [h("a", { href: link(`/owners/${p.id}`) }, p.display_name), p.name_shared ? [" ", tag("Shared name", "plain")] : null] },
       { label: "Staff ID", cell: (p) => h("span", { class: "mono" }, p.person_id) },
-      { label: "Team", cell: (p) => p.team || "" },
+      { label: "Team", cell: (p) => [p.team || "", p.worker_type === "contractor" ? [" ", tag("Contractor", "plain")] : null] },
       { label: "Status", cell: (p) => tag(ROSTER[p.roster_status] || words(p.roster_status), p.roster_status === "active" ? "plain" : "medium") },
       { label: "End date", cell: (p) => p.end_date || "" },
       { label: "Named on", num: true, cell: (p) => (p.owned_assets ? count(p.owned_assets, "asset") : "") },
-    ], people, "No roster has been imported. Owners cannot be checked against one.")];
+    ], owners, "No roster has been received. Owners cannot be checked against one.")];
 }
 
 const CHANGE = {
-  product_appeared: "New application", access_added: "New access", access_removed: "Access removed", lifecycle_changed: "Lifecycle",
+  product_appeared: "New application", access_added: "New access", access_removed: "Access removed", lifecycle_changed: "Register",
   owner_changed: "Owner", approval_changed: "Approval", runtime_missing: "Runtime missing", activity_after_retirement: "Ran after retirement",
 };
 
 function subjectLink(subject) {
-  const route = { asset: "asset", product: "product", person: "people" }[subject.type];
+  const route = { asset: "asset", product: "product", person: "owners" }[subject.type];
   return route && ID.test(subject.id || "") ? h("a", { href: link(`/${route}/${subject.id}`) }, subject.name || subject.id) : subject.name || "";
 }
 
@@ -299,16 +345,16 @@ async function changesTab() {
 
 async function viewInventory(tab) {
   const current = TABS.some(([key]) => key === tab) ? tab : "assets";
-  const body = h("div", {}, await { assets: assetsTab, applications: applicationsTab, people: peopleTab, changes: changesTab }[current]());
+  const body = h("div", {}, await { assets: assetsTab, applications: applicationsTab, owners: ownersTab, changes: changesTab }[current]());
   return h("div", {},
     head("Inventory", "What is here, who answers for it and what it can do."),
     h("div", { class: "tabs", role: "navigation", "aria-label": "Inventory views" },
       TABS.map(([key, label]) => h("a", { href: link(`/inventory/${key}`), "aria-current": key === current ? "page" : null }, label))),
-    h("div", { class: "toolbar" }, h("span", {}), filterBox(body)),
+    h("div", { class: "toolbar" }, filterBox(body)),
     body);
 }
 
-// --- asset card --------------------------------------------------------------------------------
+// --- agent passport ----------------------------------------------------------------------------
 
 function canPhrase(c) {
   const name = nm(c.resource);
@@ -319,12 +365,13 @@ function canPhrase(c) {
 }
 
 const OBLIGATION = { execution: "What starts it", runtime: "Runtime record", access: "Access", credential: "Credential", data: "Data left behind", visibility: "Coverage" };
-const CHECK = { open: ["Open", "high"], met: ["Met", "ok"], unverified: ["Not verified", "medium"] };
+const CHECK = { open: ["Still in place", "high"], met: ["Confirmed", "ok"], unverified: ["Not confirmed", "medium"] };
 const VERDICT = {
-  open: ["Not off: open items remain", "high", "At least one source currently shows something that can still start it or that it can still reach."],
+  open: ["Not off: items are still in place", "high", "At least one source currently shows something that can still start it or that it can still reach."],
   blocked: ["Cannot be confirmed: a source is not current", "medium", "Nothing is open in current sources, but at least one check cannot be made. This is not a clean result."],
-  clear_in_scope: ["Clear within connected sources", "ok", "Every check is met from current sources. This says nothing about systems that are not connected."],
+  clear_in_scope: ["Clear within connected sources", "ok", "Every check is confirmed from current sources. This says nothing about systems that are not connected."],
 };
+const ROLE = { business: "Accountable owner", technical: "Technical owner", backup: "Deputy" };
 
 function section(title, hint, open, ...children) {
   return h("details", { class: "card section", open }, h("summary", {}, title, hint ? h("span", { class: "hint" }, hint) : null), children);
@@ -332,17 +379,11 @@ function section(title, hint, open, ...children) {
 
 function ownerRows(owners) {
   return table([
-    { label: "Role", cell: (o) => ({ business: "Accountable owner", technical: "Technical owner", backup: "Backup" }[o.role]) },
-    { label: "Name", cell: (o) => (o.person_id && ID.test(o.person_id) ? h("a", { href: link(`/people/${o.person_id}`) }, o.name) : o.name || "") },
+    { label: "Role", cell: (o) => ROLE[o.role] },
+    { label: "Name", cell: (o) => (o.person_id && ID.test(o.person_id) ? h("a", { href: link(`/owners/${o.person_id}`) }, o.name) : o.name || "") },
     { label: "Roster", cell: (o) => tag(ROSTER[o.roster_status] || words(o.roster_status), o.roster_status === "active" ? "ok" : "medium") },
     { label: "End date", cell: (o) => o.end_date || "" },
   ], owners);
-}
-
-function consumerList(shared) {
-  const names = shared.consumers.map((c) => c.agent_name || c.agent_key || "Unattributed runtime");
-  if (shared.consumers_omitted) names.push(`${shared.consumers_omitted} more outside your access`);
-  return names.join(", ");
 }
 
 function stepList(steps) {
@@ -352,62 +393,105 @@ function stepList(steps) {
       s.blocked ? [" · ", tag("Cannot be confirmed yet", "medium")] : null))));
 }
 
+function gateList(off) {
+  const reasons = off.gates.length ? off.gates[0].reasons : [];
+  return [
+    off.gates.map((g) => h("div", { class: `verdict ${g.status === "blocked" ? "high" : "ok"}` },
+      h("strong", {}, `${g.label}: ${g.status === "blocked" ? "blocked" : "nothing in connected sources stands in the way"}`),
+      g.text, " ", g.plan_note)),
+    reasons.length ? [h("h4", {}, "What is missing, and who is next"), table([
+      { label: "Still to settle", cell: (r) => r.text },
+      { label: "State", cell: (r) => tag(...(CHECK[r.status] || [words(r.status), ""])) },
+      { label: "Source and how far it reaches", cell: (r) => (r.source ? `${r.source} · ${when(r.as_of)}` : "No single source") },
+      { label: "Next responsible", cell: (r) => r.responsible },
+    ], reasons)] : null,
+  ];
+}
+
 async function viewAsset(id) {
   const card = await get(`/v1/assets/${id}`);
   const a = card.identity;
   const off = card.if_turned_off;
+  const q = card.questions;
   const [verdict, verdictKind, verdictText] = VERDICT[off.verification] || [words(off.verification), "", ""];
   const name = a.name || a.key || "Unnamed runtime";
+  const tools = card.can_do.filter((c) => c.action === "delegate" || c.action === "invoke");
+  const accounts = card.runs_here.flatMap((r) => r.identities);
+  const triggers = card.runs_here.flatMap((r) => r.triggers);
+  const departure = card.context.next_actions.find((x) => x.action === "preview_departure");
+  const departureLink = departure ? fromConsole(departure.console) : null;
 
   return h("div", {},
     head(name, a.purpose, h("a", { href: link("/inventory/assets") }, "Inventory")),
     h("div", { class: "row" },
-      a.key ? h("span", { class: "mono" }, a.key) : null, tag(words(a.asset_type)),
+      a.key ? h("span", { class: "mono" }, a.key) : null, tag(cap(words(a.asset_type))),
       tag(`Approval: ${words(a.approval)}`, "plain"),
-      a.declared_lifecycle ? tag(`${cap(words(a.declared_lifecycle))} since ${day(a.lifecycle_since)}`, a.declared_lifecycle === "active" ? "plain" : "medium") : tag("Not in the register", "medium"),
+      a.declared_lifecycle ? tag(`${REGISTER[a.declared_lifecycle] || cap(words(a.declared_lifecycle))} since ${day(a.lifecycle_since)}`, a.declared_lifecycle === "active" ? "plain" : "medium") : tag("Not in the register", "medium"),
       tag(`Usage evidence: ${a.usage.label}`, "plain")),
+    h("p", { class: "muted small" }, asOf(card.context)),
 
     h("h2", {}, "In short"),
     h("div", { class: "card" }, h("ul", { class: "says" }, card.summary.map((s) => h("li", {},
       h("div", { class: "say-text" }, s.text),
       h("div", { class: "row small muted" }, CERTAINTY[s.certainty] || words(s.certainty), s.as_of ? ` · as of ${when(s.as_of)}` : " · no supporting record"),
       evidence(s.evidence))))),
+    departureLink ? h("p", {}, h("a", { class: "next quiet", href: departureLink }, "Preview the owner's departure")) : null,
 
     card.findings.length ? [h("h2", {}, "Open on this asset"), h("ul", { class: "queue plain" }, card.findings.map(findingItem))] : null,
 
-    h("h2", {}, "Actions"),
-    h("div", { class: "card" },
-      h("div", { class: "actions" }, card.actions.map((x) => h("button", { type: "button", "aria-disabled": "true", title: x.reason }, x.label))),
-      h("ul", { class: "unknowns" }, card.actions.map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason)))),
+    h("h2", {}, "Passport"),
+    section("Owner and deputy", null, true, ownerRows(a.owners)),
 
-    h("h2", {}, "Detail"),
-    section("Identity", "What it is, who owns it, whether it is permitted", true,
-      ownerRows(a.owners),
-      h("h4", {}, "Register"),
+    section("Purpose, version and host", null, false,
       h("dl", { class: "kv" },
-        h("dt", {}, "Risk class"), h("dd", {}, words(a.risk_class)),
-        h("dt", {}, "Review due"), h("dd", {}, a.review_due || "Not set"),
-        h("dt", {}, "Usage evidence"), h("dd", {}, `${a.usage.label}. ${a.usage.safe_decision}.`, a.usage.signals.length ? ` Signals: ${a.usage.signals.map(words).join(", ")}.` : "", evidence(a.usage.evidence)))),
+        h("dt", {}, "Purpose"), h("dd", {}, a.purpose || "Not recorded"),
+        h("dt", {}, "Register"), h("dd", {}, a.declared_lifecycle ? `${REGISTER[a.declared_lifecycle] || words(a.declared_lifecycle)} since ${day(a.lifecycle_since)}` : "Not in the register",
+          ` · risk class ${words(a.risk_class)} · review due ${a.review_due || "not set"}`),
+        h("dt", {}, "Usage evidence"), h("dd", {}, `${a.usage.label}. ${a.usage.safe_decision}.`, a.usage.signals.length ? ` Signals: ${a.usage.signals.map(words).join(", ")}.` : "", evidence(a.usage.evidence))),
+      card.runs_here.length ? card.runs_here.map((r) => [
+        h("h4", {}, `${nm(r.deployment.runtime)} · ${r.deployment.environment === "prod" ? "production" : r.deployment.environment}`),
+        h("dl", { class: "kv" },
+          h("dt", {}, "Version"), h("dd", {}, r.deployment.revision_label || "Not recorded"),
+          h("dt", {}, "Host"), h("dd", {}, h("span", { class: "mono" }, `${r.deployment.runtime.native.type} ${r.deployment.runtime.native.id}`),
+            r.deployment.runtime.referenced_only ? " · never listed by a connected source" : ` · ${words(r.deployment.runtime.observed_state)}${r.deployment.runtime.state ? `, ${r.deployment.runtime.state}` : ""}`),
+          h("dt", {}, "Tied to this asset"), h("dd", {}, `${words(r.deployment.attribution.status)} (${r.deployment.attribution.basis.join(", ") || "no basis"})`)),
+      ]) : h("p", { class: "muted" }, "No runtime is mapped to this asset.")),
 
-    section("Runs here", count(card.runs_here.length, "runtime"), false, card.runs_here.length ? card.runs_here.map((r) => [
-      h("h4", {}, `${nm(r.deployment.runtime)} · ${r.deployment.environment}`),
-      h("dl", { class: "kv" },
-        h("dt", {}, "Runtime record"), h("dd", {}, h("span", { class: "mono" }, `${r.deployment.runtime.native.type} ${r.deployment.runtime.native.id}`),
-          r.deployment.runtime.referenced_only ? " · never listed by a connected source" : ` · ${words(r.deployment.runtime.observed_state)}${r.deployment.runtime.state ? `, ${r.deployment.runtime.state}` : ""}`),
-        h("dt", {}, "Tied to this asset"), h("dd", {}, `${words(r.deployment.attribution.status)} (${r.deployment.attribution.basis.join(", ") || "no basis"})`, r.deployment.revision_label ? ` · revision ${r.deployment.revision_label}` : ""),
-        h("dt", {}, "Started by"), h("dd", {}, r.triggers.length ? r.triggers.map((t) => h("div", {}, `${nm(t.resource)} (${t.state || "state not reported"}) · ${CERTAINTY[t.certainty] || t.certainty}`, t.current ? "" : " · source not current", evidence(t.evidence))) : "Nothing known"),
-        h("dt", {}, "Acts as"), h("dd", {}, r.identities.length ? r.identities.map((i) => h("div", {}, nm(i.resource), i.shared ? [" ", tag(`Shared with ${count(i.consumers - 1, "other")}`, "medium")] : "", i.current ? "" : " · source not current", evidence(i.evidence))) : "No identity known")),
-    ]) : h("p", { class: "muted" }, "No runtime is mapped to this asset.")),
+    section("Triggers", count(triggers.length, "known trigger"), false, triggers.length
+      ? table([
+        { label: "What starts it", cell: (t) => [nm(t.resource), evidence(t.evidence)] },
+        { label: "State", cell: (t) => t.state || "Not reported" },
+        { label: "How firmly known", cell: (t) => [CERTAINTY[t.certainty] || t.certainty, t.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
+      ], triggers)
+      : h("p", { class: "muted" }, "Nothing is known to start it. That is not evidence that nothing does.")),
 
-    section("Can do", `${count(card.can_do.length, "route")}. Possible access, not use`, false, table([
-      { label: "It can", cell: (c) => [canPhrase(c), c.resource.classification ? [" ", tag(c.resource.classification, "plain")] : null, evidence(c.evidence)] },
+    section("Credentials by reference", count(accounts.length, "account"), false,
+      h("p", { class: "muted small" }, "Accounts and credential references only. Secret values are never collected, stored or shown."),
+      accounts.length
+        ? table([
+          { label: "Acts as", cell: (i) => [nm(i.resource), evidence(i.evidence)] },
+          { label: "Shared", cell: (i) => (i.shared ? tag(`Shared with ${count(i.consumers - 1, "other")}`, "medium") : "No other user known") },
+          { label: "How firmly known", cell: (i) => [CERTAINTY[i.certainty] || i.certainty, i.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
+        ], accounts)
+        : h("p", { class: "muted" }, "No account or credential reference is listed by a connected source. That is not evidence that it holds none.")),
+
+    section("Tool and MCP connections", count(tools.length, "connection"), false, tools.length
+      ? table([
+        { label: "Connection", cell: (c) => [nm(c.resource), evidence(c.evidence)] },
+        { label: "Since baseline", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
+        { label: "Seen in use", cell: (c) => (c.observed ? tag("Observed", "ok") : "Not observed") },
+      ], tools)
+      : h("p", { class: "muted" }, "No tool or MCP connection is listed by a connected source.")),
+
+    section(q.can_do, `Potential access · ${count(card.can_do.length, "route")}`, false, table([
+      { label: "It could", cell: (c) => [canPhrase(c), c.resource.classification ? [" ", tag(c.resource.classification, "plain")] : null, evidence(c.evidence)] },
       { label: "Through", cell: (c) => (c.via.length ? c.via.map(nm).join(" then ") : "Directly") },
+      { label: "Label", cell: (c) => tag(c.label, c.observed ? "ok" : "plain") },
       { label: "How firmly known", cell: (c) => [CERTAINTY[c.certainty] || c.certainty, c.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
       { label: "Since baseline", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
-      { label: "Seen in use", cell: (c) => (c.observed ? tag("Observed", "ok") : "Not observed") },
     ], card.can_do, "No access is known from connected sources. That is not evidence that it has none.")),
 
-    section("Has done", `${count(card.has_done.operations.length, "attributed operation type")}`, false,
+    section(q.has_done, `Observed actions · ${count(card.has_done.operations.length, "attributed operation type")}`, false,
       h("p", { class: "muted small" }, card.has_done.note),
       table([
         { label: "Operation", cell: (o) => [`${cap(words(o.action))} ${nm(o.resource)}`, evidence(o.evidence)] },
@@ -422,21 +506,32 @@ async function viewAsset(id) {
       card.has_done.unattributed.length ? [h("h4", {}, "Not attributed to any one asset"), card.has_done.unattributed.map((r) => h("div", { class: "verdict medium" },
         h("strong", {}, r.subjects.map(nm).join(" → ")), r.summary, ` Could be: ${r.candidates.map((c) => c.display_name || c.key).join(", ")}.`, evidence(r.evidence)))] : null),
 
-    section("If turned off", verdict, false,
+    section(q.if_turned_off, `Affected survivors · ${off.survivors.length}`, true,
+      off.survivors.length
+        ? off.survivors.map((s) => h("div", { class: "verdict medium" },
+          h("strong", {}, s.asset.id && ID.test(s.asset.id) ? h("a", { href: link(`/asset/${s.asset.id}`) }, s.asset.display_name || s.asset.key) : (s.asset.display_name || "A runtime with no register entry")),
+          s.text, ` Shared: ${[s.shares, ...s.also_shares].map(nm).join(", ")}.`))
+        : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply."),
+      off.preserve.length ? [h("h4", {}, "Keep in place"), h("ul", { class: "unknowns" }, off.preserve.map((p) => h("li", {},
+        h("strong", {}, `${nm(p.resource)} `), tag(p.reason === "shared_resource" ? "Shared" : "Business record", "plain"), ` ${p.text}`)))] : null,
+      off.data_remaining.length ? [h("h4", {}, "Its own data, to decide about"), h("ul", { class: "unknowns" }, off.data_remaining.map((d) => h("li", {}, `${nm(d.resource)}${d.resource.classification ? ` (${d.resource.classification})` : ""}: ${words(d.observed_state)}`)))] : null),
+
+    section("How to turn this off", verdict, true,
       h("div", { class: `verdict ${verdictKind}` }, h("strong", {}, verdict), verdictText,
         off.blocked_by.length ? ` Not current: ${off.blocked_by.join(", ")}.` : "", off.scope_limits.length ? ` Not covered at all: ${off.scope_limits.join(", ")}.` : ""),
+      gateList(off),
       h("h4", {}, "Checks"),
       table([
-        { label: "Obligation", cell: (c) => OBLIGATION[c.obligation] || words(c.obligation) },
-        { label: "Status", cell: (c) => tag(...(CHECK[c.status] || [words(c.status), ""])) },
+        { label: "Check", cell: (c) => OBLIGATION[c.obligation] || words(c.obligation) },
+        { label: "State", cell: (c) => tag(...(CHECK[c.status] || [words(c.status), ""])) },
         { label: "What the evidence says", cell: (c) => [c.text, evidence(c.evidence)] },
+        { label: "Source", cell: (c) => (c.source ? `${c.source} · ${when(c.as_of)}` : "") },
       ], off.exit_checks),
-      off.shared.length ? [h("h4", {}, "Shared: remove this asset's binding only"), off.shared.map((s) => h("div", { class: "verdict medium" },
-        h("strong", {}, nm(s.resource)), s.broad_removal.reason, ` Used by: ${consumerList(s)}.`))] : null,
-      off.data_remaining.length ? [h("h4", {}, "Data that may remain"), h("ul", { class: "unknowns" }, off.data_remaining.map((d) => h("li", {}, `${nm(d.resource)}${d.resource.classification ? ` (${d.resource.classification})` : ""}: ${words(d.observed_state)}`)))] : null,
-      h("h4", {}, "How to turn this off"),
-      h("p", { class: "muted small" }, "A checklist for the people who hold the access. This console performs none of it."),
-      stepList(off.steps)),
+      h("h4", {}, "Steps, for the people who hold the access"),
+      h("p", { class: "muted small" }, "A checklist. DeputyGuard performs none of it in this build."),
+      stepList(off.steps),
+      h("h4", {}, "Planned, not in this build"),
+      h("ul", { class: "unknowns" }, card.actions.map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason)))),
 
     section("History", `${card.history.length} ${card.history.length === 1 ? "entry" : "entries"}`, false, card.history.length
       ? h("ul", { class: "timeline" }, card.history.map((e) => h("li", {}, h("time", { datetime: e.at }, when(e.at)), h("div", {}, e.text, evidence(e.evidence)))))
@@ -444,7 +539,7 @@ async function viewAsset(id) {
     about(card.context));
 }
 
-// --- product, person, evidence -----------------------------------------------------------------
+// --- application, departure preview, evidence --------------------------------------------------
 
 async function viewProduct(id) {
   const [page, today] = await Promise.all([get("/v1/products"), get("/v1/findings")]);
@@ -473,33 +568,58 @@ async function viewProduct(id) {
     ], p.installations.devices, "No device-level source lists this product."),
     h("h2", {}, "Reported by count only"),
     reported
-      ? [h("p", { class: "muted" }, "These sources name no device. The counts are not added to the device records above."),
+      ? [h("p", { class: "muted" }, "These sources name no device. The counts are not added to the device records above, and no device is assumed from them."),
         table([
           { label: "Source", cell: (r) => r.source.label }, { label: "Devices", num: true, cell: (r) => r.device_count },
           { label: "Reported", cell: (r) => when(r.reported_at) }, { label: "Record", cell: (r) => evidence(r.evidence, "Records") },
         ], p.reported)]
-      : h("p", { class: "empty" }, "No aggregate source reports this product."),
+      : h("p", { class: "empty" }, "No summary source reports this product."),
     h("p", { class: "muted small" }, "Usage evidence: none connected. Installed is not the same as used."),
     about(page.context));
 }
 
-const RECOMMENDED = { transfer: ["Transfer", "medium"], retire: ["Retire", "high"], confirm: ["Confirm first", "plain"] };
+const RECOMMENDED = { transfer: ["Transfer", "medium"], retire: ["Turn off", "high"], confirm: ["Confirm first", "plain"] };
 
-async function viewPerson(id) {
-  const page = await get(`/v1/people/${id}/impact`);
+function closePreview() {
+  const opener = state.opener || {};
+  state.focus = opener.link || { href: location.hash, cls: null };
+  const target = opener.hash && opener.hash !== location.hash ? opener.hash : link("/today");
+  if (location.hash === target) render(); else location.hash = target;
+}
+
+async function viewOwner(id) {
+  const page = await get(`/v1/owners/${id}/impact`);
   const p = page.person;
-  const lede = p.roster_status === "leaving" ? `Leaves on ${p.end_date}.` : `${ROSTER[p.roster_status] || words(p.roster_status)}${p.end_date ? ` (${p.end_date})` : ""}.`;
+  const lead = page.headline;
+  const who = p.worker_type === "contractor" ? "Contractor. " : "";
+  const lede = p.roster_status === "leaving" ? `${who}Leaves on ${p.end_date}.` : `${who}${ROSTER[p.roster_status] || words(p.roster_status)}${p.end_date ? ` (${p.end_date})` : ""}.`;
   return h("div", {},
-    head(`Departure preview: ${p.display_name}`, `${lede} A preview only: nothing is recorded and nothing is changed.`, h("a", { href: link("/inventory/people") }, "People")),
+    head(`Departure preview: ${p.display_name}`, `${lede} A preview only: nothing is recorded and nothing is changed.`, h("a", { href: link("/inventory/owners") }, "Owners")),
+    h("div", { class: "toolbar" },
+      h("button", { type: "button", id: "close-preview", click: closePreview }, "Close preview"),
+      h("span", { class: "muted small" }, "or press ", h("kbd", {}, "Esc"))),
+
+    h("div", { class: "headline", role: "region", "aria-label": "Blocker and next action" },
+      h("p", { id: "blocker" }, h("strong", {}, "Blocker:"), " ", lead.blocker),
+      h("p", { id: "next-action" }, h("strong", {}, "Next action:"), " ", lead.next_action, " Responsible: ", lead.responsible, "."),
+      h("p", { class: "muted small" }, asOf(page.context))),
+
     h("dl", { class: "facts" },
       h("div", {}, h("dt", {}, "Staff ID"), h("dd", { class: "mono" }, p.person_id)),
       h("div", {}, h("dt", {}, "Team"), h("dd", {}, p.team || "Not recorded")),
       h("div", {}, h("dt", {}, "Transfer"), h("dd", { class: "num" }, page.totals.transfer)),
-      h("div", {}, h("dt", {}, "Retire"), h("dd", { class: "num" }, page.totals.retire)),
+      h("div", {}, h("dt", {}, "Turn off"), h("dd", { class: "num" }, page.totals.retire)),
       h("div", {}, h("dt", {}, "Confirm first"), h("dd", { class: "num" }, page.totals.confirm))),
 
     page.same_name.length ? h("div", { class: "verdict medium" }, h("strong", {}, "Same name, different person"),
       page.same_name.map((o) => `${o.display_name} (${o.person_id}${o.team ? `, ${o.team}` : ""})`).join("; "), ". Assets below are matched by staff reference, never by name.") : null,
+
+    page.shared_identities.length ? [h("h2", {}, "Do not turn off"), page.shared_identities.map((s) => {
+      const names = s.consumers.map((c) => c.agent_name || c.agent_key || "a runtime with no register entry");
+      return h("div", { class: "verdict high" },
+        h("strong", {}, nm(s.identity)),
+        `${names.join(" and ")} use this account${s.consumers_omitted ? `, and ${s.consumers_omitted} more outside your access` : ""}. Turning it off would affect ${names.length === 2 ? "both workflows" : "all of them"}. Remove one asset's binding at most and leave the account in place.`);
+    })] : null,
 
     h("h2", {}, "Assets tied to this person by staff reference"),
     page.assets.length ? page.assets.map((item) => {
@@ -508,19 +628,16 @@ async function viewPerson(id) {
         h("div", { class: "spread" },
           h("div", { class: "grow" },
             h("h3", {}, h("a", { href: link(`/asset/${item.asset.id}`) }, item.asset.display_name || item.asset.key)),
-            h("p", { class: "muted" }, `Role: ${item.roles.map((r) => ({ business: "accountable owner", technical: "technical owner", backup: "backup" }[r])).join(", ")}. ${item.reason}`)),
+            h("p", { class: "muted" }, `Role: ${item.roles.map((r) => (ROLE[r] || r).toLowerCase()).join(", ")}. ${item.reason}`)),
           tag(label, kind)),
-        item.successor_candidates.length ? h("p", {}, "Already named on it: ", item.successor_candidates.map((c) => `${c.name} (${c.role}, ${(ROSTER[c.roster_status] || words(c.roster_status)).toLowerCase()})`).join("; "), ".") : null,
+        item.successor_candidates.length ? h("p", {}, "Already named on it: ", item.successor_candidates.map((c) => `${c.name} (${(ROLE[c.role] || c.role).toLowerCase()}, ${(ROSTER[c.roster_status] || words(c.roster_status)).toLowerCase()})`).join("; "), ".") : null,
         stepList(item.steps),
         item.unknowns.length ? [h("h4", { class: "muted small" }, "Not known"), h("ul", { class: "unknowns" }, item.unknowns.map((u) => h("li", {}, u)))] : null);
     }) : h("p", { class: "empty" }, "No asset names this person by staff reference."),
 
-    page.shared_identities.length ? [h("h2", {}, "Do not disable"), page.shared_identities.map((s) => h("div", { class: "verdict high" },
-      h("strong", {}, nm(s.identity)), `Used by ${s.consumers.map((c) => c.agent_name || c.agent_key || "an unattributed runtime").join(", ")}${s.consumers_omitted ? ` and ${s.consumers_omitted} more outside your access` : ""}. Remove one asset's binding at most; leave the identity in place.`))] : null,
-
     page.possible_matches.length ? [h("h2", {}, "Name matches only"),
       h("p", { class: "muted" }, "These assets name someone with this name and give no staff reference. A matching name is a possibility, not ownership."),
-      table([{ label: "Asset", cell: (m) => h("a", { href: link(`/asset/${m.asset.id}`) }, m.asset.display_name || m.asset.key) }, { label: "Role named", cell: (m) => words(m.role) }], page.possible_matches)] : null,
+      table([{ label: "Asset", cell: (m) => h("a", { href: link(`/asset/${m.asset.id}`) }, m.asset.display_name || m.asset.key) }, { label: "Role named", cell: (m) => (ROLE[m.role] || words(m.role)) }], page.possible_matches)] : null,
 
     page.unattributed_activity.length ? [h("h2", {}, "Activity that belongs to no one asset"), page.unattributed_activity.map((r) => h("div", { class: "verdict medium" },
       h("strong", {}, r.subjects.map(nm).join(" → ")), r.summary, ` Could be: ${r.candidates.map((c) => c.display_name || c.key).join(", ")}.`, evidence(r.evidence)))] : null,
@@ -530,8 +647,9 @@ async function viewPerson(id) {
 async function viewEvidence(id) {
   const e = await get(`/v1/evidence/${id}`);
   const party = (x) => (x ? `${x.display_name || (x.native ? x.native.id : x.id) || ""}${x.native ? ` (${x.native.type})` : ` (${x.type})`}` : "None");
+  const back = state.previous && state.previous !== location.hash ? state.previous : link("/today");
   return h("div", {},
-    head("Evidence record", "Metadata only. The source's content is never stored here.", h("a", { href: link("/today") }, "Today")),
+    head("Evidence record", "Metadata only. The source's content is never stored here.", h("a", { href: back }, "Back to where you were")),
     h("div", { class: "card" }, h("dl", { class: "kv" },
       h("dt", {}, "Record"), h("dd", { class: "mono" }, e.id),
       h("dt", {}, "Kind"), h("dd", {}, words(e.kind), e.basis ? ` · ${e.basis}` : ""),
@@ -542,31 +660,16 @@ async function viewEvidence(id) {
       h("dt", {}, "Object"), h("dd", {}, party(e.object)),
       h("dt", {}, "Action and result"), h("dd", {}, `${words(e.action) || "none"} · ${words(e.result) || "none"}`),
       h("dt", {}, "Details"), h("dd", {}, Object.keys(e.details).length ? Object.entries(e.details).map(([k, v]) => h("div", {}, `${words(k)}: ${Array.isArray(v) ? v.join(", ") : typeof v === "object" && v !== null ? JSON.stringify(v) : v}`)) : "None"),
-      h("dt", {}, "Still current"), h("dd", {}, tag(words(e.freshness.status), e.freshness.status === "current" ? "ok" : "medium"), ` source is ${words(e.freshness.source_status)}`, e.superseded_by ? " · a corrected version exists" : "", e.conflict_reported ? " · a conflicting copy was rejected" : ""),
+      h("dt", {}, "Still current"), h("dd", {}, tag(words(e.freshness.status), e.freshness.status === "current" ? "ok" : "medium"), ` source is ${SOURCE[e.freshness.source_status] ? SOURCE[e.freshness.source_status].toLowerCase() : words(e.freshness.source_status)}`, e.superseded_by ? " · a corrected version exists" : "", e.conflict_reported ? " · a conflicting copy was rejected" : ""),
       h("dt", {}, "Never stored"), h("dd", {}, e.redaction.withheld.map(words).join(", ")),
       h("dt", {}, "Source reference"), h("dd", {}, e.source_reference.status === "available" ? h("span", { class: "mono" }, `${e.source_reference.run_id} / ${e.source_reference.event_id} v${e.source_reference.event_version}`) : `Withheld (needs ${e.source_reference.requires})`),
       h("dt", {}, "Digest"), h("dd", { class: "mono" }, e.payload_digest))));
 }
 
-// --- Requests, Reports -------------------------------------------------------------------------
+// --- Reports, Settings -------------------------------------------------------------------------
 
-function notBuilt(items) {
+function planned(items) {
   return h("ul", { class: "unknowns" }, items.map(([name, text]) => h("li", {}, h("strong", {}, `${name}: `), text)));
-}
-
-async function viewRequests() {
-  return h("div", {},
-    head("Requests", "Who wants to use or change something."),
-    h("div", { class: "verdict medium" }, h("strong", {}, "Not built in this slice"),
-      "There is no request form, approval record or renewal here yet, and nothing on this page is a placeholder for one that works."),
-    h("h2", {}, "What it will hold"),
-    notBuilt([
-      ["Request", "purpose, owner, tool, data category, requested operations and how long."],
-      ["Three separate records", "what was approved, what was actually provisioned, and what a source later confirmed. Approval is never treated as evidence of provisioning."],
-      ["Discrepancies", "access broader than what was approved opens one; a newly found write capability invalidates a pending read-only approval."],
-    ]),
-    h("h2", {}, "What exists today"),
-    h("p", {}, "Product approvals recorded in the register are shown on each application. New access since the baseline is on ", h("a", { href: link("/inventory/changes") }, "What changed"), "."));
 }
 
 async function viewReports() {
@@ -590,31 +693,30 @@ async function viewReports() {
     button.disabled = false;
   });
   return h("div", {},
-    head("Reports", "What can be shown to management or an insurer."),
+    head("Reports", "What you can hand to a manager or an insurer."),
     h("div", { class: "card" },
       h("h3", {}, "Inventory"),
-      h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, register lifecycle, owner, usage evidence, device counts and whether the source is current. Cells a spreadsheet could read as a formula are written as text."),
+      h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, register state, owner, usage evidence, device counts and whether the source is current. Cells a spreadsheet could read as a formula are written as text. Available on every plan."),
       button, status),
-    h("h2", {}, "Not built in this slice"),
-    notBuilt([
-      ["Exceptions and change history", "the Today queue and What changed are on screen only."],
+    h("h2", {}, "Planned, not in this build"),
+    planned([
+      ["Open obligations and change history", "Today and What changed are on screen only."],
       ["Departure record", "the departure preview records nothing, so there is nothing to export."],
-      ["Retirement evidence record", "needs retirement cases, which are a later slice."],
-      ["Agent destruction certificate", "Premium only and a later slice. Nothing here deletes anything or certifies that anything is gone."],
+      ["Retirement Evidence Record", "needs retirement cases, which come later."],
+      ["Agent Destruction Certificate", "a Premium capability in a later build. Nothing here deletes anything or certifies that anything is gone."],
     ]));
 }
 
-// --- Settings: sources and the explicit import -------------------------------------------------
-
 async function viewSources() {
-  const [page, workspace] = await Promise.all([get("/v1/agents", { limit: 1 }), get("/v1/workspace")]);
+  const [page, space] = await Promise.all([get("/v1/agents", { limit: 1 }), workspace()]);
   const coverage = page.coverage;
   const missing = coverage.gaps.filter((g) => g.status === "not_connected");
   return h("div", {},
     head("Settings · Sources", `${coverage.boundaries.fresh} of ${coverage.boundaries.expected} expected sources are connected and current.`),
     table([
       { label: "Source", cell: (s) => [s.label, h("div", { class: "muted small mono" }, s.connector)] },
-      { label: "Status", cell: (s) => [tag(words(s.status), s.status === "fresh" ? "ok" : "medium"), s.reason_codes.length ? h("div", { class: "muted small" }, s.reason_codes.map(words).join(", ")) : null] },
+      { label: "Status", cell: (s) => [tag(SOURCE[s.status] || words(s.status), s.status === "fresh" ? "ok" : "medium"), s.reason_codes.length ? h("div", { class: "muted small" }, s.reason_codes.map(words).join(", ")) : null,
+        s.expected_partitions.length ? h("div", { class: "muted small" }, `Reported: ${s.observed_partitions.length} of ${s.expected_partitions.length}`, s.expected_partitions.filter((x) => !s.observed_partitions.includes(x)).length ? ` · missing ${s.expected_partitions.filter((x) => !s.observed_partitions.includes(x)).join(", ")}` : "") : null] },
       { label: "Can tell us", cell: (s) => s.capabilities.join(", ") },
       { label: "Last complete", cell: (s) => when(s.last_success_at) },
       { label: "Expected every", cell: (s) => `${Math.round(s.freshness_seconds / 86400)} d` },
@@ -622,74 +724,80 @@ async function viewSources() {
       { label: "Owner", cell: (s) => s.owner },
     ], coverage.scopes, "No source is configured."),
     missing.length ? [h("h2", {}, "Expected and not connected"), h("ul", { class: "unknowns" }, missing.map((g) => h("li", {}, `${g.boundary} (owner: ${g.owner}). Nothing is known about it, and no count here includes it.`)))] : null,
-    h("h2", {}, "Import a file"),
+    h("h2", {}, "Plan"),
     h("div", { class: "card" },
-      h("p", {}, workspace.imports.allowed
-        ? "This workspace accepts imports. A file is previewed in this browser first; nothing is sent until you choose to import."
-        : "This workspace is read only for this sign-in. You can still preview a file in this browser; nothing is sent."),
-      h("a", { class: "next", href: link("/import") }, "Preview a CSV file")),
-    h("h2", {}, "Not built in this slice"),
-    notBuilt([["Access", "sign-in is a fixture, not authentication."], ["Billing and editions", "no plan, price or limit is enforced."], ["Retention", "nothing is purged on a schedule."], ["Live connectors", "every source here is a file or a fixture."]]));
+      h("p", {}, h("strong", {}, `${space.plan.edition} plan. `), space.plan.note),
+      h("p", { class: "muted small" }, "Sample plans only. This build has no billing, and no plan hides a warning, a source gap or an export.")),
+    h("h2", {}, "Preview a file"),
+    h("div", { class: "card" },
+      h("p", {}, "A file is read in this browser and is never sent. Bringing a file into a workspace comes in a later build."),
+      h("a", { class: "next quiet", href: link("/preview") }, "Preview inventory file")),
+    h("h2", {}, "Planned, not in this build"),
+    planned([["Sign-in", "the sample sign-in is not authentication."], ["Billing and memberships", "plans here are sample records; nothing is charged or enforced beyond what this page says."],
+      ["Imports", "explicit imports into your own workspace, with limits by plan."], ["Live connections", "every source here is a fixture."]]));
 }
 
-function previewPanel(preview, workspace, generatedAt) {
-  const { name, parsed, detected, mapped, summary } = preview;
+// --- browser-local file preview ----------------------------------------------------------------
+
+const SAMPLE_SCHEMAS = [
+  ["Application counts", "One row per application with a count of devices. Names no device, so none is assumed.",
+    "Application name,Publisher,Device count,Report date\nChatGPT,OpenAI,17,2026-12-22\nOtter.ai,Otter.ai Inc.,4,2026-12-22"],
+  ["Device application records", "One row per application on one device.",
+    "Device ID,Application,Publisher,Version,Department,Status,Report date\nFIN-02,ChatGPT,OpenAI,1.2026.330,Finance operations,reporting,2026-12-28\nADV-07,Perplexity,Perplexity AI,2.41.0,Advisory,reporting,2026-12-28"],
+];
+
+function previewPanel(preview) {
+  const { name, parsed, detected, mapped, summary, time, modified } = preview;
+  if (preview.blank) {
+    return h("div", { class: "error" }, h("strong", {}, "This file is empty. "), "There is no heading row and no data to read. Nothing was sent.");
+  }
   if (!detected.format) {
     return h("div", { class: "error" }, h("strong", {}, "This file does not fit a format this build reads. "),
-      detected.missing.length ? `The closest is "${words(detected.closest)}", which also needs: ${detected.missing.map(words).join(", ")}.` : "No column matches a device inventory, an application summary or a staff roster.",
+      detected.missing.length ? `The closest is "${words(detected.closest)}", which also needs: ${detected.missing.map(words).join(", ")}.` : "No column matches application counts or device application records.",
       " Nothing was sent.");
   }
   const format = detected.format;
-  const targets = workspace.imports.sources.filter((s) => s.format === format.id);
-  const result = h("div", { role: "status" });
-  const collected = h("input", { type: "text", id: "collected", value: generatedAt, spellcheck: "false" });
-  const complete = h("input", { type: "checkbox", id: "complete", checked: !parsed.truncated && mapped.errors.length === 0 });
-  const source = h("select", { id: "source" }, targets.map((t) => h("option", { value: t.source }, t.source)));
-  const send = h("button", { type: "button", class: "primary" }, `Import ${count(mapped.rows.length, "row")} into ${workspace.workspace.label}`);
-
-  send.addEventListener("click", async () => {
-    send.disabled = true;
-    result.replaceChildren(h("p", { class: "muted" }, "Importing."));
-    try {
-      const body = buildImportRequest({ source: source.value, format: format.id, collectedAt: collected.value.trim(), rows: mapped.rows }, [format]);
-      if (!complete.checked) body.complete = false;
-      const r = await call("/v1/imports", { method: "POST", body });
-      result.replaceChildren(h("div", { class: `verdict ${r.complete ? "ok" : "medium"}` },
-        h("strong", {}, r.status === "replayed" ? "Already imported: nothing was added" : `Imported into ${r.source.label}`),
-        `${r.accepted} records added, ${r.duplicates} already present, ${Object.values(r.rejected).reduce((a, b) => a + b, 0)} rejected. `, r.note,
-        r.row_errors.length ? h("ul", { class: "unknowns" }, r.row_errors.map((e) => h("li", {}, `Row ${e.row}: ${words(e.reason)} (${e.fields.join(", ")})`))) : null,
-        h("p", {}, h("a", { href: link("/today") }, "Open Today"))));
-    } catch (error) {
-      result.replaceChildren(h("div", { class: "error" }, h("strong", {}, "Not imported. "), error.message));
-      send.disabled = false;
-    }
-  });
-
+  const ignored = detected.unmapped.filter((column) => column !== time.column);
+  const timeText = time.column
+    ? (time.newest ? `${time.newest}, from the column "${time.column}"` : `the column "${time.column}" holds no readable date`)
+    : `not stated in the file. File last modified ${modified}`;
   return h("div", { class: "stack" },
+    time.stale ? h("div", { class: "warning" }, h("strong", {}, `This export is ${time.ageDays} days old. `), "Treat it as the last known state, not as what is installed today.") : null,
+    time.future ? h("div", { class: "warning" }, h("strong", {}, "The export date is in the future. "), "Check the date column before relying on this file.") : null,
+    time.column && time.unreadable ? h("div", { class: "warning" }, `${count(time.unreadable, "row")} had a date this build could not read. Dates are read as YYYY-MM-DD.`) : null,
+    !mapped.rows.length ? h("div", { class: "warning" }, h("strong", {}, "No usable row. "), "The headings fit, but every row is missing a required value. Nothing was sent.") : null,
+
     h("div", { class: "card" },
       h("h3", {}, `${name}: ${format.label}`),
       h("p", { class: "muted" }, format.says),
       h("dl", { class: "facts" },
         h("div", {}, h("dt", {}, "Rows read"), h("dd", { class: "num" }, parsed.rows.length)),
         h("div", {}, h("dt", {}, "Rows usable"), h("dd", { class: "num" }, mapped.rows.length)),
-        h("div", {}, h("dt", {}, "Rows with a problem"), h("dd", { class: "num" }, mapped.errors.length)),
+        h("div", {}, h("dt", {}, "Rows rejected"), h("dd", { class: "num" }, mapped.errors.length)),
         summary.devices !== null ? h("div", {}, h("dt", {}, "Devices named"), h("dd", { class: "num" }, summary.devices)) : null,
-        summary.people !== null ? h("div", {}, h("dt", {}, "People"), h("dd", { class: "num" }, `${summary.people} (${summary.departed} left, ${summary.withEndDate} with an end date)`)) : null,
-        summary.grain !== "people" ? h("div", {}, h("dt", {}, "AI-capable products"), h("dd", { class: "num" }, summary.aiProducts)) : null),
-      parsed.truncated ? h("p", { class: "error" }, "The file has more rows than this build reads at once. Only the first 5000 are shown, so this cannot be treated as a complete list.") : null,
+        h("div", {}, h("dt", {}, "AI-capable products"), h("dd", { class: "num" }, summary.aiProducts)),
+        h("div", {}, h("dt", {}, "Source time"), h("dd", {}, timeText))),
+      parsed.truncated ? h("p", { class: "warning" }, "The file has more rows than this build reads at once. Only the first 5000 are shown, so this is not a complete list.") : null,
       h("ul", { class: "unknowns" }, summary.notes.map((n) => h("li", {}, n)))),
 
     h("div", { class: "card" },
-      h("h3", {}, "Columns"),
-      table([{ label: "Field", cell: (f) => f.label }, { label: "Read from column", cell: (f) => detected.mapping[f.name] || h("span", { class: "muted" }, f.required ? "Missing" : "Not in this file") }], format.fields),
-      detected.unmapped.length ? h("p", { class: "muted" }, `Not used and never sent: ${detected.unmapped.join(", ")}.`) : null),
+      h("h3", {}, "Recognized columns"),
+      table([{ label: "Field", cell: (f) => f.label }, { label: "Read from column", cell: (f) => f.column || h("span", { class: "muted" }, f.required ? "Missing" : "Not in this file") }],
+        [...format.fields.map((f) => ({ label: f.label, required: f.required, column: detected.mapping[f.name] })),
+          { label: "Source time", required: false, column: time.column }]),
+      h("h3", {}, "Ignored fields"),
+      ignored.length
+        ? h("p", {}, `Not read into this preview: ${ignored.join(", ")}.`)
+        : h("p", { class: "muted" }, "Every column in the file was recognized.")),
 
     mapped.errors.length || mapped.warnings.length ? h("div", { class: "card" },
-      h("h3", {}, "Rows with a problem"),
-      h("ul", { class: "unknowns" },
-        mapped.errors.slice(0, 20).map((e) => h("li", {}, `Row ${e.row}: ${e.reason === "missing" ? "required value missing" : "value not readable"} (${e.fields.map(words).join(", ")}). Left out.`)),
-        mapped.warnings.slice(0, 20).map((w) => h("li", {}, `Row ${w.row}: unrecognised ${w.fields.map(words).join(", ")}. The row is kept without it.`)),
-        mapped.errors.length + mapped.warnings.length > 40 ? h("li", {}, "More rows have problems than are listed here.") : null)) : null,
+      h("h3", {}, "Rejected rows"),
+      table([
+        { label: "Row", num: true, cell: (e) => e.row },
+        { label: "Why", cell: (e) => ({ missing: "A required value is missing", invalid: "A value could not be read", unrecognised_value: "A value was not recognized; the row is kept without it" }[e.reason] || words(e.reason)) },
+        { label: "Fields", cell: (e) => e.fields.map(words).join(", ") },
+      ], [...mapped.errors, ...mapped.warnings].slice(0, 40)),
+      mapped.errors.length + mapped.warnings.length > 40 ? h("p", { class: "muted small" }, "More rows have problems than are listed here.") : null) : null,
 
     summary.products.length ? h("div", { class: "card" },
       h("h3", {}, "Products in this file"),
@@ -700,93 +808,117 @@ function previewPanel(preview, workspace, generatedAt) {
         { label: "Teams", cell: (p) => Object.entries(p.teams).map(([team, n]) => `${team} ${n}`).join(", ") },
       ], summary.products)) : null,
 
-    h("div", { class: "card" },
-      h("h3", {}, "Import"),
-      h("p", {}, "Nothing has left this browser. Importing sends the usable rows above, with only the listed fields, to this local server. The file itself, its name and its unused columns are not sent."),
-      !workspace.imports.allowed ? h("p", { class: "verdict medium" }, "This sign-in cannot import into this workspace. Choose the test workspace at the top of the page to try an import.")
-        : !targets.length ? h("p", { class: "verdict medium" }, "This workspace has no source that accepts this kind of file.")
-          : !mapped.rows.length ? h("p", { class: "verdict medium" }, "There is no usable row to import.")
-            : [h("div", { class: "field" }, h("label", { for: "source" }, "Into source"), source),
-              h("div", { class: "field" }, h("label", { for: "collected" }, "When the export was taken (ISO 8601, UTC)"), collected),
-              h("div", { class: "check" }, complete, h("label", { for: "complete" }, "This file is the source's complete list. Leave unticked for a partial export: nothing will then be concluded from what it does not list.")),
-              send, result]));
+    h("p", { class: "muted small" }, "Nothing has left this browser. This build has no way to save or send a previewed file."));
 }
 
-async function viewImport() {
-  const [workspace, today, { formats, catalog }] = await Promise.all([get("/v1/workspace"), get("/v1/findings"), statics()]);
-  const output = h("div", { class: "stack" });
-  const show = () => output.replaceChildren(state.preview ? previewPanel(state.preview, workspace, today.context.generated_at) : "");
+async function viewPreview() {
+  const { formats, catalog } = await statics();
+  const output = h("div", { class: "stack", id: "preview-output", role: "status", "aria-live": "polite" });
   const input = h("input", { type: "file", id: "file", accept: ".csv,text/csv" });
+  const clear = h("button", { type: "button", id: "clear-preview" }, "Clear preview");
+  const show = () => {
+    output.replaceChildren(state.preview ? previewPanel(state.preview) : "");
+    clear.hidden = !state.preview;
+  };
+  clear.addEventListener("click", () => {
+    state.preview = null;
+    input.value = "";
+    show();
+    input.focus();
+  });
   input.addEventListener("change", async () => {
     const file = input.files[0];
     if (!file) return;
     if (file.size > FILE_LIMIT) {
       state.preview = null;
+      show();
       output.replaceChildren(h("p", { class: "error" }, "That file is larger than this build previews (5 MB). Nothing was read or sent."));
+      clear.hidden = false;
       return;
     }
-    const parsed = parseCsv(await file.text());
-    const detected = detectFormat(parsed.headers, formats);
-    const mapped = detected.format ? mapRows(parsed, detected.format, detected.mapping) : { rows: [], errors: [], warnings: [] };
-    const summary = detected.format ? summarize(detected.format, mapped.rows, catalog) : null;
-    state.preview = { name: file.name, parsed, detected, mapped, summary };
+    const text = await file.text();
+    const parsed = parseCsv(text);
+    const modified = new Date(file.lastModified).toISOString().slice(0, 10);
+    if (text.trim() === "" || parsed.headers.every((header) => header === "")) {
+      state.preview = { name: file.name, blank: true };
+    } else {
+      const detected = detectFormat(parsed.headers, formats);
+      const mapped = detected.format ? mapRows(parsed, detected.format, detected.mapping) : { rows: [], errors: [], warnings: [] };
+      const summary = detected.format ? summarize(detected.format, mapped.rows, catalog) : null;
+      const time = detected.format ? sourceTime(parsed, detected.format, Date.now()) : null;
+      state.preview = { name: file.name, parsed, detected, mapped, summary, time, modified };
+    }
     show();
   });
   show();
   return h("div", {},
-    head("Preview a CSV file", "Reading, column mapping and grouping happen in this browser. Nothing is sent until you choose to import.", h("a", { href: link("/sources") }, "Settings · Sources")),
+    head("Preview inventory file", "Reading, column matching and grouping happen in this browser. The file is not sent and not saved."),
     h("div", { class: "filebox" },
-      h("div", { class: "field" }, h("label", { for: "file" }, "A device software inventory, an application summary or a staff roster"), input),
-      h("p", { class: "muted small" }, "Sample files are in the samples folder of this repository.")),
+      h("div", { class: "field" }, h("label", { for: "file" }, "A CSV of application counts or of device application records"), input),
+      h("div", { class: "row" }, clear, h("span", { class: "muted small" }, "Clear preview forgets the file. Leaving this page or reloading does the same."))),
     h("h2", {}, "Preview"),
-    output);
+    output,
+    h("h2", {}, "The two layouts this build reads"),
+    SAMPLE_SCHEMAS.map(([title, says, sample]) => h("div", { class: "card" },
+      h("h3", {}, title), h("p", { class: "muted" }, says), h("pre", { class: "sample" }, sample))),
+    h("p", { class: "muted small" }, "Column headings are matched loosely (for example Device, Hostname or Computer name). Sample files are in the samples folder of the repository."));
 }
 
 // --- routing -----------------------------------------------------------------------------------
 
+const OWNER_ROUTE = /^\/owners\/(per_[0-9a-f]{20})$/;
 const ROUTES = [
+  [/^\/$/, viewWelcome, ""],
   [/^\/today$/, viewToday, "today"],
   [/^\/inventory(?:\/([a-z]+))?$/, viewInventory, "inventory"],
-  [/^\/people$/, () => viewInventory("people"), "inventory"],
-  [/^\/changes$/, () => viewInventory("changes"), "inventory"],
   [/^\/asset\/(agt_[0-9a-f]{20})$/, viewAsset, "inventory"],
   [/^\/product\/(prd_[0-9a-f]{20})$/, viewProduct, "inventory"],
-  [/^\/people\/(per_[0-9a-f]{20})$/, viewPerson, "inventory"],
+  [OWNER_ROUTE, viewOwner, "inventory"],
   [/^\/evidence\/(ev_[0-9a-f]{20})$/, viewEvidence, "inventory"],
-  [/^\/requests$/, viewRequests, "requests"],
   [/^\/reports$/, viewReports, "reports"],
   [/^\/sources$/, viewSources, "settings"],
-  [/^\/import$/, viewImport, "settings"],
+  [/^\/preview$/, viewPreview, "preview"],
 ];
-const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventory"], ["requests", "Requests", "/requests"], ["reports", "Reports", "/reports"], ["settings", "Settings", "/sources"]];
+const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventory"], ["reports", "Reports", "/reports"],
+  ["preview", "Preview a file", "/preview"], ["settings", "Settings", "/sources"]];
 
 function failure(error) {
   const message = {
-    401: "This fixture sign-in is not known to the server.",
+    401: "This sample sign-in is not known to the server.",
     403: "This sign-in is not permitted to see that.",
     404: "Not found in this workspace. It may belong to another workspace, or the link may be out of date.",
   }[error.status] || error.message || "Something went wrong.";
-  document.title = "Not available · Agent lifecycle console (synthetic)";
+  document.title = `Not available · ${PRODUCT}`;
   return h("div", {}, h("h1", {}, "Not available"), h("div", { class: "error" }, message), h("p", {}, h("a", { href: link("/today") }, "Back to Today")));
 }
+
+const pathOf = (hash) => (hash ? hash.slice(1) : "/").split("?")[0];
 
 async function render() {
   const ticket = ++state.ticket;
   const hash = location.hash;
   if (hash && !hash.startsWith("#/")) return;            // an in-page anchor such as the skip link
-  const [path, queryText = ""] = (hash ? hash.slice(1) : "/today").split("?");
+  const [path, queryText = ""] = (hash ? hash.slice(1) : "/").split("?");
   const as = new URLSearchParams(queryText).get("as");
   const wanted = PRINCIPALS.some((p) => p.key === as) ? as : DEFAULT_PRINCIPAL;
   if (wanted !== state.principal) { state.principal = wanted; state.preview = null; }
   document.getElementById("principal").value = state.principal;
 
+  if (hash !== state.current) { state.previous = state.current; state.current = hash; }
+  // Remember where a departure preview was opened from, so that closing it returns there.
+  if (OWNER_ROUTE.test(path) && state.previous !== null && !/^\/(evidence|asset)\//.test(pathOf(state.previous)) && !OWNER_ROUTE.test(pathOf(state.previous))) {
+    state.opener = { hash: state.previous, link: state.clicked && state.clicked.href === hash ? state.clicked : null };
+  } else if (OWNER_ROUTE.test(path) && !state.opener) {
+    state.opener = { hash: link("/today"), link: null };
+  }
+
   const main = document.getElementById("main");
   const route = ROUTES.find(([pattern]) => pattern.test(path));
   const area = route ? route[2] : "";
-  document.getElementById("brand").setAttribute("href", link("/today"));
+  document.getElementById("brand").setAttribute("href", link("/"));
   const items = [];
   for (const [key, label, target] of NAV) {
-    if (key === "settings") items.push(h("span", { class: "nav-gap" }));
+    if (key === "preview") items.push(h("span", { class: "nav-gap" }));
     items.push(h("a", { href: link(target), "aria-current": key === area ? "page" : null }, label));
   }
   document.getElementById("nav").replaceChildren(...items);
@@ -794,18 +926,27 @@ async function render() {
   let node;
   try {
     if (!route) throw new ApiError(404, "not_found");
-    node = await route[1](...pattern(route[0], path));
+    const [space, view] = await Promise.all([workspace().catch(() => null), route[1](...route[0].exec(path).slice(1))]);
+    node = view;
+    if (ticket === state.ticket) {
+      document.getElementById("workspace-name").textContent = space ? space.workspace.label : "Workspace not available";
+      document.getElementById("workspace-plan").textContent = space ? ` · ${space.plan.edition} plan` : "";
+    }
   } catch (error) {
     node = failure(error);
   }
   if (ticket !== state.ticket) return;                    // a newer navigation has replaced this one
   main.replaceChildren(node);
-  if (state.lastPath !== path) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
-  state.lastPath = path;
-}
 
-function pattern(expression, path) {
-  return expression.exec(path).slice(1);
+  let returned = null;
+  if (state.focus) {
+    const wantedLink = state.focus;
+    state.focus = null;
+    returned = Array.from(main.querySelectorAll("a")).find((a) => a.getAttribute("href") === wantedLink.href && (wantedLink.cls === null || a.className === wantedLink.cls)) || null;
+  }
+  if (returned) returned.focus();
+  else if (state.lastPath !== path) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
+  state.lastPath = path;
 }
 
 function start() {
@@ -814,8 +955,18 @@ function start() {
   select.addEventListener("change", () => {
     state.principal = select.value;
     state.preview = null;
+    state.opener = null;
     const target = link("/today");
     if (location.hash === target) render(); else location.hash = target;
+  });
+  // Which link was used, so that focus can go back to it when a preview is closed.
+  document.addEventListener("click", (event) => {
+    const anchor = event.target instanceof Element ? event.target.closest("a") : null;
+    state.clicked = anchor && (anchor.getAttribute("href") || "").startsWith("#/")
+      ? { href: anchor.getAttribute("href"), cls: anchor.className } : null;
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && OWNER_ROUTE.test(pathOf(location.hash))) { event.preventDefault(); closePreview(); }
   });
   addEventListener("hashchange", render);
   render();

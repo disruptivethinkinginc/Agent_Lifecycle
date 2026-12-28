@@ -24,7 +24,7 @@ def auth(principal: str) -> dict:
 @pytest.fixture
 def lab():
     world = seeded_world()
-    world.client = TestClient(create_app(world.store, world.service))
+    world.client = TestClient(create_app(world.store, world.service, imports_enabled=True))
     return world
 
 
@@ -71,7 +71,7 @@ def test_identical_replay_adds_nothing(lab):
 def test_an_older_file_cannot_overwrite_a_newer_baseline(lab):
     in_order, reversed_order = seeded_world(), seeded_world()
     for world, order in ((in_order, (False, True)), (reversed_order, (True, False))):
-        world.client = TestClient(create_app(world.store, world.service))
+        world.client = TestClient(create_app(world.store, world.service, imports_enabled=True))
         for second in order:
             assert post(world, body(fx.device_software(second), WEEK_2 if second else WEEK_1)).status_code == 200
 
@@ -138,7 +138,7 @@ def test_imported_names_are_data_and_the_export_is_formula_safe(lab):
 
 
 def test_the_export_states_the_same_facts_as_the_api(demo):
-    client = TestClient(create_app(demo.store, demo.service))
+    client = TestClient(create_app(demo.store, demo.service, imports_enabled=True))
     export = list(csv.DictReader(io.StringIO(
         client.get("/v1/reports/inventory.csv", headers=auth("acct-tech")).text)))
     assets = {r["key"]: r for r in export if r["record_type"] == "asset"}
@@ -165,7 +165,7 @@ def test_the_export_states_the_same_facts_as_the_api(demo):
 def test_aggregate_and_roster_imports_use_the_same_door(lab):
     apps = post(lab, body(fx.application_summary(), source="apps", format="aggregate_apps")).json()
     roster = post(lab, body(fx.people(), source="roster", format="roster")).json()
-    people = lab.client.get("/v1/people", headers=auth("lab-tech")).json()["people"]
+    people = lab.client.get("/v1/owners", headers=auth("lab-tech")).json()["owners"]
     products = lab.client.get("/v1/products", headers=auth("lab-tech")).json()["products"]
 
     assert (apps["accepted"], roster["accepted"]) == (4, fx.STAFF)

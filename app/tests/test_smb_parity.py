@@ -38,10 +38,13 @@ def mcp_session(world, principal: str, calls: list[tuple[str, dict]]):
     return asyncio.run(run())
 
 
+MCP_TOOLS = ("findings_list", "agents_list", "agent_dependencies", "owner_impact")
+
+
 def acct_calls(demo) -> list[tuple[str, dict, str, dict]]:
-    """``(tool, arguments, REST path, query)`` for every small-business read on the seeded firm."""
+    """``(operation, arguments, REST path, query)`` for every read on the sample firm."""
     calls = [("workspace_get", {}, "/v1/workspace", {}), ("findings_list", {}, "/v1/findings", {}),
-             ("people_list", {}, "/v1/people", {}), ("products_list", {}, "/v1/products", {}),
+             ("owners_list", {}, "/v1/owners", {}), ("products_list", {}, "/v1/products", {}),
              ("changes_list", {}, "/v1/changes", {}),
              ("changes_list", {"since": "2026-12-01T00:00:00Z"}, "/v1/changes", {"since": "2026-12-01T00:00:00Z"})]
     for key in ("PAY-01", "INV-02", "EXP-03", "REC-04", "HLP-05"):
@@ -49,7 +52,7 @@ def acct_calls(demo) -> list[tuple[str, dict, str, dict]]:
         calls.append(("asset_get", {"asset_id": asset}, f"/v1/assets/{asset}", {}))
     for native in (fx.LEAVER, fx.DEPARTED, fx.NAMESAKE):
         person = person_id(demo, native, ACCT)
-        calls.append(("owner_impact", {"person_id": person}, f"/v1/people/{person}/impact", {}))
+        calls.append(("owner_impact", {"owner_id": person}, f"/v1/owners/{person}/impact", {}))
     return calls
 
 
@@ -60,18 +63,26 @@ def test_console_rest_and_mcp_return_the_same_decisions(demo, client):
     direct = {
         "workspace_get": lambda a: workspace.workspace_get(demo.ctx(ACCT, client="rest")),
         "findings_list": lambda a: workspace.findings_list(demo.ctx(ACCT)),
-        "people_list": lambda a: workspace.people_list(demo.ctx(ACCT)),
+        "owners_list": lambda a: workspace.owners_list(demo.ctx(ACCT)),
         "products_list": lambda a: workspace.products_list(demo.ctx(ACCT)),
         "changes_list": lambda a: workspace.changes_list(demo.ctx(ACCT), **a),
         "asset_get": lambda a: workspace.asset_get(demo.ctx(ACCT), **a),
         "owner_impact": lambda a: workspace.owner_impact(demo.ctx(ACCT), **a),
     }
+    over_mcp = 0
     for (name, args, path, query), result in zip(calls, results):
         rest = client.get(path, headers=auth(ACCT), params=query)
         assert rest.status_code == 200, (name, rest.text[:200])
-        assert result.isError is False
-        assert result.structuredContent == rest.json() == dump(direct[name](args)), name
-        assert json.loads(result.content[0].text) == rest.json()
+        assert rest.json() == dump(direct[name](args)), name
+        if name in MCP_TOOLS:
+            over_mcp += 1
+            assert result.isError is False
+            assert result.structuredContent == rest.json(), name
+            assert json.loads(result.content[0].text) == rest.json()
+        else:
+            # A console read. The MCP server of this build does not offer it under any name.
+            assert result.isError is True and result.structuredContent["error"]["code"] == "not_found", name
+    assert over_mcp == 4
 
 
 def test_errors_match_on_both_interfaces(demo, client):
@@ -79,7 +90,9 @@ def test_errors_match_on_both_interfaces(demo, client):
     cases = [
         ("asset_get", {"asset_id": "agt_" + "0" * 20}, f"/v1/assets/agt_{'0' * 20}", {}, 404, "not_found"),
         ("asset_get", {"asset_id": "not-an-id"}, "/v1/assets/not-an-id", {}, 404, "not_found"),
-        ("owner_impact", {"person_id": "per_" + "0" * 20}, f"/v1/people/per_{'0' * 20}/impact", {}, 404, "not_found"),
+        ("owner_impact", {"owner_id": "per_" + "0" * 20}, f"/v1/owners/per_{'0' * 20}/impact", {}, 404, "not_found"),
+        ("owner_impact", {"owner_id": "per_" + "0" * 20, "edition": "Premium"}, f"/v1/owners/per_{'0' * 20}/impact",
+         {"edition": "Premium"}, 400, "invalid_request"),
         ("changes_list", {"since": "yesterday"}, "/v1/changes", {"since": "yesterday"}, 400, "invalid_request"),
         ("findings_list", {"rule": "all"}, "/v1/findings", {"rule": "all"}, 400, "invalid_request"),
         ("asset_get", {"asset_id": asset, "plan": "premium"}, f"/v1/assets/{asset}", {"plan": "premium"}, 400,
@@ -87,17 +100,21 @@ def test_errors_match_on_both_interfaces(demo, client):
     ]
     _, results = mcp_session(demo, ACCT, [(name, args) for name, args, *_ in cases])
 
-    for (_, _, path, query, status, code), result in zip(cases, results):
+    for (name, _, path, query, status, code), result in zip(cases, results):
         rest = client.get(path, headers=auth(ACCT), params=query)
         assert (rest.status_code, rest.json()["error"]["code"]) == (status, code)
-        assert result.isError is True and result.structuredContent == rest.json()
+        assert result.isError is True
+        if name in MCP_TOOLS:
+            assert result.structuredContent == rest.json()
+        else:
+            assert result.structuredContent["error"]["code"] == "not_found"
 
 
 def test_another_workspace_cannot_reach_any_of_it(demo, client):
     asset, person = asset_id(demo, "INV-02", ACCT), person_id(demo, fx.LEAVER, ACCT)
     finding_evidence = dump(demo.service.workspace.findings_list(demo.ctx(ACCT)))["needs_decision"][0]["evidence"][0]
     probes = [(f"/v1/assets/{asset}", f"/v1/assets/agt_{'0' * 20}"),
-              (f"/v1/people/{person}/impact", f"/v1/people/per_{'0' * 20}/impact"),
+              (f"/v1/owners/{person}/impact", f"/v1/owners/per_{'0' * 20}/impact"),
               (f"/v1/evidence/{finding_evidence}", f"/v1/evidence/ev_{'0' * 20}")]
     for outsider in ("t2-operator", "t1-operator", "lab-tech"):
         for real, never_existed in probes:
@@ -105,12 +122,12 @@ def test_another_workspace_cannot_reach_any_of_it(demo, client):
             assert {r.status_code for r in responses} == {404}
             assert len({r.content for r in responses}) == 1
         text = "\n".join(client.get(p, headers=auth(outsider)).text for p in (
-            "/v1/findings", "/v1/people", "/v1/products", "/v1/changes", "/v1/workspace", "/v1/agents",
+            "/v1/findings", "/v1/owners", "/v1/products", "/v1/changes", "/v1/workspace", "/v1/agents",
             "/v1/reports/inventory.csv"))
-        for marker in ("Morgan Ellis", "Payroll", "Invoice Assistant", "svc-finance-automation", "Alder & Finch",
-                       "Perplexity"):
+        for marker in ("Morgan Ellis", "Payroll", "Invoice Assistant", "Finance Automation", "Alder & Finch",
+                       "Perplexity", "FIN-14"):
             assert marker not in text, (outsider, marker)
-    mine = "\n".join(client.get(p, headers=auth(ACCT)).text for p in ("/v1/findings", "/v1/people", "/v1/products"))
+    mine = "\n".join(client.get(p, headers=auth(ACCT)).text for p in ("/v1/findings", "/v1/owners", "/v1/products"))
     assert "Morgan Ellis" in mine and "Perplexity" in mine
     ids = set(re.findall(r"\b(?:agt|res|ev|per|prd|fnd)_[0-9a-f]{20}\b", mine))
     theirs = "\n".join(client.get(p, headers=auth("t2-operator")).text for p in ("/v1/findings", "/v1/agents"))
@@ -133,7 +150,9 @@ def test_workspace_get_names_the_active_workspace_and_what_the_caller_may_do(dem
     acct = dump(demo.service.workspace.workspace_get(demo.ctx(ACCT, client="rest")))
     lab = dump(demo.service.workspace.workspace_get(demo.ctx("lab-tech", client="rest")))
 
-    assert acct["workspace"] == {"id": "acct", "label": "Alder & Finch Accounting (synthetic demo)", "synthetic": True}
+    assert acct["workspace"] == {"id": "acct", "label": fx.SAMPLE_LABEL, "synthetic": True, "edition": "Professional"}
+    assert acct["plan"]["includes"] == {"verified_quarantine": True, "destroy": False}
+    assert lab["plan"]["edition"] == "Free" and lab["plan"]["source"] == "workspace_record"
     assert acct["principal"]["permissions"] == ["evidence.read", "inventory.read"]
     assert acct["imports"] == {"allowed": False, "sources": []}
     assert {(s["source"], s["format"]) for s in lab["imports"]["sources"]} == {

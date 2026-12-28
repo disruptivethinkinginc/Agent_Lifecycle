@@ -221,6 +221,7 @@ class Person(BaseModel):
     status: str
     team: str | None = None
     end_date: str | None = None
+    worker_type: str | None = None
     presence: Presence = Presence.OBSERVED
     disappearance_confirmed: bool = False
     last_listed_at: str | None = None
@@ -695,7 +696,8 @@ class _Builder:
             pid = make_id("per", self.tid, person_id)
             people[pid] = Person(
                 id=pid, person_id=person_id, display_name=latest.display_name, status=latest.status,
-                team=latest.team, end_date=latest.end_date, presence=presence, disappearance_confirmed=confirmed,
+                team=latest.team, end_date=latest.end_date, worker_type=latest.worker_type, presence=presence,
+                disappearance_confirmed=confirmed,
                 last_listed_at=iso(rows[-1].occurred_at), scope_keys=scope_keys,
                 evidence=[o.evidence_id for o in reversed(rows)])
         return people
@@ -839,7 +841,7 @@ class _Builder:
             elif kind == "person_listed":
                 record.action, record.result = "list", model.status
                 record.subject_label = model.display_name
-                record.details = _compact(end_date=model.end_date, team=model.team)
+                record.details = _compact(end_date=model.end_date, team=model.team, worker_type=model.worker_type)
             elif kind == "product_reviewed":
                 record.basis, record.action, record.result = "declared", "review", model.status
                 record.subject_label = model.product_key

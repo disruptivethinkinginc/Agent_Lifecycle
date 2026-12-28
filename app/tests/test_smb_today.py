@@ -355,6 +355,9 @@ def test_seeded_accounting_firm_queue(demo):
         ("owner_missing", "owner_leaving", "Morgan Ellis"),
         ("owner_missing", "no_owner", "Month-end reconciliation script"),
         ("material_access_change", "external_send", "Invoice Assistant"),
+        # The register entry was removed on 22 December. The schedule is still enabled and it ran twice since.
+        ("exit_incomplete", "execution", "Invoice Assistant"),
+        ("retired_activity_returned", "after_removal", "Invoice Assistant"),
         ("exit_incomplete", "execution", "Expense Bot"),
         ("retired_activity_returned", None, "Expense Bot"),
         ("unreviewed_ai", "new_product", "Perplexity"),
@@ -364,12 +367,17 @@ def test_seeded_accounting_firm_queue(demo):
     assert page["baseline_review"]["count"] == 4
     assert sorted(f["subject"]["name"] for f in page["baseline_review"]["findings"]) == [
         "Claude desktop app", "Microsoft 365 Copilot", "Ollama", "Otter.ai"]
-    assert {w["boundary"]: w["status"] for w in page["waiting_for_evidence"]} == {
-        "Bookkeeping export": "stale", "Personal and unmanaged devices": "not_connected"}
+    assert {w["boundary"]: (w["status"], w["owner"]) for w in page["waiting_for_evidence"]} == {
+        "Endpoint task inventory": ("degraded", "IT"),
+        "Delegated access export": ("stale", "Directory administrator"),
+        "Personal and unmanaged devices": ("not_connected", "IT")}
     assert "9 days ago" in only(w for w in page["waiting_for_evidence"] if w["status"] == "stale")["detail"]
+    assert only(w for w in page["waiting_for_evidence"] if w["status"] == "degraded")["detail"].startswith(
+        "FIN-14 did not report.")
     assert page["summary"] == {
         "ai_tools": 8, "automations": 3, "agents": 2, "candidates": 0, "devices_managed": 94,
-        "devices_reporting": 81, "sources_overdue": 1, "last_import_at": "2026-12-28T08:10:00Z"}
+        "devices_reporting": 81, "sources_overdue": 2, "last_import_at": "2026-12-28T08:10:00Z",
+        "coverage_note": "81 of 94 managed devices reported. We don’t know what ran on the other 13."}
     perplexity = only(f for f in page["needs_decision"] if f["subject"]["name"] == "Perplexity")
     assert perplexity["supporting_records"] == 6 and "6 devices" in perplexity["title"]
 
@@ -378,7 +386,8 @@ def test_every_finding_says_what_it_rests_on_and_what_to_do_next(demo):
     page = today(demo, "acct-tech")
 
     assert page["context"]["workspace"] == {
-        "id": "acct", "label": "Alder & Finch Accounting (synthetic demo)", "synthetic": True}
+        "id": "acct", "label": "Alder & Finch Accounting (sample workspace)", "synthetic": True,
+        "edition": "Professional"}
     assert page["context"]["console"] == "/#/today"
     assert {s["label"] for s in page["context"]["sources"]} >= {"Staff roster", "Scheduler export"}
     for finding in all_findings(page):

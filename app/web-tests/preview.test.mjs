@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import {
-  buildImportRequest, detectFormat, mapRows, matchProduct, parseCsv, productToken, summarize,
+  buildImportRequest, detectFormat, mapRows, matchProduct, parseCsv, productToken, sourceTime, summarize,
 } from "../deputyguard/web/preview.js";
 import { WEB, catalog, formats, sample } from "./helpers.mjs";
 
@@ -106,6 +106,40 @@ test("refuses to build a request from rows carrying a field the format does not 
     source: "devices", format: "device_software", collectedAt: "2026-12-28T08:10:00Z",
     rows: [{ device_id: "dev-1", product: "Claude", notes: "x" }],
   }, formats), /not part of/);
+});
+
+const NOW = Date.parse("2026-12-28T14:00:00Z");
+const timeOf = (text) => {
+  const parsed = parseCsv(text);
+  return sourceTime(parsed, detectFormat(parsed.headers, formats).format, NOW);
+};
+
+test("reads the source time from a date column and takes the newest row", () => {
+  const time = timeOf("Application name,Device count,Report date\nChatGPT,17,2026-12-20\nOtter.ai,4,2026-12-22T09:30:00Z\n");
+  assert.deepEqual(time, { column: "Report date", newest: "2026-12-22", unreadable: 0, ageDays: 6, stale: false, future: false });
+});
+
+test("an old export is flagged as stale, and a file with no date column claims no source time", () => {
+  const old = timeOf("Application name,Device count,Report date\nChatGPT,17,2026-01-05\n");
+  assert.equal(old.stale, true);
+  assert.equal(old.ageDays, 357);
+  const none = timeOf("Application name,Device count\nChatGPT,17\n");
+  assert.deepEqual(none, { column: null, newest: null, unreadable: 0, ageDays: null, stale: false, future: false });
+});
+
+test("a date it cannot read is counted, never guessed, and a future date is flagged", () => {
+  const mixed = timeOf("Device ID,Application,Report date\nFIN-02,ChatGPT,12/22/2026\nFIN-03,Claude,next week\nFIN-04,Claude,\n");
+  assert.equal(mixed.column, "Report date");
+  assert.equal(mixed.newest, null);
+  assert.equal(mixed.unreadable, 2);
+  assert.equal(mixed.stale, false);
+  assert.equal(timeOf("Device ID,Application,Report date\nFIN-02,ChatGPT,2027-03-01\n").future, true);
+});
+
+test("the source-time column is not sent as a field and is not listed as ignored by the format", () => {
+  const { detected, mapped } = preview("Device ID,Application,Report date\nFIN-02,ChatGPT,2026-12-28\n");
+  assert.deepEqual(Object.keys(mapped.rows[0]).sort(), ["device_id", "product"]);
+  assert.deepEqual(detected.unmapped, ["Report date"]);       // the console lists it as the source time instead
 });
 
 test("a header set that fits no format is reported, not guessed", () => {

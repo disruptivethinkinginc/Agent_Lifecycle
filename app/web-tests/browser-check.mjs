@@ -108,6 +108,52 @@ async function choose(name) {
   await send("DOM.setFileInputFiles", { nodeId, files: [join(work, `${name}.csv`)] });
 }
 
+// Follow the console's own links from each starting point and report what every screen showed.
+// A few links of each kind are enough: one passport is built by the same code as the next.
+const CRAWL_FROM = ["#/", "#/today", "#/inventory/assets", "#/inventory/applications", "#/inventory/owners",
+  "#/inventory/changes", "#/reports", "#/sources", "#/preview", "#/today?as=premium-tech", "#/today?as=north-tech",
+  "#/inventory/assets?as=north-tech", "#/today?as=lab-tech", "#/inventory/assets?as=lab-tech", "#/sources?as=lab-tech"];
+const PER_KIND = { asset: 6, owners: 4, product: 3, evidence: 3 };
+
+async function crawl() {
+  const report = { visited: 0, kinds: {}, unavailable: [], untitled: [], dead_controls: [], buttons: [] };
+  const seen = new Set();
+  const taken = {};
+  const queue = [...CRAWL_FROM];
+  while (queue.length && report.visited < 80) {
+    const hash = queue.shift();
+    if (seen.has(hash)) continue;
+    seen.add(hash);
+    if (await js(`location.hash === ${JSON.stringify(hash)}`)) continue;
+    await js(`(window.__before = document.querySelector("#main > *"), location.hash = ${JSON.stringify(hash)}, true)`);
+    await until('document.querySelector("#main > *") !== window.__before && document.querySelector("#main h1")', `the screen at ${hash}`);
+    const page = await js(`(() => { const main = document.getElementById("main");
+      const text = (el) => el.textContent.trim().replace(/\\s+/g, " ");
+      return { title: text(main.querySelector("h1")), tab: document.title,
+        links: Array.from(main.querySelectorAll('a[href^="#/"]')).map((a) => a.getAttribute("href")),
+        dead: Array.from(main.querySelectorAll('button[disabled], [aria-disabled], a:not([href]), a[href="#"], a[href=""]')).map(text),
+        buttons: Array.from(main.querySelectorAll("button")).map(text) }; })()`);
+    report.visited += 1;
+    const kind = hash.split("?")[0].split("/").slice(1, 2)[0] || "welcome";
+    report.kinds[kind] = (report.kinds[kind] || 0) + 1;
+    if (page.title === "Not available") report.unavailable.push(hash);
+    if (!page.title || !page.tab.endsWith("DeputyGuard")) report.untitled.push(hash);
+    for (const label of page.dead) report.dead_controls.push(`${hash}: ${label}`);
+    for (const label of page.buttons) if (!report.buttons.includes(label)) report.buttons.push(label);
+    for (const next of page.links) {
+      const group = next.split("?")[0].split("/")[1];
+      if (seen.has(next) || queue.includes(next)) continue;
+      if (group in PER_KIND) {
+        if ((taken[group] || 0) >= PER_KIND[group]) continue;
+        taken[group] = (taken[group] || 0) + 1;
+      }
+      queue.push(next);
+    }
+  }
+  report.left_unvisited = queue.length;
+  return report;
+}
+
 const DEPARTURE = 'a.q-next[href^="#/owners/"]';
 const rect = (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)}); if (!el) return null;
   const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
@@ -122,6 +168,10 @@ async function run() {
   await send("Page.navigate", { url: `${base}/` });
   await until('document.querySelector("#main h1")', "the first screen");
   out.first_visit = await js('document.querySelector("#main h1").textContent');
+  await until('document.querySelector(".brand-lockup").complete', "the lockup");
+  out.brand = await js(`(() => { const img = document.querySelector(".brand-lockup");
+    return { lockup_drawn: img.naturalWidth > 0, name: img.alt, height: Math.round(img.getBoundingClientRect().height),
+      tab_icon: document.querySelector('link[rel="icon"]').getAttribute("href") }; })()`);
   await go("#/today", `document.querySelector(${JSON.stringify(DEPARTURE)})`, "the departure item on Today");
   out.workspace_label = await js('document.getElementById("workspace-name").textContent.trim()');
 
@@ -190,6 +240,8 @@ async function run() {
     await sleep(50);
   }
   out.preview = preview;
+
+  out.crawl = await crawl();
 
   out.requests = requests.length;
   out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank").map((r) => r.url);

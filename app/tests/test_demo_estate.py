@@ -17,7 +17,8 @@ def test_seed_imports_cleanly(demo):
     reports = [r for tenant_reports in demo.reports.values() for r in tenant_reports]
 
     assert all(r.quarantined == {} for r in reports)
-    assert [r.run_id for r in reports if not r.complete] == ["edr-2"]
+    # One endpoint source in the enterprise estate and one in each copy of the sample firm miss a device.
+    assert [r.run_id for r in reports if not r.complete] == ["edr-2", "endpoints-2", "endpoints-2"]
 
 
 def test_claims_assistant_roll_up_and_direct_dependencies(demo):

@@ -42,7 +42,7 @@ def test_identity_says_who_owns_it_and_whether_it_is_permitted(invoice):
     owners = {o["role"]: o for o in identity["owners"]}
 
     assert (identity["name"], identity["asset_type"], identity["approval"]) == ("Invoice Assistant", "agent", "approved")
-    assert (identity["declared_lifecycle"], identity["lifecycle_since"]) == ("retiring", fx.T_RETIRING)
+    assert (identity["declared_lifecycle"], identity["lifecycle_since"]) == ("removed", fx.T_REMOVED)
     assert (owners["business"]["name"], owners["business"]["roster_status"], owners["business"]["end_date"]) == (
         "Morgan Ellis", "leaving", "2027-01-01")
     assert owners["technical"]["roster_status"] == "active"
@@ -55,29 +55,33 @@ def test_runs_here_names_the_trigger_and_the_identity(invoice):
     runs = only(invoice["runs_here"])
 
     assert runs["deployment"]["runtime"]["native"]["id"] == "agent-invoice"
-    assert [(t["resource"]["native"]["id"], t["state"], t["certainty"]) for t in runs["triggers"]] == [
-        ("task-invoice-weekday", "enabled", "confirmed")]
-    assert [(i["resource"]["native"]["id"], i["shared"]) for i in runs["identities"]] == [
-        ("svc-finance-automation", True)]
+    assert sorted((t["resource"]["native"]["id"], t["state"], t["certainty"], t["current"])
+                  for t in runs["triggers"]) == [
+        # FIN-14 has not reported since the last complete inventory: a last known trigger, not a current one.
+        ("FIN-14.invoice-runner", "enabled", "confirmed", False),
+        ("task-invoice-external", "enabled", "confirmed", True)]
+    assert [(i["resource"]["native"]["id"], i["resource"]["display_name"], i["shared"]) for i in runs["identities"]] == [
+        ("svc-finance-automation", "Finance Automation", True)]
+    assert runs["deployment"]["revision_label"] == "v7" and runs["deployment"]["environment"] == "prod"
 
 
 def test_can_do_separates_confirmed_new_and_not_current(invoice):
     listed = {(c["action"], c["resource"]["native"]["id"]) for c in invoice["can_do"]}
     send = capability(invoice, "send", "ext-any-recipient")
     read = capability(invoice, "read", "fs-invoices")
-    ledger = capability(invoice, "write", "ledger-main")
+    mailbox = capability(invoice, "read", "mbx-accounts-payable")
 
     assert listed == {
         ("read", "fs-invoices"), ("read", "hr-timesheets"), ("write", "fs-payroll-export"),
-        ("write", "ledger-main"), ("write", "mem-invoice"), ("delegate", "tool-mail"),
-        ("send", "ext-any-recipient")}
+        ("read", "mbx-accounts-payable"), ("query", "idx-finance"), ("write", "mem-invoice"),
+        ("delegate", "tool-mail"), ("send", "ext-any-recipient")}
     assert (send["certainty"], send["external"], send["new_since_baseline"], send["observed"]) == (
         "confirmed", True, True, False)
     assert [v["native"]["id"] for v in send["via"]] == ["tool-mail"]
     assert (read["via_shared"], read["observed"], read["new_since_baseline"]) == (True, True, False)
     assert [v["native"]["id"] for v in read["via"]] == ["svc-finance-automation"]
-    # The bookkeeping export is nine days old: the grant is the last known state, not a current fact.
-    assert (ledger["certainty"], ledger["current"]) == ("confirmed", False)
+    # The delegated access export is nine days old: the grant is the last known state, not a current fact.
+    assert (mailbox["certainty"], mailbox["current"], mailbox["via"]) == ("confirmed", False, [])
     assert capability(invoice, "write", "mem-invoice")["via"] == []
 
 
@@ -90,7 +94,7 @@ def test_has_done_lists_only_what_was_attributed_to_this_workload(invoice):
     assert len(read["evidence"]) == 2
     # The timesheet read happened on the shared identity. It is shown as unattributed, not as this agent's.
     unattributed = only(done["unattributed"])
-    assert sorted(c["key"] for c in unattributed["candidates"]) == ["HLP-05", "INV-02", "PAY-01"]
+    assert sorted(c["key"] for c in unattributed["candidates"]) == ["INV-02", "PAY-01"]
     assert not [o for o in done["operations"] if o["resource"]["native"]["id"] == "hr-timesheets"]
     assert not [o for o in done["operations"] if o["action"] == "send"]
 
@@ -99,21 +103,29 @@ def test_if_turned_off_protects_the_shared_identity(invoice):
     turned_off = invoice["if_turned_off"]
     shared = only(s for s in turned_off["shared"] if s["resource"]["native"]["id"] == "svc-finance-automation")
 
-    assert [t["resource"]["native"]["id"] for t in turned_off["starts_it"]] == ["task-invoice-weekday"]
-    assert sorted(c["agent_key"] for c in shared["consumers"]) == ["HLP-05", "INV-02", "PAY-01"]
+    assert sorted(t["resource"]["native"]["id"] for t in turned_off["starts_it"]) == [
+        "FIN-14.invoice-runner", "task-invoice-external"]
+    assert sorted(c["agent_key"] for c in shared["consumers"]) == ["INV-02", "PAY-01"]
     assert shared["broad_removal"]["allowed"] is False
     assert shared["safe_action"] == "detach_binding_only"
     assert [d["resource"]["native"]["id"] for d in turned_off["data_remaining"]] == ["mem-invoice"]
     assert turned_off["verification"] == "open"
-    assert turned_off["blocked_by"] == ["Bookkeeping export"]
+    assert sorted(turned_off["blocked_by"]) == ["Delegated access export", "Endpoint task inventory"]
+    # Business records it only reads, and anything payroll also depends on, are listed as things to keep.
+    keep = {p["resource"]["display_name"]: p["reason"] for p in turned_off["preserve"]}
+    assert keep["Original invoice files"] == "business_record"
+    assert keep["Shared finance index"] == keep["Finance Automation"] == "shared_resource"
+    assert "Invoice Assistant memory" not in keep
+    index = only(s for s in turned_off["steps"] if "Shared finance index" in s["text"])
+    assert index["kind"] == "remove_access" and index["text"].startswith("Remove Invoice Assistant's ability to query")
     assert turned_off["scope_limits"] == ["Personal and unmanaged devices"]
 
 
 def test_summary_statements_carry_their_evidence(demo, invoice):
     topics = {s["topic"]: s for s in invoice["summary"]}
 
-    assert set(topics) == {"schedule", "capability", "owner", "shared", "usage"}
-    assert "2 other" in topics["shared"]["text"]
+    assert set(topics) == {"register", "schedule", "capability", "owner", "shared", "usage"}
+    assert "1 other" in topics["shared"]["text"] and "Finance Automation" in topics["shared"]["text"]
     assert "outside the company" in topics["capability"]["text"]
     assert "Morgan Ellis" in topics["owner"]["text"] and "2027-01-01" in topics["owner"]["text"]
     for statement in invoice["summary"]:
@@ -127,11 +139,11 @@ def test_history_and_actions_do_not_overstate_this_build(invoice):
     actions = {a["action"]: a for a in invoice["actions"]}
 
     assert ("enrolled", fx.T_ENROL) in history
-    assert ("lifecycle_changed", fx.T_RETIRING) in history
+    assert ("lifecycle_changed", fx.T_REMOVED) in history
     assert ("access_added", "2026-12-28T07:00:00Z") in history
     assert [h["at"] for h in invoice["history"]] == sorted((h["at"] for h in invoice["history"]), reverse=True)
-    assert set(actions) == {"keep", "transfer", "retire", "destroy"}
-    assert all(a["available"] is False and a["reason"] for a in actions.values())
+    assert list(actions) == ["keep", "transfer", "quarantine", "retire", "destroy"]
+    assert all(a["available"] is False and a["status"] == "planned" and a["reason"] for a in actions.values())
     assert "Premium" in actions["destroy"]["reason"]
 
 
@@ -146,8 +158,10 @@ def test_other_seeded_cards(demo):
 
     done = only(payroll["has_done"]["operations"])
     assert (done["action"], done["resource"]["native"]["id"], done["count"]) == ("write", "fs-payroll-export", 1)
-    assert sorted(c["agent_key"] for c in only(payroll["if_turned_off"]["shared"])["consumers"]) == [
-        "HLP-05", "INV-02", "PAY-01"]
+    assert {s["resource"]["display_name"]: sorted(c["agent_key"] for c in s["consumers"])
+            for s in payroll["if_turned_off"]["shared"]} == {
+        "Finance Automation": ["INV-02", "PAY-01"], "Shared finance index": ["INV-02", "PAY-01"]}
+    assert only(payroll["if_turned_off"]["survivors"])["asset"]["key"] == "INV-02"
     assert payroll["identity"]["usage"]["code"] == "unknown"
 
     assert (checks["runtime"], checks["execution"], checks["access"]) == ("met", "open", "open")

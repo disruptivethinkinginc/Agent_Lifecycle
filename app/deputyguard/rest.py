@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from . import brand
 from .authz import AuthContext, authenticate_token
 from .csvio import MAX_BODY_BYTES
 from .errors import Forbidden, InvalidRequest, NotFound, ServiceError, Unauthenticated
@@ -59,8 +60,13 @@ def _too_large() -> JSONResponse:
                         status_code=413)
 
 
-def create_app(store: Store, service) -> FastAPI:
-    app = FastAPI(title="Agent lifecycle prototype (synthetic)", version="0.1.0", docs_url=None, redoc_url=None)
+def create_app(store: Store, service, *, imports_enabled: bool = False) -> FastAPI:
+    """The local API and console. Read only unless ``imports_enabled`` is set by whoever builds the app.
+
+    Importing a file into a workspace belongs to the next slice. The route is kept and tested, and is not
+    served by default: nothing a caller sends can turn it on.
+    """
+    app = FastAPI(title=f"{brand.NAME} local prototype (synthetic)", version="0.1.0", docs_url=None, redoc_url=None)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -87,7 +93,7 @@ def create_app(store: Store, service) -> FastAPI:
 
     @app.get("/healthz", summary="Liveness")
     def healthz() -> dict:
-        return {"status": "ok", "synthetic": True}
+        return {"status": "ok", "product": brand.NAME, "synthetic": True}
 
     def add(operation: Operation) -> None:
         def endpoint(request: Request):
@@ -118,6 +124,19 @@ def create_app(store: Store, service) -> FastAPI:
         return Response(text, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="inventory.csv"'})
 
+    if imports_enabled:
+        _add_import_route(app, store, service)
+
+    if (WEB_DIR / "index.html").exists():
+        @app.get("/", include_in_schema=False)
+        def console() -> FileResponse:
+            return FileResponse(WEB_DIR / "index.html")
+
+        app.mount("/ui", StaticFiles(directory=WEB_DIR), name="ui")
+    return app
+
+
+def _add_import_route(app: FastAPI, store: Store, service) -> None:
     @app.post("/v1/imports", name="imports_create", summary="Import one file's rows",
               description="The one write in this build. Appends typed rows from an explicitly imported file to "
                           "a source of the caller's own workspace. Needs the inventory.import permission. Only "
@@ -153,14 +172,6 @@ def create_app(store: Store, service) -> FastAPI:
             raise InvalidRequest("The request body is not valid JSON.") from None
         result = await run_in_threadpool(service.workspace.import_rows, ctx, body)
         return JSONResponse(result.model_dump(mode="json"))
-
-    if (WEB_DIR / "index.html").exists():
-        @app.get("/", include_in_schema=False)
-        def console() -> FileResponse:
-            return FileResponse(WEB_DIR / "index.html")
-
-        app.mount("/ui", StaticFiles(directory=WEB_DIR), name="ui")
-    return app
 
 
 def main() -> None:

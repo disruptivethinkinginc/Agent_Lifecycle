@@ -142,11 +142,11 @@ def principal(key: str, permissions, environments=("*",), label: str | None = No
 
 
 def tenant(tenant_id: str, *, environments, scopes, principals=(), boundaries=(), label: str | None = None,
-           policy: dict | None = None) -> dict:
+           policy: dict | None = None, edition: str | None = None) -> dict:
     return _clean({
         "id": tenant_id, "label": label or f"Synthetic tenant {tenant_id}", "synthetic": True,
         "environments": list(environments), "scopes": list(scopes), "principals": list(principals),
-        "boundaries": list(boundaries), "policy": policy,
+        "boundaries": list(boundaries), "policy": policy, "edition": edition,
     })
 
 

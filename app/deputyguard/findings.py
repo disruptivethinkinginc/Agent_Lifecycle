@@ -69,13 +69,13 @@ def _devices(count: int) -> str:
 
 
 def open_asset(agent: Agent) -> NextAction:
-    return NextAction(action="open_asset", label="Open the asset card", operation="asset_get", target_id=agent.id,
+    return NextAction(action="open_asset", label="Open the passport", operation="asset_get", target_id=agent.id,
                       console=f"/#/asset/{agent.id}", available=True)
 
 
 def open_person(person_id: str) -> NextAction:
     return NextAction(action="preview_departure", label="Preview the departure", operation="owner_impact",
-                      target_id=person_id, console=f"/#/people/{person_id}", available=True)
+                      target_id=person_id, console=f"/#/owners/{person_id}", available=True)
 
 
 def open_product(product: Product) -> NextAction:
@@ -312,11 +312,19 @@ class _Rules:
             "access": "still has access", "credential": "still has a credential",
             "data": "may have left data behind",
         }
+        withdrawn = {
+            "execution": "can still be started", "runtime": "still has a runtime record",
+            "access": "still has access", "credential": "still has a credential",
+            "data": "may have left data behind",
+        }
         for agent in self.assets():
-            if agent.declared_lifecycle != "retired":
+            if agent.declared_lifecycle not in ("retired", "removed"):
                 continue
             name = agent.display_name or agent.key
             plan = self.an.exit_plan(agent)
+            if agent.declared_lifecycle == "removed":
+                self._removed(agent, name, plan, withdrawn)
+                continue
             unresolved = [c for c in plan.checks if c.status != "met"]
             open_checks = [c for c in unresolved if c.status == "open"]
             if open_checks:
@@ -349,6 +357,37 @@ class _Rules:
                          next_step="Reopen and investigate", consequence="high", confidence="confirmed",
                          evidence=[r.id for r in reversed(late)], actions=[open_asset(agent)],
                          first_seen=late[0].occurred_at, last_confirmed=late[-1].occurred_at)
+
+
+    def _removed(self, agent: Agent, name: str, plan, titles: dict[str, str]) -> None:
+        """A register entry was withdrawn. That records an intention; it does not show that anything stopped."""
+        on = (agent.lifecycle_since or "")[:10]
+        unresolved = [c for c in plan.checks if c.status != "met"]
+        open_checks = [c for c in unresolved if c.status == "open"]
+        lead = (open_checks or unresolved or [None])[0]
+        if lead is not None:
+            self.add("exit_incomplete", self.asset(agent), agent.id,
+                     variant=lead.obligation if open_checks else "unverified",
+                     title=(f"{name} was removed from the register but {titles[lead.obligation]}" if open_checks
+                            else f"{name} was removed from the register and cannot be confirmed as off"),
+                     detail=f"The register entry was removed on {on}. That is a record, not evidence that it "
+                            "stopped. " + " ".join(c.text for c in (open_checks or unresolved)[:4]),
+                     next_step="See how to turn this off", consequence="high" if open_checks else "medium",
+                     confidence="confirmed" if open_checks else "unknown", current=bool(open_checks),
+                     evidence=[e for c in (open_checks or unresolved) for e in c.evidence] + agent.evidence[:1],
+                     actions=[open_asset(agent)], supporting=len(open_checks or unresolved),
+                     unknowns=[c.text for c in unresolved if c.status == "unverified"])
+        since = parse_timestamp(agent.lifecycle_since) if agent.lifecycle_since else None
+        late = [r for d in self.an.deployments(agent) for r in self.an.activity(d.runtime_id, after=since)]
+        if since and late:
+            late.sort(key=lambda r: parse_timestamp(r.occurred_at))
+            self.add("retired_activity_returned", self.asset(agent), agent.id, variant="after_removal",
+                     title=f"{name} ran on {late[-1].occurred_at[:10]}, after it was removed from the register",
+                     detail=f"{len(late)} attributed operation{'' if len(late) == 1 else 's'} after the register "
+                            f"entry was removed on {on}. The register is kept as it was; this contradicts it.",
+                     next_step="Review what it did", consequence="high", confidence="confirmed",
+                     evidence=[r.id for r in reversed(late)], actions=[open_asset(agent)],
+                     first_seen=late[0].occurred_at, last_confirmed=late[-1].occurred_at)
 
 
 def evaluate(an: Analysis) -> list[Finding]:

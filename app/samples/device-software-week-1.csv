@@ -1,54 +1,54 @@
 Device ID,Application,Publisher,Version,Department,Status
-dev-001,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-002,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-003,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-004,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-005,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-006,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-007,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-008,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-009,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-010,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-011,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-012,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-013,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-014,ChatGPT,OpenAI,1.2026.330,Audit,reporting
-dev-010,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
-dev-011,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
-dev-012,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
-dev-013,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
-dev-014,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
-dev-015,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
-dev-016,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-017,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-018,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-019,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-020,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-021,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-022,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-023,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-024,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-025,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-026,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-027,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-028,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-029,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-030,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-031,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
-dev-040,GitHub Copilot,GitHub,1.270.0,IT,reporting
-dev-041,GitHub Copilot,GitHub,1.270.0,IT,reporting
-dev-042,GitHub Copilot,GitHub,1.270.0,IT,reporting
-dev-020,Claude,Anthropic,1.0.1820,Tax,reporting
-dev-021,Claude,Anthropic,1.0.1820,Tax,reporting
-dev-022,Claude,Anthropic,1.0.1820,Tax,reporting
-dev-023,Claude,Anthropic,1.0.1820,Tax,reporting
-dev-024,Claude,Anthropic,1.0.1820,Tax,reporting
-dev-041,Ollama,Ollama,0.9.6,IT,reporting
-dev-061,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
-dev-062,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
-dev-063,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
-dev-064,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
-dev-065,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
-dev-066,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
-dev-067,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
-dev-068,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
+AUD-01,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-02,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-03,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-04,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-05,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-06,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-07,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-08,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-09,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-10,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-11,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-12,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-13,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-14,ChatGPT,OpenAI,1.2026.330,Audit,reporting
+AUD-10,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
+AUD-11,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
+AUD-12,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
+AUD-13,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
+AUD-14,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
+AUD-15,Grammarly,Grammarly Inc.,1.2.130,Audit,reporting
+TAX-01,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-02,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-03,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-04,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-05,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-06,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-07,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-08,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-09,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-10,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-11,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-12,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-13,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-14,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-15,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+TAX-16,Grammarly,Grammarly Inc.,1.2.130,Tax,reporting
+IT-01,GitHub Copilot,GitHub,1.270.0,IT,reporting
+IT-02,GitHub Copilot,GitHub,1.270.0,IT,reporting
+IT-03,GitHub Copilot,GitHub,1.270.0,IT,reporting
+TAX-05,Claude,Anthropic,1.0.1820,Tax,reporting
+TAX-06,Claude,Anthropic,1.0.1820,Tax,reporting
+TAX-07,Claude,Anthropic,1.0.1820,Tax,reporting
+TAX-08,Claude,Anthropic,1.0.1820,Tax,reporting
+TAX-09,Claude,Anthropic,1.0.1820,Tax,reporting
+IT-02,Ollama,Ollama,0.9.6,IT,reporting
+PRL-01,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
+PRL-02,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
+PRL-03,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
+PRL-04,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
+PRL-05,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
+PRL-06,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
+PRL-07,Ledger Desktop,Northgate Software,24.3,Payroll,reporting
+PRL-08,Ledger Desktop,Northgate Software,24.3,Payroll,reporting

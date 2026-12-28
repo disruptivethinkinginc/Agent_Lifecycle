@@ -76,7 +76,7 @@ def test_the_console_sends_data_through_one_door_only():
     source = (WEB / "app.js").read_text(encoding="utf-8")
 
     assert source.count("fetch(") == 1                 # one helper; every call goes through it
-    assert source.count('"/v1/imports"') == 1          # one explicit import action
+    assert 'method: "GET"' in source and "POST" not in source and "/v1/imports" not in source      # reads only
     for token in ("sendBeacon", "WebSocket", "XMLHttpRequest", "EventSource", "innerHTML", "outerHTML",
                   "insertAdjacentHTML", "document.write", "eval(", "localStorage"):
         assert token not in source, token
@@ -131,7 +131,7 @@ def test_browser_and_server_match_products_the_same_way():
 @needs_node
 def test_what_the_browser_builds_is_what_the_server_accepts():
     world = seeded_world()
-    client = TestClient(create_app(world.store, world.service))
+    client = TestClient(create_app(world.store, world.service, imports_enabled=True))
     built = subprocess.run(
         [NODE, str(WEB_TESTS / "build-request.mjs"), str(SAMPLES / "device-software-week-2.csv"),
          "2026-12-28T08:10:00Z"], capture_output=True, text=True, timeout=60, cwd=APP)
@@ -145,35 +145,3 @@ def test_what_the_browser_builds_is_what_the_server_accepts():
     assert (payload["source"], payload["format"], len(payload["rows"])) == ("devices", "device_software", 59)
     assert response.status_code == 200 and response.json()["rejected"] == {}
     assert only(p for p in products if p["name"] == "Perplexity")["installations"]["count"] == 6
-
-
-@needs_node
-def test_every_console_screen_renders_and_a_preview_sends_nothing():
-    """Runs the real console script against a real local server, through a stand-in for the page."""
-    world = seeded_world()
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
-                                           log_level="error"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    try:
-        deadline = time.monotonic() + 15
-        while not server.started and time.monotonic() < deadline:
-            time.sleep(0.05)
-        assert server.started, "local server did not start"
-        result = subprocess.run([NODE, str(WEB_TESTS / "console-smoke.mjs"), f"http://127.0.0.1:{port}"],
-                                capture_output=True, text=True, timeout=180, cwd=APP)
-    finally:
-        server.should_exit = True
-        thread.join(timeout=15)
-
-    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-2000:]
-    summary = json.loads(result.stdout)
-    assert summary["failures"] == [] and summary["screens"] >= 60
-    # Across every screen and four file previews, the only thing sent that was not a read is the one import.
-    assert summary["writes"] == ["POST /v1/imports"] and summary["imported"] is True
-    assert len(world.store.runs("lab")) == 1
-    assert {t: len(world.store.runs(t)) for t in ("acct", "t1", "t2")} == {
-        t: len(seeded_world().store.runs(t)) for t in ("acct", "t1", "t2")}
