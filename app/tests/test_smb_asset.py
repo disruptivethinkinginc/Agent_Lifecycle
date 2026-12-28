@@ -137,7 +137,12 @@ def test_history_and_actions_do_not_overstate_this_build(invoice):
 
 def test_other_seeded_cards(demo):
     payroll, expense, script = (card(demo, key, "acct-tech") for key in ("PAY-01", "EXP-03", "REC-04"))
-    checks = {c["obligation"]: c["status"] for c in expense["if_turned_off"]["exit_checks"]}
+    # An obligation can have several checks (a binding that is gone, a grant that is not): take the worst.
+    rank = {"met": 0, "unverified": 1, "open": 2}
+    checks: dict[str, str] = {}
+    for c in expense["if_turned_off"]["exit_checks"]:
+        if rank[c["status"]] >= rank[checks.get(c["obligation"], "met")]:
+            checks[c["obligation"]] = c["status"]
 
     done = only(payroll["has_done"]["operations"])
     assert (done["action"], done["resource"]["native"]["id"], done["count"]) == ("write", "fs-payroll-export", 1)

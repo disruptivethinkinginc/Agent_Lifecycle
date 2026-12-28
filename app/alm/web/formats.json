@@ -1,0 +1,56 @@
+{
+  "version": "1",
+  "note": "Column definitions for the browser-local preview. The server validates every imported row again.",
+  "formats": [
+    {
+      "id": "device_software",
+      "label": "Device software inventory",
+      "grain": "device",
+      "source": "devices",
+      "says": "Each row is one product on one device. Installed is not the same as used.",
+      "fields": [
+        {"name": "device_id", "label": "Device", "required": true,
+         "synonyms": ["device id", "device", "device name", "hostname", "computer", "computer name", "asset tag"]},
+        {"name": "product", "label": "Application", "required": true,
+         "synonyms": ["application", "application name", "app", "app name", "software", "software name", "product", "display name"]},
+        {"name": "publisher", "label": "Publisher", "required": false, "synonyms": ["publisher", "vendor", "manufacturer"]},
+        {"name": "version", "label": "Version", "required": false, "synonyms": ["version", "app version", "application version"]},
+        {"name": "team", "label": "Team", "required": false, "synonyms": ["department", "team", "group", "business unit"]},
+        {"name": "device_status", "label": "Device status", "required": false, "synonyms": ["status", "device status"],
+         "values": {"reporting": ["reporting", "active", "online", "compliant"], "not_reporting": ["not_reporting", "not reporting", "inactive", "offline", "stale"]}}
+      ]
+    },
+    {
+      "id": "aggregate_apps",
+      "label": "Application summary (counts only)",
+      "grain": "aggregate",
+      "source": "apps",
+      "says": "Each row is a product and a count of devices. The file names no device, so none will be assigned.",
+      "fields": [
+        {"name": "product", "label": "Application", "required": true,
+         "synonyms": ["application name", "application", "app", "app name", "software", "product", "display name"]},
+        {"name": "publisher", "label": "Publisher", "required": false, "synonyms": ["publisher", "vendor", "manufacturer"]},
+        {"name": "version", "label": "Version", "required": false, "synonyms": ["version", "app version", "application version"]},
+        {"name": "device_count", "label": "Device count", "required": true, "type": "integer",
+         "synonyms": ["device count", "devices", "installs", "install count", "installed devices", "count"]}
+      ]
+    },
+    {
+      "id": "roster",
+      "label": "Staff roster",
+      "grain": "people",
+      "source": "roster",
+      "says": "Each row is one person. Ownership is matched on the staff identifier, never on a name.",
+      "fields": [
+        {"name": "person_id", "label": "Staff identifier", "required": true,
+         "synonyms": ["employee id", "person id", "staff id", "user id", "employee number", "id"]},
+        {"name": "name", "label": "Name", "required": true, "synonyms": ["name", "full name", "employee", "employee name", "display name"]},
+        {"name": "status", "label": "Status", "required": false, "synonyms": ["status", "employment status"],
+         "values": {"active": ["active", "current", "employed"], "departed": ["departed", "left", "terminated", "leaver"], "on_leave": ["on_leave", "on leave", "leave"]}},
+        {"name": "team", "label": "Team", "required": false, "synonyms": ["team", "department", "group", "business unit"]},
+        {"name": "end_date", "label": "End date", "required": false, "type": "date",
+         "synonyms": ["end date", "last day", "leaving date", "termination date"]}
+      ]
+    }
+  ]
+}

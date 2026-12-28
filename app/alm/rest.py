@@ -6,16 +6,19 @@ a 400, not something to ignore.
 """
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .authz import AuthContext, authenticate_token
-from .errors import InvalidRequest, NotFound, ServiceError, Unauthenticated
+from .csvio import MAX_BODY_BYTES
+from .errors import Forbidden, InvalidRequest, NotFound, ServiceError, Unauthenticated
 from .operations import OPERATIONS, Operation, execute
 from .store import Store
 
@@ -49,6 +52,11 @@ def query_arguments(request: Request) -> dict:
 def _error(error: ServiceError) -> JSONResponse:
     headers = {"WWW-Authenticate": "Bearer"} if error.status == 401 else None
     return JSONResponse(error.body(), status_code=error.status, headers=headers)
+
+
+def _too_large() -> JSONResponse:
+    return JSONResponse({"error": {"code": "payload_too_large", "message": "The request body is too large."}},
+                        status_code=413)
 
 
 def create_app(store: Store, service) -> FastAPI:
@@ -96,6 +104,55 @@ def create_app(store: Store, service) -> FastAPI:
 
     for operation in OPERATIONS:
         add(operation)
+
+    @app.get("/v1/reports/inventory.csv", name="inventory_export", summary="Export the inventory",
+             description="Assets and applications as CSV, stating the same facts as the API. Cells that a "
+                         "spreadsheet could read as a formula are written as text.",
+             response_class=Response,
+             responses={200: {"content": {"text/csv": {}}, "description": "The inventory as CSV."}})
+    def inventory_export(request: Request) -> Response:
+        ctx = caller(store, request)
+        if query_arguments(request):
+            raise InvalidRequest("Unknown parameter.")
+        text = service.workspace.inventory_csv(ctx)
+        return Response(text, media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": 'attachment; filename="inventory.csv"'})
+
+    @app.post("/v1/imports", name="imports_create", summary="Import one file's rows",
+              description="The one write in this build. Appends typed rows from an explicitly imported file to "
+                          "a source of the caller's own workspace. Needs the inventory.import permission. Only "
+                          "listed fields are accepted; a row with any other field is rejected by field name. "
+                          "Replaying the same file adds nothing.",
+              openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": {
+                  "type": "object", "additionalProperties": False,
+                  "required": ["source", "format", "collected_at", "rows"],
+                  "properties": {
+                      "source": {"type": "string", "maxLength": 64},
+                      "format": {"type": "string", "enum": ["device_software", "aggregate_apps", "roster"]},
+                      "collected_at": {"type": "string", "maxLength": 40},
+                      "rows": {"type": "array", "maxItems": 5000, "items": {"type": "object"}},
+                      "complete": {"type": "boolean"}}}}}}})
+    async def imports_create(request: Request) -> JSONResponse:
+        ctx = caller(store, request)
+        if not ctx.allows("inventory.import"):
+            raise Forbidden()
+        if query_arguments(request):
+            raise InvalidRequest("Unknown parameter.")
+        # Size is checked before anything is parsed, from the declared length and again from what arrived.
+        declared = request.headers.get("content-length", "")
+        if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+            return _too_large()
+        received = bytearray()
+        async for chunk in request.stream():
+            received += chunk
+            if len(received) > MAX_BODY_BYTES:
+                return _too_large()
+        try:
+            body = json.loads(bytes(received).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            raise InvalidRequest("The request body is not valid JSON.") from None
+        result = await run_in_threadpool(service.workspace.import_rows, ctx, body)
+        return JSONResponse(result.model_dump(mode="json"))
 
     if (WEB_DIR / "index.html").exists():
         @app.get("/", include_in_schema=False)

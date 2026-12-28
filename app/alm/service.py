@@ -11,6 +11,7 @@ all give the same 404.
 from __future__ import annotations
 
 import os
+import threading
 from collections import Counter, OrderedDict
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -665,6 +666,8 @@ class InventoryService:
         self.clock = clock or _utc_now
         self._cursor_key = cursor_key or os.urandom(32)   # process-local: cursors do not survive a restart
         self._cache: OrderedDict[tuple, Projection] = OrderedDict()
+        self._cache_lock = threading.Lock()      # REST handlers run on a thread pool
+        self._workspace = None
 
     # -- shared plumbing --
 
@@ -673,15 +676,24 @@ class InventoryService:
         if ctx is None or not ctx.allows(permission):
             raise Forbidden()
 
+    @property
+    def workspace(self):
+        """The small-business views over the same projection. Imported late: that module builds on this one."""
+        if self._workspace is None:
+            from .workspace import WorkspaceService
+            self._workspace = WorkspaceService(self)
+        return self._workspace
+
     def projection(self, tenant_id: str, as_of: datetime | None = None) -> Projection:
         key = (tenant_id, iso(as_of), self.store.high_water(tenant_id))
-        cached = self._cache.get(key)
-        if cached is None:
-            cached = self._cache[key] = project(self.store, tenant_id, as_of=as_of)
-            while len(self._cache) > 64:
-                self._cache.popitem(last=False)
-        else:
-            self._cache.move_to_end(key)
+        with self._cache_lock:
+            cached = self._cache.get(key)
+            if cached is None:
+                cached = self._cache[key] = project(self.store, tenant_id, as_of=as_of)
+                while len(self._cache) > 64:
+                    self._cache.popitem(last=False)
+            else:
+                self._cache.move_to_end(key)
         return cached
 
     def view(self, ctx: AuthContext, as_of: datetime | None = None) -> View:

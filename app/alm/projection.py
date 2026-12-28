@@ -67,6 +67,8 @@ class Node(BaseModel):
     evidence: list[str] = []            # newest first
     signals: list[str] = []
     signal_evidence: list[str] = []
+    appeared_at: str | None = None      # first snapshot that listed it, if that was after the baseline
+    after_baseline: bool = False
 
 
 class Assertion(BaseModel):
@@ -186,6 +188,7 @@ class EvidenceRecord(BaseModel):
     subject_label: str | None = None
     object_node_id: str | None = None
     object_agent_id: str | None = None
+    initiator_node_id: str | None = None     # the runtime a trusted, run-specific bridge names
     node_ids: list[str] = []
     details: dict = {}
     superseded_by: str | None = None
@@ -219,6 +222,7 @@ class Person(BaseModel):
     team: str | None = None
     end_date: str | None = None
     presence: Presence = Presence.OBSERVED
+    disappearance_confirmed: bool = False
     last_listed_at: str | None = None
     scope_keys: list[str] = []
     evidence: list[str] = []
@@ -233,6 +237,12 @@ class Installation(BaseModel):
     first_seen_at: str
     last_seen_at: str
     presence: Presence = Presence.OBSERVED
+    disappearance_confirmed: bool = False
+
+    @property
+    def active(self) -> bool:
+        """Still to be counted: listed, or missing without confirmation. One missed export is not removal."""
+        return self.presence is not Presence.NOT_OBSERVED or not self.disappearance_confirmed
 
 
 class AggregateReport(BaseModel):
@@ -503,6 +513,10 @@ class _Builder:
             node.presence, node.missing_since, node.snapshots_missing, node.disappearance_confirmed = presence
             node.first_observed_at, node.last_observed_at = iso(seen[0].occurred_at), iso(seen[-1].occurred_at)
             node.evidence = [o.evidence_id for o in reversed(seen)]
+            listings = [self._first_listing(k, "n|" + nid) for k in scope_keys]
+            listings = [(run, after) for run, after in listings if run is not None]
+            if listings and all(after for _, after in listings):
+                node.after_baseline, node.appeared_at = True, iso(min(run.ended_at for run, _ in listings))
         for nid, seen in signals.items():
             node = self.nodes[nid]
             node.signals = sorted({self.models[o.evidence_id].signal for o in seen})
@@ -676,12 +690,12 @@ class _Builder:
         for person_id, rows in listed.items():
             latest = self.models[rows[-1].evidence_id]
             scope_keys = sorted({o.scope_key for o in rows})
-            presence = self._combine([self._presence(k, "p|" + person_id) for k in scope_keys],
-                                     default=Presence.OBSERVED)[0]
+            presence, _, _, confirmed = self._combine([self._presence(k, "p|" + person_id) for k in scope_keys],
+                                                      default=Presence.OBSERVED)
             pid = make_id("per", self.tid, person_id)
             people[pid] = Person(
                 id=pid, person_id=person_id, display_name=latest.display_name, status=latest.status,
-                team=latest.team, end_date=latest.end_date, presence=presence,
+                team=latest.team, end_date=latest.end_date, presence=presence, disappearance_confirmed=confirmed,
                 last_listed_at=iso(rows[-1].occurred_at), scope_keys=scope_keys,
                 evidence=[o.evidence_id for o in reversed(rows)])
         return people
@@ -722,7 +736,8 @@ class _Builder:
                 product.installations.append(Installation(
                     device_id=device_id, team=latest.team, version=latest.version, scope_key=scope_key,
                     evidence_id=rows[-1].evidence_id, first_seen_at=iso(rows[0].occurred_at),
-                    last_seen_at=iso(rows[-1].occurred_at), presence=presence[0] if presence else Presence.OBSERVED))
+                    last_seen_at=iso(rows[-1].occurred_at), presence=presence[0] if presence else Presence.OBSERVED,
+                    disappearance_confirmed=bool(presence and presence[3])))
                 seen_times += [rows[0].occurred_at, rows[-1].occurred_at]
             for scope_key, rows in sorted(aggregates.get(key, {}).items()):
                 newest_run = rows[-1].run_id
@@ -794,7 +809,9 @@ class _Builder:
                 record.basis = "observed" if model.result == "success" else None
                 record.action, record.result = model.action, model.result
                 if model.bridge is not None:
-                    nodes.append(node_id(self.tid, resolve(model.bridge.runtime, scope)))
+                    initiator = node_id(self.tid, resolve(model.bridge.runtime, scope))
+                    nodes.append(initiator)
+                    record.initiator_node_id = initiator if honoured else None
                 record.details = _compact(bridge=model.bridge.type if model.bridge else None,
                                           bridge_honoured=honoured if model.bridge else None)
             elif kind == "agent_declared":
@@ -803,7 +820,8 @@ class _Builder:
                 record.subject_label = model.display_name
                 record.details = _compact(agent_key=model.agent_key, lifecycle=model.lifecycle,
                                           risk_class=model.risk_class, asset_type=model.asset_type,
-                                          approval=model.approval)
+                                          approval=model.approval, business_owner=model.business_owner,
+                                          technical_owner=model.technical_owner, deputy=model.deputy)
             elif kind == "deployment_mapped":
                 record.basis, record.action, record.result = "declared", "map", "recorded"
                 record.object_agent_id = make_id("agt", self.tid, "key", model.agent_key)

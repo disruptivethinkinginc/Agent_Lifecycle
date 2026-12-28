@@ -1,0 +1,165 @@
+"""Typed rows for explicit imports, and a formula-safe CSV writer.
+
+The browser parses a file locally and, only when the operator chooses to import, sends rows
+that contain nothing but the fields listed here. This module is the authority on those
+fields: a row with anything else is rejected, by field name, without storing its content.
+Accepted rows become ordinary observations and go through the same append-only import path
+as every other source.
+"""
+from __future__ import annotations
+
+import csv
+import io
+import json
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+
+from .domain import SafeId, canonical_json, sha256
+from .redaction import safe_name
+
+FORMATS_PATH = Path(__file__).parent / "web" / "formats.json"
+MAX_ROWS = 5000
+MAX_BODY_BYTES = 2 * 1024 * 1024
+
+Cell = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=300)]
+
+
+class _Row(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class DeviceSoftwareRow(_Row):
+    """Device grain: one product on one device."""
+
+    device_id: SafeId
+    product: Cell
+    publisher: Cell | None = None
+    version: Cell | None = None
+    team: Cell | None = None
+    device_status: Literal["reporting", "not_reporting"] | None = None
+
+
+class AggregateAppRow(_Row):
+    """Aggregate grain: a product and a count of devices. It names no device."""
+
+    product: Cell
+    publisher: Cell | None = None
+    version: Cell | None = None
+    device_count: int = Field(ge=0, le=10_000_000)
+
+
+class RosterRow(_Row):
+    person_id: SafeId
+    name: Cell
+    status: Literal["active", "departed", "on_leave"] | None = None
+    team: Cell | None = None
+    end_date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+
+
+ROW_MODELS: dict[str, type[_Row]] = {
+    "device_software": DeviceSoftwareRow, "aggregate_apps": AggregateAppRow, "roster": RosterRow,
+}
+# An import may only target a source that was configured for that kind of export.
+CONNECTOR = {"device_software": "csv.device_software", "aggregate_apps": "csv.aggregate_apps", "roster": "csv.roster"}
+DEVICE_TYPE = "device.managed"
+
+
+def formats() -> list[dict]:
+    return json.loads(FORMATS_PATH.read_text(encoding="utf-8"))["formats"]
+
+
+def parse_row(format_id: str, raw: Any) -> tuple[_Row | None, list[str], str]:
+    """Return ``(row, bad_field_names, reason)``. Empty optional cells count as absent."""
+    if not isinstance(raw, dict):
+        return None, [], "not_an_object"
+    model = ROW_MODELS[format_id]
+    cleaned = {k: v for k, v in raw.items()
+               if not (v is None or (isinstance(v, str) and not v.strip())) or model.model_fields.get(k) is None
+               or model.model_fields[k].is_required()}
+    try:
+        return model.model_validate(cleaned), [], ""
+    except ValidationError as error:
+        problems = error.errors(include_url=False, include_context=False, include_input=False)
+        fields = sorted({safe_name(e["loc"][0]) if e.get("loc") else "?" for e in problems})
+        unknown = any(e["type"] == "extra_forbidden" for e in problems)
+        missing = any(e["type"] in ("missing", "string_too_short") for e in problems)
+        return None, fields, "unknown_field" if unknown else ("missing" if missing else "invalid")
+
+
+def run_identity(scope_key: str, format_id: str, collected_at: str, complete: bool, rows: list) -> str:
+    """The same file, for the same source and time, is the same run. Replaying it adds nothing."""
+    try:
+        body = json.dumps(rows, sort_keys=True, ensure_ascii=False, default=str)
+    except (TypeError, ValueError):
+        body = repr(type(rows))
+    return "imp-" + sha256(canonical_json([scope_key, format_id, collected_at, complete]) + body)[:20]
+
+
+def _event(run_id: str, tag: str, *parts: Any) -> str:
+    return f"{run_id}:{tag}:{sha256(canonical_json(list(parts)))[:16]}"
+
+
+def _observation(kind: str, event_id: str, at: str, **fields: Any) -> dict:
+    row = {"spec": "alm.observation/1", "kind": kind, "event_id": event_id, "event_version": 1, "occurred_at": at}
+    row.update({k: v for k, v in fields.items() if v is not None})
+    return row
+
+
+def to_observations(format_id: str, run_id: str, at: str, rows: list[_Row]) -> list[dict]:
+    """Typed rows as ordinary observations. References carry no instance: the source's own is used."""
+    out: list[dict] = []
+    if format_id == "device_software":
+        status: dict[str, str | None] = {}
+        for row in rows:
+            status[row.device_id] = status.get(row.device_id) or row.device_status
+        for device_id, state in status.items():
+            out.append(_observation("object_seen", _event(run_id, "d", device_id), at,
+                                    subject={"type": DEVICE_TYPE, "id": device_id}, resource_kind="endpoint",
+                                    state=state))
+        for row in rows:
+            out.append(_observation(
+                "installation_seen", _event(run_id, "i", row.model_dump(mode="json")), at,
+                subject={"type": DEVICE_TYPE, "id": row.device_id}, product_name=row.product,
+                publisher=row.publisher, version=row.version, team=row.team))
+    elif format_id == "aggregate_apps":
+        for row in rows:
+            out.append(_observation(
+                "software_reported", _event(run_id, "a", row.model_dump(mode="json")), at, product_name=row.product,
+                publisher=row.publisher, version=row.version, device_count=row.device_count))
+    elif format_id == "roster":
+        for row in rows:
+            # A listed person with no status column is taken as on the roster; an end date still governs.
+            out.append(_observation(
+                "person_listed", _event(run_id, "p", row.model_dump(mode="json")), at, person_id=row.person_id,
+                display_name=row.name, status=row.status or "active", team=row.team, end_date=row.end_date))
+    return out
+
+
+def rejected_marker(run_id: str, row: int, fields: list[str], reason: str) -> dict:
+    """Stands in for a row that failed the typed check. It fails the observation schema by design, so the
+    import path counts it, records field names only and marks the snapshot incomplete."""
+    return {"spec": "alm.observation/1", "kind": "import_row_rejected", "event_id": f"{run_id}:x:{row}",
+            "row": row, "reason": reason, "fields": list(fields)}
+
+
+# --- export ---------------------------------------------------------------------------------------
+
+_FORMULA_LEAD = ("=", "+", "-", "@", "\t", "\r")
+
+
+def safe_cell(value: Any) -> str:
+    """Text that a spreadsheet will show as text. A leading formula character gets an apostrophe."""
+    text = "" if value is None else str(value)
+    text = text.replace("\r", " ").replace("\n", " ").replace("\x00", "")
+    return "'" + text if text.startswith(_FORMULA_LEAD) else text
+
+
+def write_csv(columns: list[str], rows: list[dict]) -> str:
+    out = io.StringIO()
+    writer = csv.writer(out, quoting=csv.QUOTE_ALL, lineterminator="\r\n")
+    writer.writerow(columns)
+    for row in rows:
+        writer.writerow([safe_cell(row.get(column)) for column in columns])
+    return out.getvalue()

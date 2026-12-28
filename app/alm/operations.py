@@ -125,4 +125,61 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("evidence_id", "Evidence identifier from another response.", required=True, in_path=True,
                   max_length=64),
         )),
+    Operation(
+        name="workspace_get", path="/v1/workspace", permission=None,
+        title="Show the active workspace",
+        description="Which workspace this caller is in, what they may do there, and which sources accept an "
+                    "explicit import. The workspace always comes from the caller; it cannot be chosen.",
+        call=lambda service, ctx, **a: service.workspace.workspace_get(ctx, **a)),
+    Operation(
+        name="findings_list", path="/v1/findings", permission="inventory.read",
+        title="Today: what needs a decision",
+        description="The short queue from five rules (owner missing, unreviewed AI, material access change, exit "
+                    "incomplete, retired activity returned), ordered by consequence, deadline and confidence. "
+                    "What was already present at the first import is grouped as one baseline review. Sources "
+                    "that cannot be relied on are always listed.",
+        call=lambda service, ctx, **a: service.workspace.findings_list(ctx, **a)),
+    Operation(
+        name="asset_get", path="/v1/assets/{asset_id}", permission="inventory.read",
+        title="Open an asset card",
+        description="One automation or agent: who owns it, where it runs, what it can do, what it has been "
+                    "observed doing, and what turning it off would involve. Possible access, observed use and "
+                    "unknowns are kept apart. Nothing is changed.",
+        call=lambda service, ctx, **a: service.workspace.asset_get(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier from agents_list or a finding.", required=True, in_path=True,
+                  max_length=64),
+        )),
+    Operation(
+        name="people_list", path="/v1/people", permission="inventory.read",
+        title="List the roster",
+        description="People on the imported roster, with how many assets name each of them by staff reference.",
+        call=lambda service, ctx, **a: service.workspace.people_list(ctx, **a)),
+    Operation(
+        name="owner_impact", path="/v1/people/{person_id}/impact", permission="inventory.read",
+        title="Preview an owner's departure",
+        description="What one person is tied to: assets to transfer, retire or confirm, shared identities that "
+                    "must not be disabled, name-only matches, and activity that cannot be attributed. A preview "
+                    "only: it records nothing and changes nothing.",
+        call=lambda service, ctx, **a: service.workspace.owner_impact(ctx, **a),
+        params=(
+            Param("person_id", "Person identifier from people_list.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="products_list", path="/v1/products", permission="inventory.read",
+        title="List applications",
+        description="One entry per product, with its approval, its installations on named devices and any "
+                    "device counts from aggregate sources. The two are shown side by side and never added. "
+                    "Installed is not the same as used.",
+        call=lambda service, ctx, **a: service.workspace.products_list(ctx, **a)),
+    Operation(
+        name="changes_list", path="/v1/changes", permission="inventory.read",
+        title="Show what changed",
+        description="Meaningful changes since each source's first complete import: a new application, new "
+                    "access, a new or lost owner, a lifecycle change, activity after retirement. Repeat "
+                    "sightings are collapsed.",
+        call=lambda service, ctx, **a: service.workspace.changes_list(ctx, **a),
+        params=(
+            Param("since", "ISO 8601 timestamp with timezone. Only changes after it.", max_length=40),
+        )),
 )
