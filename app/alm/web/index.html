@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Agent lifecycle console (synthetic)</title>
+<link rel="stylesheet" href="/ui/style.css">
+<script type="module" src="/ui/app.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="top">
+  <div class="top-inner">
+    <a class="brand" id="brand" href="#/today">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Agent lifecycle</span>
+    </a>
+    <nav class="nav" id="nav" aria-label="Main"></nav>
+    <div class="who">
+      <label for="principal">Fixture sign-in</label>
+      <select id="principal"></select>
+    </div>
+  </div>
+</header>
+
+<div class="notice" id="notice" role="note">
+  <span class="notice-tag">Synthetic</span>
+  <span id="notice-text">Demonstration data. The fixture sign-in is not authentication. This console changes nothing in any system.</span>
+</div>
+
+<main id="main" tabindex="-1">
+  <p class="loading">Loading.</p>
+</main>
+
+<noscript>
+  <p class="noscript">This console needs JavaScript. It loads scripts only from the server that served this page.</p>
+</noscript>
+
+<footer class="foot">
+  <span>Local prototype on fixtures. No live system is queried and no model makes a decision.</span>
+</footer>
+</body>
+</html>
