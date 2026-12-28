@@ -1,0 +1,19 @@
+# The original venture kit (founder brief, competitive review, design docs) stays
+# local. This repository is public; publish those documents only on purpose.
+Build Info/
+
+# Local environments and caches
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.hypothesis/
+.ruff_cache/
+
+# Local databases and scratch output
+*.db
+*.sqlite
+var/
+
+# macOS
+.DS_Store
