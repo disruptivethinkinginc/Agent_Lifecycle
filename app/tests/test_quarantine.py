@@ -630,7 +630,7 @@ def test_verified_quarantine_issues_a_record_that_claims_containment_and_nothing
     assert (s["business_review"], s["retirement"], s["certificate_issued"]) == ("pending", "not_approved", False)
     assert s["survivors"] == [{"name": "Payroll", "status": "healthy"}]
     assert record["kind"] == "quarantine_verification" and record["claims_destruction"] is False
-    assert (record["case_id"], record["generation"], record["scope_revision"]) == ("Q-1042", 1, 1)
+    assert (record["case_id"], record["generation"], record["scope_revision"]) == ("DG-1042", 1, 1)
     assert sorted(record["evidence"]) == ["access", "launch", "local_runner", "memory", "queue", "schedule", "survivor:payroll"]
     assert record["next_review"] == q.stamp(T + 7 * DAY)
 
