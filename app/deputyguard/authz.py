@@ -9,7 +9,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .errors import NotFound, NoWorkspace, WorkspaceRequired
 from .store import Store
+
+# What a membership role may do. A plan is a separate matter and is checked separately.
+ROLE_PERMISSIONS = {
+    "technician": frozenset({"inventory.read", "inventory.import", "evidence.read", "ownership.assign",
+                             "groups.manage"}),
+    "viewer": frozenset({"inventory.read", "evidence.read"}),
+}
 
 
 @dataclass(frozen=True)
@@ -20,6 +28,7 @@ class AuthContext:
     permissions: frozenset[str]
     environments: frozenset[str]
     all_environments: bool
+    role: str | None = None   # the membership role, for a local operator; None for a sample sign-in
 
     def allows(self, permission: str) -> bool:
         return permission in self.permissions
@@ -29,10 +38,19 @@ class AuthContext:
         return environment == "global" or self.all_environments or environment in self.environments
 
 
-def _context(found, client: str) -> AuthContext | None:
-    if found is None:
-        return None
+@dataclass(frozen=True)
+class Identity:
+    """Who is calling, before any workspace is resolved."""
+
+    key: str
+    label: str | None
+    kind: str                 # "sample" | "operator"
+
+
+def _sample(found, client: str, workspace: str | None) -> AuthContext:
     tenant, principal = found
+    if workspace is not None and workspace != tenant.id:
+        raise NotFound()      # a sample sign-in has one workspace and cannot name another
     return AuthContext(
         tenant_id=tenant.id, principal=principal.key, client=client,
         permissions=frozenset(principal.permissions),
@@ -40,9 +58,48 @@ def _context(found, client: str) -> AuthContext | None:
         all_environments="*" in principal.environments)
 
 
-def authenticate_token(store: Store, token: str, client: str = "rest") -> AuthContext | None:
-    return _context(store.principal_by_token(token), client) if token else None
+def _member(store: Store, account, client: str, workspace: str | None) -> AuthContext:
+    """The workspace comes from a current membership. Naming one you are not in finds nothing."""
+    memberships = store.memberships(account.key)
+    if workspace is not None:
+        if workspace not in memberships:
+            raise NotFound()
+        tenant_id = workspace
+    elif not memberships:
+        raise NoWorkspace()
+    elif len(memberships) > 1:
+        raise WorkspaceRequired()
+    else:
+        tenant_id = next(iter(memberships))
+    role = memberships[tenant_id]
+    return AuthContext(tenant_id=tenant_id, principal=account.key, client=client,
+                       permissions=ROLE_PERMISSIONS[role], environments=frozenset(), all_environments=True, role=role)
 
 
-def context_for_principal(store: Store, key: str, client: str = "local") -> AuthContext | None:
-    return _context(store.principal_by_key(key), client)
+def identify_token(store: Store, token: str) -> Identity | None:
+    if not token:
+        return None
+    found = store.principal_by_token(token)
+    if found is not None:
+        return Identity(found[1].key, found[1].label, "sample")
+    account = store.account_by_token(token)
+    return Identity(account.key, account.label, "operator") if account else None
+
+
+def authenticate_token(store: Store, token: str, client: str = "rest", workspace: str | None = None) -> AuthContext | None:
+    """None if the token is unknown. Raises if the caller is known and has no usable workspace."""
+    if not token:
+        return None
+    found = store.principal_by_token(token)
+    if found is not None:
+        return _sample(found, client, workspace)
+    account = store.account_by_token(token)
+    return _member(store, account, client, workspace) if account else None
+
+
+def context_for_principal(store: Store, key: str, client: str = "local", workspace: str | None = None) -> AuthContext | None:
+    found = store.principal_by_key(key)
+    if found is not None:
+        return _sample(found, client, workspace)
+    account = store.account_by_key(key)
+    return _member(store, account, client, workspace) if account else None

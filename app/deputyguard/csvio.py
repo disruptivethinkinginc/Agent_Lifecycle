@@ -16,7 +16,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from .domain import SafeId, canonical_json, sha256
+from .domain import SafeId, Token, canonical_json, sha256
 from .redaction import safe_name
 
 FORMATS_PATH = Path(__file__).parent / "web" / "formats.json"
@@ -58,11 +58,28 @@ class RosterRow(_Row):
     end_date: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
 
 
+class AssetRegisterRow(_Row):
+    """One automation, agent or AI tool the business relies on, as its owner describes it."""
+
+    asset_key: Token
+    name: Cell
+    type: Literal["tool", "automation", "agent"] | None = None
+    owner_id: SafeId | None = None       # the staff identifier; a name alone identifies nobody
+    owner: Cell | None = None
+    deputy_id: SafeId | None = None
+    deputy: Cell | None = None
+    purpose: Cell | None = None
+    status: Literal["proposed", "active", "retiring", "retired", "removed"] | None = None
+    risk: Literal["low", "medium", "high"] | None = None
+
+
 ROW_MODELS: dict[str, type[_Row]] = {
     "device_software": DeviceSoftwareRow, "aggregate_apps": AggregateAppRow, "roster": RosterRow,
+    "asset_register": AssetRegisterRow,
 }
 # An import may only target a source that was configured for that kind of export.
-CONNECTOR = {"device_software": "csv.device_software", "aggregate_apps": "csv.aggregate_apps", "roster": "csv.roster"}
+CONNECTOR = {"device_software": "csv.device_software", "aggregate_apps": "csv.aggregate_apps", "roster": "csv.roster",
+             "asset_register": "csv.asset_register"}
 DEVICE_TYPE = "device.managed"
 
 
@@ -134,6 +151,14 @@ def to_observations(format_id: str, run_id: str, at: str, rows: list[_Row]) -> l
             out.append(_observation(
                 "person_listed", _event(run_id, "p", row.model_dump(mode="json")), at, person_id=row.person_id,
                 display_name=row.name, status=row.status or "active", team=row.team, end_date=row.end_date))
+    elif format_id == "asset_register":
+        for row in rows:
+            # A register row is a declaration. A row that is absent from a later file retires nothing.
+            out.append(_observation(
+                "agent_declared", _event(run_id, "r", row.model_dump(mode="json")), at, agent_key=row.asset_key,
+                display_name=row.name, purpose=row.purpose, asset_type=row.type or "automation",
+                business_owner=row.owner, business_owner_ref=row.owner_id, deputy=row.deputy,
+                deputy_ref=row.deputy_id, lifecycle=row.status or "active", risk_class=row.risk or "unclassified"))
     return out
 
 

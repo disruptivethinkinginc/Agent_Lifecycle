@@ -44,7 +44,7 @@ def build_server(service, ctx: AuthContext) -> Server:
                 inputSchema=op.input_schema(),
                 annotations=types.ToolAnnotations(title=op.title, readOnlyHint=True, destructiveHint=False,
                                                   idempotentHint=True, openWorldHint=False))
-            for op in MCP_OPERATIONS if op.allowed(ctx)
+            for op in MCP_OPERATIONS if op.allowed(ctx) and service.plan_allows(ctx, op.feature)
         ]
 
     # Inputs are checked by the shared binder so that a bad argument gets the same structured
@@ -77,7 +77,12 @@ def main() -> None:
         raise SystemExit(2)
     from .runtime import demo
     world = demo()
-    ctx = context_for_principal(world.store, key, client="mcp")
+    try:
+        ctx = context_for_principal(world.store, key, client="mcp",
+                                    workspace=os.environ.get("DEPUTYGUARD_WORKSPACE") or None)
+    except ServiceError as error:
+        print(error.message, file=sys.stderr)
+        raise SystemExit(2) from None
     if ctx is None:
         print("DEPUTYGUARD_FIXTURE_PRINCIPAL does not name a fixture principal.", file=sys.stderr)
         raise SystemExit(2)

@@ -1,8 +1,12 @@
 """REST adapter over the shared operation table, plus the local console's static files.
 
 Every route resolves the caller from a bearer token and then calls the same service method
-the MCP tool calls. Query strings are parsed strictly: an unknown or repeated parameter is
-a 400, not something to ignore.
+the MCP tool calls. The workspace comes from the caller: a sample sign-in has one, and a
+local operator has the workspaces they are a current member of. Query strings and bodies
+are parsed strictly: an unknown or repeated name is a 400, not something to ignore.
+
+The routes that accept a POST write only to the workspace's own records: a new workspace,
+an explicit import, a proposed owner, a saved group. None of them reaches another system.
 """
 from __future__ import annotations
 
@@ -16,12 +20,14 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import brand
-from .authz import AuthContext, authenticate_token
+from . import accounts, brand
+from .authz import AuthContext, Identity, authenticate_token, identify_token
 from .csvio import MAX_BODY_BYTES
 from .errors import Forbidden, InvalidRequest, NotFound, ServiceError, Unauthenticated
-from .operations import OPERATIONS, Operation, execute
+from .operations import OPERATIONS, Operation, admit, execute
 from .store import Store
+
+WORKSPACE_HEADER = "x-deputyguard-workspace"
 
 WEB_DIR = Path(__file__).parent / "web"
 
@@ -35,12 +41,45 @@ SECURITY_HEADERS = {
 }
 
 
-def caller(store: Store, request: Request) -> AuthContext:
+def _token(request: Request) -> str:
     scheme, _, token = request.headers.get("authorization", "").partition(" ")
-    ctx = authenticate_token(store, token.strip(), client="rest") if scheme.lower() == "bearer" else None
+    return token.strip() if scheme.lower() == "bearer" else ""
+
+
+def caller(store: Store, request: Request) -> AuthContext:
+    """The caller and their workspace. A member of several workspaces says which; nobody can name one they are not in."""
+    ctx = authenticate_token(store, _token(request), client="rest",
+                             workspace=request.headers.get(WORKSPACE_HEADER) or None)
     if ctx is None:
         raise Unauthenticated()
     return ctx
+
+
+def identity(store: Store, request: Request) -> Identity:
+    found = identify_token(store, _token(request))
+    if found is None:
+        raise Unauthenticated()
+    return found
+
+
+async def json_body(request: Request):
+    """The request body as JSON. Its size is checked from the declared length and again from what arrived."""
+    declared = request.headers.get("content-length", "")
+    if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
+        raise _TooLarge()
+    received = bytearray()
+    async for chunk in request.stream():
+        received += chunk
+        if len(received) > MAX_BODY_BYTES:
+            raise _TooLarge()
+    try:
+        return json.loads(bytes(received).decode("utf-8")) if received else {}
+    except (ValueError, UnicodeDecodeError):
+        raise InvalidRequest("The request body is not valid JSON.") from None
+
+
+class _TooLarge(ServiceError):
+    status, code, default_message = 413, "payload_too_large", "The request body is too large."
 
 
 def query_arguments(request: Request) -> dict:
@@ -55,18 +94,12 @@ def _error(error: ServiceError) -> JSONResponse:
     return JSONResponse(error.body(), status_code=error.status, headers=headers)
 
 
-def _too_large() -> JSONResponse:
-    return JSONResponse({"error": {"code": "payload_too_large", "message": "The request body is too large."}},
-                        status_code=413)
+def create_app(store: Store, service) -> FastAPI:
+    """The local API and console.
 
-
-def create_app(store: Store, service, *, imports_enabled: bool = False) -> FastAPI:
-    """The local API and console. Read only unless ``imports_enabled`` is set by whoever builds the app.
-
-    Importing a file into a workspace belongs to the next slice. The route is kept and tested, and is not
-    served by default: nothing a caller sends can turn it on.
+    A sample sign-in holds no permission that writes, so every sample workspace is read-only on every route.
     """
-    app = FastAPI(title=f"{brand.NAME} local prototype (synthetic)", version="0.1.0", docs_url=None, redoc_url=None)
+    app = FastAPI(title=f"{brand.NAME} local prototype (synthetic)", version="0.2.0", docs_url=None, redoc_url=None)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):
@@ -96,20 +129,67 @@ def create_app(store: Store, service, *, imports_enabled: bool = False) -> FastA
         return {"status": "ok", "product": brand.NAME, "synthetic": True}
 
     def add(operation: Operation) -> None:
-        def endpoint(request: Request):
+        def read(request: Request):
             ctx = caller(store, request)
             result = execute(operation, service, ctx, {**query_arguments(request), **request.path_params})
             return JSONResponse(result.model_dump(mode="json"))
 
+        async def write(request: Request):
+            ctx = caller(store, request)
+            admit(operation, service, ctx)          # who and which plan, before the body is read
+            if query_arguments(request):
+                raise InvalidRequest("Unknown parameter.")
+            body = await json_body(request)
+            if not isinstance(body, dict) or set(body) & set(request.path_params):
+                raise InvalidRequest()
+            result = await run_in_threadpool(execute, operation, service, ctx, {**body, **request.path_params})
+            return JSONResponse(result.model_dump(mode="json"))
+
+        in_path = [p for p in operation.params if p.in_path]
+        extra: dict = {"parameters": [
+            {"name": p.name, "in": "path" if p.in_path else "query", "required": p.required,
+             "description": p.description, "schema": p.schema()}
+            for p in (operation.params if operation.method == "GET" else in_path)]}
+        if operation.method == "POST":
+            fields = [p for p in operation.params if not p.in_path]
+            extra["requestBody"] = {"required": bool(fields), "content": {"application/json": {"schema": {
+                "type": "object", "additionalProperties": False, "required": [p.name for p in fields if p.required],
+                "properties": {p.name: p.schema() for p in fields}}}}}
         app.add_api_route(
-            operation.path, endpoint, methods=["GET"], name=operation.name, summary=operation.title,
-            description=operation.description,
-            openapi_extra={"parameters": [
-                {"name": p.name, "in": "path" if p.in_path else "query", "required": p.required,
-                 "description": p.description, "schema": p.schema()} for p in operation.params]})
+            operation.path, read if operation.method == "GET" else write, methods=[operation.method],
+            name=operation.name, summary=operation.title, description=operation.description, openapi_extra=extra)
 
     for operation in OPERATIONS:
         add(operation)
+
+    @app.get("/v1/account", name="account_get", summary="Show this sign-in and its workspaces",
+             description="Who is signed in and which workspaces they are a current member of. A local operator "
+                         "with no workspace can create one.")
+    def account_get(request: Request) -> JSONResponse:
+        who = identity(store, request)
+        if query_arguments(request):
+            raise InvalidRequest("Unknown parameter.")
+        return JSONResponse(_account(store, who))
+
+    @app.post("/v1/workspaces", name="workspace_create", summary="Create a workspace", status_code=201,
+              description="Create an empty workspace on the Free plan for a local operator who has none. The "
+                          "caller becomes its technician. The plan cannot be chosen here or anywhere else.",
+              openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": {
+                  "type": "object", "additionalProperties": False, "required": ["name"],
+                  "properties": {"name": {"type": "string", "maxLength": accounts.NAME_LIMIT}}}}}}})
+    async def workspace_create(request: Request) -> JSONResponse:
+        who = identity(store, request)
+        if who.kind != "operator":
+            raise Forbidden()
+        if query_arguments(request):
+            raise InvalidRequest("Unknown parameter.")
+        body = await json_body(request)
+        if not isinstance(body, dict) or set(body) != {"name"}:
+            raise InvalidRequest("A workspace takes a name and nothing else.")
+        tenant = await run_in_threadpool(accounts.create_workspace, store, who.key, body["name"],
+                                         now=service.clock())
+        return JSONResponse({"workspace": {"id": tenant.id, "label": tenant.label, "edition": tenant.edition,
+                                           "synthetic": tenant.synthetic}, "role": "technician"}, status_code=201)
 
     @app.get("/v1/reports/inventory.csv", name="inventory_export", summary="Export the inventory",
              description="Assets and applications as CSV, stating the same facts as the API. Cells that a "
@@ -124,8 +204,7 @@ def create_app(store: Store, service, *, imports_enabled: bool = False) -> FastA
         return Response(text, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="inventory.csv"'})
 
-    if imports_enabled:
-        _add_import_route(app, store, service)
+    _add_import_route(app, store, service)
 
     if (WEB_DIR / "index.html").exists():
         @app.get("/", include_in_schema=False)
@@ -136,40 +215,50 @@ def create_app(store: Store, service, *, imports_enabled: bool = False) -> FastA
     return app
 
 
+def _account(store: Store, who: Identity) -> dict:
+    if who.kind == "sample":
+        tenant, _ = store.principal_by_key(who.key)
+        held = {tenant.id: "sample"}
+    else:
+        held = store.memberships(who.key)
+    workspaces = sorted(({"id": t.id, "label": t.label, "edition": t.edition, "role": role, "synthetic": t.synthetic}
+                         for t, role in ((store.tenant(tid), role) for tid, role in held.items()) if t is not None),
+                        key=lambda w: (w["label"].casefold(), w["id"]))
+    can_create = who.kind == "operator" and not workspaces
+    return {"account": {"key": who.key, "label": who.label, "kind": who.kind}, "workspaces": workspaces,
+            "can_create_workspace": can_create,
+            "note": ("Create a workspace to save an import." if can_create else
+                     "Sample sign-ins use the sample workspaces and cannot create one." if who.kind == "sample" else
+                     "This build keeps one workspace per sign-in.")}
+
+
 def _add_import_route(app: FastAPI, store: Store, service) -> None:
     @app.post("/v1/imports", name="imports_create", summary="Import one file's rows",
-              description="The one write in this build. Appends typed rows from an explicitly imported file to "
-                          "a source of the caller's own workspace. Needs the inventory.import permission. Only "
+              description="Appends typed rows from an explicitly imported file to a source of the caller's own "
+                          "workspace. Needs the inventory.import permission, which no sample sign-in holds. Only "
                           "listed fields are accepted; a row with any other field is rejected by field name. "
-                          "Replaying the same file adds nothing.",
+                          "Replaying the same file adds nothing. A file above a limit of the workspace's plan is "
+                          "refused with its totals until the request names the subset to keep.",
               openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": {
                   "type": "object", "additionalProperties": False,
                   "required": ["source", "format", "collected_at", "rows"],
                   "properties": {
                       "source": {"type": "string", "maxLength": 64},
-                      "format": {"type": "string", "enum": ["device_software", "aggregate_apps", "roster"]},
+                      "format": {"type": "string", "enum": ["device_software", "aggregate_apps", "roster",
+                                                            "asset_register"]},
                       "collected_at": {"type": "string", "maxLength": 40},
                       "rows": {"type": "array", "maxItems": 5000, "items": {"type": "object"}},
-                      "complete": {"type": "boolean"}}}}}}})
+                      "complete": {"type": "boolean"},
+                      "subset": {"type": "object", "additionalProperties": False, "properties": {
+                          "devices": {"type": "array", "items": {"type": "string"}},
+                          "assets": {"type": "array", "items": {"type": "string"}}}}}}}}}})
     async def imports_create(request: Request) -> JSONResponse:
         ctx = caller(store, request)
         if not ctx.allows("inventory.import"):
             raise Forbidden()
         if query_arguments(request):
             raise InvalidRequest("Unknown parameter.")
-        # Size is checked before anything is parsed, from the declared length and again from what arrived.
-        declared = request.headers.get("content-length", "")
-        if declared.isdigit() and int(declared) > MAX_BODY_BYTES:
-            return _too_large()
-        received = bytearray()
-        async for chunk in request.stream():
-            received += chunk
-            if len(received) > MAX_BODY_BYTES:
-                return _too_large()
-        try:
-            body = json.loads(bytes(received).decode("utf-8"))
-        except (ValueError, UnicodeDecodeError):
-            raise InvalidRequest("The request body is not valid JSON.") from None
+        body = await json_body(request)
         result = await run_in_threadpool(service.workspace.import_rows, ctx, body)
         return JSONResponse(result.model_dump(mode="json"))
 

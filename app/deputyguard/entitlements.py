@@ -1,0 +1,65 @@
+"""What each plan includes, in one table.
+
+A plan is a fact about the workspace record. It is read on the server for every request and is kept
+apart from membership, role, authorization, evidence and approvals: none of those is granted by a
+plan, and a plan is never read from a request, a header or a tool argument. These are synthetic
+plan fixtures. There is no billing here and no price.
+
+What a plan never gates: known risks, source gaps, shared users, exports, earlier evidence, the
+change comparison and basic ownership. The limits below apply when something new is stored, never
+when something already stored is read.
+"""
+from __future__ import annotations
+
+from .domain import EDITIONS
+from .errors import LimitExceeded, PlanRequired, SubsetMustKeep
+
+__all__ = ["FEATURES", "LIMITS", "LIMIT_NAMES", "LimitExceeded", "PlanRequired", "SubsetMustKeep", "includes",
+           "limit", "limits", "require", "exceeded"]
+
+# feature -> the first plan that includes it
+FEATURES: dict[str, str] = {
+    "groups": "Essentials",                # default and saved groups, refreshed each time they are read
+    "digest": "Essentials",                # the weekly digest preview
+    "mcp_reads": "Essentials",             # MCP reads of the caller's own workspace; samples answer on every plan
+    "verified_quarantine": "Professional",  # later builds
+    "destroy": "Premium",                  # later builds
+}
+FEATURE_SAYS = {
+    "groups": "Groups are part of the Essentials plan. Every item a group would show is on Today on every plan.",
+    "digest": "The weekly digest is part of the Essentials plan. Today and What changed show the same items "
+              "on every plan.",
+    "mcp_reads": "MCP reads of your own workspace are part of the Essentials plan. The sample workspaces answer "
+                 "over MCP on every plan.",
+}
+LIMIT_NAMES = ("managed_devices", "tracked_agents", "inventory_sources", "technicians")
+LIMITS: dict[str, dict[str, int]] = {
+    "Free": {"managed_devices": 25, "tracked_agents": 5, "inventory_sources": 1, "technicians": 1},
+}
+
+
+def includes(edition: str, feature: str) -> bool:
+    return EDITIONS.index(edition) >= EDITIONS.index(FEATURES[feature])
+
+
+def limit(edition: str, name: str) -> int | None:
+    """The limit, or None where the plan sets none."""
+    if name not in LIMIT_NAMES:
+        raise KeyError(name)
+    return LIMITS.get(edition, {}).get(name)
+
+
+def limits(edition: str) -> dict[str, int | None]:
+    return {name: limit(edition, name) for name in LIMIT_NAMES}
+
+
+def require(edition: str, feature: str) -> None:
+    if not includes(edition, feature):
+        raise PlanRequired(FEATURE_SAYS.get(feature), fields={
+            "feature": feature, "plan": edition, "included_from": FEATURES[feature]})
+
+
+def exceeded(edition: str, name: str, message: str, *, cap: int | None = None, **facts) -> LimitExceeded:
+    """A refusal that names the limit. ``cap`` is for a limit of this build that no plan lifts."""
+    return LimitExceeded(message, details={"limit": {
+        "name": name, "plan": edition, "limit": cap if cap is not None else limit(edition, name), **facts}})

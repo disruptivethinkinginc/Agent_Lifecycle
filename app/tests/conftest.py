@@ -6,7 +6,14 @@ pipeline the seeded demo estate uses; nothing reads a live system.
 from __future__ import annotations
 
 import json
+import os
+import shutil
+import socket
+import subprocess
+import threading
+import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import pytest
 import sqlalchemy as sa
@@ -17,6 +24,10 @@ from deputyguard.ingest import import_run
 from deputyguard.projection import project
 from deputyguard.service import InventoryService
 from deputyguard.store import Store
+
+# Anything a test starts as a separate process keeps its operator workspaces in memory, so a test run
+# never writes to the local data file a developer's own demo uses.
+os.environ.setdefault("DEPUTYGUARD_DATA", "memory")
 
 NOW = "2026-12-28T14:00:00Z"
 T_REG = "2026-12-01T09:00:00Z"
@@ -195,6 +206,74 @@ def seeded_world(now: str = syn.SYNTHETIC_NOW) -> World:
     w = World(now)
     w.reports = syn.seed_demo(w.store)
     return w
+
+
+def writable_lab(world: World) -> World:
+    """Give the empty test workspace a sign-in that may import.
+
+    No sample sign-in in the product holds a permission that writes. Tests of the import path itself
+    replace the empty workspace with one whose sign-in does, on a plan without the Free limits.
+    """
+    from deputyguard import smb_fixture as fx
+    world.store.put_tenant(fx.workspace("lab", "Empty test workspace (synthetic)", edition="Essentials", principals=[
+        syn.principal("lab-tech", ["inventory.read", "inventory.import", "evidence.read"],
+                      label="IT generalist (test workspace)")]))
+    return world
+
+
+# --- one real browser run, shared by every test that reads what the console did ---------------------
+
+APP = Path(__file__).resolve().parents[1]
+NODE = shutil.which("node")
+CHROME = next((p for p in (
+    os.environ.get("DEPUTYGUARD_CHROME", ""),
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    shutil.which("google-chrome") or "", shutil.which("chromium") or "") if p and Path(p).exists()), None)
+
+
+def free_port() -> int:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
+
+
+@pytest.fixture(scope="session")
+def browser():
+    """Drive the console in headless Chrome once: the sample workspaces, then a local operator.
+
+    The server is this process, on loopback, over a disposable in-memory store with the seeded samples
+    and the two local operator sign-ins. Nothing is read from or written to the local data file.
+    """
+    import uvicorn
+    from fastapi.testclient import TestClient
+
+    from deputyguard import accounts
+    from deputyguard import smb_fixture as fx
+    from deputyguard.rest import create_app
+    from smbkit import person_id
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world, port = seeded_world(), free_port()
+    accounts.seed_operators(world.store)
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    try:
+        result = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME],
+                                capture_output=True, text=True, timeout=300)
+        assert result.returncode == 0, result.stderr[-3000:] or result.stdout[-3000:]
+        client = TestClient(create_app(world.store, world.service))
+        leaver = person_id(world, fx.LEAVER, "acct-tech")
+        token = {"Authorization": f"Bearer {syn.fixture_token('acct-tech')}"}
+        yield {"seen": json.loads(result.stdout), "rest": client.get(f"/v1/owners/{leaver}/impact", headers=token).json()}
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
 
 
 @pytest.fixture(scope="module")

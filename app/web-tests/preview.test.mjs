@@ -77,6 +77,27 @@ test("reads a roster and separates leaving from left", () => {
   assert.equal(mapped.rows.find((r) => r.person_id === "p-0001").end_date, undefined);
 });
 
+test("reads an asset register as assets, and counts no device or product from it", () => {
+  const text = ["Asset key,Name,Type,Owner ID,Owner,Purpose,Status,Notes",
+    "A-1,Invoice matcher,automation,P-2,Bo Lind,Matches invoices to orders,active,x",
+    "A-2,Timesheet reminder,automation,,,Reminds staff,active,y",
+    "A-2,Timesheet reminder,automation,,,Reminds staff,active,z"].join("\n");
+  const parsed = parseCsv(text);
+  const detected = detectFormat(parsed.headers, formats);
+  assert.equal(detected.format.id, "asset_register");
+  const mapped = mapRows(parsed, detected.format, detected.mapping);
+  const summary = summarize(detected.format, mapped.rows, catalog);
+
+  assert.equal(summary.grain, "register");
+  assert.equal(summary.assets, 2);                      // counted by asset key, not by row
+  assert.deepEqual([summary.devices, summary.people], [null, null]);
+  assert.ok(summary.notes.some((note) => /staff identifier/.test(note)));
+  assert.ok(detected.unmapped.includes("Notes"));       // a column the format does not list is never sent
+  const body = buildImportRequest({ source: "register", format: "asset_register", collectedAt: "2026-12-21T00:00:00Z", rows: mapped.rows }, formats);
+  assert.ok(body.rows.every((row) => !("Notes" in row) && !("notes" in row)));
+  assert.deepEqual(Object.keys(body).sort(), ["collected_at", "format", "rows", "source"]);
+});
+
 test("reports a bad row by number and field name, and keeps untrusted text as text", () => {
   const { mapped, summary } = preview(sample("untrusted-names.csv"));
   assert.equal(mapped.rows.length, 2);

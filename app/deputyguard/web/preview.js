@@ -210,9 +210,15 @@ export function matchProduct(catalog, name, publisher) {
 export function summarize(format, rows, catalog) {
   const summary = {
     grain: format.grain, devices: null, aiProducts: 0, products: [], notes: [],
-    people: null, departed: null, withEndDate: null,
+    people: null, departed: null, withEndDate: null, assets: null,
   };
   if (format.says) summary.notes.push(format.says);
+
+  if (format.grain === "register") {
+    summary.assets = new Set(rows.map((r) => r.asset_key)).size;
+    summary.notes.push("An owner is matched to the roster by staff identifier. A name alone identifies nobody.");
+    return summary;
+  }
 
   if (format.grain === "people") {
     summary.people = new Set(rows.map((r) => r.person_id)).size;

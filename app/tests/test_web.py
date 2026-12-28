@@ -20,7 +20,7 @@ from deputyguard import synthetic as syn
 from deputyguard.catalog import default_catalog
 from deputyguard.rest import create_app
 
-from conftest import only, seeded_world
+from conftest import World, only, seeded_world, writable_lab
 
 APP = Path(__file__).resolve().parents[1]
 WEB = APP / "deputyguard" / "web"
@@ -76,7 +76,18 @@ def test_the_console_sends_data_through_one_door_only():
     source = (WEB / "app.js").read_text(encoding="utf-8")
 
     assert source.count("fetch(") == 1                 # one helper; every call goes through it
-    assert 'method: "GET"' in source and "POST" not in source and "/v1/imports" not in source      # reads only
+    # It reads, and it posts only where send() allows: the short list of a workspace's own records.
+    assert source.count('"POST"') == 1 and 'method: body === null ? "GET" : "POST"' in source
+    assert not re.search(r"\b(PUT|PATCH|DELETE)\b", source)
+    assert source.count("call(path, { body })") == 1 and len(re.findall(r"\bbody\s*:", source)) == 1   # send() is the only writer
+    allowed = re.search(r"const WRITES = \[(.*?)\];", source, re.S).group(1)
+    wrote = sorted(re.sub(r"\\/", "/", p) for p in re.findall(r"/\^(.*?)\$/", allowed))
+    assert wrote == ["/v1/assets/agt_[0-9a-f]{20}/owner", "/v1/groups", "/v1/groups/grp_[0-9a-f]{20}/remove",
+                     "/v1/imports", "/v1/workspaces"]
+    world = World()
+    served = {re.sub(r"\{[a-z_]+\}", "{}", r.path) for r in create_app(world.store, world.service).routes
+              if "POST" in getattr(r, "methods", ())}
+    assert {re.sub(r"(agt|grp)_\[0-9a-f\]\{20\}", "{}", p) for p in wrote} == served     # no more, and no fewer
     for token in ("sendBeacon", "WebSocket", "XMLHttpRequest", "EventSource", "innerHTML", "outerHTML",
                   "insertAdjacentHTML", "document.write", "eval(", "localStorage"):
         assert token not in source, token
@@ -130,8 +141,8 @@ def test_browser_and_server_match_products_the_same_way():
 
 @needs_node
 def test_what_the_browser_builds_is_what_the_server_accepts():
-    world = seeded_world()
-    client = TestClient(create_app(world.store, world.service, imports_enabled=True))
+    world = writable_lab(seeded_world())
+    client = TestClient(create_app(world.store, world.service))
     built = subprocess.run(
         [NODE, str(WEB_TESTS / "build-request.mjs"), str(SAMPLES / "device-software-week-2.csv"),
          "2026-12-28T08:10:00Z"], capture_output=True, text=True, timeout=60, cwd=APP)

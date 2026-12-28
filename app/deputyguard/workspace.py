@@ -5,9 +5,11 @@ Every response names the active workspace, when it was generated, how current ea
 what is not known, what the caller can do next and where to open it in the console. The
 workspace is always the caller's own; no method takes one as an argument.
 
-Nothing here changes a customer system. The one write is an explicit import of typed rows into
-a workspace whose principal holds ``inventory.import``; it goes through the same append-only
-path as every other source. Keep, transfer, retire and destroy are described and never
+Nothing here changes a customer system. Two things are written, both to the workspace's own
+records: an explicit import of typed rows by a member who holds ``inventory.import``, through
+the same append-only path as every other source, and a proposed owner for an asset, appended
+to the workspace event log. A plan's limits apply when an import is stored, never when
+something already stored is read. Keep, transfer, retire and destroy are described and never
 performed.
 """
 from __future__ import annotations
@@ -17,13 +19,14 @@ from typing import Any
 
 from pydantic import BaseModel
 
-from . import csvio
+from . import accounts, csvio, entitlements
 from .analysis import (SENSITIVE, Analysis, AssetRef, AttemptView, CapabilityView, DataView, ExitCheck, ExitPlan,
                        IdentityView, ObservedOperation, OwnerSlot, PreserveView, SharedView, Step, Survivor,
                        TriggerView, UsageLabel, phrase)
 from .authz import AuthContext
-from .domain import Capability, Presence, ResourceKind, ScopeStatus, iso, normalize_name, parse_timestamp
-from .errors import InvalidRequest, NotFound
+from .domain import (EDITIONS, Capability, Presence, ResourceKind, ScopeStatus, iso, make_id, normalize_name,
+                     parse_timestamp)
+from .errors import InvalidRequest, NotFound, SubsetMustKeep
 from .exposure import ACTION, DELEGATION, IDENTITY, configured, removed
 from .findings import Finding, NextAction, Subject, evaluate
 from .ingest import ImportRejected, import_run
@@ -103,6 +106,7 @@ class Today(BaseModel):
     summary: Summary
     needs_decision: list[Finding]
     baseline_review: BaselineReview | None
+    awaiting_acceptance: list[Finding]   # an owner was proposed; the item stays open until they accept
     waiting_for_evidence: list[Waiting]
 
 
@@ -193,6 +197,23 @@ class AssetAction(BaseModel):
     reason: str
 
 
+class OwnerChoice(BaseModel):
+    id: str
+    name: str | None
+
+
+class Assignment(BaseModel):
+    owner: OwnerChoice
+    state: str                       # awaiting_acceptance | lapsed
+    assigned_at: str
+    assigned_by: str
+    note: str
+
+
+class OwnerAssignment(Assignment):
+    asset: Subject
+
+
 class AssetCard(BaseModel):
     context: Context
     asset: AgentSummary
@@ -206,6 +227,7 @@ class AssetCard(BaseModel):
     findings: list[Finding]
     actions: list[AssetAction]
     questions: dict[str, str]        # the three questions the card answers separately
+    assignment: Assignment | None    # an owner proposed in this workspace, and whether it still holds
 
 
 class PersonView(BaseModel):
@@ -378,10 +400,19 @@ class Imports(BaseModel):
     sources: list[ImportSource]
 
 
+class PlanChange(BaseModel):
+    edition: str
+    at: str
+
+
 class PlanView(BaseModel):
     edition: str                     # Free | Essentials | Professional | Premium
     source: str                      # always "workspace_record"
-    includes: dict[str, bool]        # capabilities a later build gates by plan; none is offered in this build
+    includes: dict[str, bool]        # what the plan includes; read from the workspace record, never the request
+    limits: dict[str, int | None]    # None: the plan sets no limit
+    usage: dict[str, int]
+    history: list[PlanChange]        # every recorded plan change of an operator workspace, oldest first
+    notices: list[str]               # what a plan change left in place and what it paused
     note: str
 
 
@@ -391,6 +422,7 @@ class WorkspaceInfo(BaseModel):
     operations: list[str]
     imports: Imports
     plan: PlanView
+    as_of: str                       # the server's clock; an import cannot claim to be collected after it
 
 
 class RowError(BaseModel):
@@ -399,8 +431,17 @@ class RowError(BaseModel):
     reason: str
 
 
+class CoverageView(BaseModel):
+    measure: str                     # devices | assets
+    in_file: int
+    kept: int
+    excluded: int
+    statement: str
+
+
 class ImportResult(BaseModel):
     status: str                      # imported | replayed
+    coverage: CoverageView | None    # how much of the file is in the workspace; None where the format has no limit
     run_id: str
     source: SourceRef
     format: str
@@ -454,7 +495,10 @@ _ACTIONS = (
                        "a second person's approval. Nothing here deletes anything."),
 )
 # Which plans include a capability. Being in the plan never unblocks it: the evidence decides that.
-PLAN_INCLUDES = {"verified_quarantine": ("Professional", "Premium"), "destroy": ("Premium",)}
+AWAITING_NOTE = ("Recorded as the proposed owner. The item stays open until they accept, and accepting is not "
+                 "part of this build. An ownership change does not restore or grant any access.")
+LAPSED_NOTE = "The proposed owner has left or is leaving, so this proposal no longer holds. Choose someone else."
+NOUN = {"devices": "device", "assets": "asset"}
 QUESTIONS = {"can_do": "What can it do?", "has_done": "What did it do?",
              "if_turned_off": "What else would break if removed?"}
 
@@ -471,6 +515,22 @@ class _Event(BaseModel):
 class WorkspaceService:
     def __init__(self, inventory) -> None:
         self.inv = inventory
+        self._history = self._groups = None
+
+    @property
+    def history(self):
+        """Import history, comparison and the digest preview. Imported late: that module builds on this one."""
+        if self._history is None:
+            from .history import History
+            self._history = History(self)
+        return self._history
+
+    @property
+    def groups(self):
+        if self._groups is None:
+            from .groups import Groups
+            self._groups = Groups(self)
+        return self._groups
 
     # -- shared --
 
@@ -499,11 +559,43 @@ class WorkspaceService:
         if view.coverage.restricted_scopes_omitted:
             gaps.append(f"{_plural(view.coverage.restricted_scopes_omitted, 'source')} outside your access "
                         "are not shown.")
+        partial = self._partial_coverage(view)
         return Context(
             workspace=self._workspace(view), generated_at=iso(view.now),
             environments=sorted(e for e in view.tenant.environments if view.ctx.can_see(e)), sources=sources,
-            coverage_complete=view.coverage.complete, unknowns=list(unknowns) + gaps,
+            coverage_complete=view.coverage.complete and not partial, unknowns=list(unknowns) + gaps + partial,
             next_actions=list(next_actions), console=console)
+
+    # -- how much of each file is in the workspace --
+
+    def _coverage_events(self, tenant_id: str) -> dict[tuple[str, str], dict]:
+        """Per source and import: how many devices or assets the file named and how many were kept."""
+        return {(e.subject, e.payload["run_id"]): e.payload
+                for e in self.inv.store.events(tenant_id, "import_coverage")}
+
+    def _latest_coverage(self, view: View) -> list[dict]:
+        """For each source, the coverage of its newest import that was stored with a count."""
+        newest: dict[str, dict] = {}
+        for (scope_key, _), payload in self._coverage_events(view.tenant.id).items():
+            held = newest.get(scope_key)
+            if held is None or parse_timestamp(payload["collected_at"]) >= parse_timestamp(held["collected_at"]):
+                newest[scope_key] = payload
+        return [newest[key] for key in sorted(newest)]
+
+    def _partial_coverage(self, view: View) -> list[str]:
+        """A subset is never a whole-organization answer, and every response says so."""
+        return [self._statement(c["measure"], c["in_file"], c["kept"], where="the latest file")
+                for c in self._latest_coverage(view) if c["kept"] < c["in_file"]]
+
+    @staticmethod
+    def _statement(measure: str, in_file: int, kept: int, where: str = "this file") -> str:
+        noun = NOUN[measure]
+        if kept >= in_file:
+            return (f"The one {noun} in {where} is in this workspace." if in_file == 1
+                    else f"All {in_file} {noun}s in {where} are in this workspace.")
+        rest = in_file - kept
+        return (f"{kept} of the {in_file} {noun}s in {where} are in this workspace. The other {rest} "
+                f"{'was' if rest == 1 else 'were'} not assessed.")
 
     @staticmethod
     def _go(action: str, label: str, operation: str | None, console: str, target: str | None = None,
@@ -528,29 +620,80 @@ class WorkspaceService:
         from .operations import OPERATIONS      # the operation table imports nothing from here
 
         view = self.inv.view(ctx)               # any authenticated caller may ask where they are
-        config = next((p for p in view.tenant.principals if p.key == ctx.principal), None)
+        tenant = view.tenant
+        config = next((p for p in tenant.principals if p.key == ctx.principal), None)
+        account = None if config else self.inv.store.account_by_key(ctx.principal)
         may_import = ctx.allows("inventory.import")
         formats = {f["id"]: f for f in csvio.formats()}
         sources = []
         if may_import:
             for format_id, connector in csvio.CONNECTOR.items():
-                for cfg in view.tenant.scopes:
-                    if cfg.connector == connector and ctx.can_see(cfg.environment):
-                        sources.append(ImportSource(source=cfg.key, format=format_id,
-                                                    label=formats[format_id]["label"]))
+                # An operator workspace gains a source the first time a file of its format is imported.
+                offered = [cfg.key for cfg in tenant.scopes
+                           if cfg.connector == connector and ctx.can_see(cfg.environment)]
+                if not offered and not tenant.synthetic:
+                    offered = [accounts.SOURCES[format_id]["key"]]
+                sources += [ImportSource(source=key, format=format_id, label=formats[format_id]["label"])
+                            for key in offered]
         return WorkspaceInfo(
             workspace=self._workspace(view),
             principal=PrincipalView(
-                key=ctx.principal, label=config.label if config else None, permissions=sorted(ctx.permissions),
+                key=ctx.principal, label=config.label if config else (account.label if account else None),
+                permissions=sorted(ctx.permissions),
                 environments=["*"] if ctx.all_environments else sorted(ctx.environments)),
-            operations=[op.name for op in OPERATIONS if op.allowed(ctx)],
+            operations=[op.name for op in OPERATIONS if op.allowed(ctx) and self.inv.plan_allows(ctx, op.feature)],
             imports=Imports(allowed=may_import, sources=sources),
-            plan=PlanView(
-                edition=view.tenant.edition, source="workspace_record",
-                includes={capability: view.tenant.edition in editions
-                          for capability, editions in PLAN_INCLUDES.items()},
-                note="The plan is read from the workspace record. Known risks, source gaps, shared users and "
-                     "exports are shown on every plan."))
+            plan=self._plan(view), as_of=iso(self.inv.clock()))
+
+    def _usage(self, view: View) -> dict[str, int]:
+        tenant = view.tenant
+        people = self.inv.store.members(tenant.id) if not tenant.synthetic else tenant.principals
+        return {
+            "managed_devices": self._summary(view).devices_managed or 0,
+            "tracked_agents": len(self._registered(view)),
+            "inventory_sources": sum(1 for cfg in tenant.scopes if cfg.key in accounts.INVENTORY_KEYS),
+            "technicians": len(people),
+        }
+
+    def _plan(self, view: View) -> PlanView:
+        tenant = view.tenant
+        edition, usage, limits = tenant.edition, self._usage(view), entitlements.limits(tenant.edition)
+        changes = [] if tenant.synthetic else self.inv.store.events(tenant.id, "plan_set")
+        history = [PlanChange(edition=e.payload["edition"], at=iso(e.at)) for e in changes]
+        notices: list[str] = []
+        order = list(EDITIONS)
+        higher = [h for h in history if order.index(h.edition) > order.index(edition)]
+        if higher:
+            was = max(higher, key=lambda h: order.index(h.edition))
+            notices.append(f"This workspace was on the {was.edition} plan and is now on {edition}. Nothing was "
+                           "deleted: every record, warning, earlier import and export is still here.")
+            groups = self._saved_group_count(tenant.id)
+            if groups and not entitlements.includes(edition, "groups"):
+                notices.append(f"{_plural(groups, 'saved group')} {'is' if groups == 1 else 'are'} kept and will "
+                               "work again on a plan that includes groups.")
+            for name, noun, verb in (("managed_devices", "device", "recorded"), ("tracked_agents", "asset", "tracked")):
+                if limits[name] is not None and usage[name] > limits[name]:
+                    notices.append(f"{_plural(usage[name], noun)} are {verb}, above the {edition} limit of "
+                                   f"{limits[name]}. They stay visible. A new import above the limit is refused, and "
+                                   "a source that stops receiving imports is shown as out of date, not as clean.")
+            if limits["inventory_sources"] is not None and usage["inventory_sources"] > limits["inventory_sources"]:
+                notices.append(f"{usage['inventory_sources']} inventory sources are connected. On {edition} only the "
+                               "first accepts new imports; the other stays visible and will show as out of date.")
+        return PlanView(
+            edition=edition, source="workspace_record",
+            includes={feature: entitlements.includes(edition, feature) for feature in entitlements.FEATURES},
+            limits=limits, usage=usage, history=history, notices=notices,
+            note="The plan is read from the workspace record. Known risks, source gaps, shared users, earlier "
+                 "evidence, the change comparison and exports are shown on every plan.")
+
+    def _saved_group_count(self, tenant_id: str) -> int:
+        saved: set[str] = set()
+        for event in self.inv.store.events(tenant_id):
+            if event.kind == "group_saved":
+                saved.add(event.subject)
+            elif event.kind == "group_removed":
+                saved.discard(event.subject)
+        return len(saved)
 
     # -- Today --
 
@@ -596,6 +739,9 @@ class WorkspaceService:
                     f"other {len(devices) - reporting}.")
         elif devices:
             note = f"All {len(devices)} managed devices reported. Unmanaged devices are not counted."
+        partial = self._partial_coverage(view)
+        if partial:
+            note = " ".join(([note] if note else []) + partial)
         return Summary(
             coverage_note=note,
             ai_tools=len(ai), automations=sum(1 for a in registered if a.asset_type == "automation"),
@@ -607,9 +753,50 @@ class WorkspaceService:
                                 and view.ctx.can_see(view.scope_cfg[key].environment)),
             last_import_at=max(attempts, key=parse_timestamp) if attempts else None)
 
+    # -- proposed owners --
+
+    def _assignments(self, an: Analysis) -> dict[str, Assignment]:
+        """The latest proposed owner for each asset key, and whether the proposal still holds."""
+        latest = {e.subject: e for e in self.inv.store.events(an.v.tenant.id, "owner_assigned")}
+        out: dict[str, Assignment] = {}
+        for key, event in latest.items():
+            person = an.people_by_ref.get(event.payload["person_id"])
+            holds = person is not None and an.person_state(person) in ("active", "on_leave")
+            out[key] = Assignment(
+                owner=OwnerChoice(id=person.id if person else make_id("per", an.v.tenant.id, event.payload["person_id"]),
+                                  name=person.display_name if person else None),
+                state="awaiting_acceptance" if holds else "lapsed", assigned_at=iso(event.at),
+                assigned_by=event.actor, note=AWAITING_NOTE if holds else LAPSED_NOTE)
+        return out
+
+    def findings(self, an: Analysis) -> list[Finding]:
+        """The five rules, with any proposed owner noted. A proposal never closes an item: acceptance does."""
+        findings, assigned = evaluate(an), self._assignments(an)
+        if not assigned:
+            return findings
+        keys = {a.id: a.key for a in an.v.agents() if a.key}
+        out = []
+        for finding in findings:
+            held = assigned.get(keys.get(finding.subject.id)) if finding.subject.type == "asset" else None
+            if held is None or finding.rule != "owner_missing":
+                out.append(finding)
+            elif held.state == "awaiting_acceptance":
+                out.append(finding.model_copy(update={
+                    "status": "awaiting_acceptance", "next_step": "Wait for acceptance",
+                    "detail": f"{finding.detail} {held.owner.name} was recorded as the proposed owner on "
+                              f"{held.assigned_at[:10]}. The item stays open until they accept."}))
+            else:
+                who = held.owner.name or "The proposed owner"
+                out.append(finding.model_copy(update={
+                    "detail": f"{finding.detail} {who} was proposed as owner on {held.assigned_at[:10]} and has "
+                              "since left or is leaving. Choose someone else."}))
+        return out
+
     def findings_list(self, ctx: AuthContext) -> Today:
         view, an = self._open(ctx)
-        findings = evaluate(an)
+        findings = self.findings(an)
+        awaiting = [f for f in findings if f.status == "awaiting_acceptance"]
+        findings = [f for f in findings if f.status != "awaiting_acceptance"]
         needs = [f for f in findings if not f.baseline]
         baseline = [f for f in findings if f.baseline]
         review = None
@@ -620,7 +807,8 @@ class WorkspaceService:
         actions = [self._go("open_inventory", "Open the inventory", "products_list", "/#/inventory"),
                    self._go("export_inventory", "Export the inventory", None, "/#/reports")]
         return Today(context=self._context(view, "/#/today", next_actions=actions), summary=self._summary(view),
-                     needs_decision=needs, baseline_review=review, waiting_for_evidence=self._waiting(view))
+                     needs_decision=needs, baseline_review=review, awaiting_acceptance=awaiting,
+                     waiting_for_evidence=self._waiting(view))
 
     # -- the asset card --
 
@@ -821,7 +1009,7 @@ class WorkspaceService:
         plan = an.exit_plan(agent)
         history = [HistoryEntry(at=e.at, type=e.type, text=e.text, evidence=e.evidence)
                    for e in reversed(self._events(an, agent))]
-        mine = [f for f in evaluate(an) if f.subject.type == "asset" and f.subject.id == agent.id]
+        mine = [f for f in self.findings(an) if f.subject.type == "asset" and f.subject.id == agent.id]
 
         unknowns = []
         if any(c.certainty == "unknown" for c in capabilities):
@@ -859,7 +1047,26 @@ class WorkspaceService:
                 data_remaining=plan.data_remaining, exit_checks=plan.checks, steps=plan.steps,
                 verification=plan.verification, blocked_by=plan.blocked_by, scope_limits=plan.scope_limits,
                 gates=self._gates(view, plan)),
-            history=history, findings=mine, actions=list(_ACTIONS), questions=dict(QUESTIONS))
+            history=history, findings=mine, actions=list(_ACTIONS), questions=dict(QUESTIONS),
+            assignment=self._assignments(an).get(agent.key) if agent.key else None)
+
+    def owner_assign(self, ctx: AuthContext, asset_id: str, owner_id: str) -> OwnerAssignment:
+        """Record a proposed accountable owner. Appended to the workspace log; nothing else changes."""
+        view, an = self._open(ctx, "ownership.assign")
+        agent = self._agent(view, asset_id)
+        person = next((p for p in self._visible_people(view) if p.id == owner_id), None) \
+            if valid_id(owner_id, "per") else None
+        if person is None:
+            raise NotFound()
+        if agent.lifecycle != "registered" or not agent.key:
+            raise InvalidRequest("Only an asset in the register can be given an owner.")
+        if an.person_state(person) not in ("active", "on_leave"):
+            raise InvalidRequest("That person has left or is leaving. Choose someone on the current roster.")
+        self.inv.store.append_event(view.tenant.id, "owner_assigned", subject=agent.key, actor=ctx.principal,
+                                    at=self.inv.clock(), payload={"person_id": person.person_id, "role": "business"})
+        held = self._assignments(Analysis(self.inv.view(ctx)))[agent.key]
+        return OwnerAssignment(asset=Subject(type="asset", id=agent.id, name=agent.display_name or agent.key),
+                               **held.model_dump())
 
     @staticmethod
     def _gates(view: View, plan: ExitPlan) -> list[Gate]:
@@ -877,13 +1084,13 @@ class WorkspaceService:
                         "Nothing in connected sources stands in the way. This build does not destroy anything."),
         }
         gates = []
-        for action, editions in PLAN_INCLUDES.items():
-            included = view.tenant.edition in editions
+        for action in ("verified_quarantine", "destroy"):
+            included = entitlements.includes(view.tenant.edition, action)
             if included:
                 note = f"Included in the {view.tenant.edition} plan. The plan does not change what the evidence says."
             else:
-                note = (f"{labels[action]} is a {editions[0]} capability. It would be blocked here on any plan, "
-                        "for the reasons listed.") if reasons else f"{labels[action]} is a {editions[0]} capability."
+                note = (f"{labels[action]} is a {entitlements.FEATURES[action]} capability. It would be blocked here on any plan, "
+                        "for the reasons listed.") if reasons else f"{labels[action]} is a {entitlements.FEATURES[action]} capability."
             gates.append(Gate(action=action, label=labels[action], status=status, available=False, in_plan=included,
                               plan_note=note, text=texts[action], reasons=reasons))
         return gates
@@ -1196,13 +1403,130 @@ class WorkspaceService:
 
     # -- import --
 
+    def _listed_by_latest_complete_run(self, tenant_id: str, scope_key: str) -> set[str]:
+        """Device identifiers the newest complete import of this source listed: what the workspace manages."""
+        runs = [r for r in self.inv.store.runs(tenant_id) if r.scope_key == scope_key and r.complete]
+        latest = max(runs, key=lambda r: (r.ended_at, r.run_id), default=None)
+        if latest is None:
+            return set()
+        return {o.payload["subject"]["id"] for o in self.inv.store.observations(tenant_id)
+                if o.scope_key == scope_key and o.run_id == latest.run_id and o.kind == "object_seen"}
+
+    def _ever_listed(self, ctx: AuthContext, scope, format_id: str) -> set[str]:
+        """Every device or asset this workspace has held from this source, in any import."""
+        if scope is None:
+            return set()
+        if format_id == "device_software":
+            return {o.payload["subject"]["id"] for o in self.inv.store.observations(ctx.tenant_id)
+                    if o.scope_key == scope.key and o.kind == "object_seen"}
+        if format_id == "asset_register":
+            return {a.key for a in self._registered(self.inv.view(ctx)) if a.key}
+        return set()
+
+    @staticmethod
+    def _import_note(*, complete: bool, alone: bool, baseline: bool, later: bool) -> str:
+        """Where this import falls among the complete imports of its source. Arrival order decides nothing."""
+        if not complete:
+            return ("Recorded as an incomplete snapshot. The accepted rows count as seen; nothing is concluded from "
+                    "what this file did not list.")
+        if alone:
+            return "First complete import for this source. It sets the baseline: nothing in it is reported as new."
+        if later and baseline:
+            return ("An import collected later is already here, so this one is placed before it. It is now the "
+                    "earliest complete import for this source and sets the baseline. What the newest import "
+                    "established is unchanged.")
+        if later:
+            return ("An import collected later is already here, so this one is placed in order before it. What the "
+                    "newest import established is unchanged.")
+        return "Compared with the earlier complete imports of this source."
+
+    @staticmethod
+    def _coverage_clause(measure: str, added: int, partial: list[dict], previous: dict | None) -> str:
+        """What an earlier import by choice means for this one. Rows left out were never stored, so which
+        devices or assets they named is not known: a newcomer cannot be told apart from one left out earlier."""
+        noun = NOUN[measure]
+        if added and partial:
+            last = max(partial, key=lambda c: parse_timestamp(c["collected_at"]))
+            return (f" {added} {noun}{'' if added == 1 else 's'} in this import {'was' if added == 1 else 'were'} "
+                    f"not in this workspace before. An earlier import of this source kept {last['kept']} of "
+                    f"{last['in_file']} {noun}s by choice, so {'it is' if added == 1 else 'they are'} new to this "
+                    "workspace, not necessarily new to the organization.")
+        if previous is not None and previous["kept"] < previous["in_file"]:
+            return (f" The import before it kept {previous['kept']} of {previous['in_file']} {noun}s by choice, so "
+                    "the two are not like for like.")
+        return ""
+
+    @staticmethod
+    def _subset(body: dict, key: str) -> list[str] | None:
+        """The operator's explicit choice, by identifier. Nothing else selects a subset."""
+        if "subset" not in body:
+            return None
+        subset = body["subset"]
+        chosen = subset.get(key) if isinstance(subset, dict) and set(subset) == {key} else None
+        if (not isinstance(chosen, list) or not 1 <= len(chosen) <= csvio.MAX_ROWS or len(set(map(str, chosen))) != len(chosen)
+                or not all(isinstance(item, str) and 1 <= len(item) <= 128 for item in chosen)):
+            raise InvalidRequest(f"subset must be a list of {key} named in the file, each once.")
+        return chosen
+
+    def _limit_rows(self, ctx: AuthContext, tenant, scope, format_id: str, body: dict, typed: list):
+        """Apply the plan's limits to one file. Returns the rows to keep and what the file covered.
+
+        Above a limit, nothing is stored until the operator names the subset to keep. A subset must keep every
+        device the workspace already manages that is still in the file: leaving one out would make it look gone.
+        """
+        edition = tenant.edition
+        if format_id == "device_software":
+            measure, name, field = "devices", "managed_devices", "device_id"
+            held = self._listed_by_latest_complete_run(tenant.id, scope.key) if scope else set()
+        elif format_id == "asset_register":
+            measure, name, field = "assets", "tracked_agents", "asset_key"
+            held = {a.key for a in self._registered(self.inv.view(ctx)) if a.key}
+        else:
+            if "subset" in body:
+                raise InvalidRequest("This format has no limit and takes no subset.")
+            return typed, None
+        in_file = list(dict.fromkeys(getattr(row, field) for row in typed))
+        must_keep = [item for item in in_file if item in held]
+        cap, chosen = entitlements.limit(edition, name), self._subset(body, measure)
+        total = len(in_file) if measure == "devices" else len(held | set(in_file))
+        if cap is None or total <= cap:
+            if chosen is not None:
+                raise InvalidRequest("subset is only for a file above the plan's limit.")
+            return typed, (measure, len(in_file), len(in_file))
+        noun = NOUN[measure]
+        facts = dict(in_file=len(in_file), must_keep=must_keep,
+                     already=len(held), room=max(0, cap - (len(must_keep) if measure == "devices" else len(held))))
+        if chosen is None:
+            if measure == "devices" and len(must_keep) > cap:
+                message = (f"This workspace already holds {len(must_keep)} of these devices, from a plan without "
+                           f"this limit. On the {edition} plan an import covers up to {cap}. Everything already "
+                           "recorded is kept and stays visible; nothing was stored from this file.")
+            elif measure == "assets" and len(held) >= cap:
+                message = (f"This workspace tracks {len(held)} assets and the {edition} plan covers {cap}. They are "
+                           "kept and stay visible; nothing was stored from this file.")
+            else:
+                message = (f"This file names {len(in_file)} {noun}s and the {edition} plan covers {cap}. Choose "
+                           f"which {noun}s to keep in this workspace. Nothing has been stored.")
+            raise entitlements.exceeded(edition, name, message, **facts)
+        if not set(chosen) <= set(in_file):
+            raise InvalidRequest(f"subset names a {noun} that is not in the file.")
+        kept_total = len(chosen) if measure == "devices" else len(held | set(chosen))
+        if kept_total > cap:
+            raise entitlements.exceeded(edition, name, f"The chosen subset is above the {edition} limit of {cap} "
+                                                       f"{noun}s. Nothing has been stored.", **facts)
+        if measure == "devices" and not set(must_keep) <= set(chosen):
+            raise SubsetMustKeep(details={"limit": {"name": name, "plan": edition, "limit": cap, **facts}})
+        keep = set(chosen)
+        return [row for row in typed if getattr(row, field) in keep], (measure, len(in_file), len(keep))
+
     def import_rows(self, ctx: AuthContext, body: Any) -> ImportResult:
         """Append one explicitly imported file's rows. Refused whole unless every part of the request is valid."""
         self.inv.require(ctx, "inventory.import")
-        allowed, required = {"source", "format", "collected_at", "rows", "complete"}, {"source", "format",
-                                                                                       "collected_at", "rows"}
+        allowed, required = {"source", "format", "collected_at", "rows", "complete", "subset"}, {
+            "source", "format", "collected_at", "rows"}
         if not isinstance(body, dict) or not required <= set(body) <= allowed:
-            raise InvalidRequest("An import takes source, format, collected_at, rows and optionally complete.")
+            raise InvalidRequest("An import takes source, format, collected_at, rows and optionally complete and "
+                                 "subset.")
         source, format_id, rows, complete = body["source"], body["format"], body["rows"], body.get("complete", True)
         if not isinstance(format_id, str) or format_id not in csvio.ROW_MODELS:
             raise InvalidRequest("format is not one this build imports.")
@@ -1217,20 +1541,43 @@ class WorkspaceService:
         now = self.inv.clock()
         if (collected - now).total_seconds() > CLOCK_SKEW_SECONDS:
             raise InvalidRequest("collected_at is in the future.")
-        view = self.inv.view(ctx)
-        scope = view.tenant.scope(source) if isinstance(source, str) else None
-        if scope is None or scope.connector != csvio.CONNECTOR[format_id] or not ctx.can_see(scope.environment):
+        tenant = self.inv.view(ctx).tenant
+        scope = tenant.scope(source) if isinstance(source, str) else None
+        # An operator workspace gains a source with the first file of its format. Nothing is added until the
+        # whole request has passed every check below.
+        new_source = (scope is None and not tenant.synthetic and format_id in accounts.SOURCES
+                      and accounts.SOURCES[format_id]["key"] == source)
+        if not new_source and (scope is None or scope.connector != csvio.CONNECTOR[format_id]
+                               or not ctx.can_see(scope.environment)):
             raise InvalidRequest("source does not accept this format.")
+        if format_id in accounts.INVENTORY_FORMATS:
+            cap = entitlements.limit(tenant.edition, "inventory_sources")
+            connected = [cfg.key for cfg in tenant.scopes if cfg.key in accounts.INVENTORY_KEYS]
+            if cap is not None and source not in connected[:cap] and len(connected) >= cap:
+                raise entitlements.exceeded(
+                    tenant.edition, "inventory_sources",
+                    f"The {tenant.edition} plan keeps one inventory source per workspace, and this workspace "
+                    "already has one. What it holds is kept and stays visible; nothing was stored from this file.",
+                    used=len(connected))
 
         at = iso(collected)
-        run_id = csvio.run_identity(scope.key, format_id, at, complete, rows)
-        typed, errors = [], []
+        parsed, errors = [], []
         for number, raw in enumerate(rows, start=1):
             row, fields, reason = csvio.parse_row(format_id, raw)
             if row is None:
-                errors.append(RowError(row=number, fields=fields, reason=reason))
+                errors.append((RowError(row=number, fields=fields, reason=reason), raw))
             else:
-                typed.append(row)
+                parsed.append((row, raw))
+        typed, coverage = self._limit_rows(ctx, tenant, scope, format_id, body, [row for row, _ in parsed])
+        kept = {id(row) for row in typed}
+        # The same file with the same choice is the same import. Rows left out by the choice are not part of it.
+        stored_rows = [raw for row, raw in parsed if id(row) in kept] + [raw for _, raw in errors]
+        if new_source:
+            tenant = accounts.ensure_source(self.inv.store, tenant, format_id)
+            scope = tenant.scope(source)
+        run_id = csvio.run_identity(scope.key, format_id, at, complete,
+                                    rows if len(typed) == len(parsed) else stored_rows)
+        errors = [error for error, _ in errors]
         observations = csvio.to_observations(format_id, run_id, at, typed)
         # A rejected row is put through the import path as a marker, so the snapshot is recorded as incomplete
         # and nothing is concluded from what it did not list. The marker holds field names, never values.
@@ -1242,23 +1589,43 @@ class WorkspaceService:
                          "rows": len(observations), "complete": complete, "reason_codes": []},
             "observations": observations,
         }
+        known_before = self._ever_listed(ctx, scope, format_id)
+        coverage_before = [c for c in self._coverage_events(tenant.id).values() if c["scope"] == scope.key]
         try:
             report = import_run(self.inv.store, ctx.tenant_id, envelope, received_at=now)
         except ImportRejected as error:
             raise InvalidRequest(f"The import was refused: {error.code}.") from None
+        if coverage is not None and report.status == "imported":
+            measure, in_file, kept_count = coverage
+            self.inv.store.append_event(tenant.id, "import_coverage", subject=scope.key, actor=ctx.principal, at=now,
+                                        payload={"run_id": run_id, "scope": scope.key, "measure": measure,
+                                                 "in_file": in_file, "kept": kept_count, "collected_at": at})
 
         complete_runs = [r for r in self.inv.store.runs(ctx.tenant_id) if r.scope_key == scope.key and r.complete]
         first = min(complete_runs, key=lambda r: (r.ended_at, r.run_id), default=None)
+        mine = next((r for r in complete_runs if r.run_id == run_id), None)
         baseline = first is not None and first.run_id == run_id
-        if not report.complete:
-            note = ("Recorded as an incomplete snapshot. The accepted rows count as seen; nothing is concluded from "
-                    "what this file did not list.")
-        elif baseline:
-            note = "First complete import for this source. It sets the baseline: nothing in it is reported as new."
-        else:
-            note = "Compared with the earlier complete imports of this source."
+        later = mine is not None and any(r.ended_at > mine.ended_at for r in complete_runs)
+        note = self._import_note(complete=report.complete, alone=len(complete_runs) == 1 and mine is not None,
+                                 baseline=baseline, later=later)
+        view = self.inv.view(ctx)
+        covered = None
+        if coverage is not None:
+            measure, in_file, kept_count = coverage
+            covered = CoverageView(measure=measure, in_file=in_file, kept=kept_count, excluded=in_file - kept_count,
+                                   statement=self._statement(measure, in_file, kept_count))
+            if report.complete and report.status == "imported" and not later:
+                # Only the newest import is weighed against what came before it.
+                older = [c for c in coverage_before if c["run_id"] != run_id
+                         and parse_timestamp(c["collected_at"]) <= collected]
+                field = "device_id" if measure == "devices" else "asset_key"
+                added = len({getattr(row, field) for row in typed} - known_before)
+                note += self._coverage_clause(
+                    measure, added, [c for c in older if c["kept"] < c["in_file"]],
+                    max(older, key=lambda c: parse_timestamp(c["collected_at"]), default=None))
         return ImportResult(
             status=report.status, run_id=run_id, source=view.source(scope.key), format=format_id, collected_at=at,
             rows=len(rows), accepted=report.accepted, duplicates=report.duplicates, rejected=dict(report.quarantined),
             row_errors=errors[:ROW_ERROR_LIMIT], row_errors_omitted=max(0, len(errors) - ROW_ERROR_LIMIT),
-            complete=report.complete, reason_codes=list(report.reason_codes), baseline=baseline, note=note)
+            complete=report.complete, reason_codes=list(report.reason_codes), baseline=baseline, note=note,
+            coverage=covered)

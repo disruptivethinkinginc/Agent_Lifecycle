@@ -24,7 +24,7 @@ PRINCIPALS = ["t1-operator", "t1-auditor", "t1-test-reviewer", "t1-maker", "t2-o
 NO_AGENT = "agt_" + "0" * 20
 NO_EVIDENCE = "ev_" + "0" * 20
 # The MCP surface of this build is four reads. Everything else is a REST read for the console.
-MCP_TOOLS = {"findings_list", "agents_list", "agent_dependencies", "owner_impact"}
+MCP_TOOLS = {"findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list", "change_compare"}
 
 
 def auth(principal: str) -> dict:
@@ -128,6 +128,8 @@ def test_mcp_tools_take_only_bounded_inputs_and_never_a_tenant(demo):
         "agents_list": {"environment_id", "cursor", "limit"},
         "agent_dependencies": {"agent_id", "as_of"},
         "owner_impact": {"owner_id"},
+        "changes_list": {"since"},
+        "change_compare": {"source", "base", "target"},
     }
     assert all(t.inputSchema["additionalProperties"] is False for t in tools)
     for tool in tools:
@@ -187,21 +189,39 @@ def test_rest_surface_is_exactly_the_declared_operations(client):
         "/v1/owners/{owner_id}/impact": ["get"],
         "/v1/products": ["get"],
         "/v1/changes": ["get"],
+        "/v1/changes/compare": ["get"],
+        "/v1/digest/preview": ["get"],
+        "/v1/groups": ["get", "post"],
+        "/v1/groups/{group_id}/remove": ["post"],
+        "/v1/assets/{asset_id}/owner": ["post"],
+        "/v1/imports": ["get", "post"],
+        "/v1/account": ["get"],
+        "/v1/workspaces": ["post"],
         "/v1/reports/inventory.csv": ["get"],
     }
     for method in ("post", "put", "patch", "delete"):
-        for path in ("/v1/agents", "/v1/findings", "/v1/products", "/v1/owners"):
-            assert client.request(method, path, headers=auth("t1-operator")).status_code == 405
-    # The import route belongs to the next slice. It is not served unless the server is built with it.
-    for method in ("get", "post", "put", "patch", "delete"):
-        assert client.request(method, "/v1/imports", headers=auth("lab-tech")).status_code == 404
+        for path in ("/v1/agents", "/v1/findings", "/v1/products", "/v1/owners", "/v1/changes", "/v1/workspace",
+                     "/v1/account", "/v1/digest/preview", "/v1/changes/compare"):
+            assert client.request(method, path, headers=auth("t1-operator")).status_code == 405, (method, path)
 
 
-def test_the_import_route_exists_only_when_the_server_is_built_with_it(demo):
-    enabled = TestClient(create_app(demo.store, demo.service, imports_enabled=True))
-    assert enabled.get("/openapi.json").json()["paths"]["/v1/imports"].keys() == {"post"}
-    for method in ("get", "put", "patch", "delete"):
-        assert enabled.request(method, "/v1/imports", headers=auth("lab-tech")).status_code == 405
+WRITES = ("/v1/imports", "/v1/workspaces", "/v1/groups", f"/v1/groups/grp_{'0' * 20}/remove",
+          f"/v1/assets/agt_{'0' * 20}/owner")
+
+
+def test_the_only_writes_are_to_a_workspaces_own_records_and_no_sample_sign_in_can_make_one(demo, client):
+    spec = client.get("/openapi.json").json()["paths"]
+    assert sorted(path for path, ops in spec.items() if "post" in ops) == sorted(
+        ["/v1/imports", "/v1/workspaces", "/v1/groups", "/v1/groups/{group_id}/remove", "/v1/assets/{asset_id}/owner"])
+    assert not [path for path, ops in spec.items() if set(ops) - {"get", "post"}]
+    for path in WRITES:
+        assert client.post(path, json={}).status_code == 401, path
+        for principal in ("t1-operator", "t1-maker", "t2-operator", "acct-tech", "premium-tech", "north-tech",
+                          "lab-tech"):
+            refused = client.post(path, headers=auth(principal), json={})
+            assert (refused.status_code, refused.json()["error"]["code"]) == (403, "forbidden"), (principal, path)
+        for method in ("put", "patch", "delete"):
+            assert client.request(method, path, headers=auth("lab-tech")).status_code == 405, (method, path)
 
 
 def test_unknown_query_parameters_are_rejected(client):

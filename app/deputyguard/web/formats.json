@@ -38,12 +38,33 @@
       "grain": "people",
       "source": "roster",
       "says": "Each row is one person. Ownership is matched on the staff identifier, never on a name.",
+      "source_time": {"label": "Source time", "synonyms": ["report date", "export date", "exported at", "collected at", "as of"]},
       "fields": [
         {"name": "person_id", "label": "Staff identifier", "required": true, "synonyms": ["employee id", "person id", "staff id", "user id", "employee number", "id"]},
         {"name": "name", "label": "Name", "required": true, "synonyms": ["name", "full name", "employee", "employee name", "display name"]},
         {"name": "status", "label": "Status", "required": false, "synonyms": ["status", "employment status"], "values": {"active": ["active", "current", "employed"], "departed": ["departed", "left", "terminated", "leaver"], "on_leave": ["on_leave", "on leave", "leave"]}},
         {"name": "team", "label": "Team", "required": false, "synonyms": ["team", "department", "group", "business unit"]},
         {"name": "end_date", "label": "End date", "required": false, "type": "date", "synonyms": ["end date", "last day", "leaving date", "termination date"]}
+      ]
+    },
+    {
+      "id": "asset_register",
+      "label": "Asset register",
+      "grain": "register",
+      "source": "register",
+      "says": "Each row is one automation, agent or AI tool the business relies on. A row missing from a later file is not treated as retired.",
+      "source_time": {"label": "Source time", "synonyms": ["report date", "export date", "exported at", "collected at", "as of"]},
+      "fields": [
+        {"name": "asset_key", "label": "Asset key", "required": true, "synonyms": ["asset key", "asset id", "asset ref", "asset reference", "key"]},
+        {"name": "name", "label": "Name", "required": true, "synonyms": ["name", "asset name", "asset", "title"]},
+        {"name": "type", "label": "Type", "required": false, "synonyms": ["type", "asset type", "kind"], "values": {"tool": ["tool", "ai tool", "application"], "automation": ["automation", "workflow", "script", "flow"], "agent": ["agent", "ai agent", "assistant"]}},
+        {"name": "owner_id", "label": "Owner (staff identifier)", "required": false, "synonyms": ["owner id", "owner staff id", "owner employee id", "business owner id"]},
+        {"name": "owner", "label": "Owner (name)", "required": false, "synonyms": ["owner", "owner name", "business owner"]},
+        {"name": "deputy_id", "label": "Deputy (staff identifier)", "required": false, "synonyms": ["deputy id", "backup id", "backup owner id"]},
+        {"name": "deputy", "label": "Deputy (name)", "required": false, "synonyms": ["deputy", "deputy name", "backup", "backup owner"]},
+        {"name": "purpose", "label": "Purpose", "required": false, "synonyms": ["purpose", "description", "what it does"]},
+        {"name": "status", "label": "Status", "required": false, "synonyms": ["status", "lifecycle", "state"], "values": {"proposed": ["proposed", "planned"], "active": ["active", "live", "in use"], "retiring": ["retiring"], "retired": ["retired", "off"], "removed": ["removed", "withdrawn"]}},
+        {"name": "risk", "label": "Risk", "required": false, "synonyms": ["risk", "risk class", "risk level"], "values": {"low": ["low"], "medium": ["medium", "med"], "high": ["high"]}}
       ]
     }
   ]

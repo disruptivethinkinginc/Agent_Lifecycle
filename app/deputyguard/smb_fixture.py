@@ -501,7 +501,8 @@ def tenants() -> list[dict]:
         principals=[syn.principal("north-tech", ["inventory.read"], label="Office manager (separate organization)")])
     lab = workspace(
         "lab", "Empty workspace (Free plan)", edition="Free",
-        principals=[syn.principal("lab-tech", ["inventory.read", "inventory.import", "evidence.read"],
+        # Every sample workspace is read-only: no sample sign-in holds a permission that writes.
+        principals=[syn.principal("lab-tech", ["inventory.read", "evidence.read"],
                                   label="IT generalist (empty workspace)")])
     return [acct, premium, north, lab]
 
@@ -519,6 +520,44 @@ def _csv(rows: list[dict]) -> str:
     writer.writeheader()
     writer.writerows(rows)
     return out.getvalue()
+
+
+def operator_samples() -> dict[str, str]:
+    """Six small files for a local operator's own workspace, in the order the walkthrough imports them.
+
+    Week one names thirty devices, five more than the Free plan covers, so the operator has to choose
+    which to keep. Weeks two and three fit and differ, so they can be compared. The roster carries its
+    export date. The register carries none, so the console asks for one. Week four names thirty devices
+    again: on Free it must keep what the workspace already manages, and on a larger plan it goes in whole.
+    """
+    head = "Device ID,Application,Publisher,Version,Department,Status,Report date"
+
+    def chatgpt(numbers, day: str, team=lambda n: "Tax") -> list[str]:
+        return [f"D-{n:03d},ChatGPT,OpenAI,1.0,{team(n)},reporting,{day}" for n in numbers]
+
+    def text(lines: list[str]) -> str:
+        return "\n".join(lines) + "\n"
+
+    return {
+        "workspace-1-devices-week-1.csv": text([head, *chatgpt(range(1, 31), "2026-12-14",
+                                                                lambda n: "Tax" if n <= 20 else "Audit")]),
+        "workspace-2-devices-week-2.csv": text([head, *chatgpt(range(1, 24), "2026-12-21")]),
+        "workspace-3-devices-week-3.csv": text([head, *chatgpt([n for n in range(1, 24) if n != 3], "2026-12-27"),
+                                                "D-003,Slack,Slack Technologies,4.0,Tax,reporting,2026-12-27",
+                                                "D-004,Perplexity,Perplexity AI,2.0,Tax,reporting,2026-12-27"]),
+        "workspace-4-staff-roster.csv": text(["Employee ID,Name,Status,Department,Last day,Report date",
+                                              "P-1,Ana Ruiz,active,Finance,,2026-12-27",
+                                              "P-2,Bo Lind,departed,Finance,2026-11-30,2026-12-27",
+                                              "P-3,Cy Okoro,active,Tax,,2026-12-27"]),
+        "workspace-5-asset-register.csv": text([
+            "Asset key,Name,Type,Owner ID,Owner,Purpose,Status",
+            "A-1,Invoice matcher,automation,P-2,Bo Lind,Matches invoices to orders,active",
+            "A-2,Timesheet reminder,automation,,,Reminds staff to file timesheets,active"]),
+        "workspace-6-devices-week-4.csv": text([head, *chatgpt([n for n in range(1, 31) if n != 3], "2026-12-28",
+                                                                lambda n: "Tax" if n <= 23 else "Audit"),
+                                                "D-003,Slack,Slack Technologies,4.0,Tax,reporting,2026-12-28",
+                                                "D-004,Perplexity,Perplexity AI,2.0,Tax,reporting,2026-12-28"]),
+    }
 
 
 def sample_files() -> dict[str, str]:
@@ -555,6 +594,7 @@ def sample_files() -> dict[str, str]:
             "Device ID,Application,Publisher,Version,Department,Status,Report date\n"
             "FIN-02,ChatGPT,OpenAI,1.2026.330,Finance operations,reporting,2026-12-28\n"
             "ADV-07,Perplexity,Perplexity AI,2.41.0,Advisory,reporting,2026-12-28\n"),
+        **operator_samples(),
     }
 
 

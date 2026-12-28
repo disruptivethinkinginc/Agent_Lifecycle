@@ -9,17 +9,11 @@ import asyncio
 import json
 import os
 import re
-import shutil
-import socket
-import subprocess
 import sys
-import threading
-import time
 import tomllib
 from pathlib import Path
 
 import pytest
-import uvicorn
 from fastapi.testclient import TestClient
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
@@ -39,11 +33,6 @@ from smbkit import all_findings, asset_id, card, dump, found, impact, person_id,
 APP = Path(__file__).resolve().parents[1]
 WEB = APP / "deputyguard" / "web"
 SAMPLE, PREMIUM, OTHER, EMPTY = "acct-tech", "premium-tech", "north-tech", "lab-tech"
-NODE = shutil.which("node")
-CHROME = next((p for p in (
-    os.environ.get("DEPUTYGUARD_CHROME", ""),
-    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    shutil.which("google-chrome") or "", shutil.which("chromium") or "") if p and Path(p).exists()), None)
 
 
 def auth(principal: str) -> dict:
@@ -318,43 +307,12 @@ def test_dg01_06_six_installations_are_one_review_and_a_count_invents_no_device(
 
 # --- DG01-07 and DG01-09: a real browser -------------------------------------------------------------
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
-@pytest.fixture(scope="module")
-def browser():
-    if not (NODE and CHROME):
-        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
-    world, port = seeded_world(), free_port()
-    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
-                                           log_level="warning"))
-    thread = threading.Thread(target=server.run, daemon=True)
-    thread.start()
-    deadline = time.time() + 15
-    while not server.started and time.time() < deadline:
-        time.sleep(0.05)
-    try:
-        result = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME],
-                                capture_output=True, text=True, timeout=180)
-        assert result.returncode == 0, result.stderr[-3000:] or result.stdout[-3000:]
-        client = TestClient(create_app(world.store, world.service))
-        leaver = person_id(world, fx.LEAVER, SAMPLE)
-        yield {"seen": json.loads(result.stdout),
-               "rest": client.get(f"/v1/owners/{leaver}/impact", headers=auth(SAMPLE)).json()}
-    finally:
-        server.should_exit = True
-        thread.join(timeout=10)
-
-
 def test_dg01_07_the_file_preview_sends_nothing(browser):
     preview = browser["seen"]["preview"]
     assert preview["recognized"] and preview["rows_shown"] > 0
     assert preview["requests_while_previewing"] == []
     assert browser["seen"]["canary_in_any_request"] is False
-    assert browser["seen"]["writes"] == []
+    assert browser["seen"]["writes_in_sample"] == []          # a sample sign-in has nothing it could send a file to
     assert preview["cleared"] is True
 
 
@@ -398,8 +356,11 @@ def test_dg01_09_no_request_leaves_this_machine_and_no_model_is_called(browser):
 
 # --- DG01-08 ---------------------------------------------------------------------------------------
 
-def test_dg01_08_the_local_mcp_server_offers_exactly_the_four_reads():
-    assert MCP_TOOLS == ("findings_list", "agents_list", "agent_dependencies", "owner_impact")
+def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
+    # DG-01 shipped the first four. DG-02 adds the two change reads from the same vocabulary.
+    assert MCP_TOOLS == ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
+                         "change_compare")
+    assert all(op.method == "GET" for op in OPERATIONS if op.name in MCP_TOOLS)
     by_name = {op.name: op for op in OPERATIONS}
     assert by_name["owner_impact"].path == "/v1/owners/{owner_id}/impact"
     assert [by_name[name].path for name in MCP_TOOLS[:3]] == [
@@ -477,10 +438,20 @@ def test_dg01_10_the_edition_comes_from_the_workspace_record_and_never_from_the_
 
 
 def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
+    # Since DG-02 a member can write to their own workspace's records. Nothing else is written anywhere, no
+    # route deletes, and every sample workspace stays read-only for every sample sign-in.
     app = create_app(demo.store, demo.service)
     methods = {m for route in app.routes for m in getattr(route, "methods", None) or ()}
-    assert methods <= {"GET", "HEAD"}
-    assert client.post("/v1/imports", headers=auth(EMPTY), json={}).status_code in (404, 405)
+    assert methods <= {"GET", "HEAD", "POST"}
+    writes = sorted(route.path for route in app.routes if "POST" in (getattr(route, "methods", None) or ()))
+    assert writes == sorted(["/v1/imports", "/v1/workspaces", "/v1/groups", "/v1/groups/{group_id}/remove",
+                             "/v1/assets/{asset_id}/owner"])
+    assert not [path for path in writes if re.search(r"approve|certif|destroy|delete|purge|execute|quarantine", path)]
+    inv_02, someone = asset_id(demo, "INV-02", SAMPLE), person_id(demo, fx.LEAVER, SAMPLE)
+    for principal in (SAMPLE, PREMIUM, OTHER, EMPTY):
+        for path, body in (("/v1/imports", {}), ("/v1/workspaces", {"name": "x"}), ("/v1/groups", {}),
+                           (f"/v1/assets/{inv_02}/owner", {"owner_id": someone})):
+            assert client.post(path, headers=auth(principal), json=body).status_code == 403, (principal, path)
 
     c = card(demo, "INV-02", SAMPLE)
     assert c["actions"] and all(a["available"] is False and a["status"] == "planned" for a in c["actions"])
@@ -511,13 +482,15 @@ def test_dg01_10_every_screen_the_console_links_to_renders_and_offers_no_dead_co
     assert seen["brand"] == {"lockup_drawn": True, "name": "DeputyGuard", "height": 32, "tab_icon": "/ui/mark.svg"}
     crawl = seen["crawl"]
     assert crawl["visited"] >= 30 and crawl["left_unvisited"] == 0
-    for kind in ("welcome", "today", "inventory", "asset", "owners", "product", "evidence", "reports", "sources", "preview"):
+    for kind in ("welcome", "today", "inventory", "asset", "owners", "product", "evidence", "groups", "reports", "sources",
+                 "preview"):
         assert crawl["kinds"].get(kind, 0) >= 1, kind
     assert crawl["unavailable"] == [] and crawl["untitled"] == []
     assert crawl["dead_controls"] == []
-    # Every button in the product does something local and reversible; none proposes a change.
-    assert sorted(crawl["buttons"]) == ["Clear preview", "Close preview", "Download inventory (CSV)"]
-    assert seen["writes"] == [] and seen["requests_elsewhere"] == [] and seen["console_errors"] == []
+    # Every button a sample sign-in is offered reads, compares or downloads. None changes or proposes anything.
+    assert sorted(crawl["buttons"]) == ["Clear preview", "Close preview", "Compare imports", "Download digest (text)",
+                                        "Download inventory (CSV)"]
+    assert seen["writes_in_sample"] == [] and seen["requests_elsewhere"] == [] and seen["console_errors"] == []
 
 
 def test_brand_the_name_is_one_word_everywhere():

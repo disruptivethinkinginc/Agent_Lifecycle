@@ -1,0 +1,135 @@
+"""Local operator sign-ins, the workspaces they create, memberships and synthetic plan changes.
+
+Everything here runs on the server. Creating a workspace is the one function a request can reach
+(through ``POST /v1/workspaces``). Granting or revoking a membership and changing a plan are
+server-side fixture functions: no REST route and no MCP tool calls them, so nothing a caller sends
+can add a person to a workspace or choose its plan. All of it is recorded in the append-only
+workspace event log.
+
+A sign-in is a fixture stand-in for a verified person. It is not an authentication protocol, and
+there is no billing: plans are sample records.
+"""
+from __future__ import annotations
+
+import secrets
+import unicodedata
+from datetime import datetime
+
+from . import entitlements
+from .domain import EDITIONS, SourceScopeConfig, TenantConfig
+from .errors import Forbidden, InvalidRequest
+from .synthetic import fixture_token
+
+DAY = 86400
+ENVIRONMENT = "main"
+ROLES = ("technician", "viewer")
+OPERATORS = (("operator", "Local operator"), ("operator-2", "Second local operator"))
+NAME_LIMIT = 80
+
+# The sources a workspace can hold, one per import format. A source is added to the workspace the first
+# time a file of that format is imported, so a workspace never lists a source nobody has used.
+SOURCES: dict[str, dict] = {
+    "asset_register": dict(key="register", connector="csv.asset_register", instance="register",
+                           environment="global", capabilities=["registry"], mode="incremental",
+                           freshness_seconds=30 * DAY, label="Asset register", owner="Workspace technician"),
+    "device_software": dict(key="devices", connector="csv.device_software", instance="devices",
+                            environment=ENVIRONMENT, capabilities=["inventory"], freshness_seconds=8 * DAY,
+                            label="Device software inventory", owner="Workspace technician"),
+    "aggregate_apps": dict(key="apps", connector="csv.aggregate_apps", instance="apps", environment=ENVIRONMENT,
+                           capabilities=["inventory"], freshness_seconds=8 * DAY,
+                           label="Application summary export", owner="Workspace technician"),
+    "roster": dict(key="roster", connector="csv.roster", instance="roster", environment="global",
+                   capabilities=["roster"], freshness_seconds=8 * DAY, label="Staff roster",
+                   owner="Workspace technician"),
+}
+# The staff roster and the asset register are the workspace's own records. These two are inventory sources.
+INVENTORY_FORMATS = ("device_software", "aggregate_apps")
+INVENTORY_KEYS = tuple(SOURCES[f]["key"] for f in INVENTORY_FORMATS)
+
+
+def seed_operators(store) -> None:
+    """The local sign-ins this build offers. Seeding again changes nothing."""
+    for key, label in OPERATORS:
+        store.put_account(key, label, fixture_token(key))
+
+
+def clean_name(value) -> str:
+    """A workspace name is data: bounded, single line, kept exactly as typed otherwise."""
+    if not isinstance(value, str):
+        raise InvalidRequest("name must be text.")
+    name = value.strip()
+    if not 1 <= len(name) <= NAME_LIMIT or any(unicodedata.category(ch).startswith("C") for ch in name):
+        raise InvalidRequest(f"name must be one line of 1 to {NAME_LIMIT} characters.")
+    return name
+
+
+def create_workspace(store, account_key: str, name, *, now: datetime) -> TenantConfig:
+    """A new, empty workspace on the Free plan, with the caller as its technician."""
+    account = store.account_by_key(account_key)
+    if account is None:
+        raise Forbidden()                       # sample sign-ins do not create workspaces
+    label = clean_name(name)
+    if store.memberships(account_key):
+        raise entitlements.exceeded("Free", "workspaces", cap=1, used=len(store.memberships(account_key)),
+                                    message="This sign-in already has a workspace. This build keeps one per "
+                                            "sign-in.")
+    tenant_id = "ws-" + secrets.token_hex(8)
+    config = store.put_tenant(TenantConfig(id=tenant_id, label=label, synthetic=False, edition="Free",
+                                           environments=(ENVIRONMENT,), scopes=()))
+    store.append_event(tenant_id, "plan_set", actor="system", at=now, payload={"edition": "Free", "reason": "created"})
+    store.append_event(tenant_id, "membership_granted", subject=account_key, actor=account_key, at=now,
+                       payload={"role": "technician"})
+    return config
+
+
+def _workspace(store, tenant_id: str) -> TenantConfig:
+    tenant = store.tenant(tenant_id)
+    if tenant is None or tenant.synthetic:
+        raise ValueError("not an operator workspace: sample workspaces and their plans are part of the fixture")
+    return tenant
+
+
+def grant(store, tenant_id: str, account_key: str, role: str, *, actor: str, now: datetime) -> None:
+    tenant = _workspace(store, tenant_id)
+    if role not in ROLES or store.account_by_key(account_key) is None:
+        raise ValueError("unknown role or sign-in")
+    members = store.members(tenant_id)
+    if account_key in members:
+        raise ValueError("already a member; revoke first to change the role")
+    allowed = entitlements.limit(tenant.edition, "technicians")
+    if allowed is not None and len(members) >= allowed:
+        raise entitlements.exceeded(tenant.edition, "technicians",
+                                    "This plan has one person per workspace.", used=len(members))
+    store.append_event(tenant_id, "membership_granted", subject=account_key, actor=actor, at=now,
+                       payload={"role": role})
+
+
+def revoke(store, tenant_id: str, account_key: str, *, actor: str, now: datetime) -> None:
+    _workspace(store, tenant_id)
+    if account_key not in store.members(tenant_id):
+        raise ValueError("not a member")
+    store.append_event(tenant_id, "membership_revoked", subject=account_key, actor=actor, at=now)
+
+
+def set_plan(store, tenant_id: str, edition: str, *, now: datetime, reason: str = "fixture") -> None:
+    """Record a synthetic plan change. Nothing is deleted, hidden or rewritten by it, in either direction."""
+    if edition not in EDITIONS:
+        raise ValueError("unknown plan")
+    tenant = _workspace(store, tenant_id)
+    store.append_event(tenant_id, "plan_set", actor="fixture", at=now,
+                       payload={"edition": edition, "previous": tenant.edition, "reason": reason})
+
+
+def source_for(tenant: TenantConfig, format_id: str) -> SourceScopeConfig | None:
+    template = SOURCES.get(format_id)
+    return tenant.scope(template["key"]) if template else None
+
+
+def ensure_source(store, tenant: TenantConfig, format_id: str) -> TenantConfig:
+    """Add this format's source to an operator workspace if it is not there yet."""
+    if tenant.synthetic or source_for(tenant, format_id) is not None:
+        return tenant
+    scope = SourceScopeConfig.model_validate(SOURCES[format_id])
+    base = store.tenant(tenant.id)
+    store.put_tenant(base.model_copy(update={"scopes": (*base.scopes, scope)}))
+    return store.tenant(tenant.id)

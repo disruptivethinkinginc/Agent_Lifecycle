@@ -1,25 +1,34 @@
 // DeputyGuard console for the local prototype.
 //
-// It reads through one request helper, renders every imported string as text, keeps nothing in
-// browser storage and loads nothing from another origin. It sends reads only. A file chosen for
-// preview is parsed in this page and is never sent anywhere.
+// It talks to the server through one request helper, renders every imported string as text, keeps
+// nothing in browser storage and loads nothing from another origin. A sample sign-in only reads. A
+// local operator can also write to their own workspace's records, through the short list of paths
+// in WRITES and nothing else. A file chosen for preview is parsed in this page and is sent only
+// when the operator presses Import.
 
-import { detectFormat, mapRows, parseCsv, sourceTime, summarize } from "./preview.js";
+import { buildImportRequest, detectFormat, mapRows, parseCsv, sourceTime, summarize } from "./preview.js";
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
-// Sample sign-ins seeded on the server. Picking one is not authentication.
+// Sign-ins seeded on the server: four read-only samples and two local operators. Picking one is not
+// authentication.
+const OPERATOR = "operator";
 const PRINCIPALS = [
   { key: "acct-tech", label: "Sample workspace · Professional plan" },
   { key: "premium-tech", label: "Same evidence · Premium plan" },
   { key: "north-tech", label: "Separate organization · Essentials plan" },
-  { key: "lab-tech", label: "Empty workspace · Free plan" },
+  { key: "lab-tech", label: "Empty sample workspace · Free plan" },
+  { key: OPERATOR, label: "Your workspace · local operator" },
+  { key: "operator-2", label: "Second local operator · separate workspace" },
 ];
+// The only writes this console makes. Each goes to the signed-in operator's own workspace records.
+const WRITES = [/^\/v1\/workspaces$/, /^\/v1\/imports$/, /^\/v1\/groups$/, /^\/v1\/groups\/grp_[0-9a-f]{20}\/remove$/,
+  /^\/v1\/assets\/agt_[0-9a-f]{20}\/owner$/];
 const ID = /^(?:agt|per|prd|ev|fnd|res|dep)_[0-9a-f]{20}$/;
 const CONSOLE_PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const FILE_LIMIT = 5 * 1024 * 1024;
-// The two schemas this build previews. Other formats the server knows are not offered here.
-const PREVIEW_FORMATS = ["aggregate_apps", "device_software"];
+const PREVIEW_FORMATS = ["aggregate_apps", "device_software", "roster", "asset_register"];
+const NO_TEAM = "No team recorded";
 
 const state = {
   principal: DEFAULT_PRINCIPAL, ticket: 0, statics: null, preview: null, lastPath: null,
@@ -29,27 +38,46 @@ const state = {
 // --- requests ----------------------------------------------------------------------------------
 
 class ApiError extends Error {
-  constructor(status, code, message) {
+  constructor(status, code, message, data) {
     super(message || "The request failed.");
     this.status = status;
     this.code = code;
+    this.data = data || null;
   }
 }
 
-async function call(path, { text = false, signed = true } = {}) {
+async function call(path, { text = false, signed = true, body = null } = {}) {
   const headers = {};
   if (signed) headers.Authorization = `Bearer local-fixture-${state.principal}`;
+  if (body !== null) headers["Content-Type"] = "application/json";
   const response = await fetch(path, {
-    method: "GET", headers, cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
+    method: body === null ? "GET" : "POST", headers, body: body === null ? undefined : JSON.stringify(body),
+    cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
   });
   if (text && response.ok) return response.text();
   let data = null;
   try { data = await response.json(); } catch { data = null; }
   if (!response.ok) {
     const error = data && data.error ? data.error : {};
-    throw new ApiError(response.status, error.code || "http_error", error.message);
+    throw new ApiError(response.status, error.code || "http_error", error.message, data);
   }
   return data;
+}
+
+// A write: only to a path in WRITES, and only with a body this page built.
+function send(path, body) {
+  if (!WRITES.some((pattern) => pattern.test(path))) throw new Error("This console does not write there.");
+  delete state.workspaces[state.principal];        // what the workspace holds and offers may have changed
+  return call(path, { body });
+}
+
+function download(text, type, name) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const anchor = h("a", { href: url, download: name, hidden: true });
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 function get(path, params) {
@@ -173,14 +201,16 @@ async function viewWelcome() {
     h("p", { class: "pitch" }, "Find the AI your business uses. See what it can do. Turn it off safely when the work is done."),
     h("div", { class: "choices" },
       h("a", { class: "next", href: link("/today") }, "Try sample workspace"),
-      h("a", { class: "next quiet", href: link("/preview") }, "Preview inventory file")),
+      h("a", { class: "next quiet", href: link("/preview") }, "Preview inventory file"),
+      h("a", { class: "next quiet", href: `#/today?as=${OPERATOR}` }, "Use your own workspace")),
     h("div", { class: "card" },
       h("h3", {}, "What you are looking at"),
       h("ul", { class: "unknowns" },
         h("li", {}, "The sample workspace is a fictional 94-person accounting firm. Its people, devices and systems are invented."),
         h("li", {}, "Supplied as demo facts: 94 managed devices, 81 of which reported; the staff roster; the asset register; the plan each workspace is on."),
         h("li", {}, "Worked out from the sample evidence: every item on Today, every passport, and the departure preview."),
-        h("li", {}, "A file you preview is read in this browser and is not sent or saved. This build has no live connection to any system."))));
+        h("li", {}, "A file you preview is read in this browser. It is sent only if you sign in as a local operator and press Import. This build has no live connection to any system."),
+        h("li", {}, "Your own workspace is kept in a file on this computer and holds only what you import. The sample workspaces cannot be changed."))));
 }
 
 // --- Today -------------------------------------------------------------------------------------
@@ -198,6 +228,7 @@ function findingItem(f) {
         tag(`${cap(f.consequence)} consequence`, f.consequence === "low" ? "" : f.consequence),
         tag(CONFIDENCE[f.confidence] || words(f.confidence), "plain"),
         f.status === "cannot_recheck" ? tag("Cannot recheck: source not current", "medium") : null,
+        f.status === "awaiting_acceptance" ? tag("Owner proposed, not yet accepted", "medium") : null,
         f.due ? tag(`Due ${f.due}`, "plain") : null,
         h("span", { class: "muted small" }, count(f.supporting_records, "supporting record"),
           f.first_seen ? ` · first seen ${day(f.first_seen)}` : "")),
@@ -208,7 +239,7 @@ function findingItem(f) {
 }
 
 async function viewToday() {
-  const page = await get("/v1/findings");
+  const [page, space] = await Promise.all([get("/v1/findings"), workspace()]);
   const s = page.summary;
   const base = page.baseline_review;
   const empty = !page.needs_decision.length && !base && s.last_import_at === null;
@@ -219,15 +250,18 @@ async function viewToday() {
       h("div", {}, h("dt", {}, "Automations"), h("dd", { class: "num" }, s.automations)),
       h("div", {}, h("dt", {}, "Agents"), h("dd", { class: "num" }, s.agents)),
       h("div", {}, h("dt", {}, "Not in the register"), h("dd", { class: "num" }, s.candidates)),
+      h("div", {}, h("dt", {}, "Devices listed"), h("dd", { class: "num", id: "devices-listed" }, s.devices_managed === null ? "Not known" : s.devices_managed)),
       h("div", {}, h("dt", {}, "Sources not current"), h("dd", { class: "num" }, s.sources_overdue))),
-    h("p", { class: s.devices_managed !== null && s.devices_reporting < s.devices_managed ? "warning" : "muted" },
+    h("p", { id: "coverage", class: s.devices_managed !== null && s.devices_reporting < s.devices_managed ? "warning" : "muted" },
       s.coverage_note || "No device-level source has listed a device, so nothing here says how many devices are covered."),
 
     h("h2", {}, "Needs a decision"),
     page.needs_decision.length
       ? h("ol", { class: "queue" }, page.needs_decision.map(findingItem))
       : h("p", { class: "empty" }, empty
-        ? "Nothing has been received for this workspace yet, so there is nothing to decide. Importing into a workspace comes in a later build; the sample workspace shows what this page looks like with evidence."
+        ? (space.imports.allowed
+          ? "Nothing has been imported into this workspace yet, so there is nothing to decide. Import a file to start."
+          : "Nothing has been received for this sample workspace, so there is nothing to decide. It is read-only; the other sample workspace shows this page with evidence.")
         : "Nothing needs a decision from current evidence. That is a statement about connected sources only."),
 
     base ? [
@@ -236,6 +270,14 @@ async function viewToday() {
         h("summary", {}, base.title, h("span", { class: "hint" }, base.next_step)),
         h("p", { class: "muted" }, "These were already here at the first import, so they are not reported as changes. Unreviewed does not mean prohibited."),
         h("ul", { class: "queue plain" }, base.findings.map(findingItem))),
+    ] : null,
+
+    empty && space.imports.allowed ? h("p", {}, h("a", { class: "next", href: link("/preview") }, "Import a file")) : null,
+
+    page.awaiting_acceptance.length ? [
+      h("h2", { id: "awaiting" }, "Waiting on acceptance"),
+      h("p", { class: "muted small" }, "An owner has been proposed for each of these. They stay open until that person accepts, and accepting is not part of this build."),
+      h("ol", { class: "queue" }, page.awaiting_acceptance.map(findingItem)),
     ] : null,
 
     h("h2", {}, "Waiting for evidence"),
@@ -331,9 +373,41 @@ function subjectLink(subject) {
   return route && ID.test(subject.id || "") ? h("a", { href: link(`/${route}/${subject.id}`) }, subject.name || subject.id) : subject.name || "";
 }
 
+function comparison(c) {
+  if (!c.comparable) {
+    return h("div", { class: "warning" }, h("strong", {}, "Not comparable. "), "Nothing is concluded from these two imports.",
+      h("ul", {}, c.reasons.map((r) => h("li", {}, r))));
+  }
+  const list = (title, items) => [h("h4", {}, `${title} (${items.length})`),
+    items.length ? h("ul", {}, items.map((i) => h("li", {}, h("strong", {}, i.name), ` · ${i.kind} · ${i.detail}`))) : h("p", { class: "muted small" }, "None.")];
+  return h("div", {},
+    h("p", {}, h("strong", {}, c.source.label), ` · ${when(c.base.collected_at)} to ${when(c.target.collected_at)} · ${count(c.unchanged, "item")} unchanged`),
+    list("Added", c.added), list("No longer listed", c.removed), list("Changed", c.changed),
+    h("ul", { class: "unknowns" }, c.notes.map((n) => h("li", {}, n))));
+}
+
+function compareCard(sources) {
+  const usable = sources.filter((s) => s.imports.length);
+  if (!usable.length) return null;
+  const select = h("select", { id: "compare-source" }, usable.map((s) => h("option", { value: s.source.scope_id }, `${s.source.label} · ${count(s.imports.length, "import")}`)));
+  const output = h("div", { id: "compare-output", class: "stack", role: "status", "aria-live": "polite" });
+  const button = h("button", { type: "button", id: "compare" }, "Compare imports");
+  button.addEventListener("click", async () => {
+    try {
+      output.replaceChildren(comparison(await get("/v1/changes/compare", { source: select.value })));
+    } catch (error) {
+      output.replaceChildren(h("p", { class: "error" }, error.message));
+    }
+  });
+  return h("div", { class: "card" },
+    h("h3", {}, "Compare the two newest complete imports of a source"),
+    h("p", { class: "muted" }, "Only complete imports that covered the same thing are compared. Something that is no longer listed is reported as that, not as removed."),
+    h("div", { class: "row" }, h("label", { for: "compare-source" }, "Source"), select, button), output);
+}
+
 async function changesTab() {
-  const page = await get("/v1/changes");
-  return [h("p", { class: "muted small" }, "Measured against each source's first complete import. What was already there is not listed. Repeat sightings are collapsed."),
+  const [page, imports] = await Promise.all([get("/v1/changes"), get("/v1/imports")]);
+  return [compareCard(imports.sources), h("h3", {}, "Since the baseline"), h("p", { class: "muted small" }, "Measured against each source's first complete import. What was already there is not listed. Repeat sightings are collapsed."),
     table([
       { label: "When", cell: (c) => when(c.at) },
       { label: "Change", cell: (c) => tag(CHANGE[c.type] || words(c.type), c.material ? "medium" : "plain") },
@@ -408,8 +482,42 @@ function gateList(off) {
   ];
 }
 
+// A proposed owner is recorded in the workspace and nowhere else. It grants and restores no access.
+function ownerCard(card, space, people) {
+  const held = card.assignment;
+  const canAssign = space.operations.includes("owner_assign") && card.identity.declared_lifecycle;
+  if (!held && !canAssign) return null;
+  const status = h("p", { class: "muted small", role: "status" });
+  let form = null;
+  if (canAssign && people.length) {
+    const select = h("select", { id: "owner-select" }, people.map((p) => h("option", { value: p.id }, `${p.display_name}${p.team ? ` · ${p.team}` : ""}`)));
+    const button = h("button", { type: "button", id: "assign-owner" }, held ? "Propose a different owner" : "Propose this owner");
+    button.addEventListener("click", async () => {
+      status.textContent = "Recording.";
+      try {
+        await send(`/v1/assets/${card.asset.id}/owner`, { owner_id: select.value });
+        render();
+      } catch (error) {
+        status.textContent = `Not recorded: ${error.message}`;
+      }
+    });
+    form = h("div", { class: "row" }, h("label", { for: "owner-select" }, "Someone on the current roster"), select, button);
+  } else if (canAssign) {
+    form = h("p", { class: "muted" }, "Import a staff roster first. An owner is chosen from the people on it, by staff identifier.");
+  }
+  return [h("h2", {}, "Proposed owner"),
+    h("div", { class: "card", id: "assignment" },
+      held
+        ? [h("p", {}, h("strong", {}, held.owner.name || "Someone no longer on the roster"), ` · recorded ${day(held.assigned_at)} by ${held.assigned_by} · `,
+          tag(held.state === "awaiting_acceptance" ? "Not yet accepted" : "No longer holds", "medium")), h("p", { class: "muted" }, held.note)]
+        : h("p", { class: "muted" }, "No owner has been proposed in this workspace."),
+      form, status)];
+}
+
 async function viewAsset(id) {
-  const card = await get(`/v1/assets/${id}`);
+  const [card, space] = await Promise.all([get(`/v1/assets/${id}`), workspace()]);
+  const people = space.operations.includes("owner_assign")
+    ? (await get("/v1/owners")).owners.filter((p) => p.roster_status === "active" || p.roster_status === "on_leave") : [];
   const a = card.identity;
   const off = card.if_turned_off;
   const q = card.questions;
@@ -438,6 +546,7 @@ async function viewAsset(id) {
     departureLink ? h("p", {}, h("a", { class: "next quiet", href: departureLink }, "Preview the owner's departure")) : null,
 
     card.findings.length ? [h("h2", {}, "Open on this asset"), h("ul", { class: "queue plain" }, card.findings.map(findingItem))] : null,
+    ownerCard(card, space, people),
 
     h("h2", {}, "Passport"),
     section("Owner and deputy", null, true, ownerRows(a.owners)),
@@ -672,7 +781,33 @@ function planned(items) {
   return h("ul", { class: "unknowns" }, items.map(([name, text]) => h("li", {}, h("strong", {}, `${name}: `), text)));
 }
 
+// What a plan does not include is said in words, with no control that looks live and is not.
+function planGate(title, error, id) {
+  return h("div", { class: "card", id },
+    h("h3", {}, `${title}: not part of this workspace's plan`),
+    h("p", {}, error.message),
+    h("p", { class: "muted small" }, "Plans here are sample records. Nothing is charged, and no plan hides a warning, a source gap, an export or anything already recorded."));
+}
+
+async function digestCard() {
+  let digest;
+  try {
+    digest = await get("/v1/digest/preview");
+  } catch (error) {
+    if (error.code !== "plan_required") throw error;
+    return planGate("Weekly digest", error, "digest");
+  }
+  const button = h("button", { type: "button" }, "Download digest (text)");
+  button.addEventListener("click", () => download(digest.text, "text/plain", "weekly-digest-preview.txt"));
+  return h("div", { class: "card", id: "digest" },
+    h("h3", {}, "Weekly digest (preview)"),
+    h("p", { class: "muted" }, `${day(digest.period.from)} to ${day(digest.period.to)}. ${digest.note}`),
+    h("dl", { class: "facts" }, ["new", "unresolved", "resolved", "unknown"].map((k) => h("div", {}, h("dt", {}, cap(k)), h("dd", { class: "num" }, digest.counts[k])))),
+    h("pre", { class: "sample" }, digest.text), button);
+}
+
 async function viewReports() {
+  const digest = await digestCard();
   const status = h("p", { class: "muted small", role: "status" });
   const button = h("button", { type: "button", class: "primary" }, "Download inventory (CSV)");
   button.addEventListener("click", async () => {
@@ -680,12 +815,7 @@ async function viewReports() {
     status.textContent = "Preparing.";
     try {
       const text = await call("/v1/reports/inventory.csv", { text: true });
-      const url = URL.createObjectURL(new Blob([text], { type: "text/csv" }));
-      const anchor = h("a", { href: url, download: "inventory.csv", hidden: true });
-      document.body.append(anchor);
-      anchor.click();
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      download(text, "text/csv", "inventory.csv");
       status.textContent = `Downloaded ${count(text.trim().split("\n").length - 1, "row")}.`;
     } catch (error) {
       status.textContent = `Could not export: ${error.message}`;
@@ -698,8 +828,10 @@ async function viewReports() {
       h("h3", {}, "Inventory"),
       h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, register state, owner, usage evidence, device counts and whether the source is current. Cells a spreadsheet could read as a formula are written as text. Available on every plan."),
       button, status),
+    digest,
     h("h2", {}, "Planned, not in this build"),
     planned([
+      ["Sending the digest", "the digest is a preview on this page. Nothing is emailed or posted."],
       ["Open obligations and change history", "Today and What changed are on screen only."],
       ["Departure record", "the departure preview records nothing, so there is nothing to export."],
       ["Retirement Evidence Record", "needs retirement cases, which come later."],
@@ -708,7 +840,9 @@ async function viewReports() {
 }
 
 async function viewSources() {
-  const [page, space] = await Promise.all([get("/v1/agents", { limit: 1 }), workspace()]);
+  const [page, space, imports] = await Promise.all([get("/v1/agents", { limit: 1 }), workspace(), get("/v1/imports")]);
+  const history = imports.sources.flatMap((s) => s.imports.map((i) => ({ ...i, source: s.source.label })))
+    .sort((a, b) => (a.collected_at < b.collected_at ? 1 : -1));
   const coverage = page.coverage;
   const missing = coverage.gaps.filter((g) => g.status === "not_connected");
   return h("div", {},
@@ -725,16 +859,45 @@ async function viewSources() {
     ], coverage.scopes, "No source is configured."),
     missing.length ? [h("h2", {}, "Expected and not connected"), h("ul", { class: "unknowns" }, missing.map((g) => h("li", {}, `${g.boundary} (owner: ${g.owner}). Nothing is known about it, and no count here includes it.`)))] : null,
     h("h2", {}, "Plan"),
+    planCard(space.plan),
+    history.length ? [h("h2", {}, "Imports"),
+      table([
+        { label: "Source", cell: (i) => i.source },
+        { label: "Collected", cell: (i) => when(i.collected_at) },
+        { label: "Received", cell: (i) => when(i.received_at) },
+        { label: "Status", cell: (i) => [tag(i.complete ? "Complete" : "Incomplete", i.complete ? "ok" : "medium"), i.baseline ? tag("Baseline", "plain") : null,
+          i.reason_codes.length ? h("div", { class: "muted small" }, i.reason_codes.map(words).join(", ")) : null] },
+        { label: "Rows", num: true, cell: (i) => i.rows },
+        { label: "In this workspace", cell: (i) => (i.coverage ? `${i.coverage.kept} of ${i.coverage.in_file} ${i.coverage.measure}` : "") },
+      ], history.slice(0, 40)),
+      history.length > 40 ? h("p", { class: "muted small" }, `Showing the 40 newest of ${history.length} imports.`) : null] : null,
+    h("h2", {}, "Files"),
     h("div", { class: "card" },
-      h("p", {}, h("strong", {}, `${space.plan.edition} plan. `), space.plan.note),
-      h("p", { class: "muted small" }, "Sample plans only. This build has no billing, and no plan hides a warning, a source gap or an export.")),
-    h("h2", {}, "Preview a file"),
-    h("div", { class: "card" },
-      h("p", {}, "A file is read in this browser and is never sent. Bringing a file into a workspace comes in a later build."),
-      h("a", { class: "next quiet", href: link("/preview") }, "Preview inventory file")),
+      h("p", {}, space.imports.allowed
+        ? "A file is read in this browser first. It is sent to this workspace only when you press Import, and only its recognized columns."
+        : "A file is read in this browser and is not sent. A sample sign-in cannot import; a local operator imports into their own workspace."),
+      h("a", { class: "next quiet", href: link("/preview") }, space.imports.allowed ? "Preview and import a file" : "Preview inventory file")),
     h("h2", {}, "Planned, not in this build"),
-    planned([["Sign-in", "the sample sign-in is not authentication."], ["Billing and memberships", "plans here are sample records; nothing is charged or enforced beyond what this page says."],
-      ["Imports", "explicit imports into your own workspace, with limits by plan."], ["Live connections", "every source here is a fixture."]]));
+    planned([["Sign-in", "the sign-ins here are local stand-ins, not authentication."], ["Billing", "plans are sample records changed with a local command; nothing is charged."],
+      ["Scheduled imports", "every import is one you start yourself."], ["Accepting ownership", "a proposed owner is recorded; acceptance comes in a later build."],
+      ["Live connections", "every source is a file you import or a fixture."]]));
+}
+
+function planCard(plan) {
+  const l = plan.limits;
+  const u = plan.usage;
+  const people = (n) => `${n} ${n === 1 ? "person" : "people"}`;
+  const yes = (feature) => (plan.includes[feature] ? "included" : "not included");
+  return h("div", { class: "card", id: "plan" },
+    h("p", {}, h("strong", {}, `${plan.edition} plan. `), plan.note),
+    h("p", {}, l.managed_devices === null
+      ? "This plan sets no limit on devices, tracked agents, inventory sources or people."
+      : `This plan covers ${l.managed_devices} managed devices, ${l.tracked_agents} tracked agents, ${count(l.inventory_sources, "inventory source")} and ${people(l.technicians)}. A file above a limit is never cut short: you choose what to keep.`),
+    h("p", { class: "muted" }, `In this workspace now: ${count(u.managed_devices, "managed device")}, ${count(u.tracked_agents, "tracked agent")}, ${count(u.inventory_sources, "inventory source")}, ${people(u.technicians)}.`),
+    h("p", { class: "muted" }, `Groups: ${yes("groups")}. Weekly digest: ${yes("digest")}. MCP reads of your own workspace: ${yes("mcp_reads")}.`),
+    plan.notices.length ? h("ul", { class: "unknowns" }, plan.notices.map((n) => h("li", {}, n))) : null,
+    plan.history.length > 1 ? h("p", { class: "muted small" }, `Plan history: ${plan.history.map((x) => `${x.edition} from ${day(x.at)}`).join(", ")}.`) : null,
+    h("p", { class: "muted small" }, "Plans are sample records. They change only through a command run on this computer, never through this page. This build has no billing, and no plan hides a warning, a source gap or an export."));
 }
 
 // --- browser-local file preview ----------------------------------------------------------------
@@ -744,9 +907,13 @@ const SAMPLE_SCHEMAS = [
     "Application name,Publisher,Device count,Report date\nChatGPT,OpenAI,17,2026-12-22\nOtter.ai,Otter.ai Inc.,4,2026-12-22"],
   ["Device application records", "One row per application on one device.",
     "Device ID,Application,Publisher,Version,Department,Status,Report date\nFIN-02,ChatGPT,OpenAI,1.2026.330,Finance operations,reporting,2026-12-28\nADV-07,Perplexity,Perplexity AI,2.41.0,Advisory,reporting,2026-12-28"],
+  ["Staff roster", "One row per person. Ownership is matched on the staff identifier, never on a name.",
+    "Employee ID,Name,Status,Department,Last day\nP-1,Ana Ruiz,active,Finance,\nP-2,Bo Lind,departed,Finance,2026-11-30"],
+  ["Asset register", "One row per automation, agent or AI tool the business relies on.",
+    "Asset key,Name,Type,Owner ID,Owner,Purpose,Status\nA-1,Invoice matcher,automation,P-2,Bo Lind,Matches invoices to orders,active"],
 ];
 
-function previewPanel(preview) {
+function previewPanel(preview, canImport) {
   const { name, parsed, detected, mapped, summary, time, modified } = preview;
   if (preview.blank) {
     return h("div", { class: "error" }, h("strong", {}, "This file is empty. "), "There is no heading row and no data to read. Nothing was sent.");
@@ -775,7 +942,9 @@ function previewPanel(preview) {
         h("div", {}, h("dt", {}, "Rows usable"), h("dd", { class: "num" }, mapped.rows.length)),
         h("div", {}, h("dt", {}, "Rows rejected"), h("dd", { class: "num" }, mapped.errors.length)),
         summary.devices !== null ? h("div", {}, h("dt", {}, "Devices named"), h("dd", { class: "num" }, summary.devices)) : null,
-        h("div", {}, h("dt", {}, "AI-capable products"), h("dd", { class: "num" }, summary.aiProducts)),
+        summary.people !== null ? h("div", {}, h("dt", {}, "People"), h("dd", { class: "num" }, summary.people)) : null,
+        summary.assets !== null ? h("div", {}, h("dt", {}, "Assets"), h("dd", { class: "num" }, summary.assets)) : null,
+        summary.grain === "device" || summary.grain === "aggregate" ? h("div", {}, h("dt", {}, "AI-capable products"), h("dd", { class: "num" }, summary.aiProducts)) : null,
         h("div", {}, h("dt", {}, "Source time"), h("dd", {}, timeText))),
       parsed.truncated ? h("p", { class: "warning" }, "The file has more rows than this build reads at once. Only the first 5000 are shown, so this is not a complete list.") : null,
       h("ul", { class: "unknowns" }, summary.notes.map((n) => h("li", {}, n)))),
@@ -808,16 +977,128 @@ function previewPanel(preview) {
         { label: "Teams", cell: (p) => Object.entries(p.teams).map(([team, n]) => `${team} ${n}`).join(", ") },
       ], summary.products)) : null,
 
-    h("p", { class: "muted small" }, "Nothing has left this browser. This build has no way to save or send a previewed file."));
+    h("p", { class: "muted small" }, canImport
+      ? "Nothing has left this browser. Rows are sent only when you press Import."
+      : "Nothing has left this browser. A sample sign-in cannot import, so a previewed file is not sent or saved."));
+}
+
+function importResult(r) {
+  const rejected = Object.values(r.rejected).reduce((a, b) => a + b, 0);
+  return h("div", { class: r.complete ? "card" : "warning" },
+    h("p", {}, h("strong", {}, r.status === "replayed" ? "Already imported. " : "Imported. "),
+      r.status === "replayed" ? "This file was imported before, so nothing was added." : `${count(r.accepted, "new record")} stored in "${r.source.label}".`),
+    r.coverage ? h("p", {}, r.coverage.statement) : null,
+    h("p", { class: "muted" }, r.note),
+    rejected ? h("p", {}, `${count(rejected, "row")} rejected by the server. Field names only are kept; the values are not stored.`) : null,
+    h("p", {}, h("a", { class: "next", href: link("/today") }, "Open Today")));
+}
+
+// Above a plan limit nothing is stored until the operator names what to keep. Nothing is preselected
+// except what the workspace already holds, which has to stay.
+function chooser(limit, preview, run) {
+  const devices = limit.name === "managed_devices";
+  const field = devices ? "device_id" : "asset_key";
+  const noun = devices ? "device" : "asset";
+  const items = new Map();
+  for (const row of preview.mapped.rows) if (!items.has(row[field])) items.set(row[field], devices ? (row.team || NO_TEAM) : (row.name || ""));
+  const keep = new Set(limit.must_keep);
+  const boxes = [];
+  const tally = h("p", { id: "subset-count", role: "status" });
+  const go = h("button", { type: "button", class: "primary", id: "import-subset", hidden: true }, `Import the chosen ${noun}s`);
+  const chosen = () => boxes.filter((b) => b.checked).map((b) => b.value);
+  const update = () => {
+    const picked = chosen();
+    const extra = picked.filter((id) => !keep.has(id)).length;
+    const dropped = devices ? [...keep].filter((id) => !picked.includes(id)).length : 0;
+    tally.textContent = `Chosen: ${picked.length} of ${items.size} in the file. Room for ${limit.room} beyond the ${keep.size} already in this workspace.`
+      + (extra > limit.room ? ` That is ${extra - limit.room} too many.` : "")
+      + (dropped ? ` ${count(dropped, noun)} already in this workspace must stay ticked.` : "");
+    go.hidden = !(picked.length > 0 && extra <= limit.room && !dropped);
+  };
+  let n = 0;
+  const rows = [...items].map(([id, note]) => {
+    n += 1;
+    const box = h("input", { type: "checkbox", value: id, id: `pick-${n}`, checked: keep.has(id), "data-group": note });
+    box.addEventListener("change", update);
+    boxes.push(box);
+    return h("label", { for: `pick-${n}` }, box, ` ${id}`, note ? h("span", { class: "muted small" }, ` · ${note}`) : null, keep.has(id) ? h("span", { class: "muted small" }, " · already here") : null);
+  });
+  const teams = devices ? [...new Set(items.values())].sort() : [];
+  const quick = teams.map((team) => {
+    const size = [...items.values()].filter((t) => t === team).length;
+    const button = h("button", { type: "button" }, `Tick ${team} (${size})`);
+    button.addEventListener("click", () => {
+      for (const box of boxes) if (box.getAttribute("data-group") === team) box.checked = true;
+      update();
+    });
+    return button;
+  });
+  go.addEventListener("click", () => run({ [devices ? "devices" : "assets"]: chosen() }));
+  update();
+  return h("div", { class: "warning", id: "subset-chooser", "data-in-file": limit.in_file, "data-limit": limit.limit },
+    h("p", {}, h("strong", {}, `This file names ${limit.in_file} ${noun}s and the ${limit.plan} plan covers ${limit.limit}. `),
+      `Nothing has been stored. Tick the ${noun}s to keep in this workspace. The rest are left out and will be reported as not assessed, never as clean.`),
+    quick.length ? h("div", { class: "row" }, quick) : null,
+    h("div", { class: "picklist" }, rows), tally, h("div", { class: "row" }, go));
+}
+
+function importCard(preview, space, formats) {
+  if (preview.blank || !preview.detected.format) return null;
+  const offered = space.imports.sources.find((s) => s.format === preview.detected.format.id);
+  if (!offered || !preview.mapped.rows.length) return null;
+  // The export date comes from the file when it names one. Otherwise the operator states it: the field
+  // starts at the day the file was last changed, never later than the server's own date, and can be edited.
+  const latest = space.as_of.slice(0, 10);
+  const named = preview.time.newest;
+  const date = h("input", { type: "date", id: "export-date", max: latest, value: preview.modified > latest ? latest : preview.modified });
+  const collectedAt = () => `${named || date.value}T00:00:00Z`;
+  const partial = preview.mapped.errors.length > 0 || preview.parsed.truncated;
+  const result = h("div", { id: "import-result", class: "stack", role: "status", "aria-live": "polite" });
+  const run = async (subset) => {
+    if (!named && !/^\d{4}-\d{2}-\d{2}$/.test(date.value)) {
+      result.replaceChildren(h("p", { class: "error" }, "Enter the date this file was exported. Nothing was sent."));
+      return;
+    }
+    const body = buildImportRequest({ source: offered.source, format: offered.format, collectedAt: collectedAt(), rows: preview.mapped.rows }, formats);
+    if (partial) body.complete = false;
+    if (subset) body.subset = subset;
+    result.replaceChildren(h("p", { class: "muted" }, "Importing."));
+    try {
+      result.replaceChildren(importResult(await send("/v1/imports", body)));
+    } catch (error) {
+      const limit = error.data && error.data.limit;
+      // Something can be chosen when there is room, or when the file repeats what is already kept. When what
+      // must be kept is itself above the limit, no choice can succeed, so the server's explanation is shown.
+      const choosable = limit && (limit.name === "managed_devices" || limit.name === "tracked_agents")
+        && (limit.room > 0 || limit.must_keep.length > 0)
+        && !(limit.name === "managed_devices" && limit.must_keep.length > limit.limit);
+      result.replaceChildren(choosable ? chooser(limit, preview, run)
+        : h("div", { class: "error" }, h("strong", {}, "Not imported. "), error.message));
+    }
+  };
+  const button = h("button", { type: "button", class: "primary", id: "import-file" }, `Import ${count(preview.mapped.rows.length, "row")}`);
+  button.addEventListener("click", () => run(null));
+  return h("div", { class: "card", id: "import-card" },
+    h("h3", {}, `Import into ${space.workspace.label}`),
+    h("p", { class: "muted" }, named
+      ? `Goes to "${offered.label}" as collected on ${named}, the newest date in the file's ${preview.time.column} column. Only the recognized columns are sent. Importing the same file again adds nothing.`
+      : `Goes to "${offered.label}". Only the recognized columns are sent. Importing the same file again adds nothing.`),
+    named ? null : h("div", { class: "field" },
+      h("label", { for: "export-date" }, "This file names no export date. When was it exported? It starts at the day the file was last changed."), date),
+    partial ? h("p", { class: "warning" }, "Some rows could not be read and are not sent, so this import is recorded as incomplete and nothing is concluded from what is missing.") : null,
+    h("div", { class: "row" }, button), result);
 }
 
 async function viewPreview() {
-  const { formats, catalog } = await statics();
+  const [{ formats, catalog }, space] = await Promise.all([statics(), workspace().catch(() => null)]);
+  const canImport = Boolean(space && space.imports.allowed);
   const output = h("div", { class: "stack", id: "preview-output", role: "status", "aria-live": "polite" });
+  const importing = h("div", { class: "stack", id: "import-area" });
   const input = h("input", { type: "file", id: "file", accept: ".csv,text/csv" });
   const clear = h("button", { type: "button", id: "clear-preview" }, "Clear preview");
   const show = () => {
-    output.replaceChildren(state.preview ? previewPanel(state.preview) : "");
+    output.replaceChildren(state.preview ? previewPanel(state.preview, canImport) : "");
+    importing.replaceChildren(state.preview && canImport ? (importCard(state.preview, space, formats) || "") : "");
     clear.hidden = !state.preview;
   };
   clear.addEventListener("click", () => {
@@ -852,16 +1133,128 @@ async function viewPreview() {
   });
   show();
   return h("div", {},
-    head("Preview inventory file", "Reading, column matching and grouping happen in this browser. The file is not sent and not saved."),
+    head(canImport ? "Preview and import a file" : "Preview inventory file",
+      canImport ? "Reading, column matching and grouping happen in this browser. Nothing is sent until you press Import."
+        : "Reading, column matching and grouping happen in this browser. The file is not sent and not saved."),
+    space === null ? h("p", { class: "warning" }, "This sign-in has no workspace yet, so a file can be previewed and not saved. ",
+      h("a", { href: link("/today") }, "Create a workspace"), " to import it.") : null,
     h("div", { class: "filebox" },
-      h("div", { class: "field" }, h("label", { for: "file" }, "A CSV of application counts or of device application records"), input),
-      h("div", { class: "row" }, clear, h("span", { class: "muted small" }, "Clear preview forgets the file. Leaving this page or reloading does the same."))),
+      h("div", { class: "field" }, h("label", { for: "file" }, "A CSV of application counts, device application records, a staff roster or an asset register"), input),
+      h("div", { class: "row" }, clear, h("span", { class: "muted small" }, "Clear preview forgets the file. Changing the sign-in or reloading does the same."))),
     h("h2", {}, "Preview"),
     output,
-    h("h2", {}, "The two layouts this build reads"),
+    importing,
+    h("h2", {}, "The layouts this build reads"),
     SAMPLE_SCHEMAS.map(([title, says, sample]) => h("div", { class: "card" },
       h("h3", {}, title), h("p", { class: "muted" }, says), h("pre", { class: "sample" }, sample))),
     h("p", { class: "muted small" }, "Column headings are matched loosely (for example Device, Hostname or Computer name). Sample files are in the samples folder of the repository."));
+}
+
+// --- groups ------------------------------------------------------------------------------------
+
+function memberLink(m) {
+  const path = m.type === "asset" ? `/asset/${m.id}` : m.type === "application" ? `/product/${m.id}` : `/owners/${m.id}`;
+  return m.id ? h("a", { href: link(path) }, m.name || m.id) : (m.name || "Unnamed");
+}
+
+function groupForm(page) {
+  const status = h("p", { class: "muted small", role: "status" });
+  const name = h("input", { type: "text", id: "group-name", maxlength: "60", autocomplete: "off" });
+  const fill = (select, items) => select.replaceChildren(...items.map((i) => h("option", { value: i }, cap(words(i)))));
+  const subject = h("select", { id: "group-subject" }, Object.keys(page.vocabulary).map((s) => h("option", { value: s }, `${cap(s)}s`)));
+  const field = h("select", { id: "group-field" });
+  const op = h("select", { id: "group-op", "aria-label": "is or is not" }, page.operators.map((o) => h("option", { value: o }, words(o))));
+  const value = h("select", { id: "group-value", "aria-label": "Value" });
+  const syncValue = () => fill(value, page.vocabulary[subject.value][field.value]);
+  const syncField = () => { fill(field, Object.keys(page.vocabulary[subject.value])); syncValue(); };
+  subject.addEventListener("change", syncField);
+  field.addEventListener("change", syncValue);
+  syncField();
+  const button = h("button", { type: "button", id: "save-group" }, "Save group");
+  button.addEventListener("click", async () => {
+    status.textContent = "Saving.";
+    try {
+      await send("/v1/groups", { name: name.value, subject: subject.value, all: [{ field: field.value, op: op.value, value: value.value }] });
+      render();
+    } catch (error) {
+      status.textContent = `Not saved: ${error.message}`;
+    }
+  });
+  return h("div", { class: "card" },
+    h("h3", {}, "Save a group"),
+    h("p", { class: "muted" }, "A group is a rule built from these lists. It works out its members again every time it is opened, and it changes nothing else."),
+    h("div", { class: "field" }, h("label", { for: "group-name" }, "Name"), name),
+    h("div", { class: "row" }, h("label", { for: "group-subject" }, "Show"), subject, h("label", { for: "group-field" }, "where"), field, op, value),
+    h("div", { class: "row" }, button), status);
+}
+
+async function viewGroups() {
+  const lede = "Assets and applications, grouped by what current evidence says they have in common.";
+  let page;
+  try {
+    page = await get("/v1/groups");
+  } catch (error) {
+    if (error.code !== "plan_required") throw error;
+    return h("div", {}, head("Groups", lede), planGate("Groups", error, "plan-gate"),
+      h("p", {}, h("a", { class: "next quiet", href: link("/today") }, "Open Today")));
+  }
+  const remove = (g) => {
+    const status = h("span", { class: "muted small", role: "status" });
+    const button = h("button", { type: "button" }, "Remove group");
+    button.addEventListener("click", async () => {
+      try {
+        await send(`/v1/groups/${g.id}/remove`, {});
+        render();
+      } catch (error) {
+        status.textContent = `Not removed: ${error.message}`;
+      }
+    });
+    return h("div", { class: "row" }, button, status);
+  };
+  const card = (g) => h("details", { class: "card section" },
+    h("summary", {}, g.name, h("span", { class: "hint" }, `${count(g.count, "member")} · ${g.kind === "default" ? "default rule" : "saved"}`)),
+    g.definition ? h("p", { class: "muted small" }, `${cap(g.subject)}s where ${g.definition.map((c) => `${words(c.field)} ${words(c.op)} ${words(c.value)}`).join(" and ")}.`) : null,
+    g.members.length ? h("ul", {}, g.members.map((m) => h("li", {}, memberLink(m)))) : h("p", { class: "empty" }, "Nothing is in this group from current evidence."),
+    g.kind === "saved" && page.can_save ? remove(g) : null);
+  const saved = page.groups.filter((g) => g.kind === "saved");
+  return h("div", {},
+    head("Groups", lede),
+    h("h2", {}, "Default groups"),
+    page.groups.filter((g) => g.kind === "default").map(card),
+    h("h2", {}, "Saved groups"),
+    saved.length ? saved.map(card) : h("p", { class: "empty" }, page.can_save ? "No group has been saved in this workspace yet." : "This workspace has no saved group. A sample sign-in cannot save one."),
+    page.can_save ? groupForm(page) : null,
+    about(page.context));
+}
+
+// --- a local operator's first step -------------------------------------------------------------
+
+async function viewCreate() {
+  const input = h("input", { type: "text", id: "new-workspace-name", maxlength: "80", autocomplete: "off" });
+  const status = h("p", { class: "muted small", role: "status" });
+  const button = h("button", { type: "button", class: "primary", id: "create-workspace" }, "Create free workspace");
+  button.addEventListener("click", async () => {
+    status.textContent = "Creating.";
+    try {
+      await send("/v1/workspaces", { name: input.value });
+      const target = link("/today");
+      if (location.hash === target) render(); else location.hash = target;
+    } catch (error) {
+      status.textContent = `Not created: ${error.message}`;
+    }
+  });
+  return h("div", {},
+    head("Create your workspace", "A workspace holds what you choose to import. Nothing is in it until you import a file."),
+    h("div", { class: "card" },
+      h("div", { class: "field" }, h("label", { for: "new-workspace-name" }, "Name of the business or team"), input),
+      h("div", { class: "row" }, button), status),
+    h("div", { class: "card" },
+      h("h3", {}, "What you get"),
+      h("ul", { class: "unknowns" },
+        h("li", {}, "The Free plan, with no end date: 25 managed devices, 5 tracked agents, one inventory source and one person."),
+        h("li", {}, "A file above a limit is not cut short. You are shown the totals and you choose which devices or assets to keep."),
+        h("li", {}, "It is kept in a file on this computer. The sample workspaces are separate and cannot be changed."),
+        h("li", {}, "The sign-in is a local stand-in, not authentication, and no plan is charged for."))));
 }
 
 // --- routing -----------------------------------------------------------------------------------
@@ -875,16 +1268,17 @@ const ROUTES = [
   [/^\/product\/(prd_[0-9a-f]{20})$/, viewProduct, "inventory"],
   [OWNER_ROUTE, viewOwner, "inventory"],
   [/^\/evidence\/(ev_[0-9a-f]{20})$/, viewEvidence, "inventory"],
+  [/^\/groups$/, viewGroups, "groups"],
   [/^\/reports$/, viewReports, "reports"],
   [/^\/sources$/, viewSources, "settings"],
   [/^\/preview$/, viewPreview, "preview"],
 ];
-const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventory"], ["reports", "Reports", "/reports"],
+const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventory"], ["groups", "Groups", "/groups"], ["reports", "Reports", "/reports"],
   ["preview", "Preview a file", "/preview"], ["settings", "Settings", "/sources"]];
 
 function failure(error) {
   const message = {
-    401: "This sample sign-in is not known to the server.",
+    401: "This sign-in is not known to the server.",
     403: "This sign-in is not permitted to see that.",
     404: "Not found in this workspace. It may belong to another workspace, or the link may be out of date.",
   }[error.status] || error.message || "Something went wrong.";
@@ -926,11 +1320,19 @@ async function render() {
   let node;
   try {
     if (!route) throw new ApiError(404, "not_found");
-    const [space, view] = await Promise.all([workspace().catch(() => null), route[1](...route[0].exec(path).slice(1))]);
-    node = view;
+    // A local operator with no workspace is taken to creating one, whichever screen they asked for.
+    let none = false;
+    const space = await workspace().catch((error) => { none = error.code === "no_workspace"; return null; });
+    node = none && area !== "" && area !== "preview" ? await viewCreate() : await route[1](...route[0].exec(path).slice(1));
     if (ticket === state.ticket) {
-      document.getElementById("workspace-name").textContent = space ? space.workspace.label : "Workspace not available";
+      document.getElementById("workspace-name").textContent = space ? space.workspace.label : (none ? "No workspace yet" : "Workspace not available");
       document.getElementById("workspace-plan").textContent = space ? ` · ${space.plan.edition} plan` : "";
+      // Say what the data in view is, and where it is kept. A workspace the operator made is not sample data.
+      const own = (space && !space.workspace.synthetic) || none;
+      document.getElementById("notice-tag").textContent = own ? "Local workspace" : "Sample data";
+      document.getElementById("notice-text").textContent = own
+        ? "The sign-in is a local stand-in, not authentication. This workspace holds only what you import, kept in a file on this computer. Nothing here changes any other system."
+        : "The sample sign-in is not authentication. Sample workspaces are read-only and rebuilt at each start. Nothing here changes any system.";
     }
   } catch (error) {
     node = failure(error);

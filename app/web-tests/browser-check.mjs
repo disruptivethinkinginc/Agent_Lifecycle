@@ -18,6 +18,8 @@ const CANARY = "ZX-CANARY-7731";
 const work = mkdtempSync(join(tmpdir(), "deputyguard-browser-"));
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const sample = (name) => readFileSync(new URL(`../samples/${name}`, import.meta.url), "utf8");
+
 const files = {
   hostile: ["Device ID,Application,Publisher,Version,Department,Status,Notes",
     `FIN-02,<img src=x onerror="window.__ran=1">,${CANARY} Ltd,1.0,Tax,reporting,private note ${CANARY}`,
@@ -26,6 +28,14 @@ const files = {
   blank: "",
   malformed: "colour,shape\nred,square\n",
   stale: ["Application name,Publisher,Device count,Report date", "ChatGPT,OpenAI,17,2026-01-05"].join("\n"),
+  // The operator's own files are the samples the README walks through: thirty devices in week one,
+  // twenty-three in week two, a changed estate in week three, then people and assets. Week three gets one
+  // hostile row added here, and the register names no export date, so the operator is asked for one.
+  week1: sample("workspace-1-devices-week-1.csv"),
+  week2: sample("workspace-2-devices-week-2.csv"),
+  week3: `${sample("workspace-3-devices-week-3.csv")}D-005,<img src=x onerror="window.__ran=1">,Nobody,1.0,<script>window.__ran=1</script>,reporting,2026-12-27\n`,
+  roster: sample("workspace-4-staff-roster.csv"),
+  register: sample("workspace-5-asset-register.csv"),
 };
 for (const [name, text] of Object.entries(files)) writeFileSync(join(work, `${name}.csv`), text, "utf8");
 
@@ -86,7 +96,9 @@ async function until(expression, what, tries = 200) {
     if (await js(`Boolean(${expression})`)) return;
     await sleep(50);
   }
-  throw new Error(`timed out waiting for ${what}`);
+  const shown = await js('(document.getElementById("import-area") || document.getElementById("main") || document.body).textContent.trim().replace(/\\s+/g, " ").slice(-500)').catch(() => "");
+  throw new Error(`timed out waiting for ${what}. Screen at ${await js("location.hash").catch(() => "?")} ends: ${shown}`
+    + (consoleErrors.length ? ` Console: ${consoleErrors.join(" | ").slice(0, 600)}` : ""));
 }
 
 async function key(name, code, windowsCode) {
@@ -111,8 +123,11 @@ async function choose(name) {
 // Follow the console's own links from each starting point and report what every screen showed.
 // A few links of each kind are enough: one passport is built by the same code as the next.
 const CRAWL_FROM = ["#/", "#/today", "#/inventory/assets", "#/inventory/applications", "#/inventory/owners",
-  "#/inventory/changes", "#/reports", "#/sources", "#/preview", "#/today?as=premium-tech", "#/today?as=north-tech",
-  "#/inventory/assets?as=north-tech", "#/today?as=lab-tech", "#/inventory/assets?as=lab-tech", "#/sources?as=lab-tech"];
+  "#/inventory/changes", "#/groups", "#/reports", "#/sources", "#/preview", "#/today?as=premium-tech", "#/today?as=north-tech",
+  "#/inventory/assets?as=north-tech", "#/today?as=lab-tech", "#/inventory/assets?as=lab-tech", "#/sources?as=lab-tech",
+  "#/groups?as=lab-tech", "#/reports?as=lab-tech"];
+// The sample crawl stays in the sample workspaces. A local operator's screens are driven separately below.
+const OPERATOR_LINK = /[?&]as=operator/;
 const PER_KIND = { asset: 6, owners: 4, product: 3, evidence: 3 };
 
 async function crawl() {
@@ -142,7 +157,7 @@ async function crawl() {
     for (const label of page.buttons) if (!report.buttons.includes(label)) report.buttons.push(label);
     for (const next of page.links) {
       const group = next.split("?")[0].split("/")[1];
-      if (seen.has(next) || queue.includes(next)) continue;
+      if (seen.has(next) || queue.includes(next) || OPERATOR_LINK.test(next)) continue;
       if (group in PER_KIND) {
         if ((taken[group] || 0) >= PER_KIND[group]) continue;
         taken[group] = (taken[group] || 0) + 1;
@@ -159,6 +174,145 @@ const rect = (selector) => `(() => { const el = document.querySelector(${JSON.st
   const r = el.getBoundingClientRect(); const s = getComputedStyle(el);
   return { text: el.textContent.trim().replace(/\\s+/g, " "), visible: r.width > 0 && r.height > 0 && s.visibility !== "hidden" && s.display !== "none",
     inside_viewport: r.left >= -1 && r.right <= innerWidth + 1 }; })()`;
+
+const textOf = (selector) => `(() => { const el = document.querySelector(${JSON.stringify(selector)});
+  return el ? el.textContent.trim().replace(/\\s+/g, " ") : null; })()`;
+const click = (selector) => js(`(document.querySelector(${JSON.stringify(selector)}).click(), true)`);
+
+// Choose a file on the preview screen, wait for its preview, then press Import.
+async function importFile(name, expect) {
+  await go("#/preview?as=operator", 'document.getElementById("file")', "the import screen");
+  await js('(document.getElementById("clear-preview").hidden || document.getElementById("clear-preview").click(), true)');
+  const mark = requests.length;
+  await choose(name);
+  await until('document.getElementById("import-file")', `the import offer for ${name}`);
+  await sleep(200);
+  const before = requests.slice(mark).map((r) => `${r.method} ${r.url.slice(base.length)}`);
+  await click("#import-file");
+  await until(expect, `the outcome of importing ${name}`);
+  return before;
+}
+
+// A local operator: create a workspace, import above the Free limit by explicit choice, then use it.
+async function operator() {
+  const op = { dead_controls: [] };
+  const mark = requests.filter((r) => r.method !== "GET").length;
+  const scan = async () => {
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    op.dead_controls.push(...dead);
+  };
+  const controls = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(`${selector} button, ${selector} input, ${selector} select`)})).map((e) => e.id || e.textContent.trim())`);
+  const api = (path) => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-operator" } }).then((r) => r.json())`);
+
+  await go("#/today?as=operator", 'document.getElementById("create-workspace")', "the create-workspace screen");
+  op.first_screen = await js(textOf("#main h1"));
+  await scan();
+  await js('(document.getElementById("new-workspace-name").value = "Hale & Co", true)');
+  await click("#create-workspace");
+  await until('document.getElementById("workspace-name").textContent.trim() === "Hale & Co"', "the new workspace");
+  op.workspace = { label: await js(textOf("#workspace-name")), plan: (await js(textOf("#workspace-plan"))).replace(/^· /, "") };
+  op.notice = { tag: await js(textOf("#notice-tag")), text: await js(textOf("#notice-text")) };
+  await scan();
+
+  // Thirty devices on a plan that covers twenty-five: refused with totals, then imported by explicit choice.
+  op.requests_between_choosing_and_importing = await importFile("week1", 'document.getElementById("subset-chooser")');
+  const stored = (await api("/v1/findings")).summary.devices_managed;
+  op.over_limit = {
+    in_file: Number(await js('document.getElementById("subset-chooser").getAttribute("data-in-file")')),
+    limit: Number(await js('document.getElementById("subset-chooser").getAttribute("data-limit")')),
+    stored: stored === null ? 0 : stored,
+    import_offered_before_choice: await js('!document.getElementById("import-subset").hidden'),
+    ticked_at_first: await js('document.querySelectorAll("#subset-chooser input:checked").length'),
+  };
+  await js('(Array.from(document.querySelectorAll("#subset-chooser input")).slice(0, 25).forEach((b) => b.click()), true)');
+  await until('!document.getElementById("import-subset").hidden', "the import of the chosen devices to be offered");
+  await scan();
+  await click("#import-subset");
+  await until('document.querySelector("#import-result a.next")', "the import result");
+  op.imported = await js(textOf("#import-result"));
+  await importFile("week1", 'document.getElementById("subset-chooser")');
+  await js('(Array.from(document.querySelectorAll("#subset-chooser input")).slice(0, 25).forEach((b) => b.checked || b.click()), true)');
+  await until('!document.getElementById("import-subset").hidden', "the same choice again");
+  await click("#import-subset");
+  await until('document.querySelector("#import-result a.next")', "the replay result");
+  op.replay = await js(textOf("#import-result"));
+
+  await go("#/today?as=operator", 'document.getElementById("coverage")', "Today in the new workspace");
+  op.today = { devices: await js(textOf("#devices-listed")), coverage: await js(textOf("#coverage")) };
+  await scan();
+
+  // Two more weeks, each inside the limit and so each covering its whole file, then the people and the assets.
+  await importFile("week2", 'document.querySelector("#import-result a.next")');
+  await importFile("week3", 'document.querySelector("#import-result a.next")');
+  await importFile("roster", 'document.querySelector("#import-result a.next")');
+  // A file with no export date: the date is asked for, starts no later than the server's own date, and is what is sent.
+  await go("#/preview?as=operator", 'document.getElementById("file")', "the import screen");
+  await js('(document.getElementById("clear-preview").hidden || document.getElementById("clear-preview").click(), true)');
+  await choose("register");
+  await until('document.getElementById("export-date")', "the export date question");
+  op.undated = { offered: await js('document.getElementById("export-date").value'), latest: await js('document.getElementById("export-date").max') };
+  await js(`(() => { const d = document.getElementById("export-date"); d.value = ""; return true; })()`);
+  const sentBefore = requests.filter((r) => r.method !== "GET").length;
+  await click("#import-file");
+  await until('document.querySelector("#import-result .error")', "the refusal to import without a date");
+  op.undated.without_a_date = await js(textOf("#import-result"));
+  op.undated.sent_without_a_date = requests.filter((r) => r.method !== "GET").length - sentBefore;
+  await js(`(() => { const d = document.getElementById("export-date"); d.value = "2026-12-26"; return true; })()`);
+  await click("#import-file");
+  await until('document.querySelector("#import-result a.next")', "the register import");
+  op.undated.collected = (await api("/v1/imports")).sources.find((s) => s.source.label === "Asset register").imports[0].collected_at;
+  op.hostile = { injected_elements: 0, script_ran: false };
+
+  // Propose an owner for the asset that has none.
+  const assets = (await api("/v1/agents?limit=50")).agents;
+  const reminder = assets.find((a) => a.key === "A-2").id;
+  await go(`#/asset/${reminder}?as=operator`, 'document.getElementById("assign-owner")', "the passport with the owner form");
+  await scan();
+  await js(`(() => { const s = document.getElementById("owner-select");
+    s.value = Array.from(s.options).find((o) => o.textContent.startsWith("Ana Ruiz")).value; return true; })()`);
+  await click("#assign-owner");
+  await until('document.querySelector("#assignment strong")', "the recorded proposal");
+  op.owner = { recorded: await js(textOf("#assignment")) };
+  await go("#/today?as=operator", 'document.getElementById("awaiting")', "the waiting-on-acceptance section");
+  op.owner.on_today = await js(textOf("#awaiting"));
+  await scan();
+
+  // What the Free plan does not include is said in words, with nothing to press.
+  op.plan_gates = {};
+  await go("#/groups?as=operator", 'document.getElementById("plan-gate")', "the groups plan notice");
+  op.plan_gates.groups = { text: await js(textOf("#plan-gate")), controls: await controls("#main") };
+  await scan();
+  await go("#/reports?as=operator", 'document.getElementById("digest")', "the digest plan notice");
+  op.plan_gates.digest = { text: await js(textOf("#digest")), controls: await controls("#digest") };
+  await scan();
+
+  // Compare the two device imports.
+  await go("#/inventory/changes?as=operator", 'document.getElementById("compare")', "the comparison card");
+  await js(`(() => { const s = document.getElementById("compare-source");
+    s.value = Array.from(s.options).find((o) => o.textContent.startsWith("Device software")).value; return true; })()`);
+  await click("#compare");
+  await until('document.getElementById("compare-output").textContent.trim().length > 0', "the comparison");
+  op.compare = await js(textOf("#compare-output"));
+  await scan();
+  await go("#/sources?as=operator", 'document.getElementById("plan")', "Settings");
+  op.settings = await js(textOf("#plan"));
+  await scan();
+  for (const hash of ["#/inventory/applications?as=operator", "#/inventory/assets?as=operator", "#/inventory/owners?as=operator"]) {
+    await js(`(window.__before = document.querySelector("#main > *"), location.hash = ${JSON.stringify(hash)}, true)`);
+    await until('document.querySelector("#main > *") !== window.__before && document.querySelector("#main h1")', `the screen at ${hash}`);
+    await scan();
+  }
+  op.hostile = {
+    injected_elements: await js('document.querySelectorAll("#main img, #main script, #main iframe").length'),
+    script_ran: await js("Boolean(window.__ran)"),
+  };
+
+  // The other local operator sees none of it.
+  await go("#/today?as=operator-2", 'document.getElementById("create-workspace")', "the second operator's first screen");
+  op.second_operator_first_screen = await js(textOf("#main h1"));
+  op.writes = requests.filter((r) => r.method !== "GET").slice(mark).map((r) => `${r.method} ${r.url.slice(base.length)}`);
+  return op;
+}
 
 async function run() {
   await connect();
@@ -242,10 +396,19 @@ async function run() {
   out.preview = preview;
 
   out.crawl = await crawl();
+  out.sample_notice = { tag: await js(textOf("#notice-tag")), text: await js(textOf("#notice-text")) };
+  const writes = () => requests.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.url.slice(base.length)}`);
+  out.writes_in_sample = writes();          // everything above was done as a sample sign-in
+
+  out.operator = await operator();
 
   out.requests = requests.length;
-  out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank").map((r) => r.url);
-  out.writes = requests.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.url}`);
+  // A data: URL carries its content inline and reaches no server. Chrome's own date field draws its calendar
+  // icon from one. They are counted apart so that anything else not on this origin still fails the check.
+  const inline = (r) => r.url.startsWith("data:");
+  out.inline_resources = requests.filter(inline).length;
+  out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank" && !inline(r)).map((r) => r.url);
+  out.writes = writes();
   out.canary_in_any_request = requests.some((r) => (r.url + r.body + r.headers).includes(CANARY));
   out.console_errors = consoleErrors;
   return out;

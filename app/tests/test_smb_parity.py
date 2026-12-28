@@ -9,12 +9,14 @@ import pytest
 from fastapi.testclient import TestClient
 from mcp.shared.memory import create_connected_server_and_client_session
 
+from deputyguard import accounts
 from deputyguard import smb_fixture as fx
 from deputyguard import synthetic as syn
 from deputyguard.errors import Forbidden
 from deputyguard.mcp_server import build_server
 from deputyguard.rest import create_app
 
+from conftest import seeded_world
 from smbkit import asset_id, dump, person_id
 
 ACCT = "acct-tech"
@@ -38,7 +40,7 @@ def mcp_session(world, principal: str, calls: list[tuple[str, dict]]):
     return asyncio.run(run())
 
 
-MCP_TOOLS = ("findings_list", "agents_list", "agent_dependencies", "owner_impact")
+MCP_TOOLS = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list", "change_compare")
 
 
 def acct_calls(demo) -> list[tuple[str, dict, str, dict]]:
@@ -82,7 +84,7 @@ def test_console_rest_and_mcp_return_the_same_decisions(demo, client):
         else:
             # A console read. The MCP server of this build does not offer it under any name.
             assert result.isError is True and result.structuredContent["error"]["code"] == "not_found", name
-    assert over_mcp == 4
+    assert over_mcp == 6          # the six MCP reads of this build; two of them are changes_list calls here
 
 
 def test_errors_match_on_both_interfaces(demo, client):
@@ -134,16 +136,29 @@ def test_another_workspace_cannot_reach_any_of_it(demo, client):
     assert len(ids) > 100 and not [i for i in ids if i in theirs]
 
 
-def test_mcp_stays_read_only_whatever_the_caller_may_do_elsewhere(demo):
-    tools, [imported, destroyed] = mcp_session(demo, "lab-tech", [
-        ("imports_create", {"source": "devices", "format": "device_software", "rows": []}),
-        ("destruction_request", {"asset_id": "agt_" + "0" * 20, "plan": "premium"})])
+def test_mcp_stays_read_only_whatever_the_caller_may_do_elsewhere():
+    # A technician in their own workspace may import, propose an owner and save a group over REST.
+    world = seeded_world()
+    accounts.seed_operators(world.store)
+    workspace = accounts.create_workspace(world.store, "operator", "Hale & Co", now=world.clock())
+    accounts.set_plan(world.store, workspace.id, "Essentials", now=world.clock())
+    may = world.ctx("operator").permissions
+    assert {"inventory.import", "ownership.assign", "groups.manage"} <= may
 
-    assert "inventory.import" in demo.ctx("lab-tech").permissions
+    tools, results = mcp_session(world, "operator", [
+        ("imports_create", {"source": "devices", "format": "device_software", "rows": []}),
+        ("destruction_request", {"asset_id": "agt_" + "0" * 20, "plan": "premium"}),
+        ("owner_assign", {"asset_id": "agt_" + "0" * 20, "owner_id": "per_" + "0" * 20}),
+        ("group_save", {"name": "x", "subject": "asset", "all": []}),
+        ("group_remove", {"group_id": "grp_" + "0" * 20}), ("workspace_create", {"name": "x"}),
+        ("digest_preview", {}), ("groups_list", {})])
+
+    assert len(tools) == len(MCP_TOOLS)
     assert all(t.annotations.readOnlyHint is True and t.annotations.destructiveHint is False for t in tools)
-    assert not [t.name for t in tools if any(word in t.name for word in ("import", "destroy", "destruction", "delete",
-                                                                         "approve", "case"))]
-    assert imported.isError is True and destroyed.isError is True
+    assert not [t.name for t in tools if any(word in t.name for word in (
+        "import", "destroy", "destruction", "delete", "approve", "case", "assign", "save", "remove", "create"))]
+    assert all(r.isError is True and r.structuredContent["error"]["code"] == "not_found" for r in results)
+    assert world.store.events(workspace.id, "group_saved") == [] and world.store.observations(workspace.id) == []
 
 
 def test_workspace_get_names_the_active_workspace_and_what_the_caller_may_do(demo):
@@ -151,13 +166,18 @@ def test_workspace_get_names_the_active_workspace_and_what_the_caller_may_do(dem
     lab = dump(demo.service.workspace.workspace_get(demo.ctx("lab-tech", client="rest")))
 
     assert acct["workspace"] == {"id": "acct", "label": fx.SAMPLE_LABEL, "synthetic": True, "edition": "Professional"}
-    assert acct["plan"]["includes"] == {"verified_quarantine": True, "destroy": False}
+    assert acct["plan"]["includes"] == {"groups": True, "digest": True, "mcp_reads": True,
+                                        "verified_quarantine": True, "destroy": False}
     assert lab["plan"]["edition"] == "Free" and lab["plan"]["source"] == "workspace_record"
+    assert lab["plan"]["includes"] == {"groups": False, "digest": False, "mcp_reads": False,
+                                       "verified_quarantine": False, "destroy": False}
     assert acct["principal"]["permissions"] == ["evidence.read", "inventory.read"]
-    assert acct["imports"] == {"allowed": False, "sources": []}
-    assert {(s["source"], s["format"]) for s in lab["imports"]["sources"]} == {
-        ("devices", "device_software"), ("apps", "aggregate_apps"), ("roster", "roster")}
-    assert lab["imports"]["allowed"] is True
+    # Every sample workspace is read-only: no sample sign-in is offered an import or any other write.
+    assert acct["imports"] == lab["imports"] == {"allowed": False, "sources": []}
+    for info in (acct, lab):
+        assert not {"owner_assign", "group_save", "group_remove"} & set(info["operations"])
+    assert {"groups_list", "digest_preview"} <= set(acct["operations"])
+    assert not {"groups_list", "digest_preview"} & set(lab["operations"])
 
 
 def test_a_viewer_without_evidence_access_still_sees_findings_but_not_records():

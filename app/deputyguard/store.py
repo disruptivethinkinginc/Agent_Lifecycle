@@ -1,12 +1,17 @@
 """Append-only evidence store.
 
-Four logs are append-only and enforced as such by the database itself: observations,
-collector runs, the items each snapshot run listed, and quarantined rows. Every read
-takes a tenant and returns only that tenant's rows; there is no cross-tenant query.
+Five logs are append-only and enforced as such by the database itself: observations,
+collector runs, the items each snapshot run listed, quarantined rows, and the workspace
+event log (plan changes, memberships, owner assignments, saved groups, import coverage).
+Every read takes a tenant and returns only that tenant's rows. The one read that crosses
+tenants is ``memberships``, which answers "which workspaces is this sign-in a member of"
+and is used only to resolve a caller.
 
-This slice runs on SQLite through SQLAlchemy Core so it needs no service to start.
-The target is PostgreSQL with forced row-level policies; that move, and the isolation
-tests that go with it, are listed as open work in app/README.md.
+This build runs on SQLite through SQLAlchemy Core so it needs no service to start. The
+sample workspaces live in memory and are rebuilt at each start; workspaces an operator
+creates live in a file. ``SplitStore`` routes between the two by workspace. The target is
+PostgreSQL with forced row-level policies; that move, and the isolation tests that go
+with it, are listed as open work in app/README.md. SQLite here is not proof of it.
 """
 from __future__ import annotations
 
@@ -102,7 +107,32 @@ quarantine = sa.Table(
     sa.Column("received_at", sa.String, nullable=False),
 )
 
-APPEND_ONLY = ("observations", "collector_runs", "run_items", "quarantine")
+accounts = sa.Table(
+    "accounts", metadata,
+    sa.Column("account_key", sa.String, primary_key=True),
+    sa.Column("label", sa.String, nullable=False),
+    sa.Column("token_sha256", sa.String, nullable=False, unique=True),   # a digest; the token is never stored
+)
+
+workspace_events = sa.Table(
+    "workspace_events", metadata,
+    sa.Column("seq", sa.Integer, primary_key=True, autoincrement=True),
+    sa.Column("tenant_id", sa.String, nullable=False),
+    sa.Column("kind", sa.String, nullable=False),
+    sa.Column("subject", sa.String),
+    sa.Column("payload", sa.Text, nullable=False),
+    sa.Column("actor", sa.String, nullable=False),
+    sa.Column("at", sa.String, nullable=False),
+)
+
+meta = sa.Table(
+    "meta", metadata,
+    sa.Column("key", sa.String, primary_key=True),
+    sa.Column("value", sa.String, nullable=False),
+)
+
+SCHEMA_VERSION = 2
+APPEND_ONLY = ("observations", "collector_runs", "run_items", "quarantine", "workspace_events")
 
 
 @dataclass(frozen=True)
@@ -149,6 +179,24 @@ class QuarantineEntry:
     payload_digest: str
     conflicts_with: str | None
     received_at: datetime
+
+
+@dataclass(frozen=True)
+class StoredEvent:
+    seq: int
+    kind: str
+    subject: str | None
+    payload: dict
+    actor: str
+    at: datetime
+
+
+@dataclass(frozen=True)
+class Account:
+    """A local operator sign-in. A fixture stand-in for a verified person, not an authentication protocol."""
+
+    key: str
+    label: str
 
 
 def _token_digest(token: str) -> str:
@@ -221,9 +269,24 @@ class Store:
         self._lock = threading.RLock()
         self._tenants: dict[str, TenantConfig] = {}
         metadata.create_all(self.engine)
+        self._check_schema()
         if self.engine.dialect.name == "sqlite":
             self._install_append_only_triggers()
         self._load_tenants()
+
+    def _check_schema(self) -> None:
+        with self.engine.begin() as conn:
+            found = conn.execute(sa.select(meta.c.value).where(meta.c.key == "schema_version")).scalar()
+            if found is None:
+                conn.execute(meta.insert().values(key="schema_version", value=str(SCHEMA_VERSION)))
+            elif not found.isdigit() or int(found) > SCHEMA_VERSION:
+                raise RuntimeError(f"This database has schema version {found}; this build reads up to "
+                                   f"{SCHEMA_VERSION}. It was left untouched.")
+            elif int(found) < SCHEMA_VERSION:
+                conn.execute(meta.update().where(meta.c.key == "schema_version").values(value=str(SCHEMA_VERSION)))
+
+    def close(self) -> None:
+        self.engine.dispose()
 
     def _install_append_only_triggers(self) -> None:
         with self.engine.begin() as conn:
@@ -255,7 +318,16 @@ class Store:
         return config
 
     def tenant(self, tenant_id: str) -> TenantConfig | None:
-        return self._tenants.get(tenant_id)
+        """The workspace record. Its plan is the latest recorded plan change, read each time."""
+        config = self._tenants.get(tenant_id)
+        if config is None:
+            return None
+        with self._lock, self.engine.connect() as conn:
+            row = conn.execute(sa.select(workspace_events.c.payload).where(
+                workspace_events.c.tenant_id == tenant_id, workspace_events.c.kind == "plan_set"
+            ).order_by(workspace_events.c.seq.desc()).limit(1)).first()
+        edition = json.loads(row[0]).get("edition") if row else None
+        return config.model_copy(update={"edition": edition}) if edition and edition != config.edition else config
 
     def tenant_ids(self) -> list[str]:
         return sorted(self._tenants)
@@ -274,6 +346,69 @@ class Store:
         tenant = self._tenants.get(row["tenant_id"])
         principal = next((p for p in tenant.principals if p.key == row["principal_key"]), None) if tenant else None
         return (tenant, principal) if tenant and principal else None
+
+    # --- local operator sign-ins (administrative) ------------------------------------------
+
+    def put_account(self, key: str, label: str, token: str) -> Account:
+        with self._lock, self.engine.begin() as conn:
+            conn.execute(accounts.delete().where(accounts.c.account_key == key))
+            conn.execute(accounts.insert().values(account_key=key, label=label, token_sha256=_token_digest(token)))
+        return Account(key, label)
+
+    def account_by_key(self, key: str) -> Account | None:
+        return self._account(accounts.c.account_key == key)
+
+    def account_by_token(self, token: str) -> Account | None:
+        return self._account(accounts.c.token_sha256 == _token_digest(token))
+
+    def _account(self, condition) -> Account | None:
+        with self._lock, self.engine.connect() as conn:
+            row = conn.execute(sa.select(accounts).where(condition)).mappings().first()
+        return Account(row["account_key"], row["label"]) if row else None
+
+    # --- the workspace event log ------------------------------------------------------------
+
+    def append_event(self, tenant_id: str, kind: str, *, actor: str, at: datetime, subject: str | None = None,
+                     payload: dict | None = None) -> None:
+        with self._lock, self.engine.begin() as conn:
+            conn.execute(workspace_events.insert().values(
+                tenant_id=tenant_id, kind=kind, subject=subject, payload=canonical_json(payload or {}),
+                actor=actor, at=iso(at)))
+
+    def events(self, tenant_id: str, kind: str | None = None) -> list[StoredEvent]:
+        query = sa.select(workspace_events).where(workspace_events.c.tenant_id == tenant_id)
+        if kind is not None:
+            query = query.where(workspace_events.c.kind == kind)
+        with self._lock, self.engine.connect() as conn:
+            rows = conn.execute(query.order_by(workspace_events.c.seq)).mappings().all()
+        return [StoredEvent(seq=r["seq"], kind=r["kind"], subject=r["subject"], payload=json.loads(r["payload"]),
+                            actor=r["actor"], at=parse_timestamp(r["at"])) for r in rows]
+
+    def members(self, tenant_id: str) -> dict[str, str]:
+        """Sign-ins with a current membership of this workspace, and the role each holds."""
+        current: dict[str, str] = {}
+        for event in self.events(tenant_id):
+            if event.kind == "membership_granted":
+                current[event.subject] = event.payload["role"]
+            elif event.kind == "membership_revoked":
+                current.pop(event.subject, None)
+        return current
+
+    def memberships(self, account_key: str) -> dict[str, str]:
+        """Workspaces this sign-in is currently a member of. The only read that looks across workspaces."""
+        with self._lock, self.engine.connect() as conn:
+            rows = conn.execute(sa.select(
+                workspace_events.c.tenant_id, workspace_events.c.kind, workspace_events.c.payload).where(
+                workspace_events.c.subject == account_key,
+                workspace_events.c.kind.in_(("membership_granted", "membership_revoked"))
+            ).order_by(workspace_events.c.seq)).all()
+        current: dict[str, str] = {}
+        for tenant_id, kind, payload in rows:
+            if kind == "membership_granted":
+                current[tenant_id] = json.loads(payload)["role"]
+            else:
+                current.pop(tenant_id, None)
+        return {t: role for t, role in current.items() if t in self._tenants}
 
     # --- writes ------------------------------------------------------------------
 
@@ -326,5 +461,59 @@ class Store:
                 for table in (observations, collector_runs, run_items, quarantine))
 
 
-__all__ = ["Store", "Transaction", "StoredObservation", "StoredRun", "QuarantineEntry",
-           "canonical_json", "iso"]
+class SplitStore:
+    """Sample workspaces in memory, operator workspaces in a file.
+
+    The samples are rebuilt from fixtures at each start and are never written to disk. Everything an
+    operator creates is routed to the file. Each call is answered by exactly one of the two stores,
+    chosen by the workspace it names.
+    """
+
+    _BY_WORKSPACE = ("tenant", "transaction", "observations", "runs", "run_items", "quarantine", "high_water",
+                     "append_event", "events", "members")
+
+    def __init__(self, samples: Store, workspaces: Store) -> None:
+        self.samples, self.workspaces = samples, workspaces
+
+    def _owner(self, tenant_id: str) -> Store:
+        return self.samples if tenant_id in self.samples._tenants else self.workspaces
+
+    def __getattr__(self, name: str):
+        if name in SplitStore._BY_WORKSPACE:
+            return lambda tenant_id, *args, **kwargs: getattr(self._owner(tenant_id), name)(tenant_id, *args, **kwargs)
+        raise AttributeError(name)
+
+    def put_tenant(self, config: TenantConfig | dict) -> TenantConfig:
+        config = config if isinstance(config, TenantConfig) else TenantConfig.model_validate(config)
+        if not config.synthetic and config.id in self.samples._tenants:
+            raise ValueError("a workspace cannot take a sample workspace's identifier")
+        return (self.samples if config.synthetic else self.workspaces).put_tenant(config)
+
+    def tenant_ids(self) -> list[str]:
+        return sorted(set(self.samples.tenant_ids()) | set(self.workspaces.tenant_ids()))
+
+    def principal_by_key(self, key: str):
+        return self.samples.principal_by_key(key)
+
+    def principal_by_token(self, token: str):
+        return self.samples.principal_by_token(token)
+
+    def put_account(self, key: str, label: str, token: str) -> Account:
+        return self.workspaces.put_account(key, label, token)
+
+    def account_by_key(self, key: str) -> Account | None:
+        return self.workspaces.account_by_key(key)
+
+    def account_by_token(self, token: str) -> Account | None:
+        return self.workspaces.account_by_token(token)
+
+    def memberships(self, account_key: str) -> dict[str, str]:
+        return self.workspaces.memberships(account_key)
+
+    def close(self) -> None:
+        self.samples.close()
+        self.workspaces.close()
+
+
+__all__ = ["Account", "SplitStore", "Store", "StoredEvent", "Transaction", "StoredObservation", "StoredRun",
+           "QuarantineEntry", "canonical_json", "iso"]

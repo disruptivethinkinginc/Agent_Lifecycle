@@ -251,3 +251,11 @@ pre.sample { font-family: var(--mono); font-size: 0.84rem; background: var(--sun
   .top, .notice, .toolbar, .next, button { display: none; }
   body { background: #fff; }
 }
+
+/* Choosing which devices or assets to keep when a file is above a plan limit. */
+.picklist { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 2px 14px; max-height: 260px;
+  overflow: auto; padding: 8px 10px; margin: 8px 0; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
+.picklist label { display: block; padding: 2px 0; }
+.row label { font-size: 0.87rem; color: var(--muted); }
+#import-area, #import-result, #compare-output { margin-top: 10px; }
+[hidden] { display: none !important; }

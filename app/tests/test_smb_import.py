@@ -11,7 +11,7 @@ from deputyguard import smb_fixture as fx
 from deputyguard import synthetic as syn
 from deputyguard.rest import create_app
 
-from conftest import dump_database, only, seeded_world
+from conftest import dump_database, only, seeded_world, writable_lab
 from smbkit import dump
 
 WEEK_1, WEEK_2 = "2026-12-21T08:10:00Z", "2026-12-28T08:10:00Z"
@@ -23,8 +23,8 @@ def auth(principal: str) -> dict:
 
 @pytest.fixture
 def lab():
-    world = seeded_world()
-    world.client = TestClient(create_app(world.store, world.service, imports_enabled=True))
+    world = writable_lab(seeded_world())
+    world.client = TestClient(create_app(world.store, world.service))
     return world
 
 
@@ -69,9 +69,9 @@ def test_identical_replay_adds_nothing(lab):
 
 
 def test_an_older_file_cannot_overwrite_a_newer_baseline(lab):
-    in_order, reversed_order = seeded_world(), seeded_world()
+    in_order, reversed_order = writable_lab(seeded_world()), writable_lab(seeded_world())
     for world, order in ((in_order, (False, True)), (reversed_order, (True, False))):
-        world.client = TestClient(create_app(world.store, world.service, imports_enabled=True))
+        world.client = TestClient(create_app(world.store, world.service))
         for second in order:
             assert post(world, body(fx.device_software(second), WEEK_2 if second else WEEK_1)).status_code == 200
 
@@ -138,7 +138,7 @@ def test_imported_names_are_data_and_the_export_is_formula_safe(lab):
 
 
 def test_the_export_states_the_same_facts_as_the_api(demo):
-    client = TestClient(create_app(demo.store, demo.service, imports_enabled=True))
+    client = TestClient(create_app(demo.store, demo.service))
     export = list(csv.DictReader(io.StringIO(
         client.get("/v1/reports/inventory.csv", headers=auth("acct-tech")).text)))
     assets = {r["key"]: r for r in export if r["record_type"] == "asset"}

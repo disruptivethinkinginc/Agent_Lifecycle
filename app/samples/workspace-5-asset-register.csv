@@ -1,0 +1,3 @@
+Asset key,Name,Type,Owner ID,Owner,Purpose,Status
+A-1,Invoice matcher,automation,P-2,Bo Lind,Matches invoices to orders,active
+A-2,Timesheet reminder,automation,,,Reminds staff to file timesheets,active

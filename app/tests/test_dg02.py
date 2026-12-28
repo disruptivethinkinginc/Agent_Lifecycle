@@ -32,6 +32,7 @@ OP, OP2 = "operator", "operator-2"
 HEADER = "X-DeputyGuard-Workspace"
 W1, W2, W3 = "2026-12-14T08:00:00Z", "2026-12-21T08:00:00Z", "2026-12-28T08:00:00Z"
 CANARY = "ZQ-CANARY-4409"
+CHATGPT, CLAUDE = "ChatGPT desktop app", "Claude desktop app"       # the catalog's names for those two products
 RULES = ["owner_missing", "unreviewed_ai", "material_access_change", "exit_incomplete", "retired_activity_returned"]
 
 
@@ -436,6 +437,45 @@ def test_dg02_04_an_older_file_arriving_late_cannot_rewrite_what_a_newer_one_est
     assert future.status_code == 400                                     # a file cannot be from the future
 
 
+def test_dg02_04_the_note_on_an_import_says_where_it_falls_and_claims_nothing_it_cannot_know(w):
+    ws = create(w)
+    thirty = installs("ChatGPT", range(1, 31))
+    first = ok(imp(w, thirty, W1, subset={"devices": [f"D-{n:03d}" for n in range(1, 26)]}))
+    assert first["baseline"] is True and first["note"].startswith("First complete import for this source.")
+
+    # A later file that fits and names only devices already here adds no device, and the note does not say it did.
+    inside = ok(imp(w, installs("ChatGPT", range(1, 24)), W2))
+    assert inside["note"].startswith("Compared with the earlier complete imports of this source.")
+    assert "not necessarily new" not in inside["note"] and "added" not in inside["note"]
+    assert "25 of 30" in inside["note"] and "not like for like" in inside["note"]     # the earlier one was a choice
+
+    # An older file arriving after a newer one is placed in order and does not pose as the first or the latest.
+    late = ok(imp(w, installs("ChatGPT", range(1, 21)), "2026-12-17T08:00:00Z"))
+    assert late["baseline"] is False and "collected later is already here" in late["note"]
+    assert "First complete import" not in late["note"] and today(w)["summary"]["devices_managed"] == 23
+    oldest = ok(imp(w, installs("ChatGPT", range(1, 11)), "2026-12-10T08:00:00Z"))
+    assert oldest["baseline"] is True and "collected later is already here" in oldest["note"]
+    assert "earliest complete import" in oldest["note"] and "First complete import" not in oldest["note"]
+    assert today(w)["summary"]["devices_managed"] == 23                       # the newest file still says what is here
+
+    # On a plan without the limit, a newer whole file reaches devices the earlier choice left out. They are
+    # counted, and nothing says they are new to the organization.
+    plan(w, ws, "Essentials")
+    whole = ok(imp(w, thirty, W3))
+    assert "5 devices in this import were not in this workspace before" in whole["note"]
+    assert "kept 25 of 30 devices by choice" in whole["note"] and "not necessarily new to the organization" in whole["note"]
+    # Rows left out by a choice were never stored, so a later newcomer cannot be told apart from one of them.
+    again = ok(imp(w, thirty + installs("ChatGPT", [31]), "2026-12-28T12:00:00Z"))
+    assert "1 device in this import was not in this workspace before" in again["note"]
+    assert "not necessarily new to the organization" in again["note"]
+
+    # A workspace that never imported in part has nothing to qualify.
+    create(w, OP2, "Other & Co")
+    ok(imp(w, installs("ChatGPT", range(1, 4)), W1, key=OP2))
+    assert ok(imp(w, installs("ChatGPT", range(1, 6)), W2, key=OP2))["note"] == (
+        "Compared with the earlier complete imports of this source.")
+
+
 # --- DG02-05: Free limits ---------------------------------------------------------------------------------
 
 def test_dg02_05_a_file_above_the_free_device_limit_needs_an_explicit_subset(w):
@@ -473,7 +513,7 @@ def test_dg02_05_a_file_above_the_free_device_limit_needs_an_explicit_subset(w):
     assert page["context"]["coverage_complete"] is False            # a subset is never a whole-organization answer
     assert not [f for f in open_findings(page) if f["subject"]["name"] == "Perplexity"]   # outside the subset
     products = {p["name"]: p for p in read(w, "/v1/products")["products"]}
-    assert products["ChatGPT"]["installations"]["count"] == 25 and "Perplexity" not in products
+    assert products[CHATGPT]["installations"]["count"] == 25 and "Perplexity" not in products
     usage = read(w, "/v1/workspace")["plan"]
     assert usage["limits"]["managed_devices"] == 25 and usage["usage"]["managed_devices"] == 25
 
@@ -596,6 +636,42 @@ def test_dg02_06_no_request_can_change_or_choose_a_plan(w):
         25, None, None, None]
 
 
+def test_dg02_06_the_local_command_is_the_only_way_a_plan_or_a_membership_changes(tmp_path, monkeypatch, capsys):
+    from deputyguard import admin
+
+    first = _demo(tmp_path, monkeypatch)
+    ws = create(first)
+    ok(imp(first, installs("ChatGPT", range(1, 4))))
+    first.store.close()
+
+    assert admin.main(["workspaces"]) == 0
+    assert capsys.readouterr().out.split()[:2] == [ws, "Free"]
+    assert admin.main(["plan", ws, "Essentials"]) == 0
+    assert admin.main(["grant", ws, OP2, "viewer"]) == 0
+    assert "Nothing was deleted or hidden" in capsys.readouterr().out
+
+    second = _demo(tmp_path, monkeypatch)                                   # the running server after a restart
+    assert read(second, "/v1/workspace")["plan"]["edition"] == "Essentials"
+    assert [c["edition"] for c in read(second, "/v1/workspace")["plan"]["history"]] == ["Free", "Essentials"]
+    assert today(second)["summary"]["devices_managed"] == 3                 # what was imported is still there
+    assert read(second, "/v1/workspace", OP2)["workspace"]["id"] == ws      # the granted viewer reads it
+    assert send(second, "/v1/imports", {"source": "devices", "format": "device_software", "collected_at": W2,
+                                        "rows": installs("ChatGPT", [1])}, OP2).status_code == 403
+    second.store.close()
+
+    assert admin.main(["revoke", ws, OP2]) == 0
+    third = _demo(tmp_path, monkeypatch)
+    assert status(third, "/v1/workspace", OP2) == (409, "no_workspace")
+    third.store.close()
+
+    for refused in (["plan", ws, "Enterprise"], ["plan", "acct", "Free"], ["plan", "ws-0000000000000000", "Free"],
+                    ["grant", ws, "nobody", "viewer"], ["grant", ws, OP2, "owner"]):
+        assert admin.main(refused) == 1, refused
+    assert admin.main(["delete", ws]) == 2 and admin.main([]) == 2          # there is no such command
+    said = capsys.readouterr()
+    assert said.err.count("Refused:") == 5 and "CANARY" not in said.err + said.out
+
+
 # --- DG02-07: ownership --------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -714,7 +790,7 @@ def test_dg02_08_a_saved_group_is_a_bounded_rule_that_refreshes_itself(paid):
     saved = ok(send(w, "/v1/groups", definition))["group"]
 
     assert saved["id"].startswith("grp_") and saved["kind"] == "saved"
-    assert [m["name"] for m in saved["members"]] == ["ChatGPT"]
+    assert [m["name"] for m in saved["members"]] == [CHATGPT]
     owners = ok(send(w, "/v1/groups", {"name": "<b>No owner</b>", "subject": "asset",
                                        "all": [{"field": "owner", "op": "is_not", "value": "active"}]}))["group"]
     assert owners["name"] == "<b>No owner</b>" and sorted(m["name"] for m in owners["members"]) == [
@@ -723,7 +799,7 @@ def test_dg02_08_a_saved_group_is_a_bounded_rule_that_refreshes_itself(paid):
     ok(imp(w, installs("ChatGPT", range(1, 4)) + installs("Perplexity", [4]), W2))     # no one touches the group
 
     listed = {g["id"]: g for g in read(w, "/v1/groups")["groups"]}
-    assert [m["name"] for m in listed[saved["id"]]["members"]] == ["ChatGPT", "Perplexity"]
+    assert [m["name"] for m in listed[saved["id"]]["members"]] == [CHATGPT, "Perplexity"]
     assert listed[saved["id"]]["count"] == 2
 
     # Removing a group removes a saved view and nothing else.
@@ -841,10 +917,10 @@ def test_dg02_10_the_digest_preview_counts_new_unresolved_resolved_and_unknown(w
     assert digest["period"] == {"from": "2026-12-21T14:00:00Z", "to": NOW}
     title = lambda key: sorted(i["subject"]["name"] for i in digest[key])      # noqa: E731
     assert title("new") == ["Perplexity"]
-    assert title("resolved") == ["Claude"]
+    assert title("resolved") == [CLAUDE]
     # The asset with no owner at all needs no roster to say so; the one whose owner left cannot be rechecked
     # against a roster that is three weeks old, so it is counted as unknown, not as still true.
-    assert title("unresolved") == ["ChatGPT", "Timesheet reminder"]
+    assert title("unresolved") == [CHATGPT, "Timesheet reminder"]
     assert title("unknown") == ["Invoice matcher"]
     assert digest["counts"] == {"new": 1, "unresolved": 2, "resolved": 1, "unknown": 1}
     page = today(w)
@@ -984,12 +1060,21 @@ def test_dg02_console_an_operator_creates_a_workspace_and_imports_an_explicit_su
     op = browser["seen"]["operator"]
     assert op["first_screen"] == "Create your workspace"
     assert op["workspace"] == {"label": "Hale & Co", "plan": "Free plan"}
+    # The banner says what is in view: an operator's own workspace is not sample data, and it is kept on disk.
+    assert op["notice"]["tag"] == "Local workspace" and "kept in a file on this computer" in op["notice"]["text"]
+    assert browser["seen"]["sample_notice"]["tag"] == "Sample data" and "read-only" in browser["seen"]["sample_notice"]["text"]
     assert op["requests_between_choosing_and_importing"] == []      # choosing a file is still local to the browser
     assert (op["over_limit"]["in_file"], op["over_limit"]["limit"], op["over_limit"]["stored"]) == (30, 25, 0)
     assert op["over_limit"]["import_offered_before_choice"] is False
     assert "25 of the 30 devices" in op["imported"] and "not assessed" in op["imported"]
     assert op["today"]["devices"] == "25" and "not assessed" in op["today"]["coverage"]
     assert op["replay"].startswith("Already imported")
+    # A file that names no export date: the operator is asked, the offer is never later than the server's own
+    # date, nothing is sent without one, and the date entered is the one recorded.
+    undated = op["undated"]
+    assert undated["latest"] == NOW[:10] and undated["offered"] <= undated["latest"]
+    assert "Nothing was sent" in undated["without_a_date"] and undated["sent_without_a_date"] == 0
+    assert undated["collected"] == "2026-12-26T00:00:00Z"
 
 
 def test_dg02_console_ownership_plan_gates_and_comparison(browser):

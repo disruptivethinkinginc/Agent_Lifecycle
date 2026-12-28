@@ -23,7 +23,7 @@ from . import cursor as cursors
 from .authz import AuthContext
 from .domain import (ESTABLISHING, ID_PATTERN, Presence, ScopeStatus, SourceScopeConfig, TenantConfig, iso,
                      parse_timestamp)
-from .errors import Forbidden, InvalidRequest, NotFound
+from .errors import Forbidden, InvalidRequest, NotFound, ServiceError
 from .projection import (Agent, Deployment, Edge, EvidenceRecord, Node, Projection, Review, ScopeFacts, project)
 from .store import Store
 
@@ -678,6 +678,30 @@ class InventoryService:
         if ctx is None or not ctx.allows(permission):
             raise Forbidden()
 
+    def plan_check(self, ctx: AuthContext, feature: str | None) -> None:
+        """Refuse what the workspace's plan does not include. The plan is read from the workspace record.
+
+        This is separate from permission, which is checked first, and from evidence, which a plan never
+        changes. An MCP caller reading an operator workspace needs a plan that includes MCP reads; the
+        sample workspaces answer over MCP on every plan.
+        """
+        from . import entitlements
+
+        tenant = self.store.tenant(ctx.tenant_id)
+        if tenant is None:
+            raise NotFound()
+        if ctx.client == "mcp" and not tenant.synthetic:
+            entitlements.require(tenant.edition, "mcp_reads")
+        if feature is not None:
+            entitlements.require(tenant.edition, feature)
+
+    def plan_allows(self, ctx: AuthContext, feature: str | None) -> bool:
+        try:
+            self.plan_check(ctx, feature)
+        except ServiceError:
+            return False
+        return True
+
     @property
     def workspace(self):
         """The small-business views over the same projection. Imported late: that module builds on this one."""
@@ -687,7 +711,10 @@ class InventoryService:
         return self._workspace
 
     def projection(self, tenant_id: str, as_of: datetime | None = None) -> Projection:
-        key = (tenant_id, iso(as_of), self.store.high_water(tenant_id))
+        tenant = self.store.tenant(tenant_id)
+        # A workspace gains a source with its first import of a format, so the sources are part of the key.
+        sources = tuple(scope.key for scope in tenant.scopes) if tenant else ()
+        key = (tenant_id, iso(as_of), self.store.high_water(tenant_id), sources)
         with self._cache_lock:
             cached = self._cache.get(key)
             if cached is None:
