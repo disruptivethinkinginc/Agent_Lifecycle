@@ -19,6 +19,8 @@ PINNED = {
     "lab/test_lab.py": "2f6602d99d0d772d14dff9da72a1ea1add44782e50598ba7b3774e900c388c3f",
     "lab/pyproject.toml": "79d365f5d539fb9d519c90237c6df6641bf4da0d0f7c5108411bb27cf8f3cc5d",
     "lab/uv.lock": "0eb0eaa65fc334c3bf6ea5649fc72e50853e86b94a5d6a383eba401708f440f2",
+    "lab/destruction.py": "3140ba2f1adad83b55287e1b4067fc4ee98f3d912ed19693b1a046c5fa17bd22",
+    "lab/test_destruction.py": "4d5583cebefbeadb9c21c7fd37ac06c4742c5082f9b3a3a813001a43e953558f",
     "endpoint-fixtures.mjs": "ea9026354f4dfdbc9a438ab5d528820e3b8c5ad19d9491fd6adec38a35749daa",
 }
 
@@ -32,7 +34,7 @@ def test_lab_regression_suite_passes():
     proc = subprocess.run([sys.executable, "-m", "unittest", "-q"], cwd=LAB, capture_output=True, text=True, timeout=120)
 
     assert proc.returncode == 0, proc.stderr
-    assert "Ran 7 tests" in proc.stderr
+    assert "Ran 12 tests" in proc.stderr  # 7 retirement decisions + 5 destruction fixtures
 
 
 def test_lab_still_prints_the_seven_policy_outcomes():
@@ -43,6 +45,26 @@ def test_lab_still_prints_the_seven_policy_outcomes():
         ["retained", "CONTAINED_WITH_RETENTION"], ["clear", "VERIFIED_IN_SCOPE"],
         ["blind", "BLOCKED"], ["returned", "REOPENED"],
     ]
+
+
+def test_lab_still_prints_the_edition_and_destruction_outcomes():
+    proc = subprocess.run([sys.executable, "destruction.py"], cwd=LAB, capture_output=True, text=True, timeout=120)
+
+    assert [line.split() for line in proc.stdout.splitlines()] == [
+        ["Free", "clear", "PREMIUM_REQUIRED"], ["Essentials", "clear", "PREMIUM_REQUIRED"],
+        ["Professional", "clear", "PREMIUM_REQUIRED"], ["Premium", "retired", "BLOCKED"],
+        ["Premium", "backup", "BLOCKED"], ["Premium", "hold", "BLOCKED"], ["Premium", "missing", "BLOCKED"],
+        ["Premium", "shared", "BLOCKED"], ["Premium", "unsigned", "BLOCKED"],
+        ["Premium", "clear", "SIMULATED_SCOPED_CERTIFICATE"], ["Premium", "restored", "SUPERSEDED_REOPENED"],
+    ]
+
+
+def test_the_four_original_lab_mcp_tools_are_preserved():
+    source = (LAB / "server.py").read_text()
+
+    for tool in ("list_cases", "review_retirement", "explain_reach", "triage_usage"):
+        assert f"def {tool}(" in source
+    assert source.count("@app.tool()") == 4
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="Node.js is not installed")

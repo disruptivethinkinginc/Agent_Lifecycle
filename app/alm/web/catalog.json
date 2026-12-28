@@ -1,0 +1,335 @@
+{
+  "version": "2026.12-starter",
+  "note": "Starter catalog. A match means the product is AI capable. It is not evidence that it was launched or used.",
+  "products": [
+    {
+      "id": "chatgpt-desktop",
+      "name": "ChatGPT desktop app",
+      "category": "assistant_app",
+      "names": [
+        "chatgpt",
+        "chatgpt desktop"
+      ],
+      "publishers": [
+        "openai"
+      ]
+    },
+    {
+      "id": "claude-desktop",
+      "name": "Claude desktop app",
+      "category": "assistant_app",
+      "names": [
+        "claude",
+        "claude desktop"
+      ],
+      "publishers": [
+        "anthropic"
+      ]
+    },
+    {
+      "id": "microsoft-copilot",
+      "name": "Microsoft Copilot app",
+      "category": "assistant_app",
+      "names": [
+        "microsoft copilot",
+        "copilot"
+      ],
+      "publishers": [
+        "microsoft"
+      ]
+    },
+    {
+      "id": "m365-copilot",
+      "name": "Microsoft 365 Copilot",
+      "category": "assistant_app",
+      "names": [
+        "microsoft 365 copilot"
+      ],
+      "publishers": [
+        "microsoft"
+      ]
+    },
+    {
+      "id": "gemini-app",
+      "name": "Google Gemini app",
+      "category": "assistant_app",
+      "names": [
+        "gemini",
+        "google gemini"
+      ],
+      "publishers": [
+        "google"
+      ]
+    },
+    {
+      "id": "perplexity",
+      "name": "Perplexity",
+      "category": "assistant_app",
+      "names": [
+        "perplexity"
+      ],
+      "publishers": [
+        "perplexity"
+      ]
+    },
+    {
+      "id": "grammarly",
+      "name": "Grammarly",
+      "category": "writing_assistant",
+      "names": [
+        "grammarly",
+        "grammarly for windows",
+        "grammarly desktop"
+      ],
+      "publishers": [
+        "grammarly"
+      ]
+    },
+    {
+      "id": "notion",
+      "name": "Notion (includes Notion AI)",
+      "category": "writing_assistant",
+      "names": [
+        "notion"
+      ],
+      "publishers": [
+        "notion"
+      ]
+    },
+    {
+      "id": "otter",
+      "name": "Otter.ai",
+      "category": "meeting_assistant",
+      "names": [
+        "otter",
+        "otter.ai"
+      ],
+      "publishers": [
+        "otter"
+      ]
+    },
+    {
+      "id": "fireflies",
+      "name": "Fireflies.ai",
+      "category": "meeting_assistant",
+      "names": [
+        "fireflies",
+        "fireflies.ai"
+      ],
+      "publishers": [
+        "fireflies"
+      ]
+    },
+    {
+      "id": "github-copilot",
+      "name": "GitHub Copilot",
+      "category": "ide_extension",
+      "names": [
+        "github copilot",
+        "github copilot chat"
+      ],
+      "publishers": [
+        "github",
+        "microsoft"
+      ]
+    },
+    {
+      "id": "cursor",
+      "name": "Cursor",
+      "category": "ai_code_editor",
+      "names": [
+        "cursor"
+      ],
+      "publishers": [
+        "anysphere"
+      ]
+    },
+    {
+      "id": "windsurf",
+      "name": "Windsurf",
+      "category": "ai_code_editor",
+      "names": [
+        "windsurf",
+        "windsurf editor"
+      ],
+      "publishers": [
+        "codeium",
+        "exafunction"
+      ]
+    },
+    {
+      "id": "codeium",
+      "name": "Codeium",
+      "category": "ide_extension",
+      "names": [
+        "codeium"
+      ],
+      "publishers": [
+        "codeium",
+        "exafunction"
+      ]
+    },
+    {
+      "id": "tabnine",
+      "name": "Tabnine",
+      "category": "ide_extension",
+      "names": [
+        "tabnine"
+      ],
+      "publishers": [
+        "tabnine"
+      ]
+    },
+    {
+      "id": "continue",
+      "name": "Continue",
+      "category": "ide_extension",
+      "names": [
+        "continue",
+        "continue.dev"
+      ],
+      "publishers": [
+        "continue"
+      ]
+    },
+    {
+      "id": "claude-code",
+      "name": "Claude Code",
+      "category": "cli_agent",
+      "names": [
+        "claude code",
+        "@anthropic-ai/claude-code"
+      ],
+      "publishers": [
+        "anthropic"
+      ]
+    },
+    {
+      "id": "openai-codex-cli",
+      "name": "OpenAI Codex CLI",
+      "category": "cli_agent",
+      "names": [
+        "codex",
+        "codex cli",
+        "@openai/codex"
+      ],
+      "publishers": [
+        "openai"
+      ]
+    },
+    {
+      "id": "aider",
+      "name": "Aider",
+      "category": "cli_agent",
+      "names": [
+        "aider",
+        "aider-chat"
+      ],
+      "publishers": []
+    },
+    {
+      "id": "ollama",
+      "name": "Ollama",
+      "category": "local_model_runtime",
+      "names": [
+        "ollama"
+      ],
+      "publishers": [
+        "ollama"
+      ]
+    },
+    {
+      "id": "lm-studio",
+      "name": "LM Studio",
+      "category": "local_model_runtime",
+      "names": [
+        "lm studio",
+        "lmstudio"
+      ],
+      "publishers": [
+        "element labs",
+        "lm studio"
+      ]
+    },
+    {
+      "id": "gpt4all",
+      "name": "GPT4All",
+      "category": "local_model_runtime",
+      "names": [
+        "gpt4all"
+      ],
+      "publishers": [
+        "nomic"
+      ]
+    },
+    {
+      "id": "jan",
+      "name": "Jan",
+      "category": "local_model_runtime",
+      "names": [
+        "jan",
+        "jan.ai"
+      ],
+      "publishers": [
+        "menlo",
+        "homebrew computer",
+        "jan"
+      ]
+    },
+    {
+      "id": "openai-sdk",
+      "name": "OpenAI SDK",
+      "category": "sdk_package",
+      "names": [
+        "openai",
+        "openai-python",
+        "openai-node"
+      ],
+      "publishers": []
+    },
+    {
+      "id": "anthropic-sdk",
+      "name": "Anthropic SDK",
+      "category": "sdk_package",
+      "names": [
+        "anthropic",
+        "@anthropic-ai/sdk"
+      ],
+      "publishers": []
+    },
+    {
+      "id": "langchain",
+      "name": "LangChain",
+      "category": "sdk_package",
+      "names": [
+        "langchain",
+        "langchain-core"
+      ],
+      "publishers": []
+    },
+    {
+      "id": "copilot-studio",
+      "name": "Microsoft Copilot Studio",
+      "category": "agent_builder",
+      "names": [
+        "copilot studio",
+        "microsoft copilot studio",
+        "power virtual agents"
+      ],
+      "publishers": [
+        "microsoft"
+      ]
+    },
+    {
+      "id": "zapier-agents",
+      "name": "Zapier Agents",
+      "category": "agent_builder",
+      "names": [
+        "zapier agents"
+      ],
+      "publishers": [
+        "zapier"
+      ]
+    }
+  ]
+}
