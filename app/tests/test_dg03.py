@@ -17,11 +17,25 @@ from deputyguard import accounts
 from deputyguard.operations import MCP_TOOLS, OPERATIONS
 
 from conftest import only
-from test_dg02 import (OP, OP2, W1, W2, W3, _demo, asset_id, auth, create, events, imp, mcp, ok, person_id,
-                       plan, read, register, roster, send, status, today)
+from test_dg02 import (OP, OP2, _demo, asset_id, auth, create, events, imp, mcp, ok, person_id, plan, read,
+                       send, status, today)
+from test_dg02 import register as _register
+from test_dg02 import roster as _roster
 from test_dg02 import w  # noqa: F401  (the fixture: seeded samples plus the local sign-ins)
 
 REV = "reviewer"
+# Collected within the week before the fixed clock, so every source is current unless a test moves the clock.
+W1, W2, W3 = "2026-12-22T08:00:00Z", "2026-12-24T08:00:00Z", "2026-12-26T08:00:00Z"
+
+
+def roster(world, rows=None, at: str = W1, key: str = OP):
+    return _roster(world, rows, at, key)
+
+
+def register(world, rows=None, at: str = W1, key: str = OP, **extra):
+    return _register(world, rows, at, key, **extra)
+
+
 READS = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list", "change_compare")
 CANARY = "ZQ-CANARY-7716"
 LATER = "2026-12-28T12:00:00Z"
@@ -277,7 +291,8 @@ def test_dg03_04_a_reviewer_who_did_not_ask_decides_and_may_approve_less_than_wa
     assert "not the same as in place" in done["actual"]["statement"]
     assert can_do(owned, owned.a1) == [("read", "Invoices folder", "confirmed")]    # approving granted nothing
     assert [h["type"] for h in done["history"]] == ["proposed", "submitted", "approved"]
-    assert err(decide(owned, draft["id"], "reject")) == (409, "not_pending")
+    assert err(decide(owned, draft["id"], "reject", note="Too late")) == (409, "not_pending")
+    assert err(decide(owned, draft["id"], "reject")) == (400, "invalid_request")       # a refusal says why
 
     other = in_review(owned, "k2", resource="scans", resource_name="Scans", operations=["read"])
     assert ok(decide(owned, other, "reject", note="Use the shared folder instead"))["state"] == "rejected"

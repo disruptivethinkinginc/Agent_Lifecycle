@@ -132,7 +132,7 @@ class Groups:
         return sorted(members, key=lambda m: ((m.name or "").casefold(), m.id or ""))
 
     def _views(self, view: View) -> list[GroupView]:
-        an = Analysis(view)
+        an = self.ws.analysis(view)
         findings = self.ws.findings(an)
         groups = []
         for rule, name in RULE_GROUPS:

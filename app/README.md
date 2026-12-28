@@ -4,7 +4,7 @@
 
 Find the AI your business uses. See what it can do. Turn it off safely when the work is done.
 
-This folder is the DeputyGuard prototype at slice **DG-02**. It has two parts.
+This folder is the DeputyGuard prototype at slice **DG-03**. It has three parts.
 
 - **Sample workspaces** (DG-01): read-only, on synthetic fixtures. In five minutes they show a
   generalist why a departing contractor's invoice agent is not safe to destroy, and why disabling
@@ -12,6 +12,11 @@ This folder is the DeputyGuard prototype at slice **DG-02**. It has two parts.
 - **Your own workspace** (DG-02): a local operator creates a workspace that is kept on this
   computer, imports files into it by explicit choice, proposes owners, compares imports and, on the
   Essentials sample plan and above, uses groups and a weekly digest preview.
+- **Decisions about ownership and access** (DG-03): an owner's or a backup's answer is recorded, a
+  keep decision takes a review date, every asset in the register has a retirement contract with its
+  gaps named, and, on the Professional sample plan, access is requested, decided by someone other
+  than the person who asked and compared with what a source actually lists. Requested, approved and
+  actual access are three records that are never merged.
 
 It is not a release. It connects to no live system, authenticates nobody, changes nothing outside
 its own local data file, bills nothing, sends nothing to a model and issues no certificate. The
@@ -84,8 +89,9 @@ guessed at.
 
 ## Your own workspace (DG-02)
 
-The six `samples/workspace-*.csv` files are numbered in the order used here. The headless browser
-test drives steps 1 to 7 and 11 with the same files; the service tests cover the plan changes.
+The `samples/workspace-*.csv` files are numbered in the order used. This section uses the first
+six. The headless browser test drives steps 1 to 7 and 11 with the same files; the service tests
+cover the plan changes.
 
 1. Change the sign-in to **Your workspace · local operator**. The first screen is **Create your
    workspace**. Name it and choose **Create free workspace**. The banner changes from *Sample data*
@@ -102,8 +108,8 @@ test drives steps 1 to 7 and 11 with the same files; the service tests cover the
    never later than the server's own date.
 5. **Today** now lists the automation whose owner has left and the one with no owner. Open
    **Timesheet reminder**, and under **Proposed owner** choose Ana Ruiz and **Propose this owner**.
-   The item moves to *Waiting on acceptance* and stays open. Accepting is not in this build, and a
-   proposed owner restores or grants no access.
+   The item moves to *Waiting on acceptance* and stays open until their answer is recorded (next
+   section). A proposed owner restores or grants no access.
 6. **Inventory → What changed → Compare imports**, source *Device software inventory*. Weeks two
    and three each cover their whole file, so they are compared: Perplexity on D-004 was added, and
    ChatGPT on D-003 is *no longer listed*, which is reported as an observation and not as removal.
@@ -131,6 +137,51 @@ test drives steps 1 to 7 and 11 with the same files; the service tests cover the
     Settings lists what was paused. A new import above the Free limit is refused with the reason.
 11. Change the sign-in to **Second local operator**. It is asked to create its own workspace and can
     see nothing of the first. Stop and restart the server: the first workspace is as you left it.
+
+## Requests, ownership and contracts (DG-03)
+
+This continues in the workspace from the section above, with `workspace-7`, `-8` and `-9`. The
+headless browser test drives steps 2 to 8 with the same files.
+
+1. From a terminal, put the workspace on the Professional sample plan and add the reviewer sign-in.
+   A reviewer reads the workspace and decides requests, and takes none of the plan's places.
+
+   ~~~sh
+   uv run --frozen python -m deputyguard.admin workspaces
+   uv run --frozen python -m deputyguard.admin plan <workspace-id> Professional
+   uv run --frozen python -m deputyguard.admin grant <workspace-id> reviewer reviewer
+   ~~~
+
+2. Import `workspace-7-access-week-1.csv`. An access export says what each asset is permitted to do
+   to which resource. This first one is the baseline.
+3. Open **Timesheet reminder**. Its **Retirement contract** is *Missing*, with nine named gaps.
+   Under **Ownership**, record Ana Ruiz's answer: say how she confirmed it, give the date of the next
+   review and choose **Record acceptance**. You record it on her behalf and the record names you.
+   The item leaves *Waiting on acceptance*. No access moved. Then open **Record the contract**, name
+   who confirms that it has stopped, answer what starts it and what happens to its data, give an
+   exit action for each binding and record it. The gaps fall to the one that is left: no backup.
+4. **Requests → Draft a request**. Choose Timesheet reminder, resource `hr-timesheets`, *Write*, a
+   purpose, an end date, who will confirm removal and the exit action. **Save draft**. The request
+   shows three columns: *Requested*, *Approved* (nothing) and *Actual* (not in place). **Send for
+   review**. You asked, so you are offered no decision, whatever role you hold.
+5. Import `workspace-8-access-week-2.csv`. It lists a way for the reminder to send to *Outside
+   recipients*, which nobody asked for. The request is now *Invalidated*, with the reason, and Today
+   lists both the new access and the dead request. The reviewer sign-in is offered nothing to press
+   on it: the reviewer was never shown that access.
+6. On the passport, **Review this change**: record that removal was asked for, or refer it to
+   someone. Today moves it to *Waiting on a review*. It stays open until a source shows the access
+   gone, or a reviewer accepts it until a date. An acceptance is a recorded decision, not evidence
+   that the access is safe.
+7. Draft the request again and send it for review. Change the sign-in to **Reviewer** and
+   **Approve**. The state is *Approved*, and *Actual* reads *Approved is not the same as in place*.
+8. As the operator, import `workspace-9-access-week-3.csv`. *Actual* now reads *In place as
+   approved*, because a source lists it. Listed is not the same as used.
+9. Set the plan back to `Free`. Every request stays readable and a material change still
+   invalidates a pending one. Nothing new can be drafted or decided, and **Requests** says so with
+   nothing to press.
+
+An approval grants nothing and an import grants nothing. DeputyGuard changes no access anywhere:
+it records what was asked and decided, and reads what a source reports.
 
 ## Sample requests
 
@@ -226,7 +277,7 @@ same derivations apply. For the sample workspaces:
 A missing row, an offline device, a failed import or an out-of-date source is reported as unknown.
 It never improves a result. No language model takes part in any of this.
 
-## The four file layouts
+## The five file layouts
 
 The preview runs in the browser. For a sample sign-in the file is never sent. For a local operator
 only the recognized columns are sent, and only on **Import**; the server validates every row again.
@@ -237,6 +288,7 @@ only the recognized columns are sent, and only on **Import**; the server validat
 | Device application records | device and application | `samples/workspace-1-devices-week-1.csv` |
 | Staff roster | staff identifier and name | `samples/workspace-4-staff-roster.csv` |
 | Asset register | asset key, name and type | `samples/workspace-5-asset-register.csv` |
+| Access export | asset key, resource identifier and operation | `samples/workspace-7-access-week-1.csv` |
 
 Column headings are matched loosely. An optional date column such as *Report date* is read as the
 source time; an export more than eight days old is flagged as the last known state. A file with no
@@ -256,13 +308,21 @@ restart, two isolated operator workspaces on a file and in memory, inert importe
 late-arriving files, the Free limits and explicit subsets, plan checks on REST, MCP and the console,
 proposed owners, groups, the comparison, the digest preview, an upgrade that loses nothing and a
 downgrade that hides nothing.
+`tests/test_dg03.py` holds the DG-03 acceptance tests: the access export, drafts and their replay,
+review by someone other than the requester, narrower approvals, invalidation by a new material
+path, requested, approved and actual kept apart, the review of new access, owner and backup
+acceptance, keep decisions and review dates, retirement contracts and their gaps, and the plan
+check on REST, MCP and the console. `tests/test_regulated.py` holds the parts of the regulated
+extension that fall on what is already built (see the last section).
 
 Three kinds of check leave the Python process: a real MCP stdio handshake that calls the read
 tools; the preview module's own tests under Node (`tests/test_web.py`); and one headless run of the
-installed Chrome against a loopback server (`web-tests/browser-check.mjs`), shared by both
+installed Chrome against a loopback server (`web-tests/browser-check.mjs`), shared by the
 acceptance files. That run checks the keyboard path, a 360-pixel screen, every screen a sample
 sign-in can reach, that a sample sign-in sends no write at all, and the operator path in the
-section above from creating a workspace to the second operator seeing none of it. Set
+DG-02 section from creating a workspace to the second operator seeing none of it. The test
+fixture then puts that workspace on the Professional sample plan and adds the reviewer, on the
+server's side, and a second run drives the DG-03 section. Set
 `DEPUTYGUARD_CHROME` to a browser path if Chrome is not in the usual place. Without Node or Chrome
 those tests are skipped and reported as skipped. The tests never touch `app/var/`.
 
@@ -280,20 +340,28 @@ node endpoint-fixtures.mjs
 |---|---|
 | Today, Inventory, agent passport, departure preview, evidence drill-down | Built |
 | Inventory CSV export | Built, on every plan |
-| Browser-local file preview | Built, four layouts |
+| Browser-local file preview | Built, five layouts |
 | Operator workspaces kept on disk, with explicit revocable memberships | Built. One workspace per sign-in; plans and memberships change by local command only. |
 | Importing a file into your own workspace | Built: explicit, repeatable, replay-safe. A late file cannot rewrite what a newer one established. |
 | Free limits (25 managed devices, 5 tracked agents, one inventory source, one person) | Built. Applied when importing, never when reading. Above a limit you are shown totals and choose a subset; nothing is cut silently, and what was left out is reported as not assessed. |
 | Plan checks | Built on REST, MCP and the console. Sample records only: nothing is charged. A downgrade pauses new use of what the plan lacks and deletes or hides nothing. |
-| Proposing an owner | Built. The item stays open until acceptance, and acceptance is DG-03. |
+| Proposing an owner or a backup, and recording their answer | Built. A member records the answer on the person's behalf, with a note, and the record names that member. The item stays open until acceptance. No access moves. |
+| Keep decisions and review dates | Built. Keeping needs an accountable owner on the current roster and a date within a year. A date that passes is listed on Today and changes nothing. |
+| Retirement contracts | Built, on every plan. Rebuilt from evidence for every automation and agent in the register, with the answers only a person can give beside it. Missing and incomplete are states with named gaps. Recording one stops nothing. |
+| Access export | Built: a fifth import layout. What a source permits, never read as use. |
+| Access requests and their review | Built, Professional and above. A draft, a review by someone who is not the requester, an approval that may cover less than was asked, and invalidation when a material path appears that the reviewer was not shown. Reading and withdrawing stay on every plan. |
+| Requested, approved and actual | Built. Three records. Only a source's listing puts access in place; an approval, a ticket or a boolean from a caller never does. |
+| Review of new access nobody asked for | Built, Professional and above. Record that removal or a review was asked for; a reviewer who did not route it may accept it until a date. The change itself is on Today on every plan. |
+| Population count in the inventory | Built. Distinct systems by what the register says of each, retired and proposed included, with deployments counted separately and coverage stated. |
 | Groups (five default rules, saved rules from fixed lists) | Built, Essentials and above |
 | Comparing two imports of one source | Built, on every plan. Only complete imports with the same coverage are compared. |
 | Weekly digest | Preview only, Essentials and above. Nothing is sent. |
-| REST reads and the six MCP read tools | Built |
+| REST, and seven MCP tools | Built: six reads, and `access_propose`, which records a draft and nothing else. No MCP tool sends for review, decides, approves, withdraws, records an owner's answer or a contract. |
 | Quarantine decision model (`deputyguard/quarantine.py`) | A simulation over its own fixtures, written ahead of sequence for DG-04. Not connected to the console, the API or MCP. |
-| Accepting ownership, backup owners, transfers, approvals, access proposals, retirement contracts | Not built (DG-03) |
 | Quarantine, retirement, destruction, certificates | Not built. The console lists them as planned and offers no control for them. |
-| Sign-in, billing, notifications, scheduled or background collection, team ownership, live connectors | Not built |
+| Granting, changing or removing access anywhere | Not built, and not planned for this prototype. |
+| Sign-in (including one for owners), billing, notifications, scheduled or background collection, team ownership, live connectors | Not built |
+| The regulated extension: compliance workspace, legal holds, deadlines, evidence requests, audit samples, notification routes, collecting from an MCP source | Not built. Planned as separate slices, on request (last section). |
 
 How the plan wording was read, where it left a choice:
 
@@ -306,6 +374,17 @@ How the plan wording was read, where it left a choice:
 - The console talks to the server over REST, so REST reads are not a paid feature. Only MCP reads
   of an operator's own workspace are.
 - There are no background jobs in this build, so there is nothing asynchronous to check a plan in.
+- This build has no sign-in for an owner. Acceptance is therefore recorded by a workspace member on
+  the owner's behalf, with a note saying how it was confirmed. It is that member's statement.
+- An owner named in the register who is on the current roster counts as accountable. An owner
+  accepted in the workspace stands in front of the register.
+- A reviewer is not counted against the plan's number of people, so a one-person workspace can have
+  an independent reviewer.
+- A request is invalidated while it is in review, or approved and not yet seen in place. Once a
+  source has listed the approved access, a later, separate change is raised on its own and does not
+  undo the approval. Access beyond what was approved is reported as *more than approved*.
+- Drafting, sending for review, deciding and routing a change are Professional. Ownership, keep
+  decisions, contracts, the access export, reading requests and withdrawing one are on every plan.
 
 Known limits of this slice:
 
@@ -320,6 +399,13 @@ Known limits of this slice:
   raises no finding.
 - The console compares the two newest comparable imports of a source. The API also takes an
   explicit pair.
+- A request names one resource by the granting system's own identifier. There is no catalogue of
+  resources to choose from and no owner of a resource, so a draft goes to the workspace's reviewer,
+  not to the resource's owner.
+- A refusal for lack of permission is returned and not kept. Only an attempt by a requester to
+  decide their own request is recorded on the request.
+- What is in place is known only as far as the newest access export reaches. When that export is
+  more than eight days old, *Actual* reads *Not known*.
 
 Assumptions that a production build would revisit:
 
@@ -330,6 +416,41 @@ Assumptions that a production build would revisit:
 - The console is static HTML, CSS and one script module, with no build step and no framework.
 - The fixed clock makes the fixtures' freshness reproducible. With the system clock the fixture
   sources go out of date as time passes, which is the correct answer.
+
+## The regulated extension
+
+The design kit now carries a regulated extension: compliance, legal, security and audit as
+co-users of the same evidence, two directions of MCP, company-chosen notification routes and
+sector audit registers. It extends the DG sequence and replaces none of it. It is built in its own
+slices, each on request, on synthetic fixtures, with no live integration, message, filing or legal
+conclusion. A simulated gate is never described as a production control.
+
+| Slice | What it would add | Depends on |
+|---|---|---|
+| DG-01C | An approved read-only MCP inventory collected beside an API fixture and reconciled; an examination sample answered the same way over MCP, REST and the console; restricted detail withheld from operations | DG-01 to DG-03 (built) |
+| DG-02C | Preservation holds that block disposal without returning anything to service, separate legal and operations views, exception cases, simulated notification routes with fallback and replay | Simulates quarantine and disposal until DG-04 to DG-06 exist |
+| DG-03C | Deadline clocks with their separate starting facts, sector thresholds, a filing evidence appendix | Simulates incident and retirement records until DG-05 exists |
+| Pilot readiness | The remaining stories, and sandboxes that are separately authorized | DG-07 |
+
+What already holds in this build, with tests in `tests/test_regulated.py` and the acceptance files:
+
+- The inventory states a denominator: every distinct system in view by what the register says of
+  it, retired and proposed included, deployments counted separately, and never called complete
+  while a source is missing or out of date. The same statement reaches an assistant over MCP.
+- An installed application, a listed tool and an agent are different things. Six installations are
+  one review, not six agents.
+- A shared account is shown with everything else that uses it, and is never proposed for disabling.
+- Requested, approved and actual access are separate, a changed scope voids a pending approval, and
+  access beyond what was approved is flagged.
+- One person can hold several roles and can never be on both sides of a decision. A reviewer from
+  outside takes none of the plan's places.
+- An accepted risk is recorded as a decision until a date, never as a passed check.
+- No tool an assistant can reach decides, releases, files, notifies or destroys. The server computes
+  counts and states, and tells a connecting assistant to keep observation, possibility and unknown
+  apart and to cite the evidence it was given.
+
+Nothing in this build is an obligation register, a deadline calculator, a legal hold, an audit
+sample or a notification. No row of any audit register is marked as met.
 
 ## Brand files
 

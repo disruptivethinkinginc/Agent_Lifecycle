@@ -34,6 +34,7 @@ W1, W2, W3 = "2026-12-14T08:00:00Z", "2026-12-21T08:00:00Z", "2026-12-28T08:00:0
 CANARY = "ZQ-CANARY-4409"
 CHATGPT, CLAUDE = "ChatGPT desktop app", "Claude desktop app"       # the catalog's names for those two products
 RULES = ["owner_missing", "unreviewed_ai", "material_access_change", "exit_incomplete", "retired_activity_returned"]
+MCP_READS = tuple(name for name in MCP_TOOLS if name != "access_propose")     # the one tool that drafts came in DG-03
 
 
 def auth(key: str, workspace: str | None = None) -> dict:
@@ -355,7 +356,7 @@ def test_dg02_03_nothing_is_stored_until_a_member_explicitly_imports(w):
     assert len(w.store.observations(ws)) == 0
     offered = read(w, "/v1/workspace")["imports"]
     assert offered["allowed"] and {s["format"] for s in offered["sources"]} == {
-        "device_software", "aggregate_apps", "roster", "asset_register"}
+        "device_software", "aggregate_apps", "roster", "asset_register", "access_grants"}
 
     result = ok(imp(w, rows))
 
@@ -602,7 +603,7 @@ def test_dg02_06_a_plan_is_enforced_the_same_way_on_every_interface(w):
     listed, (called,) = mcp(w, OP, [("findings_list", {})])
     assert listed == [] and called.isError and called.structuredContent["error"]["code"] == "plan_required"
     listed, (called,) = mcp(w, "lab-tech", [("findings_list", {})])
-    assert set(listed) == set(MCP_TOOLS) and not called.isError
+    assert set(listed) == set(MCP_READS) and not called.isError
 
     plan(w, ws, "Essentials")
 
@@ -612,7 +613,8 @@ def test_dg02_06_a_plan_is_enforced_the_same_way_on_every_interface(w):
     listed, (findings, changes, compared) = mcp(w, OP, [
         ("findings_list", {}), ("changes_list", {}),
         ("change_compare", {"source": read(w, "/v1/imports")["sources"][0]["source"]["scope_id"]})])
-    assert set(listed) == set(MCP_TOOLS) and {"changes_list", "change_compare"} <= set(MCP_TOOLS)
+    # Essentials includes the reads. Drafting an access request is part of Professional (DG-03).
+    assert set(listed) == set(MCP_READS) and {"changes_list", "change_compare"} <= set(MCP_READS)
     assert findings.structuredContent == today(w) and changes.structuredContent == read(w, "/v1/changes")
     assert compared.structuredContent == read(
         w, "/v1/changes/compare", source=read(w, "/v1/imports")["sources"][0]["source"]["scope_id"])
@@ -713,7 +715,8 @@ def test_dg02_07_an_assignment_is_recorded_and_the_item_stays_open_until_it_is_a
     assert "Ana Ruiz" in waiting["detail"] and waiting["next_step"] == "Wait for acceptance"
     assert [f["subject"]["name"] for f in after["needs_decision"] if f["rule"] == "owner_missing"] == ["Invoice matcher"]
     card = read(w, f"/v1/assets/{a2}")
-    assert card["assignment"] == {k: done[k] for k in ("owner", "state", "assigned_at", "assigned_by", "note")}
+    assert card["assignment"] == {k: v for k, v in done.items() if k != "asset"}
+    assert (done["role"], done["recorded_by"], done["recorded_at"]) == ("owner", None, None)    # nobody has answered
     assert len(events(w, w.ws, "owner_assigned")) == 1
 
     # A later choice supersedes the earlier one; both stay on record.

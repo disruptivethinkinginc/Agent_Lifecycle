@@ -298,8 +298,9 @@ class History:
         self.inv.require(ctx, "inventory.read")
         view = self.inv.view(ctx)
         start = view.now - timedelta(days=DIGEST_DAYS)
-        now = self.ws.findings(Analysis(view))
-        then = evaluate(Analysis(self.inv.view(ctx, as_of=start)))
+        now = self.ws.findings(self.ws.analysis(view))
+        # The week before is read with what had been recorded by then, and nothing recorded since.
+        then = self.ws.findings(self.ws.analysis(self.inv.view(ctx, as_of=start)))
         before, still = {f.id for f in then}, {f.id for f in now}
 
         item = lambda f: DigestItem(id=f.id, title=f.title, subject=f.subject, first_seen=f.first_seen)   # noqa: E731

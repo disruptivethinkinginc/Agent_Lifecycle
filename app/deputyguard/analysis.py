@@ -61,6 +61,7 @@ class OwnerSlot(BaseModel):
     roster_status: str               # active | leaving | departed | on_leave | not_on_roster | not_matched |
     end_date: str | None             #   name_only | unassigned | roster_unavailable
     evidence: list[str]
+    basis: str = "register"          # register: named by the asset register | accepted: acceptance recorded here
 
 
 class UsageLabel(BaseModel):
@@ -216,8 +217,10 @@ def phrase(predicate: Predicate, target: Node) -> str:
 
 
 class Analysis:
-    def __init__(self, view: View) -> None:
+    def __init__(self, view: View, decisions=None) -> None:
+        """``decisions`` is what members recorded in the workspace (see :mod:`deputyguard.decisions`), or None."""
         self.v, self.p = view, view.p
+        self.decisions = decisions
         self.today = view.now.date().isoformat()
         self.people_by_ref: dict[str, Person] = {person.person_id: person for person in self.p.people.values()}
         self.people_by_name: dict[str, list[Person]] = defaultdict(list)
@@ -280,10 +283,15 @@ class Analysis:
         return "on_leave" if person.status == "on_leave" else "active"
 
     def owner_slots(self, agent: Agent) -> list[OwnerSlot]:
+        """Who holds each role. A recorded acceptance stands in front of what the register names."""
+        accepted = self.decisions.accepted if self.decisions is not None and agent.key else {}
         slots = []
         for role, name, ref in (("business", agent.business_owner, agent.business_owner_ref),
                                 ("technical", agent.technical_owner, agent.technical_owner_ref),
                                 ("backup", agent.deputy, agent.deputy_ref)):
+            basis, held = "register", accepted.get((agent.key, role))
+            if held is not None:
+                name, ref, basis = None, held.person_ref, "accepted"
             person = self.people_by_ref.get(ref) if ref else None
             if person is not None:
                 status = self.person_state(person)
@@ -295,16 +303,25 @@ class Analysis:
                 role=role, name=name or (person.display_name if person else None),
                 person_id=person.id if person else None, roster_status=status,
                 end_date=person.end_date if person else None,
-                evidence=self.v.evidence_ids(person.evidence[:1]) if person else []))
+                evidence=self.v.evidence_ids(person.evidence[:1]) if person else [], basis=basis))
         return slots
+
+    def accountable(self, agent: Agent) -> OwnerSlot | None:
+        """The business owner, if they are on the current roster. Nobody else is accountable for the asset."""
+        slot = next(s for s in self.owner_slots(agent) if s.role == "business")
+        return slot if slot.roster_status in ("active", "on_leave") else None
 
     def namesakes(self, name: str | None) -> list[Person]:
         return self.people_by_name.get(normalize_name(name), []) if name else []
 
     def roles_of(self, agent: Agent, person: Person) -> list[str]:
-        refs = (("business", agent.business_owner_ref), ("technical", agent.technical_owner_ref),
-                ("backup", agent.deputy_ref))
-        return [role for role, ref in refs if ref == person.person_id]
+        return [slot.role for slot in self.owner_slots(agent) if slot.person_id == person.id]
+
+    def covered(self, agent: Agent, capability: "CapabilityView") -> bool:
+        """Whether a standing approval or a reviewer's time-limited acceptance covers this exact path."""
+        if self.decisions is None or not agent.key:
+            return False
+        return self.decisions.covers(agent.key, f"{capability.action}:{capability.resource.native.id}")
 
     # -- usage evidence --
 

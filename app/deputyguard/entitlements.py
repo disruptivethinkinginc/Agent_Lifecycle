@@ -6,8 +6,9 @@ plan, and a plan is never read from a request, a header or a tool argument. Thes
 plan fixtures. There is no billing here and no price.
 
 What a plan never gates: known risks, source gaps, shared users, exports, earlier evidence, the
-change comparison and basic ownership. The limits below apply when something new is stored, never
-when something already stored is read.
+change comparison, basic ownership (a proposed owner, their acceptance, a keep decision) and the
+retirement contract. The limits below apply when something new is stored, never when something
+already stored is read.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ FEATURES: dict[str, str] = {
     "groups": "Essentials",                # default and saved groups, refreshed each time they are read
     "digest": "Essentials",                # the weekly digest preview
     "mcp_reads": "Essentials",             # MCP reads of the caller's own workspace; samples answer on every plan
+    "approvals": "Professional",           # access requests, their approval, and recorded review of a change
     "verified_quarantine": "Professional",  # later builds
     "destroy": "Premium",                  # later builds
 }
@@ -31,6 +33,8 @@ FEATURE_SAYS = {
               "on every plan.",
     "mcp_reads": "MCP reads of your own workspace are part of the Essentials plan. The sample workspaces answer "
                  "over MCP on every plan.",
+    "approvals": "Access requests, approvals and recorded review of a change are part of the Professional plan. "
+                 "New access is still shown on Today on every plan, and requests already recorded stay readable.",
 }
 LIMIT_NAMES = ("managed_devices", "tracked_agents", "inventory_sources", "technicians")
 LIMITS: dict[str, dict[str, int]] = {

@@ -6,7 +6,8 @@ local operator has the workspaces they are a current member of. Query strings an
 are parsed strictly: an unknown or repeated name is a 400, not something to ignore.
 
 The routes that accept a POST write only to the workspace's own records: a new workspace,
-an explicit import, a proposed owner, a saved group. None of them reaches another system.
+an explicit import, an owner and their answer, a keep decision, a saved group, an access
+request and its review, a retirement contract. None of them reaches another system.
 """
 from __future__ import annotations
 
@@ -245,7 +246,7 @@ def _add_import_route(app: FastAPI, store: Store, service) -> None:
                   "properties": {
                       "source": {"type": "string", "maxLength": 64},
                       "format": {"type": "string", "enum": ["device_software", "aggregate_apps", "roster",
-                                                            "asset_register"]},
+                                                            "asset_register", "access_grants"]},
                       "collected_at": {"type": "string", "maxLength": 40},
                       "rows": {"type": "array", "maxItems": 5000, "items": {"type": "object"}},
                       "complete": {"type": "boolean"},

@@ -15,11 +15,12 @@ from datetime import date, timedelta
 
 from pydantic import BaseModel
 
-from .analysis import SENSITIVE, USAGE_LABELS, Analysis, classify_signals
-from .domain import make_id, parse_timestamp
+from .analysis import SENSITIVE, USAGE_LABELS, Analysis, CapabilityView, classify_signals
+from .domain import make_id, parse_timestamp, sha256
 from .projection import Agent, Product
 
-__all__ = ["Finding", "NextAction", "Subject", "USAGE_LABELS", "classify_signals", "evaluate"]
+__all__ = ["Finding", "NextAction", "Subject", "USAGE_LABELS", "classify_signals", "evaluate", "material",
+           "paths_revision"]
 
 LEAVING_WINDOW_DAYS = 30
 CONSEQUENCE = {"high": 0, "medium": 1, "low": 2}
@@ -54,7 +55,8 @@ class Finding(BaseModel):
     consequence: str                 # high | medium | low
     confidence: str                  # confirmed | potential | unknown
     baseline: bool                   # already present at the first import; not a new alert
-    status: str                      # open | cannot_recheck
+    status: str                      # open | cannot_recheck | awaiting_acceptance | awaiting_removal | referred
+    revision: str | None = None      # for a material access change: a digest of the exact paths it is about
     first_seen: str | None
     last_confirmed: str | None
     due: str | None
@@ -62,6 +64,19 @@ class Finding(BaseModel):
     evidence: list[str]
     unknowns: list[str]
     next_actions: list[NextAction]
+
+
+def material(capability: CapabilityView) -> bool:
+    """Access that changes what an asset can affect: it can alter, remove or send, reach outside, or read
+    something marked sensitive. A link that is only a proposal is never counted."""
+    return capability.certainty != "unknown" and (
+        capability.action in ("write", "delete", "send", "delegate") or capability.external
+        or capability.resource.classification in SENSITIVE)
+
+
+def paths_revision(paths) -> str:
+    """Names the exact set of paths a decision was about. A further change gives a different value."""
+    return sha256("|".join(sorted(paths)))[:16]
 
 
 def _devices(count: int) -> str:
@@ -93,7 +108,7 @@ class _Rules:
             consequence: str, confidence: str, evidence, actions, variant: str | None = None,
             baseline: bool = False, current: bool = True, first_seen: str | None = None,
             last_confirmed: str | None = None, due: str | None = None, supporting: int | None = None,
-            unknowns=()) -> None:
+            unknowns=(), revision: str | None = None) -> None:
         evidence = self.v.evidence_ids(dict.fromkeys(evidence))
         # Unless a rule says otherwise, a finding dates from its oldest and newest supporting record.
         dated = sorted((parse_timestamp(self.p.evidence[e].occurred_at), self.p.evidence[e].occurred_at)
@@ -101,7 +116,7 @@ class _Rules:
         self.findings.append(Finding(
             id=make_id("fnd", self.p.tenant_id, rule, subject.type, key), rule=rule, variant=variant, title=title,
             detail=detail, next_step=next_step, subject=subject, consequence=consequence, confidence=confidence,
-            baseline=baseline, status="open" if current else "cannot_recheck",
+            baseline=baseline, status="open" if current else "cannot_recheck", revision=revision,
             first_seen=first_seen or (dated[0][1] if dated else None),
             last_confirmed=last_confirmed or (dated[-1][1] if dated else None), due=due,
             supporting_records=len(evidence) if supporting is None else supporting, evidence=evidence,
@@ -174,7 +189,7 @@ class _Rules:
             if not person.end_date or person.end_date > horizon:
                 continue
             agents = list({a.id: a for a in agents}.values())
-            business = [a for a in agents if a.business_owner_ref == person.person_id]
+            business = [a for a in agents if "business" in self.an.roles_of(a, person)]
             self.add("owner_missing", Subject(type="person", id=person.id, name=person.display_name), person.id,
                      variant="owner_leaving",
                      title=f"{person.display_name} leaves on {person.end_date} and is named on "
@@ -263,10 +278,10 @@ class _Rules:
         for agent in self.assets():
             if agent.declared_lifecycle == "retired":
                 continue
+            # A path that a standing approval or a reviewer's time-limited acceptance covers was decided
+            # already. It comes back when that runs out, and anything beyond it is a new decision.
             new = [c for c in self.an.capabilities(agent)
-                   if c.new_since_baseline and c.certainty != "unknown" and (
-                       c.action in ("write", "delete", "send", "delegate") or c.external
-                       or c.resource.classification in SENSITIVE)]
+                   if c.new_since_baseline and material(c) and not self.an.covered(agent, c)]
             if not new:
                 continue
             name = agent.display_name or agent.key
@@ -302,7 +317,8 @@ class _Rules:
                      confidence="confirmed" if used else "potential",
                      evidence=[e for c in new for e in c.evidence], actions=[open_asset(agent)],
                      current=all(c.current for c in new), first_seen=min(seen) if seen else None,
-                     supporting=len(new))
+                     supporting=len(new),
+                     revision=paths_revision({f"{c.action}:{c.resource.native.id}" for c in new}))
 
     # -- rules 4 and 5: exit incomplete, retired activity returned --
 

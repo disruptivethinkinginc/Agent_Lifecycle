@@ -250,10 +250,27 @@ class Total(BaseModel):
     estate: int | Literal["unknown"]
 
 
+class Population(BaseModel):
+    """The denominator for a review: every distinct system this caller may see, however it stands today.
+
+    A system is counted once however many places it runs, and its deployments are counted beside it. A
+    retired or proposed system stays in the count: a review of a period needs the ones no longer running.
+    It is a count of what connected sources show, and says so whenever coverage is incomplete.
+    """
+
+    systems: int
+    in_register: dict[str, int]      # by what the register says of each: active | proposed | retiring | retired | ...
+    not_in_register: int             # a source lists it and no register entry claims it
+    deployments: int                 # counted separately from systems
+    complete: bool                   # False while an expected source is missing, stale or incomplete
+    statement: str
+
+
 class AgentsPage(BaseModel):
     agents: list[AgentView]
     next_cursor: str | None
     total: Total
+    population: Population           # of everything in view, not of this page or this filter
     coverage: Coverage
 
 
@@ -779,7 +796,28 @@ class InventoryService:
             next_cursor=cursors.encode(self._cursor_key, binding, page[-1].id) if more and page else None,
             total=Total(returned=len(page), matching=len(matching),
                         estate=len(everyone) if view.coverage.complete else "unknown"),
-            coverage=view.coverage)
+            population=self._population(view, everyone), coverage=view.coverage)
+
+    @staticmethod
+    def _population(view: View, everyone: list[Agent]) -> Population:
+        registered = [a for a in everyone if a.lifecycle == "registered"]
+        by_state = Counter(a.declared_lifecycle or "not_stated" for a in registered)
+        states = {state: by_state[state] for state in sorted(by_state)}
+        deployments = sum(len(view.deployments_of(a)[0]) for a in everyone)
+        outside = len(everyone) - len(registered)
+        parts = [f"{n} {state.replace('_', ' ')}" for state, n in states.items()]
+        listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + f" and {parts[-1]}" if parts else ""
+        text = f"{len(everyone)} distinct system{'' if len(everyone) == 1 else 's'}"
+        if registered:
+            text += f": {len(registered)} in the register ({listed})"
+        if outside:
+            text += (" and " if registered else ": ") + f"{outside} that a source lists and no register entry claims"
+        text += f". {deployments} deployment{'' if deployments == 1 else 's'}, counted separately. "
+        text += ("Every expected source is connected and current." if view.coverage.complete else
+                 "Coverage is incomplete, so this is a count of what connected sources show, not of everything "
+                 "the organization runs.")
+        return Population(systems=len(everyone), in_register=states, not_in_register=outside,
+                          deployments=deployments, complete=view.coverage.complete, statement=text)
 
     def agent_dependencies(self, ctx: AuthContext, agent_id: str, as_of: str | None = None) -> DependenciesResponse:
         self.require(ctx, "inventory.read")

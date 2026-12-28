@@ -4,15 +4,18 @@
 // nothing in browser storage and loads nothing from another origin. A sample sign-in only reads. A
 // local operator can also write to their own workspace's records, through the short list of paths
 // in WRITES and nothing else. A file chosen for preview is parsed in this page and is sent only
-// when the operator presses Import.
+// when the operator presses Import. Nothing here grants, changes or removes access anywhere: a
+// request is a draft, an approval is a record, and only a source's own listing says what is in place.
 
 import { buildImportRequest, detectFormat, mapRows, parseCsv, sourceTime, summarize } from "./preview.js";
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
-// Sign-ins seeded on the server: four read-only samples and two local operators. Picking one is not
-// authentication.
+// Sign-ins seeded on the server: four read-only samples, two local operators and a reviewer, who
+// decides what someone else asked for once a local command has added them to a workspace. Picking one
+// is not authentication.
 const OPERATOR = "operator";
+const REVIEWER = "reviewer";
 const PRINCIPALS = [
   { key: "acct-tech", label: "Sample workspace · Professional plan" },
   { key: "premium-tech", label: "Same evidence · Premium plan" },
@@ -20,19 +23,24 @@ const PRINCIPALS = [
   { key: "lab-tech", label: "Empty sample workspace · Free plan" },
   { key: OPERATOR, label: "Your workspace · local operator" },
   { key: "operator-2", label: "Second local operator · separate workspace" },
+  { key: REVIEWER, label: "Reviewer · decides what someone else asked for" },
 ];
 // The only writes this console makes. Each goes to the signed-in operator's own workspace records.
 const WRITES = [/^\/v1\/workspaces$/, /^\/v1\/imports$/, /^\/v1\/groups$/, /^\/v1\/groups\/grp_[0-9a-f]{20}\/remove$/,
-  /^\/v1\/assets\/agt_[0-9a-f]{20}\/owner$/];
-const ID = /^(?:agt|per|prd|ev|fnd|res|dep)_[0-9a-f]{20}$/;
+  /^\/v1\/assets\/agt_[0-9a-f]{20}\/owner$/, /^\/v1\/assets\/agt_[0-9a-f]{20}\/owner\/response$/,
+  /^\/v1\/assets\/agt_[0-9a-f]{20}\/keep$/, /^\/v1\/assets\/agt_[0-9a-f]{20}\/contract$/,
+  /^\/v1\/access-requests$/, /^\/v1\/access-requests\/req_[0-9a-f]{20}\/submit$/,
+  /^\/v1\/access-requests\/req_[0-9a-f]{20}\/decision$/, /^\/v1\/access-requests\/req_[0-9a-f]{20}\/withdraw$/,
+  /^\/v1\/findings\/fnd_[0-9a-f]{20}\/route$/, /^\/v1\/findings\/fnd_[0-9a-f]{20}\/approval$/];
+const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req)_[0-9a-f]{20}$/;
 const CONSOLE_PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const FILE_LIMIT = 5 * 1024 * 1024;
-const PREVIEW_FORMATS = ["aggregate_apps", "device_software", "roster", "asset_register"];
+const PREVIEW_FORMATS = ["aggregate_apps", "device_software", "roster", "asset_register", "access_grants"];
 const NO_TEAM = "No team recorded";
 
 const state = {
   principal: DEFAULT_PRINCIPAL, ticket: 0, statics: null, preview: null, lastPath: null,
-  current: null, previous: null, clicked: null, opener: null, focus: null, workspaces: {},
+  current: null, previous: null, clicked: null, opener: null, focus: null, workspaces: {}, query: new URLSearchParams(),
 };
 
 // --- requests ----------------------------------------------------------------------------------
@@ -138,6 +146,25 @@ function fromConsole(value) {
 }
 
 const tag = (text, kind) => h("span", { class: `tag${kind ? ` ${kind}` : ""}` }, text);
+const list = (items) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`);
+const field = (id, label, control) => h("div", { class: "field" }, h("label", { for: id }, label), control);
+const options = (people, first) => [first ? h("option", { value: "" }, first) : null, people.map((p) => h("option", { value: p.id }, p.name || "Unnamed"))];
+
+// One recorded action: a button, a status line beside it, and the screen drawn again when it is stored.
+function recorder(id, label, primary, build, path, done) {
+  const status = h("span", { class: "muted small", role: "status" });
+  const button = h("button", { type: "button", id, class: primary ? "primary" : null }, label);
+  button.addEventListener("click", async () => {
+    status.textContent = "Recording.";
+    try {
+      const made = await send(path, build());
+      if (done) done(made); else render();
+    } catch (error) {
+      status.textContent = `Not recorded: ${error.message}`;
+    }
+  });
+  return [button, status];
+}
 
 function evidence(ids, label = "Evidence") {
   if (!ids || !ids.length) return null;
@@ -215,6 +242,12 @@ async function viewWelcome() {
 
 // --- Today -------------------------------------------------------------------------------------
 
+const REQUEST_NOTE = {
+  in_place_without_approval: ["In place without approval", "high"], still_in_place_after_expiry: ["Still in place after its approval ran out", "high"],
+  broader_than_approved: ["More in place than was approved", "high"], invalidated: ["Invalidated by a change", "medium"],
+  in_review: ["Waiting for a reviewer", "medium"],
+};
+
 // The button says where it goes. What to do next is stated in words beside it, because this build
 // opens views and changes nothing.
 function findingItem(f) {
@@ -229,6 +262,8 @@ function findingItem(f) {
         tag(CONFIDENCE[f.confidence] || words(f.confidence), "plain"),
         f.status === "cannot_recheck" ? tag("Cannot recheck: source not current", "medium") : null,
         f.status === "awaiting_acceptance" ? tag("Owner proposed, not yet accepted", "medium") : null,
+        f.status === "awaiting_removal" ? tag("Removal asked for, not yet shown by a source", "medium") : null,
+        f.status === "referred" ? tag("Referred for review, not yet decided", "medium") : null,
         f.due ? tag(`Due ${f.due}`, "plain") : null,
         h("span", { class: "muted small" }, count(f.supporting_records, "supporting record"),
           f.first_seen ? ` · first seen ${day(f.first_seen)}` : "")),
@@ -276,8 +311,43 @@ async function viewToday() {
 
     page.awaiting_acceptance.length ? [
       h("h2", { id: "awaiting" }, "Waiting on acceptance"),
-      h("p", { class: "muted small" }, "An owner has been proposed for each of these. They stay open until that person accepts, and accepting is not part of this build."),
+      h("p", { class: "muted small" }, "An owner has been proposed for each of these. They stay open until that person's answer is recorded on the asset's passport. A proposal grants and restores no access."),
       h("ol", { class: "queue" }, page.awaiting_acceptance.map(findingItem)),
+    ] : null,
+
+    page.awaiting_review.length ? [
+      h("h2", { id: "reviewing" }, "Waiting on a review"),
+      h("p", { class: "muted small" }, "New access that someone was asked to remove or to review. Asking closes nothing: each stays open until a source shows the access gone or a reviewer accepts it for a stated time."),
+      h("ol", { class: "queue" }, page.awaiting_review.map(findingItem)),
+    ] : null,
+
+    page.access_requests.length ? [
+      h("h2", { id: "request-notes" }, "Access requests"),
+      h("p", { class: "muted small" }, "Requests waiting for a reviewer, invalidated by a change, or not matching what a source lists. An approval is a record of a decision, never evidence that access is in place."),
+      h("ul", { class: "queue plain" }, page.access_requests.map((n) => {
+        const target = fromConsole(n.console);
+        return h("li", { class: REQUEST_NOTE[n.state] ? REQUEST_NOTE[n.state][1] : "medium" },
+          h("div", { class: "q-body" },
+            h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
+            h("p", { class: "q-detail" }, n.detail),
+            h("div", { class: "row" }, tag(REQUEST_NOTE[n.state] ? REQUEST_NOTE[n.state][0] : words(n.state), REQUEST_NOTE[n.state] ? REQUEST_NOTE[n.state][1] : "")),
+            h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
+          target ? h("a", { class: "next quiet q-next", href: target }, "Open the request") : null);
+      })),
+    ] : null,
+
+    page.reviews_due.length ? [
+      h("h2", { id: "reviews-due" }, "Reviews due"),
+      h("p", { class: "muted small" }, "The date someone recorded for the next review has passed. Nothing is changed, paused or released when a date passes."),
+      h("ul", { class: "queue plain" }, page.reviews_due.map((d) => {
+        const target = fromConsole(d.console);
+        return h("li", { class: "medium" },
+          h("div", { class: "q-body" },
+            h("div", { class: "q-title" }, target ? h("a", { href: target }, d.asset.name || "An asset") : (d.asset.name || "An asset")),
+            h("p", { class: "q-detail" }, `Its review was due on ${d.next_review}. That date was recorded on ${day(d.recorded_at)} by ${d.recorded_by}.`),
+            h("p", { class: "q-step" }, h("strong", {}, "Next: "), "Ask the accountable owner whether it is still needed, then record a keep decision with a new date or plan its retirement.")),
+          target ? h("a", { class: "next quiet q-next", href: target }, "Open the passport") : null);
+      })),
     ] : null,
 
     h("h2", {}, "Waiting for evidence"),
@@ -299,7 +369,8 @@ async function viewToday() {
 
 // --- Inventory ---------------------------------------------------------------------------------
 
-const TABS = [["assets", "Automations and agents"], ["applications", "Applications"], ["owners", "Owners"], ["changes", "What changed"]];
+const TABS = [["assets", "Automations and agents"], ["applications", "Applications"], ["owners", "Owners"], ["contracts", "Retirement contracts"],
+  ["changes", "What changed"]];
 
 function filterBox(container) {
   const input = h("input", { type: "search", placeholder: "Filter this list", "aria-label": "Filter this list" });
@@ -322,7 +393,9 @@ async function assetsTab() {
   const total = page.total.estate === "unknown"
     ? `${page.total.returned} shown. The total for the whole organization is unknown while coverage is incomplete.`
     : `${page.total.returned} of ${page.total.estate}.`;
-  return [h("p", { class: "muted small" }, total, page.next_cursor ? " More exist than this page shows." : ""),
+  // The denominator for a review: retired and proposed systems stay in it, and deployments are counted beside it.
+  return [h("p", { id: "population" }, h("strong", {}, "Population: "), page.population.statement),
+    h("p", { class: "muted small" }, total, page.next_cursor ? " More exist than this page shows." : ""),
     table([
       { label: "Name", cell: (a) => h("a", { href: link(`/asset/${a.id}`) }, a.display_name || a.key || "Unnamed runtime") },
       { label: "Key", cell: (a) => h("span", { class: "mono" }, a.key || "") },
@@ -417,9 +490,27 @@ async function changesTab() {
     ], page.changes, "Nothing has changed since the baseline import.")];
 }
 
+const CONTRACT = { missing: ["Missing", "high"], incomplete: ["Incomplete", "medium"], complete: ["Complete", "ok"], needs_refresh: ["Needs a refresh", "medium"] };
+
+// Every unattended asset in the register is listed, with or without a contract. Missing is a state, not an omission.
+async function contractsTab() {
+  const page = await get("/v1/contracts");
+  const t = page.totals;
+  return [h("p", { class: "muted small" }, "How each automation or agent would be turned off, agreed while it is still running. A contract describes a shutdown. Recording one stops nothing."),
+    h("dl", { class: "facts" },
+      h("div", {}, h("dt", {}, "In the register"), h("dd", { class: "num" }, t.assets)),
+      ["complete", "incomplete", "needs_refresh", "missing"].map((k) => h("div", {}, h("dt", {}, CONTRACT[k][0]), h("dd", { class: "num" }, t[k])))),
+    table([
+      { label: "Asset", cell: (r) => (r.asset.id && ID.test(r.asset.id) ? h("a", { href: link(`/asset/${r.asset.id}`) }, r.asset.name || "Unnamed") : (r.asset.name || "Unnamed")) },
+      { label: "Contract", cell: (r) => tag(...(CONTRACT[r.state] || [words(r.state), ""])) },
+      { label: "Gaps", num: true, cell: (r) => r.gaps },
+      { label: "Next review", cell: (r) => r.review_on || "Not set" },
+    ], page.assets, "No automation or agent is in the register yet, so there is no contract to keep.")];
+}
+
 async function viewInventory(tab) {
   const current = TABS.some(([key]) => key === tab) ? tab : "assets";
-  const body = h("div", {}, await { assets: assetsTab, applications: applicationsTab, owners: ownersTab, changes: changesTab }[current]());
+  const body = h("div", {}, await { assets: assetsTab, applications: applicationsTab, owners: ownersTab, contracts: contractsTab, changes: changesTab }[current]());
   return h("div", {},
     head("Inventory", "What is here, who answers for it and what it can do."),
     h("div", { class: "tabs", role: "navigation", "aria-label": "Inventory views" },
@@ -482,42 +573,186 @@ function gateList(off) {
   ];
 }
 
-// A proposed owner is recorded in the workspace and nowhere else. It grants and restores no access.
-function ownerCard(card, space, people) {
-  const held = card.assignment;
+// Ownership is recorded in the workspace and nowhere else. A proposal, an acceptance and a keep decision
+// grant and restore no access. This build has no sign-in for an owner, so a member records their answer.
+const PROPOSAL = { awaiting_acceptance: ["Not yet accepted", "medium"], accepted: ["Accepted", "ok"], declined: ["Declined", "medium"], lapsed: ["No longer holds", "medium"] };
+
+function proposalCard(card, space, role) {
+  const owner = role === "owner";
+  const held = owner ? card.assignment : card.backup_assignment;
+  const slot = card.identity.owners.find((o) => o.role === (owner ? "business" : "backup"));
   const canAssign = space.operations.includes("owner_assign") && card.identity.declared_lifecycle;
-  if (!held && !canAssign) return null;
-  const status = h("p", { class: "muted small", role: "status" });
-  let form = null;
-  if (canAssign && people.length) {
-    const select = h("select", { id: "owner-select" }, people.map((p) => h("option", { value: p.id }, `${p.display_name}${p.team ? ` · ${p.team}` : ""}`)));
-    const button = h("button", { type: "button", id: "assign-owner" }, held ? "Propose a different owner" : "Propose this owner");
-    button.addEventListener("click", async () => {
-      status.textContent = "Recording.";
-      try {
-        await send(`/v1/assets/${card.asset.id}/owner`, { owner_id: select.value });
-        render();
-      } catch (error) {
-        status.textContent = `Not recorded: ${error.message}`;
-      }
-    });
-    form = h("div", { class: "row" }, h("label", { for: "owner-select" }, "Someone on the current roster"), select, button);
+  const path = `/v1/assets/${card.asset.id}/owner`;
+  const pre = owner ? "owner" : "backup";
+  const parts = [h("h3", {}, owner ? "Accountable owner" : "Backup owner"),
+    h("p", {}, slot && slot.name ? [h("strong", {}, slot.name), " · ", tag(ROSTER[slot.roster_status] || words(slot.roster_status), slot.roster_status === "active" ? "ok" : "medium"),
+      h("span", { class: "muted small" }, slot.basis === "accepted" ? " · accepted in this workspace" : " · named in the asset register")]
+      : h("span", { class: "muted" }, owner ? "Nobody answers for this asset." : "No backup is named."))];
+  if (held) {
+    parts.push(h("p", {}, "Proposed: ", h("strong", {}, held.owner.name || "Someone no longer on the roster"),
+      ` · recorded ${day(held.assigned_at)} by ${held.assigned_by} · `, tag(...(PROPOSAL[held.state] || [words(held.state), ""]))));
+    if (held.recorded_at) {
+      parts.push(h("p", {}, `${held.state === "accepted" ? "Acceptance" : "Their answer"} recorded ${day(held.recorded_at)} by ${held.recorded_by}: `,
+        h("q", {}, held.said || ""), held.next_review ? ` Next review ${held.next_review}.` : ""));
+    }
+    parts.push(h("p", { class: "muted" }, held.note));
   } else if (canAssign) {
-    form = h("p", { class: "muted" }, "Import a staff roster first. An owner is chosen from the people on it, by staff identifier.");
+    parts.push(h("p", { class: "muted" }, `No ${owner ? "owner" : "backup"} has been proposed in this workspace.`));
   }
-  return [h("h2", {}, "Proposed owner"),
-    h("div", { class: "card", id: "assignment" },
-      held
-        ? [h("p", {}, h("strong", {}, held.owner.name || "Someone no longer on the roster"), ` · recorded ${day(held.assigned_at)} by ${held.assigned_by} · `,
-          tag(held.state === "awaiting_acceptance" ? "Not yet accepted" : "No longer holds", "medium")), h("p", { class: "muted" }, held.note)]
-        : h("p", { class: "muted" }, "No owner has been proposed in this workspace."),
-      form, status)];
+  if (canAssign && held && held.state === "awaiting_acceptance" && space.operations.includes("owner_respond")) {
+    const note = h("input", { type: "text", id: `${pre}-note`, maxlength: "300", autocomplete: "off" });
+    const review = owner ? h("input", { type: "date", id: `${pre}-review` }) : null;
+    const answer = (response) => () => {
+      const payload = { role, response, note: note.value };
+      if (owner && response === "accept" && review.value) payload.next_review = review.value;
+      return payload;
+    };
+    parts.push(h("div", { class: "answer" },
+      h("h4", {}, "Record their answer"),
+      h("p", { class: "muted small" }, "You record it on their behalf, and the record names you. Say how they told you. Never paste a password or a key."),
+      field(`${pre}-note`, "How they confirmed it, for example by email on a date", note),
+      owner ? field(`${pre}-review`, "Date of the next review, within a year (needed to accept)", review) : null,
+      h("div", { class: "row" }, recorder(`${pre}-accept`, "Record acceptance", true, answer("accept"), `${path}/response`),
+        recorder(`${pre}-decline`, "Record that they declined", false, answer("decline"), `${path}/response`))));
+  }
+  if (canAssign && card.people.length) {
+    const select = h("select", { id: `${pre}-select` }, options(card.people));
+    parts.push(h("div", { class: "row" }, h("label", { for: `${pre}-select` }, "Someone on the current roster"), select,
+      recorder(`assign-${pre}`, held ? `Propose a different ${owner ? "owner" : "backup"}` : `Propose this ${owner ? "owner" : "backup"}`, false,
+        () => ({ owner_id: select.value, role }), path)));
+  } else if (canAssign) {
+    parts.push(h("p", { class: "muted" }, "Bring in a staff roster first. An owner is chosen from the people on it, by staff identifier."));
+  }
+  return h("div", { class: "card", id: owner ? "assignment" : "backup-assignment" }, parts);
+}
+
+function keepCard(card, space) {
+  const keep = card.actions.find((x) => x.action === "keep");
+  const transfer = card.actions.find((x) => x.action === "transfer");
+  const review = card.review;
+  const date = h("input", { type: "date", id: "keep-review" });
+  return h("div", { class: "card", id: "keep" },
+    h("h3", {}, "Keep, and review again"),
+    review
+      ? h("p", {}, "Next review: ", h("strong", {}, review.next_review), ` · recorded ${day(review.recorded_at)} by ${review.recorded_by} `, review.overdue ? tag("Overdue", "medium") : null)
+      : h("p", { class: "muted" }, "No review date has been recorded."),
+    h("p", { class: "muted small" }, keep ? keep.reason : "", transfer ? ` To transfer it, propose a new owner above. ${transfer.reason}` : ""),
+    keep && keep.available && space.operations.includes("asset_keep")
+      ? [field("keep-review", "Date of the next review, within a year", date),
+        h("div", { class: "row" }, recorder("keep-asset", "Record keep decision", false, () => ({ next_review: date.value }), `/v1/assets/${card.asset.id}/keep`))]
+      : null);
+}
+
+function ownershipCards(card, space) {
+  if (!card.identity.declared_lifecycle) return null;        // only an asset in the register has an owner to record
+  return [h("h2", {}, "Ownership"), proposalCard(card, space, "owner"), proposalCard(card, space, "backup"), keepCard(card, space)];
+}
+
+// The retirement contract: rebuilt from evidence each time, with the answers only a person can give beside it.
+function contractCard(card, contract, space) {
+  if (!contract) return null;
+  const today = space.as_of.slice(0, 10);
+  const form = [];
+  if (contract.can_record && space.operations.includes("contract_record")) {
+    const choice = (id, map, current) => h("select", { id }, h("option", { value: "" }, "Not answered"),
+      Object.entries(map).map(([value, label]) => h("option", { value, selected: value === current }, label)));
+    const verifier = h("select", { id: "contract-verifier" }, h("option", { value: "" }, "Nobody named"),
+      card.people.map((p) => h("option", { value: p.id, selected: Boolean(contract.verifier && contract.verifier.id === p.id) }, p.name || "Unnamed")));
+    const starts = choice("contract-starts", contract.choices.starts, contract.starts);
+    const retention = choice("contract-retention", contract.choices.retention, contract.retention);
+    const runsAs = h("input", { type: "text", id: "contract-runs-as", maxlength: "120", autocomplete: "off", value: contract.runs_as || "" });
+    const review = h("input", { type: "date", id: "contract-review", value: contract.review_on && contract.review_on > today ? contract.review_on : "" });
+    const exits = contract.bindings.map((b, i) => ({ binding: b.key, input: h("input", { type: "text", id: `exit-${i}`, maxlength: "300", autocomplete: "off",
+      value: b.exit_source === "contract" ? b.exit_action : "" }), label: b.text, carried: b.exit_source === "request" }));
+    const build = () => {
+      const payload = { expected_revision: contract.revision, exits: exits.filter((e) => e.input.value.trim()).map((e) => ({ binding: e.binding, action: e.input.value })) };
+      if (verifier.value) payload.verifier_id = verifier.value;
+      if (starts.value) payload.starts = starts.value;
+      if (runsAs.value.trim()) payload.runs_as = runsAs.value;
+      if (retention.value) payload.retention = retention.value;
+      if (review.value) payload.review_on = review.value;
+      return payload;
+    };
+    form.push(h("details", { class: "section", id: "contract-form" },
+      h("summary", {}, contract.recorded ? "Record it again" : "Record the contract", h("span", { class: "hint" }, "each record replaces the one before it")),
+      h("p", { class: "muted small" }, "Answer what you know. Anything left unanswered stays a named gap. Name accounts and actions, never a password, key or token."),
+      field("contract-verifier", "Who confirms that it has stopped", verifier),
+      field("contract-starts", "What starts it, where no source shows a trigger", starts),
+      field("contract-runs-as", "The account it runs as, by name, where no source shows one", runsAs),
+      field("contract-retention", "What happens to the data it leaves", retention),
+      field("contract-review", "When this is next reviewed, within a year", review),
+      exits.map((e, i) => field(`exit-${i}`, `Exit action for: ${e.label}${e.carried ? " (one is already carried by an approved request)" : ""}`, e.input)),
+      h("div", { class: "row" }, recorder("record-contract", "Record contract", false, build, `/v1/assets/${card.asset.id}/contract`))));
+  }
+  return [h("h2", {}, "Retirement contract"),
+    h("div", { class: "card", id: "contract" },
+      h("p", {}, h("span", { id: "contract-state", class: `tag ${(CONTRACT[contract.state] || ["", ""])[1]}` }, (CONTRACT[contract.state] || [words(contract.state)])[0]),
+        " How to turn this off, agreed while it is still running. Recording it stops nothing."),
+      h("p", { class: "muted small" }, contract.recorded ? `Last recorded ${day(contract.recorded.at)} by ${contract.recorded.by}.` : "Nothing has been recorded yet. What follows is rebuilt from evidence."),
+      contract.changed_since_recorded.length ? h("div", { class: "verdict medium" }, h("strong", {}, "Changed since it was recorded"),
+        `${list(contract.changed_since_recorded)}. Nobody has agreed how to turn that off.`) : null,
+      h("h4", {}, `Gaps (${contract.gaps.length})`),
+      contract.gaps.length ? h("ul", { class: "unknowns", id: "contract-gaps" }, contract.gaps.map((g) => h("li", {}, g)))
+        : h("p", { class: "muted", id: "contract-gaps" }, "No gap. That is a statement about connected sources and recorded answers only."),
+      h("h4", {}, "What it is bound to"),
+      table([
+        { label: "Binding", cell: (b) => [b.text, b.material ? [" ", tag("Material", "medium")] : null, evidence(b.evidence)] },
+        { label: "Others on it", cell: (b) => (b.shared_with.length ? list(b.shared_with) : "Nobody else known") },
+        { label: "Exit action", cell: (b) => (b.exit_action ? [b.exit_action, h("div", { class: "muted small" }, b.exit_source === "request" ? "carried by an approved access request" : "recorded here")] : tag("Not agreed", "medium")) },
+        { label: "Source", cell: (b) => (b.current ? "Current" : tag("Last known: source not current", "medium")) },
+      ], contract.bindings, "No trigger, account or access is listed by a connected source. That is not evidence that it has none."),
+      h("dl", { class: "kv" },
+        h("dt", {}, "Confirms it has stopped"), h("dd", {}, contract.verifier ? `${contract.verifier.name || "Someone not on the roster"} (${(ROSTER[contract.verifier.roster_status] || words(contract.verifier.roster_status)).toLowerCase()})` : "Nobody named"),
+        h("dt", {}, "Starts it"), h("dd", {}, contract.starts ? contract.choices.starts[contract.starts] || words(contract.starts) : "Not answered"),
+        h("dt", {}, "Runs as"), h("dd", {}, contract.runs_as || "Not answered"),
+        h("dt", {}, "Data it leaves"), h("dd", {}, contract.retention ? contract.choices.retention[contract.retention] || words(contract.retention) : "Not answered"),
+        h("dt", {}, "Next review"), h("dd", {}, contract.review_on || "Not set")),
+      form)];
+}
+
+// New access nobody asked for. Asking for its removal or a review records that someone asked; only a source
+// or a reviewer who did not route it closes the item, and a reviewer's acceptance is a decision, not evidence.
+function changeCard(finding, card, space) {
+  const base = `/v1/findings/${finding.id}`;
+  const parts = [h("h3", {}, "Review this change"),
+    h("p", { class: "muted" }, "A source lists access that no approved request covers. Asking for removal or for a review records that you asked. The item stays open until a source shows the access gone, or a reviewer accepts it until a date. An acceptance is a recorded decision, not evidence that the access is safe, and it grants nothing.")];
+  if (space.operations.includes("change_route")) {
+    const note = h("input", { type: "text", id: "route-note", maxlength: "300", autocomplete: "off" });
+    const person = h("select", { id: "refer-to" }, options(card.people));
+    const routed = (decision) => () => {
+      const payload = { decision, expected: finding.revision };
+      if (note.value.trim()) payload.note = note.value;
+      if (decision === "refer") payload.refer_to = person.value;
+      return payload;
+    };
+    parts.push(field("route-note", "What you asked, in a sentence (optional)", note),
+      h("div", { class: "row" }, recorder("ask-removal", "Record that removal was asked for", false, routed("ask_removal"), `${base}/route`)),
+      card.people.length ? h("div", { class: "row" }, h("label", { for: "refer-to" }, "Or ask this person to review it"), person,
+        recorder("refer-change", "Refer for review", false, routed("refer"), `${base}/route`)) : null);
+  }
+  if (space.operations.includes("change_approve")) {
+    const until = h("input", { type: "date", id: "accept-until" });
+    const why = h("input", { type: "text", id: "accept-note", maxlength: "300", autocomplete: "off" });
+    parts.push(h("h4", {}, "A reviewer's decision"),
+      h("p", { class: "muted small" }, "Not offered to the person who referred it. It needs an accountable owner on the current roster, and it is raised again when the date passes or the access changes further."),
+      field("accept-until", "Accept until, within a year", until), field("accept-note", "Why it is acceptable (optional)", why),
+      h("div", { class: "row" }, recorder("accept-change", "Accept until this date", false, () => {
+        const payload = { expected: finding.revision, until: until.value };
+        if (why.value.trim()) payload.note = why.value;
+        return payload;
+      }, `${base}/approval`)));
+  }
+  if (!space.plan.includes.approvals) {
+    parts.push(h("p", { class: "muted small", id: "change-plan-note" }, "Recording who was asked, and a reviewer's acceptance, are part of the Professional plan. The change itself stays on Today on every plan."));
+  }
+  return h("div", { class: "card", id: "change-review" }, parts);
 }
 
 async function viewAsset(id) {
   const [card, space] = await Promise.all([get(`/v1/assets/${id}`), workspace()]);
-  const people = space.operations.includes("owner_assign")
-    ? (await get("/v1/owners")).owners.filter((p) => p.roster_status === "active" || p.roster_status === "on_leave") : [];
+  const contract = card.contract ? await get(`/v1/assets/${id}/contract`) : null;
+  const change = card.findings.find((f) => f.rule === "material_access_change" && f.revision);
+  const mayDraft = space.operations.includes("access_propose") && card.identity.declared_lifecycle;
   const a = card.identity;
   const off = card.if_turned_off;
   const q = card.questions;
@@ -546,7 +781,10 @@ async function viewAsset(id) {
     departureLink ? h("p", {}, h("a", { class: "next quiet", href: departureLink }, "Preview the owner's departure")) : null,
 
     card.findings.length ? [h("h2", {}, "Open on this asset"), h("ul", { class: "queue plain" }, card.findings.map(findingItem))] : null,
-    ownerCard(card, space, people),
+    change ? changeCard(change, card, space) : null,
+    ownershipCards(card, space),
+    contractCard(card, contract, space),
+    mayDraft ? h("p", {}, h("a", { class: "next quiet", id: "draft-for-asset", href: link("/requests/new", { asset: card.asset.id }) }, "Draft an access request for this asset")) : null,
 
     h("h2", {}, "Passport"),
     section("Owner and deputy", null, true, ownerRows(a.owners)),
@@ -640,7 +878,7 @@ async function viewAsset(id) {
       h("p", { class: "muted small" }, "A checklist. DeputyGuard performs none of it in this build."),
       stepList(off.steps),
       h("h4", {}, "Planned, not in this build"),
-      h("ul", { class: "unknowns" }, card.actions.map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason)))),
+      h("ul", { class: "unknowns" }, card.actions.filter((x) => x.status === "planned").map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason)))),
 
     section("History", `${card.history.length} ${card.history.length === 1 ? "entry" : "entries"}`, false, card.history.length
       ? h("ul", { class: "timeline" }, card.history.map((e) => h("li", {}, h("time", { datetime: e.at }, when(e.at)), h("div", {}, e.text, evidence(e.evidence)))))
@@ -775,6 +1013,214 @@ async function viewEvidence(id) {
       h("dt", {}, "Digest"), h("dd", { class: "mono" }, e.payload_digest))));
 }
 
+// --- access requests ---------------------------------------------------------------------------
+//
+// Three records, never merged: what was asked for, what a reviewer who is not the requester allowed,
+// and what a source lists today. A control is drawn only where the server says this caller can use it.
+
+const REQUEST_STATE = {
+  draft: ["Draft", "plain"], in_review: ["In review", "medium"], approved: ["Approved", "ok"], rejected: ["Rejected", "plain"],
+  changes_requested: ["Sent back", "medium"], withdrawn: ["Withdrawn", "plain"], invalidated: ["Invalidated", "high"], expired: ["Expired", "medium"],
+};
+const ACTUAL = {
+  not_in_place: ["Not in place", "plain"], in_place: ["In place as approved", "ok"], partly_in_place: ["Partly in place", "medium"],
+  broader_than_approved: ["More than approved", "high"], in_place_without_approval: ["In place without approval", "high"],
+  still_in_place_after_expiry: ["Still in place after expiry", "high"], unknown: ["Not known", "medium"],
+};
+const SENSITIVITY = { unknown: "Not known", public: "Public", internal: "Internal", confidential: "Confidential", restricted: "Restricted" };
+const OPERATION = { read: "Read", write: "Write", delete: "Remove records", send: "Send" };
+const ops = (items) => (items.length ? list(items.map((o) => (OPERATION[o] || cap(words(o))).toLowerCase())) : "nothing");
+const person = (p, none) => (p ? `${p.name || "Someone not on the roster"} (${(ROSTER[p.roster_status] || words(p.roster_status)).toLowerCase()})` : none);
+
+function requestGate(note) {
+  return h("div", { class: "card", id: "plan-gate" },
+    h("h3", {}, "Access requests: not part of this workspace's plan"),
+    h("p", {}, note),
+    h("p", { class: "muted small" }, "Plans here are sample records. Nothing is charged, and no plan hides a warning, a source gap, an export or anything already recorded."));
+}
+
+async function viewRequests() {
+  const page = await get("/v1/access-requests");
+  return h("div", {},
+    head("Requests", "What was asked for, what a reviewer allowed and what a source lists as in place. The three are kept apart."),
+    page.plan_note ? requestGate(page.plan_note) : null,
+    page.can_propose ? h("p", {}, h("a", { class: "next", id: "new-request", href: link("/requests/new") }, "Draft a request")) : null,
+    table([
+      { label: "Asset", cell: (r) => h("a", { href: link(`/requests/${r.id}`) }, r.asset.name || "Unnamed") },
+      { label: "Resource", cell: (r) => r.resource },
+      { label: "Requested", cell: (r) => ops(r.requested) },
+      { label: "Approved", cell: (r) => (r.approved ? ops(r.approved) : h("span", { class: "muted" }, "Nothing")) },
+      { label: "Actual", cell: (r) => [tag(...(ACTUAL[r.actual_status] || [words(r.actual_status), ""])), r.actual.length ? h("div", { class: "muted small" }, `listed: ${ops(r.actual)}`) : null] },
+      { label: "State", cell: (r) => tag(...(REQUEST_STATE[r.state] || [words(r.state), ""])) },
+      { label: "Ends", cell: (r) => r.expires_on },
+      { label: "Asked by", cell: (r) => `${r.requested_by} · ${day(r.requested_at)}` },
+    ], page.requests, page.can_propose
+      ? "No access request has been recorded in this workspace yet."
+      : "No access request has been recorded in this workspace. This sign-in cannot draft one."),
+    h("p", { class: "muted small" }, "A request asks for access and grants none. An approval is a record of a decision. Only a source's own listing shows what is in place, and listed is not the same as used."),
+    about(page.context));
+}
+
+async function viewRequestNew() {
+  const space = await workspace();
+  const crumbs = h("a", { href: link("/requests") }, "Requests");
+  if (!space.operations.includes("access_propose")) {
+    return h("div", {}, head("Draft a request", null, crumbs),
+      space.plan.includes.approvals
+        ? h("p", { class: "empty" }, "This sign-in cannot draft an access request.")
+        : requestGate("Access requests and approvals are part of the Professional plan. Requests already recorded stay readable, and new access is shown on Today on every plan."));
+  }
+  const [assets, owners] = await Promise.all([get("/v1/agents", { limit: 200 }), get("/v1/owners")]);
+  const registered = assets.agents.filter((a) => a.key && a.lifecycle === "registered");
+  const people = owners.owners.filter((p) => p.roster_status === "active" || p.roster_status === "on_leave").map((p) => ({ id: p.id, name: p.display_name }));
+  if (!registered.length || !people.length) {
+    return h("div", {}, head("Draft a request", null, crumbs),
+      h("p", { class: "empty" }, "A request names an asset in the register and people on the current roster. Bring in a staff roster and an asset register first."),
+      h("p", {}, h("a", { class: "next quiet", href: link("/preview") }, "Preview and bring in a file")));
+  }
+  const wanted = state.query.get("asset");
+  const asset = h("select", { id: "req-asset" }, registered.map((a) => h("option", { value: a.id, selected: a.id === wanted }, `${a.display_name || a.key} · ${a.key}`)));
+  const text = (id, max) => h("input", { type: "text", id, maxlength: String(max), autocomplete: "off" });
+  const resource = text("req-resource", 128);
+  const resourceName = text("req-resource-name", 200);
+  const purpose = text("req-purpose", 500);
+  const exit = text("req-exit", 300);
+  const narrower = text("req-narrower", 300);
+  const expires = h("input", { type: "date", id: "req-expires" });
+  const sensitivity = h("select", { id: "req-sensitivity" }, Object.entries(SENSITIVITY).map(([value, label]) => h("option", { value }, label)));
+  const boxes = Object.entries(OPERATION).map(([value, label]) => {
+    const box = h("input", { type: "checkbox", id: `req-op-${value}`, value });
+    return { box, node: h("label", { for: `req-op-${value}` }, box, ` ${label}`) };
+  });
+  const owner = h("select", { id: "req-owner" }, options(people, "The asset's accountable owner"));
+  const backup = h("select", { id: "req-backup" }, options(people, "Nobody"));
+  const verifier = h("select", { id: "req-verifier" }, options(people));
+  // One key for this form, so pressing twice, or a retry after a lost answer, stores one draft.
+  const key = `console-${Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
+  const build = () => {
+    const payload = { operation_key: key, asset_id: asset.value, resource: resource.value.trim(), operations: boxes.filter((b) => b.box.checked).map((b) => b.box.value),
+      purpose: purpose.value, data_sensitivity: sensitivity.value, expires_on: expires.value, verifier_id: verifier.value, exit_action: exit.value };
+    if (resourceName.value.trim()) payload.resource_name = resourceName.value;
+    if (narrower.value.trim()) payload.narrower_reason = narrower.value;
+    if (owner.value) payload.owner_id = owner.value;
+    if (backup.value) payload.backup_id = backup.value;
+    return payload;
+  };
+  const opened = (made) => { location.hash = link(`/requests/${made.id}`); };
+  return h("div", {},
+    head("Draft a request", "For one asset to do named things to one resource, for a stated time. A draft asks nobody for anything and changes no access.", crumbs),
+    h("div", { class: "card", id: "request-form" },
+      field("req-asset", "Asset, from the register", asset),
+      field("req-resource", "Resource: the granting system's own identifier for it", resource),
+      field("req-resource-name", "What people call it (optional)", resourceName),
+      h("fieldset", { class: "field" }, h("legend", {}, "What it needs to do there"), h("div", { class: "row" }, boxes.map((b) => b.node))),
+      field("req-purpose", "Why it needs this, in a sentence or two", purpose),
+      field("req-sensitivity", "How sensitive the data there is", sensitivity),
+      field("req-narrower", "Why narrower access would not do (optional; a reviewer will ask if it can change, remove or send)", narrower),
+      field("req-expires", "Ends on, within a year. Access with no end date is not something a reviewer can approve.", expires),
+      field("req-owner", "Accountable owner", owner),
+      field("req-backup", "Backup owner (optional)", backup),
+      field("req-verifier", "Who will confirm that the access is gone again", verifier),
+      field("req-exit", "Exit action: what removes this access again", exit),
+      h("p", { class: "muted small" }, "Describe the access. Never paste a password, a key or a token: a request that looks like it carries one is refused."),
+      h("div", { class: "row" }, recorder("save-draft", "Save draft", true, build, "/v1/access-requests", opened))));
+}
+
+async function viewRequest(id) {
+  const r = await get(`/v1/access-requests/${id}`);
+  const base = `/v1/access-requests/${r.id}`;
+  const expected = () => ({ expected_revision: r.revision });
+  const requested = r.requested;
+  const controls = [];
+  if (r.can.submit) {
+    controls.push(h("div", { class: "card", id: "submit" },
+      h("p", { class: "muted" }, "Sending it for review records what the asset can do at this moment. A material change after that invalidates the request, and someone other than you decides it."),
+      h("div", { class: "row" }, recorder("submit-request", "Send for review", true, expected, `${base}/submit`))));
+  }
+  if (r.can.decide) {
+    const boxes = requested.operations.map((o) => {
+      const box = h("input", { type: "checkbox", id: `allow-${o}`, value: o, checked: true });
+      return { box, node: h("label", { for: `allow-${o}` }, box, ` ${OPERATION[o] || cap(words(o))}`) };
+    });
+    const note = h("input", { type: "text", id: "decide-note", maxlength: "300", autocomplete: "off" });
+    const decided = (decision) => () => {
+      const payload = { expected_revision: r.revision, decision };
+      const allowed = boxes.filter((b) => b.box.checked).map((b) => b.box.value);
+      if (decision === "approve" && allowed.length !== boxes.length) payload.operations = allowed;
+      if (note.value.trim()) payload.note = note.value;
+      return payload;
+    };
+    controls.push(h("div", { class: "card", id: "decide" },
+      h("h3", {}, "Your decision"),
+      h("p", { class: "muted" }, "An approval can cover what was asked for or less, never more. It records a decision. It puts nothing in place and is never evidence that access exists."),
+      h("fieldset", { class: "field" }, h("legend", {}, "Allow"), h("div", { class: "row" }, boxes.map((b) => b.node))),
+      field("decide-note", "Why (needed to reject or to send back)", note),
+      h("div", { class: "row" }, recorder("approve-request", "Approve", true, decided("approve"), `${base}/decision`),
+        recorder("send-back-request", "Send back for changes", false, decided("request_changes"), `${base}/decision`),
+        recorder("reject-request", "Reject", false, decided("reject"), `${base}/decision`))));
+  } else if (r.state === "in_review") {
+    controls.push(h("p", { class: "muted", id: "awaiting-reviewer" }, `Waiting for a reviewer. ${r.evaluation.needs} The person who asked can never decide it, whatever role they hold.`));
+  }
+  if (r.can.withdraw) {
+    controls.push(h("div", { class: "row", id: "withdraw" }, recorder("withdraw-request", "Withdraw this request", false, expected, `${base}/withdraw`),
+      h("span", { class: "muted small" }, "Closes it here. A withdrawn approval covers nothing from then on, and no access is removed by it.")));
+  }
+  const a = r.actual;
+  const e = r.evaluation;
+  return h("div", {},
+    head(`Access request: ${r.asset.name || "an asset"}`, r.purpose, h("a", { href: link("/requests") }, "Requests")),
+    h("div", { class: "row" },
+      h("span", { id: "request-state", class: `tag ${(REQUEST_STATE[r.state] || ["", ""])[1]}` }, (REQUEST_STATE[r.state] || [words(r.state)])[0]),
+      e.material ? tag("Material: it can change, remove, send or reach sensitive data", "medium") : tag("Read only, not sensitive", "plain"),
+      tag(`Ends ${requested.expires_on}`, "plain"), r.replayed ? tag("Already recorded: nothing new was stored", "plain") : null),
+    h("p", { class: "muted small" }, asOf(r.context)),
+    r.invalidated ? h("div", { class: "verdict high", id: "invalidated" }, h("strong", {}, `Invalidated on ${day(r.invalidated.at)}`),
+      r.invalidated.reasons.join(" "), " The reviewer was not shown that access, so this request cannot be decided or relied on. Review the new access first, then draft the request again if it is still needed.") : null,
+
+    h("div", { class: "three", id: "three" },
+      h("div", { class: "card" }, h("h3", {}, "Requested"),
+        h("p", {}, h("strong", {}, cap(ops(requested.operations))), ` on ${r.resource.name}, until ${requested.expires_on}.`),
+        h("p", { class: "muted small" }, `Asked by ${requested.by} on ${day(requested.at)}, through ${requested.client === "mcp" ? "an assistant over MCP, as a draft" : "the console or the REST interface"}.`)),
+      h("div", { class: "card" }, h("h3", {}, "Approved"),
+        r.approved
+          ? [h("p", {}, h("strong", {}, cap(ops(r.approved.operations))), ` until ${r.approved.until}.`),
+            h("p", { class: "muted small" }, "Decided by ", h("span", { id: "approved-by" }, r.approved.by), ` on ${day(r.approved.at)}.`, r.approved.note ? ` Note: ${r.approved.note}` : ""),
+            h("p", { class: "muted small" }, "A record of a decision. It granted nothing.")]
+          : h("p", { class: "muted" }, "Nothing has been approved.")),
+      h("div", { class: "card" }, h("h3", {}, "Actual"),
+        h("p", { id: "actual-statement" }, a.statement),
+        h("p", { class: "muted small" }, a.operations.length ? `A source lists: ${ops(a.operations)}.` : "No source lists this asset on this resource.",
+          a.source ? ` Source: ${a.source}${a.as_of ? `, reaching ${when(a.as_of)}` : ""}.` : "",
+          a.in_use.length ? ` Seen in use: ${ops(a.in_use)}.` : " No use is on record. Listed is not the same as used."),
+        evidence(a.evidence))),
+
+    controls,
+
+    h("h2", {}, "What it asks, beside what the asset already has"),
+    h("div", { class: "card" }, h("dl", { class: "kv" },
+      h("dt", {}, "New with this request"), h("dd", {}, e.additional.length ? cap(ops(e.additional)) : "Nothing it does not already hold"),
+      h("dt", {}, "Already held"), h("dd", {}, e.already_held.length ? cap(ops(e.already_held)) : "None of it"),
+      h("dt", {}, "Others on this resource"), h("dd", {}, e.shared_with.length ? list(e.shared_with) : "No other asset known"),
+      h("dt", {}, "Needs"), h("dd", {}, e.needs)),
+      e.notes.length ? h("ul", { class: "unknowns" }, e.notes.map((n) => h("li", {}, n))) : null),
+
+    h("h2", {}, "The request"),
+    h("div", { class: "card" }, h("dl", { class: "kv" },
+      h("dt", {}, "Asset"), h("dd", {}, r.asset.id && ID.test(r.asset.id) ? h("a", { href: link(`/asset/${r.asset.id}`) }, r.asset.name) : (r.asset.name || "Not in view")),
+      h("dt", {}, "Resource"), h("dd", {}, r.resource.name, " ", h("span", { class: "mono" }, r.resource.ref),
+        r.resource.known ? "" : [" ", tag("Not listed by a connected source", "medium")], r.resource.external ? [" ", tag("Outside the company", "medium")] : null),
+      h("dt", {}, "Data sensitivity"), h("dd", {}, SENSITIVITY[r.data_sensitivity] || words(r.data_sensitivity)),
+      h("dt", {}, "Why not narrower"), h("dd", {}, r.narrower_reason || "Not stated"),
+      h("dt", {}, "Accountable owner"), h("dd", {}, person(r.owner, "Nobody named")),
+      h("dt", {}, "Backup owner"), h("dd", {}, person(r.backup, "Nobody named")),
+      h("dt", {}, "Confirms removal"), h("dd", {}, person(r.verifier, "Nobody named")),
+      h("dt", {}, "Exit action"), h("dd", {}, r.exit_action))),
+
+    h("h2", {}, "History"),
+    h("ul", { class: "timeline" }, r.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${line.by}`))))),
+    about(r.context));
+}
+
 // --- Reports, Settings -------------------------------------------------------------------------
 
 function planned(items) {
@@ -879,7 +1325,10 @@ async function viewSources() {
       h("a", { class: "next quiet", href: link("/preview") }, space.imports.allowed ? "Preview and import a file" : "Preview inventory file")),
     h("h2", {}, "Planned, not in this build"),
     planned([["Sign-in", "the sign-ins here are local stand-ins, not authentication."], ["Billing", "plans are sample records changed with a local command; nothing is charged."],
-      ["Scheduled imports", "every import is one you start yourself."], ["Accepting ownership", "a proposed owner is recorded; acceptance comes in a later build."],
+      ["Scheduled imports", "every import is one you start yourself."],
+      ["A sign-in for owners", "an owner's answer is recorded by a workspace member on their behalf, and the record names that member."],
+      ["Granting access", "an approved request grants nothing. Only a source's own listing shows what is in place."],
+      ["Notifications", "nothing is emailed or posted. What needs someone is on Today."],
       ["Live connections", "every source is a file you import or a fixture."]]));
 }
 
@@ -894,7 +1343,7 @@ function planCard(plan) {
       ? "This plan sets no limit on devices, tracked agents, inventory sources or people."
       : `This plan covers ${l.managed_devices} managed devices, ${l.tracked_agents} tracked agents, ${count(l.inventory_sources, "inventory source")} and ${people(l.technicians)}. A file above a limit is never cut short: you choose what to keep.`),
     h("p", { class: "muted" }, `In this workspace now: ${count(u.managed_devices, "managed device")}, ${count(u.tracked_agents, "tracked agent")}, ${count(u.inventory_sources, "inventory source")}, ${people(u.technicians)}.`),
-    h("p", { class: "muted" }, `Groups: ${yes("groups")}. Weekly digest: ${yes("digest")}. MCP reads of your own workspace: ${yes("mcp_reads")}.`),
+    h("p", { class: "muted" }, `Groups: ${yes("groups")}. Weekly digest: ${yes("digest")}. MCP reads of your own workspace: ${yes("mcp_reads")}. Access requests and approvals: ${yes("approvals")}.`),
     plan.notices.length ? h("ul", { class: "unknowns" }, plan.notices.map((n) => h("li", {}, n))) : null,
     plan.history.length > 1 ? h("p", { class: "muted small" }, `Plan history: ${plan.history.map((x) => `${x.edition} from ${day(x.at)}`).join(", ")}.`) : null,
     h("p", { class: "muted small" }, "Plans are sample records. They change only through a command run on this computer, never through this page. This build has no billing, and no plan hides a warning, a source gap or an export."));
@@ -911,6 +1360,8 @@ const SAMPLE_SCHEMAS = [
     "Employee ID,Name,Status,Department,Last day\nP-1,Ana Ruiz,active,Finance,\nP-2,Bo Lind,departed,Finance,2026-11-30"],
   ["Asset register", "One row per automation, agent or AI tool the business relies on.",
     "Asset key,Name,Type,Owner ID,Owner,Purpose,Status\nA-1,Invoice matcher,automation,P-2,Bo Lind,Matches invoices to orders,active"],
+  ["Access export", "One row per thing an asset is permitted to do to one resource. Permitted is not the same as done.",
+    "Asset key,Resource,Operation,Resource name,Resource type,Report date\nA-1,share-invoices,read,Invoices folder,store,2026-12-22"],
 ];
 
 function previewPanel(preview, canImport) {
@@ -920,7 +1371,7 @@ function previewPanel(preview, canImport) {
   }
   if (!detected.format) {
     return h("div", { class: "error" }, h("strong", {}, "This file does not fit a format this build reads. "),
-      detected.missing.length ? `The closest is "${words(detected.closest)}", which also needs: ${detected.missing.map(words).join(", ")}.` : "No column matches application counts or device application records.",
+      detected.missing.length ? `The closest is "${words(detected.closest)}", which also needs: ${detected.missing.map(words).join(", ")}.` : "No column matches a layout listed below.",
       " Nothing was sent.");
   }
   const format = detected.format;
@@ -944,6 +1395,7 @@ function previewPanel(preview, canImport) {
         summary.devices !== null ? h("div", {}, h("dt", {}, "Devices named"), h("dd", { class: "num" }, summary.devices)) : null,
         summary.people !== null ? h("div", {}, h("dt", {}, "People"), h("dd", { class: "num" }, summary.people)) : null,
         summary.assets !== null ? h("div", {}, h("dt", {}, "Assets"), h("dd", { class: "num" }, summary.assets)) : null,
+        summary.resources !== null ? h("div", {}, h("dt", {}, "Resources"), h("dd", { class: "num" }, summary.resources)) : null,
         summary.grain === "device" || summary.grain === "aggregate" ? h("div", {}, h("dt", {}, "AI-capable products"), h("dd", { class: "num" }, summary.aiProducts)) : null,
         h("div", {}, h("dt", {}, "Source time"), h("dd", {}, timeText))),
       parsed.truncated ? h("p", { class: "warning" }, "The file has more rows than this build reads at once. Only the first 5000 are shown, so this is not a complete list.") : null,
@@ -1139,7 +1591,7 @@ async function viewPreview() {
     space === null ? h("p", { class: "warning" }, "This sign-in has no workspace yet, so a file can be previewed and not saved. ",
       h("a", { href: link("/today") }, "Create a workspace"), " to import it.") : null,
     h("div", { class: "filebox" },
-      h("div", { class: "field" }, h("label", { for: "file" }, "A CSV of application counts, device application records, a staff roster or an asset register"), input),
+      h("div", { class: "field" }, h("label", { for: "file" }, "A CSV of application counts, device application records, a staff roster, an asset register or an access export"), input),
       h("div", { class: "row" }, clear, h("span", { class: "muted small" }, "Clear preview forgets the file. Changing the sign-in or reloading does the same."))),
     h("h2", {}, "Preview"),
     output,
@@ -1257,6 +1709,15 @@ async function viewCreate() {
         h("li", {}, "The sign-in is a local stand-in, not authentication, and no plan is charged for."))));
 }
 
+function viewNotAdded() {
+  return h("div", {},
+    head("Not added to a workspace yet", "A reviewer decides what someone else asked for, in that person's workspace."),
+    h("div", { class: "card" },
+      h("p", {}, "This sign-in has not been added to a workspace. Membership changes only through a command run on the computer that holds the data, never through this page:"),
+      h("pre", { class: "sample" }, "uv run --frozen python -m deputyguard.admin workspaces\nuv run --frozen python -m deputyguard.admin grant <workspace-id> reviewer reviewer"),
+      h("p", { class: "muted small" }, "A reviewer reads the workspace and decides requests. A reviewer takes none of the plan's places, and can never decide a request they made themselves.")));
+}
+
 // --- routing -----------------------------------------------------------------------------------
 
 const OWNER_ROUTE = /^\/owners\/(per_[0-9a-f]{20})$/;
@@ -1268,12 +1729,15 @@ const ROUTES = [
   [/^\/product\/(prd_[0-9a-f]{20})$/, viewProduct, "inventory"],
   [OWNER_ROUTE, viewOwner, "inventory"],
   [/^\/evidence\/(ev_[0-9a-f]{20})$/, viewEvidence, "inventory"],
+  [/^\/requests$/, viewRequests, "requests"],
+  [/^\/requests\/new$/, viewRequestNew, "requests"],
+  [/^\/requests\/(req_[0-9a-f]{20})$/, viewRequest, "requests"],
   [/^\/groups$/, viewGroups, "groups"],
   [/^\/reports$/, viewReports, "reports"],
   [/^\/sources$/, viewSources, "settings"],
   [/^\/preview$/, viewPreview, "preview"],
 ];
-const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventory"], ["groups", "Groups", "/groups"], ["reports", "Reports", "/reports"],
+const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventory"], ["requests", "Requests", "/requests"], ["groups", "Groups", "/groups"], ["reports", "Reports", "/reports"],
   ["preview", "Preview a file", "/preview"], ["settings", "Settings", "/sources"]];
 
 function failure(error) {
@@ -1293,7 +1757,8 @@ async function render() {
   const hash = location.hash;
   if (hash && !hash.startsWith("#/")) return;            // an in-page anchor such as the skip link
   const [path, queryText = ""] = (hash ? hash.slice(1) : "/").split("?");
-  const as = new URLSearchParams(queryText).get("as");
+  state.query = new URLSearchParams(queryText);
+  const as = state.query.get("as");
   const wanted = PRINCIPALS.some((p) => p.key === as) ? as : DEFAULT_PRINCIPAL;
   if (wanted !== state.principal) { state.principal = wanted; state.preview = null; }
   document.getElementById("principal").value = state.principal;
@@ -1323,7 +1788,9 @@ async function render() {
     // A local operator with no workspace is taken to creating one, whichever screen they asked for.
     let none = false;
     const space = await workspace().catch((error) => { none = error.code === "no_workspace"; return null; });
-    node = none && area !== "" && area !== "preview" ? await viewCreate() : await route[1](...route[0].exec(path).slice(1));
+    // A reviewer is added to someone else's workspace by a local command. They are never sent to create one.
+    node = none && area !== "" && area !== "preview" ? await (state.principal === REVIEWER ? viewNotAdded() : viewCreate())
+      : await route[1](...route[0].exec(path).slice(1));
     if (ticket === state.ticket) {
       document.getElementById("workspace-name").textContent = space ? space.workspace.label : (none ? "No workspace yet" : "Workspace not available");
       document.getElementById("workspace-plan").textContent = space ? ` · ${space.plan.edition} plan` : "";

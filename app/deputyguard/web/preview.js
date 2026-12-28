@@ -102,8 +102,9 @@ function readValue(field, raw) {
 }
 
 // Returns { rows, errors, warnings }. A row keeps only mapped, non-empty fields. A row that lacks
-// a required field or has a malformed number or date is left out and reported by row number and
-// field name. An optional status the format does not recognise is dropped and reported as a warning.
+// a required field, has a malformed number or date, or spells a required choice in a way the format
+// does not list is left out and reported by row number and field name. An optional status the format
+// does not recognise is dropped and reported as a warning.
 export function mapRows(parsed, format, mapping) {
   const index = {};
   for (const [name, header] of Object.entries(mapping)) index[name] = parsed.headers.indexOf(header);
@@ -119,7 +120,7 @@ export function mapRows(parsed, format, mapping) {
     for (const field of format.fields) {
       const at = index[field.name];
       const read = at === undefined || at < 0 ? { empty: true } : readValue(field, cells[at] === undefined ? "" : cells[at]);
-      if (read.invalid) invalid.push(field.name);
+      if (read.invalid || (read.unrecognised && field.required)) invalid.push(field.name);
       else if (read.unrecognised) dropped.push(field.name);
       else if (read.empty) { if (field.required) missing.push(field.name); }
       else row[field.name] = read.value;
@@ -210,9 +211,17 @@ export function matchProduct(catalog, name, publisher) {
 export function summarize(format, rows, catalog) {
   const summary = {
     grain: format.grain, devices: null, aiProducts: 0, products: [], notes: [],
-    people: null, departed: null, withEndDate: null, assets: null,
+    people: null, departed: null, withEndDate: null, assets: null, resources: null,
   };
   if (format.says) summary.notes.push(format.says);
+
+  if (format.grain === "access") {
+    summary.assets = new Set(rows.map((r) => r.asset_key)).size;
+    summary.resources = new Set(rows.map((r) => r.resource)).size;
+    summary.notes.push("A row says what a source permits. It is not evidence that the access was used.");
+    summary.notes.push("A row missing from one file is not confirmation that access was removed.");
+    return summary;
+  }
 
   if (format.grain === "register") {
     summary.assets = new Set(rows.map((r) => r.asset_key)).size;

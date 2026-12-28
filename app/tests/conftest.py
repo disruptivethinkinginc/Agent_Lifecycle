@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -237,6 +238,17 @@ def free_port() -> int:
         return probe.getsockname()[1]
 
 
+class _Failed(dict):
+    """Stands in for a browser run that did not finish, so that only the tests which read it fail, with the reason."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__()
+        self.why = why
+
+    def __getitem__(self, key):
+        raise AssertionError(f"the DG-03 browser run did not finish: {self.why}")
+
+
 @pytest.fixture(scope="session")
 def browser():
     """Drive the console in headless Chrome once: the sample workspaces, then a local operator.
@@ -249,6 +261,7 @@ def browser():
 
     from deputyguard import accounts
     from deputyguard import smb_fixture as fx
+    from deputyguard.operations import OPERATIONS
     from deputyguard.rest import create_app
     from smbkit import person_id
 
@@ -263,14 +276,29 @@ def browser():
     deadline = time.time() + 15
     while not server.started and time.time() < deadline:
         time.sleep(0.05)
+    script = [NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME]
     try:
-        result = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME],
-                                capture_output=True, text=True, timeout=300)
+        result = subprocess.run(script, capture_output=True, text=True, timeout=300)
         assert result.returncode == 0, result.stderr[-3000:] or result.stdout[-3000:]
         client = TestClient(create_app(world.store, world.service))
         leaver = person_id(world, fx.LEAVER, "acct-tech")
         token = {"Authorization": f"Bearer {syn.fixture_token('acct-tech')}"}
-        yield {"seen": json.loads(result.stdout), "rest": client.get(f"/v1/owners/{leaver}/impact", headers=token).json()}
+        seen = {"seen": json.loads(result.stdout), "rest": client.get(f"/v1/owners/{leaver}/impact", headers=token).json()}
+        # DG-03 continues in the operator's workspace. Its plan and its reviewer are set here, on the server's
+        # side, because nothing a browser can send chooses a plan or adds a person.
+        workspace = next(t for t in world.store.tenant_ids() if "operator" in world.store.members(t))
+        accounts.set_plan(world.store, workspace, "Professional", now=world.clock())
+        accounts.grant(world.store, workspace, "reviewer", "reviewer", actor="fixture", now=world.clock())
+        later = subprocess.run([*script, "dg03"], capture_output=True, text=True, timeout=300)
+        if later.returncode == 0:
+            seen["dg03"] = json.loads(later.stdout)
+            # What the console may write is read from the operation table, not from the script that drove it.
+            seen["dg03"]["allowed_writes"] = sorted(
+                {"POST /v1/workspaces", "POST /v1/imports"}
+                | {f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST"})
+        else:
+            seen["dg03"] = _Failed(later.stderr[-3000:] or later.stdout[-3000:])
+        yield seen
     finally:
         server.should_exit = True
         thread.join(timeout=10)

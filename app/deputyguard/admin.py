@@ -2,10 +2,12 @@
 
     python -m deputyguard.admin workspaces
     python -m deputyguard.admin plan <workspace-id> <Free|Essentials|Professional|Premium>
-    python -m deputyguard.admin grant <workspace-id> <sign-in> <technician|viewer>
+    python -m deputyguard.admin grant <workspace-id> <sign-in> <technician|viewer|reviewer>
     python -m deputyguard.admin revoke <workspace-id> <sign-in>
 
-These are the only way a plan or a membership changes. No REST route and no MCP tool reaches them,
+A reviewer reads the workspace and decides what someone else asked for. A reviewer takes none of
+the plan's places, so a one-person workspace can have one. These are the only way a plan or a
+membership changes. No REST route and no MCP tool reaches them,
 so nothing a caller sends can choose a plan or add a person to a workspace. Plans are synthetic
 records: nothing is charged, and a plan change deletes, hides and rewrites nothing.
 """

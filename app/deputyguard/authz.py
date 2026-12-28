@@ -13,10 +13,13 @@ from .errors import NotFound, NoWorkspace, WorkspaceRequired
 from .store import Store
 
 # What a membership role may do. A plan is a separate matter and is checked separately.
+# Proposing and deciding are held by different roles, and the service also refuses a decision by the
+# person who asked, whatever role they hold by then.
 ROLE_PERMISSIONS = {
     "technician": frozenset({"inventory.read", "inventory.import", "evidence.read", "ownership.assign",
-                             "groups.manage"}),
+                             "groups.manage", "requests.propose", "changes.route", "contracts.manage"}),
     "viewer": frozenset({"inventory.read", "evidence.read"}),
+    "reviewer": frozenset({"inventory.read", "evidence.read", "requests.decide"}),
 }
 
 

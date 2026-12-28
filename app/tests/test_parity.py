@@ -194,6 +194,17 @@ def test_rest_surface_is_exactly_the_declared_operations(client):
         "/v1/groups": ["get", "post"],
         "/v1/groups/{group_id}/remove": ["post"],
         "/v1/assets/{asset_id}/owner": ["post"],
+        "/v1/assets/{asset_id}/owner/response": ["post"],
+        "/v1/assets/{asset_id}/keep": ["post"],
+        "/v1/assets/{asset_id}/contract": ["get", "post"],
+        "/v1/contracts": ["get"],
+        "/v1/access-requests": ["get", "post"],
+        "/v1/access-requests/{request_id}": ["get"],
+        "/v1/access-requests/{request_id}/submit": ["post"],
+        "/v1/access-requests/{request_id}/decision": ["post"],
+        "/v1/access-requests/{request_id}/withdraw": ["post"],
+        "/v1/findings/{finding_id}/route": ["post"],
+        "/v1/findings/{finding_id}/approval": ["post"],
         "/v1/imports": ["get", "post"],
         "/v1/account": ["get"],
         "/v1/workspaces": ["post"],
@@ -206,13 +217,27 @@ def test_rest_surface_is_exactly_the_declared_operations(client):
 
 
 WRITES = ("/v1/imports", "/v1/workspaces", "/v1/groups", f"/v1/groups/grp_{'0' * 20}/remove",
-          f"/v1/assets/agt_{'0' * 20}/owner")
+          f"/v1/assets/agt_{'0' * 20}/owner", f"/v1/assets/agt_{'0' * 20}/owner/response",
+          f"/v1/assets/agt_{'0' * 20}/keep", f"/v1/access-requests/req_{'0' * 20}/submit",
+          f"/v1/access-requests/req_{'0' * 20}/decision", f"/v1/access-requests/req_{'0' * 20}/withdraw",
+          f"/v1/findings/fnd_{'0' * 20}/route", f"/v1/findings/fnd_{'0' * 20}/approval")
+# These two paths also answer a GET, so only the POST is refused.
+WRITES_WITH_A_READ = ("/v1/access-requests", f"/v1/assets/agt_{'0' * 20}/contract")
 
 
 def test_the_only_writes_are_to_a_workspaces_own_records_and_no_sample_sign_in_can_make_one(demo, client):
     spec = client.get("/openapi.json").json()["paths"]
-    assert sorted(path for path, ops in spec.items() if "post" in ops) == sorted(
-        ["/v1/imports", "/v1/workspaces", "/v1/groups", "/v1/groups/{group_id}/remove", "/v1/assets/{asset_id}/owner"])
+    assert sorted(path for path, ops in spec.items() if "post" in ops) == sorted(["/v1/imports", "/v1/workspaces", "/v1/groups", "/v1/groups/{group_id}/remove",
+        "/v1/assets/{asset_id}/owner", "/v1/assets/{asset_id}/owner/response",
+        "/v1/assets/{asset_id}/keep", "/v1/assets/{asset_id}/contract", "/v1/access-requests",
+        "/v1/access-requests/{request_id}/submit", "/v1/access-requests/{request_id}/decision",
+        "/v1/access-requests/{request_id}/withdraw", "/v1/findings/{finding_id}/route",
+        "/v1/findings/{finding_id}/approval"])
+    for path in WRITES_WITH_A_READ:
+        assert client.post(path, json={}).status_code == 401, path
+        for principal in ("t1-operator", "acct-tech", "premium-tech", "lab-tech"):
+            refused = client.post(path, headers=auth(principal), json={})
+            assert (refused.status_code, refused.json()["error"]["code"]) == (403, "forbidden"), (principal, path)
     assert not [path for path, ops in spec.items() if set(ops) - {"get", "post"}]
     for path in WRITES:
         assert client.post(path, json={}).status_code == 401, path

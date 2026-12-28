@@ -1,4 +1,9 @@
-// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium>
+// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium> [dg03]
+//
+// With no third argument it walks the sample workspaces and then a local operator's first workspace.
+// With "dg03" it continues in that operator's workspace, which the caller has meanwhile put on the
+// Professional plan and given a reviewer: ownership, the retirement contract, access requests and the
+// review of new access.
 //
 // Drives the real console in a real headless browser over the DevTools protocol and prints what it
 // saw as JSON. It uses a throwaway profile, resolves no host except loopback, and installs nothing.
@@ -8,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const [base, chrome] = process.argv.slice(2);
+const [base, chrome, phase = "main"] = process.argv.slice(2);
 if (!base || !/^http:\/\/127\.0\.0\.1:\d+$/.test(base) || !chrome) {
   console.error("Give a loopback base URL and the path to Chrome, for example http://127.0.0.1:8017 /path/to/chrome");
   process.exit(2);
@@ -36,6 +41,10 @@ const files = {
   week3: `${sample("workspace-3-devices-week-3.csv")}D-005,<img src=x onerror="window.__ran=1">,Nobody,1.0,<script>window.__ran=1</script>,reporting,2026-12-27\n`,
   roster: sample("workspace-4-staff-roster.csv"),
   register: sample("workspace-5-asset-register.csv"),
+  // Three access exports. The second and third carry one hostile resource name, which has to stay text.
+  access1: sample("workspace-7-access-week-1.csv"),
+  access2: `${sample("workspace-8-access-week-2.csv")}A-1,notes-share,read,"<img src=x onerror=""window.__ran=1"">",store,2026-12-24\n`,
+  access3: `${sample("workspace-9-access-week-3.csv")}A-1,notes-share,read,"<img src=x onerror=""window.__ran=1"">",store,2026-12-26\n`,
 };
 for (const [name, text] of Object.entries(files)) writeFileSync(join(work, `${name}.csv`), text, "utf8");
 
@@ -122,8 +131,9 @@ async function choose(name) {
 
 // Follow the console's own links from each starting point and report what every screen showed.
 // A few links of each kind are enough: one passport is built by the same code as the next.
-const CRAWL_FROM = ["#/", "#/today", "#/inventory/assets", "#/inventory/applications", "#/inventory/owners",
-  "#/inventory/changes", "#/groups", "#/reports", "#/sources", "#/preview", "#/today?as=premium-tech", "#/today?as=north-tech",
+const CRAWL_FROM = ["#/", "#/today", "#/inventory/assets", "#/inventory/applications", "#/inventory/owners", "#/inventory/contracts",
+  "#/inventory/changes", "#/requests", "#/requests/new", "#/groups", "#/reports", "#/sources", "#/preview", "#/today?as=premium-tech", "#/today?as=north-tech",
+  "#/requests?as=north-tech", "#/requests?as=lab-tech",
   "#/inventory/assets?as=north-tech", "#/today?as=lab-tech", "#/inventory/assets?as=lab-tech", "#/sources?as=lab-tech",
   "#/groups?as=lab-tech", "#/reports?as=lab-tech"];
 // The sample crawl stays in the sample workspaces. A local operator's screens are driven separately below.
@@ -314,6 +324,156 @@ async function operator() {
   return op;
 }
 
+// DG-03, in the operator's workspace once it is on the Professional plan and has a reviewer.
+async function dg03() {
+  await connect();
+  const out = { dead_controls: [] };
+  const scan = async () => {
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    out.dead_controls.push(...dead);
+  };
+  const controls = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(`${selector} button, ${selector} input, ${selector} select`)})).map((e) => e.id || e.textContent.trim())`);
+  const api = (path, who = "operator") => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
+  const set = (id, value) => js(`(document.getElementById(${JSON.stringify(id)}).value = ${JSON.stringify(value)}, true)`);
+  const pick = (id, starts) => js(`(() => { const s = document.getElementById(${JSON.stringify(id)});
+    s.value = Array.from(s.options).find((o) => o.textContent.startsWith(${JSON.stringify(starts)})).value; return true; })()`);
+  const stateIs = (label) => `(document.getElementById("request-state") || {}).textContent === ${JSON.stringify(label)}`;
+  const fresh = async (hash, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), location.hash = ${JSON.stringify(hash)}, true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+  };
+
+  await send("Page.navigate", { url: `${base}/#/today?as=operator` });
+  await until('document.querySelector("#main h1") && document.getElementById("workspace-plan").textContent.includes("Professional")', "the operator's workspace on the Professional plan");
+  out.nav = await js('Array.from(document.querySelectorAll("#nav a")).map((a) => a.textContent.trim())');
+  out.owner = { today_waiting_before: await js(textOf("#awaiting")) };
+  await scan();
+
+  const assets = (await api("/v1/agents?limit=50")).agents;
+  const reminder = assets.find((a) => a.key === "A-2").id;
+  const matcher = assets.find((a) => a.key === "A-1").id;
+
+  // A first access export: the baseline. Then the contract nobody has written yet.
+  await importFile("access1", 'document.querySelector("#import-result a.next")');
+  await fresh(`#/asset/${reminder}?as=operator`, 'document.getElementById("contract-state")', "the passport with its contract");
+  out.contract = { before: { state: await js(textOf("#contract-state")), gaps: await js('document.querySelectorAll("#contract-gaps li").length') } };
+  await scan();
+
+  // The proposed owner's answer, recorded on their behalf.
+  await set("owner-note", "Confirmed by email on 28 December");
+  await set("owner-review", "2027-06-30");
+  await click("#owner-accept");
+  await until('(document.getElementById("assignment") || {textContent: ""}).textContent.includes("Accepted")', "the recorded acceptance");
+  out.owner.after = await js(textOf("#assignment"));
+  await scan();
+  await fresh("#/today?as=operator", 'document.getElementById("coverage")', "Today after the acceptance");
+  out.owner.today_waiting_after = await js(textOf("#awaiting"));
+
+  // The retirement contract: answer what a person can, and see the gaps fall.
+  await fresh(`#/asset/${reminder}?as=operator`, 'document.getElementById("record-contract")', "the contract form");
+  await pick("contract-verifier", "Cy Okoro");
+  await set("contract-starts", "schedule");
+  await set("contract-runs-as", "svc-timesheets");
+  await set("contract-retention", "none_kept");
+  const exits = await js('document.querySelectorAll("#contract-form input[id^=exit-]").length');
+  for (let i = 0; i < exits; i += 1) await set(`exit-${i}`, "Remove this automation from the access list");
+  await click("#record-contract");
+  await until('(document.getElementById("contract-state") || {}).textContent !== "Missing"', "the recorded contract");
+  out.contract.after = { state: await js(textOf("#contract-state")), gaps: await js('document.querySelectorAll("#contract-gaps li").length') };
+  await scan();
+
+  // Draft a request, send it for review, and see that the person who asked cannot decide it.
+  const draft = async (purpose) => {
+    await fresh(`#/requests/new?asset=${reminder}&as=operator`, 'document.getElementById("save-draft")', "the request form");
+    await scan();
+    await set("req-resource", "hr-timesheets");
+    await set("req-resource-name", "Timesheet records");
+    await click("#req-op-write");
+    await set("req-purpose", purpose);
+    await set("req-sensitivity", "internal");
+    await set("req-expires", "2027-03-31");
+    await pick("req-verifier", "Cy Okoro");
+    await set("req-exit", "Remove this automation's write grant on the timesheet records");
+    await click("#save-draft");
+    await until(`location.hash.includes("/requests/req_") && ${stateIs("Draft")}`, "the saved draft");
+    return js('location.hash.split("?")[0].split("/").pop()');
+  };
+  await fresh("#/requests?as=operator", 'document.getElementById("new-request")', "the Requests screen");
+  await scan();
+  const first = await draft("Mark a timesheet as reminded");
+  out.draft = { state: await js(textOf("#request-state")), decide_controls: await controls("#decide") };
+  out.columns = await js('Array.from(document.querySelectorAll("#three h3")).map((e) => e.textContent.trim())');
+  await scan();
+  await click("#submit-request");
+  await until(stateIs("In review"), "the request in review");
+  out.submitted = { state: await js(textOf("#request-state")) };
+  out.own_request = { technician_can_decide: (await controls("#decide")).length > 0 || (await api(`/v1/access-requests/${first}`)).can.decide };
+  await scan();
+
+  // A second export lists a way to send outside the company that nobody asked for. The pending request is dead.
+  await importFile("access2", 'document.querySelector("#import-result a.next")');
+  await fresh(`#/requests/${first}?as=operator`, 'document.getElementById("request-state")', "the request after the change");
+  out.invalidated = { state: await js(textOf("#request-state")), text: await js(textOf("#invalidated")) };
+  await scan();
+  await fresh(`#/requests/${first}?as=reviewer`, 'document.getElementById("request-state")', "the invalidated request as the reviewer");
+  out.invalidated.decide_controls_for_reviewer = await controls("#decide");
+  await scan();
+
+  // The new access itself: the technician asks someone to review it, and it waits on Today.
+  await fresh(`#/asset/${reminder}?as=operator`, 'document.getElementById("refer-change")', "the change review card");
+  await scan();
+  await pick("refer-to", "Cy Okoro");
+  await set("route-note", "Asked whether the reminder should email people outside");
+  await click("#refer-change");
+  await until('document.getElementById("main").textContent.includes("Referred for review")', "the recorded referral");
+  await fresh("#/today?as=operator", 'document.getElementById("coverage")', "Today with the referral");
+  out.change = { routed: await js(textOf("#reviewing")) };
+  await scan();
+
+  // Asked again, with the new access now in front of the reviewer, and decided by someone else.
+  const second = await draft('<img src=x onerror="window.__ran=1"> Mark a timesheet as reminded');
+  await click("#submit-request");
+  await until(stateIs("In review"), "the second request in review");
+  await fresh(`#/requests/${second}?as=reviewer`, 'document.getElementById("approve-request")', "the reviewer's decision controls");
+  await scan();
+  await click("#approve-request");
+  await until(stateIs("Approved"), "the approval");
+  out.approved = { state: await js(textOf("#request-state")), actual: await js(textOf("#actual-statement")), approved_by: await js(textOf("#approved-by")) };
+  await scan();
+
+  // Only a source's own listing puts it in place.
+  await importFile("access3", 'document.querySelector("#import-result a.next")');
+  await fresh(`#/requests/${second}?as=operator`, 'document.getElementById("actual-statement")', "the request once a source lists the access");
+  out.in_place = { actual: await js(textOf("#actual-statement")) };
+  await scan();
+
+  // The screens that now carry imported and typed strings, hostile ones included.
+  for (const hash of [`#/asset/${matcher}?as=operator`, "#/inventory/contracts?as=operator", "#/requests?as=operator", `#/requests/${second}?as=reviewer`,
+    `#/asset/${reminder}?as=reviewer`, "#/today?as=reviewer"]) {
+    await fresh(hash, 'document.querySelector("#main h1")', `the screen at ${hash}`);
+    await scan();
+  }
+  out.hostile = {
+    injected_elements: await js('document.querySelectorAll("#main img, #main script, #main iframe").length'),
+    script_ran: await js("Boolean(window.__ran)"),
+  };
+
+  // On the Free plan the Requests screen says what the plan does not include, with nothing to press.
+  await go("#/today?as=operator-2", 'document.getElementById("create-workspace")', "the second operator's first screen");
+  await js('(document.getElementById("new-workspace-name").value = "Second & Co", true)');
+  await click("#create-workspace");
+  await until('document.getElementById("workspace-name").textContent.trim() === "Second & Co"', "the second workspace");
+  await fresh("#/requests?as=operator-2", 'document.getElementById("plan-gate")', "the plan notice on Requests");
+  out.plan_gate_on_free = { text: await js(textOf("#plan-gate")), controls: await controls("#main") };
+  await scan();
+
+  const inline = (r) => r.url.startsWith("data:");
+  out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank" && !inline(r)).map((r) => r.url);
+  out.writes = requests.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.url.slice(base.length).split("?")[0].replace(/[a-z]+_[0-9a-f]{20}/g, "{id}")}`);
+  out.console_errors = consoleErrors;
+  return out;
+}
+
 async function run() {
   await connect();
   const out = {};
@@ -416,7 +576,7 @@ async function run() {
 
 let code = 0;
 try {
-  console.log(JSON.stringify(await run(), null, 2));
+  console.log(JSON.stringify(await (phase === "dg03" ? dg03() : run()), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));
   code = 1;

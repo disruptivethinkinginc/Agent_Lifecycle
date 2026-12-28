@@ -66,6 +66,23 @@
         {"name": "status", "label": "Status", "required": false, "synonyms": ["status", "lifecycle", "state"], "values": {"proposed": ["proposed", "planned"], "active": ["active", "live", "in use"], "retiring": ["retiring"], "retired": ["retired", "off"], "removed": ["removed", "withdrawn"]}},
         {"name": "risk", "label": "Risk", "required": false, "synonyms": ["risk", "risk class", "risk level"], "values": {"low": ["low"], "medium": ["medium", "med"], "high": ["high"]}}
       ]
+    },
+    {
+      "id": "access_grants",
+      "label": "Access export",
+      "grain": "access",
+      "source": "access",
+      "says": "Each row is one thing an asset is permitted to do to one resource. Permitted is not the same as done.",
+      "source_time": {"label": "Source time", "synonyms": ["report date", "export date", "exported at", "collected at", "as of"]},
+      "fields": [
+        {"name": "asset_key", "label": "Asset key", "required": true, "synonyms": ["asset key", "asset id", "asset ref", "asset reference", "automation key"]},
+        {"name": "resource", "label": "Resource (identifier)", "required": true, "synonyms": ["resource", "resource id", "resource identifier", "target", "target id"]},
+        {"name": "operation", "label": "Operation", "required": true, "synonyms": ["operation", "permission", "right", "access", "access level"], "values": {"read": ["read", "view", "reader", "read only"], "write": ["write", "edit", "editor", "contribute", "modify"], "delete": ["delete", "remove"], "send": ["send", "send as", "send mail"]}},
+        {"name": "resource_name", "label": "Resource (name)", "required": false, "synonyms": ["resource name", "target name", "site", "folder", "mailbox"]},
+        {"name": "resource_type", "label": "Resource type", "required": false, "synonyms": ["resource type", "target type", "kind"], "values": {"store": ["store", "folder", "site", "share", "database", "file"], "tool": ["tool", "connector", "application", "app"], "external": ["external", "external recipient", "outside", "external party"]}},
+        {"name": "classification", "label": "Classification", "required": false, "synonyms": ["classification", "sensitivity", "data classification", "label"], "values": {"public": ["public"], "internal": ["internal", "general"], "confidential": ["confidential"], "restricted": ["restricted", "highly confidential"]}},
+        {"name": "grant_ref", "label": "Grant reference", "required": false, "synonyms": ["grant ref", "grant id", "permission id", "assignment id"]}
+      ]
     }
   ]
 }

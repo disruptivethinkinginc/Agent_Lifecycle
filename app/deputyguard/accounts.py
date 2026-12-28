@@ -22,8 +22,12 @@ from .synthetic import fixture_token
 
 DAY = 86400
 ENVIRONMENT = "main"
-ROLES = ("technician", "viewer")
-OPERATORS = (("operator", "Local operator"), ("operator-2", "Second local operator"))
+ROLES = ("technician", "viewer", "reviewer")
+# A reviewer decides what someone else asked for and can do nothing else. A business owner or a delegated
+# partner can hold that role without taking one of the plan's operator places.
+UNCOUNTED_ROLES = frozenset({"reviewer"})
+OPERATORS = (("operator", "Local operator"), ("operator-2", "Second local operator"),
+             ("reviewer", "Local reviewer"))
 NAME_LIMIT = 80
 
 # The sources a workspace can hold, one per import format. A source is added to the workspace the first
@@ -41,6 +45,11 @@ SOURCES: dict[str, dict] = {
     "roster": dict(key="roster", connector="csv.roster", instance="roster", environment="global",
                    capabilities=["roster"], freshness_seconds=8 * DAY, label="Staff roster",
                    owner="Workspace technician"),
+    # What each registered asset is permitted to do, as the granting system exports it. The export names the
+    # asset key for every grant, which is why this source may map a grant to an asset.
+    "access_grants": dict(key="access", connector="csv.access_grants", instance="access", environment=ENVIRONMENT,
+                          capabilities=["inventory", "relations", "registry"], freshness_seconds=8 * DAY,
+                          label="Access export", owner="Workspace technician"),
 }
 # The staff roster and the asset register are the workspace's own records. These two are inventory sources.
 INVENTORY_FORMATS = ("device_software", "aggregate_apps")
@@ -97,11 +106,17 @@ def grant(store, tenant_id: str, account_key: str, role: str, *, actor: str, now
     if account_key in members:
         raise ValueError("already a member; revoke first to change the role")
     allowed = entitlements.limit(tenant.edition, "technicians")
-    if allowed is not None and len(members) >= allowed:
+    seats = seats_used(members)
+    if role not in UNCOUNTED_ROLES and allowed is not None and seats >= allowed:
         raise entitlements.exceeded(tenant.edition, "technicians",
-                                    "This plan has one person per workspace.", used=len(members))
+                                    "This plan has one person per workspace.", used=seats)
     store.append_event(tenant_id, "membership_granted", subject=account_key, actor=actor, at=now,
                        payload={"role": role})
+
+
+def seats_used(members: dict[str, str]) -> int:
+    """Members who count against the plan's limit on people. A reviewer does not."""
+    return sum(1 for role in members.values() if role not in UNCOUNTED_ROLES)
 
 
 def revoke(store, tenant_id: str, account_key: str, *, actor: str, now: datetime) -> None:

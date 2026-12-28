@@ -2,9 +2,11 @@
 
 REST routes and MCP tools are both generated from this table, so the two interfaces
 cannot disagree about names, inputs, permissions, plan checks or the service call behind
-them. Most operations are reads. The few that write (a proposed owner, a saved group)
-write only to the workspace's own records and are REST only. The reads named in
-``MCP_TOOLS`` are also MCP tools; nothing that writes is offered to an MCP caller.
+them. Most operations are reads. Those that write (an owner and their answer, a keep
+decision, a saved group, an access request and its review, a retirement contract) write
+only to the workspace's own records. The operations named in ``MCP_TOOLS`` are also MCP
+tools: the reads, and ``access_propose``, which records a draft and nothing else. Sending a
+draft for review, deciding, approving and withdrawing are never offered to an MCP caller.
 Inputs are a closed list of bounded values. There is no tenant parameter and no plan
 parameter anywhere: both come from the authenticated caller's workspace record.
 """
@@ -24,6 +26,7 @@ class Param:
     name: str
     description: str
     type: str = "string"            # "string" | "integer" | "list" (a short list of small objects, POST only)
+                                    # | "strings" (a short list of short words, POST only)
     required: bool = False
     in_path: bool = False
     minimum: int | None = None
@@ -31,10 +34,13 @@ class Param:
     max_length: int = 512
 
     def schema(self) -> dict:
-        body: dict[str, Any] = {"type": "array" if self.type == "list" else self.type,
+        body: dict[str, Any] = {"type": "array" if self.type in ("list", "strings") else self.type,
                                 "description": self.description}
         if self.type == "list":
             body.update(maxItems=self.maximum or 20, items={"type": "object"})
+            return body
+        if self.type == "strings":
+            body.update(maxItems=self.maximum or 8, items={"type": "string", "maxLength": 40})
             return body
         if self.type == "string":
             body["maxLength"] = self.max_length
@@ -84,6 +90,10 @@ def bind(operation: Operation, raw: Mapping[str, Any]) -> dict:
                 raise InvalidRequest(f"{name} must be an integer.")
         elif param.type == "list":
             if not isinstance(value, list) or len(value) > (param.maximum or 20):
+                raise InvalidRequest(f"{name} is not valid.")
+        elif param.type == "strings":
+            if (not isinstance(value, list) or len(value) > (param.maximum or 8)
+                    or not all(isinstance(item, str) and len(item) <= 40 for item in value)):
                 raise InvalidRequest(f"{name} is not valid.")
         elif not isinstance(value, str) or len(value) > param.max_length:
             raise InvalidRequest(f"{name} is not valid.")
@@ -253,18 +263,187 @@ OPERATIONS: tuple[Operation, ...] = (
         )),
     Operation(
         name="owner_assign", path="/v1/assets/{asset_id}/owner", permission="ownership.assign", method="POST",
-        title="Propose an owner for an asset",
-        description="Record a person on the current roster as the proposed accountable owner. The owner-missing "
-                    "item stays open until they accept. No access is granted, restored or removed.",
+        title="Propose an owner or a backup for an asset",
+        description="Record a person on the current roster as the proposed accountable owner, or as the backup. "
+                    "The owner-missing item stays open until their acceptance is recorded. No access is granted, "
+                    "restored or removed.",
         call=lambda service, ctx, **a: service.workspace.owner_assign(ctx, **a),
         params=(
             Param("asset_id", "Asset identifier.", required=True, in_path=True, max_length=64),
             Param("owner_id", "Owner identifier from the owners list.", required=True, max_length=64),
+            Param("role", "owner (the default) or backup.", max_length=20),
+        )),
+    Operation(
+        name="owner_respond", path="/v1/assets/{asset_id}/owner/response", permission="ownership.assign",
+        method="POST", title="Record the proposed person's answer",
+        description="Record that the proposed owner or backup accepted or declined, on their behalf, with a note "
+                    "saying how that was confirmed. The record names the member who made it. An accountable "
+                    "owner's acceptance takes the date of the next review. Accepting moves no access.",
+        call=lambda service, ctx, **a: service.workspace.owner_respond(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier.", required=True, in_path=True, max_length=64),
+            Param("role", "owner or backup.", required=True, max_length=20),
+            Param("response", "accept or decline.", required=True, max_length=20),
+            Param("note", "How the answer was confirmed, in a sentence. Never a credential.", required=True,
+                  max_length=400),
+            Param("next_review", "YYYY-MM-DD, within a year. Required when an accountable owner accepts.",
+                  max_length=10),
+        )),
+    Operation(
+        name="asset_keep", path="/v1/assets/{asset_id}/keep", permission="ownership.assign", method="POST",
+        title="Record a keep decision",
+        description="Record that the accountable owner keeps the asset, with the date it is next reviewed. Refused "
+                    "while the asset has no accountable owner on the current roster. Nothing else changes.",
+        call=lambda service, ctx, **a: service.workspace.asset_keep(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier.", required=True, in_path=True, max_length=64),
+            Param("next_review", "YYYY-MM-DD, after today and within a year.", required=True, max_length=10),
+        )),
+    Operation(
+        name="access_requests_list", path="/v1/access-requests", permission="inventory.read",
+        title="List access requests",
+        description="Every access request of this workspace, newest first, with what was requested, what was "
+                    "approved and what a source lists as actually in place. The three are never merged.",
+        call=lambda service, ctx, **a: service.workspace.requests.requests_list(ctx, **a)),
+    Operation(
+        name="access_propose", path="/v1/access-requests", permission="requests.propose", feature="approvals",
+        method="POST", title="Draft an access request",
+        description="Record a draft request for one asset to read, write, delete or send on one named resource, "
+                    "with its purpose, an end date, the person who will confirm removal and the exit action. A "
+                    "draft asks nobody for anything and changes no access: a person sends it for review "
+                    "elsewhere, and someone other than the requester decides it. The same operation_key with the "
+                    "same body returns the original draft. Never include a token, password or key.",
+        call=lambda service, ctx, **a: service.workspace.requests.propose(ctx, **a),
+        params=(
+            Param("operation_key", "Your own identifier for this draft, so a retry does not create a second one.",
+                  required=True, max_length=64),
+            Param("asset_id", "Asset identifier from agents_list.", required=True, max_length=64),
+            Param("resource", "The granting system's identifier for the resource.", required=True, max_length=128),
+            Param("resource_name", "What people call the resource.", max_length=300),
+            Param("operations", "Any of read, write, delete, send; each at most once.", type="strings",
+                  required=True, maximum=4),
+            Param("purpose", "Why the asset needs it, in a sentence or two.", required=True, max_length=600),
+            Param("data_sensitivity", "public, internal, confidential, restricted or unknown.", max_length=20),
+            Param("expires_on", "YYYY-MM-DD, after today and within a year. Unbounded access is refused.",
+                  required=True, max_length=10),
+            Param("owner_id", "The accountable owner, from owners_list. Default: the asset's.", max_length=64),
+            Param("backup_id", "A backup owner, from owners_list.", max_length=64),
+            Param("verifier_id", "Who will confirm the access is gone again, from owners_list.", required=True,
+                  max_length=64),
+            Param("exit_action", "What removes this access again, in a sentence.", required=True, max_length=400),
+            Param("narrower_reason", "Why narrower access would not do.", max_length=400),
+        )),
+    Operation(
+        name="access_request_get", path="/v1/access-requests/{request_id}", permission="inventory.read",
+        title="Open an access request",
+        description="One request: requested, approved and actual access side by side, how it compares with what "
+                    "the asset already holds, and everything recorded about it.",
+        call=lambda service, ctx, **a: service.workspace.requests.request_get(ctx, **a),
+        params=(
+            Param("request_id", "Request identifier.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="access_request_submit", path="/v1/access-requests/{request_id}/submit", permission="requests.propose",
+        feature="approvals", method="POST", title="Send a draft for review",
+        description="Send a draft to review. What the asset can do at that moment is recorded with it: a material "
+                    "path that appears afterwards invalidates the request.",
+        call=lambda service, ctx, **a: service.workspace.requests.submit(ctx, **a),
+        params=(
+            Param("request_id", "Request identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+        )),
+    Operation(
+        name="access_request_decide", path="/v1/access-requests/{request_id}/decision", permission="requests.decide",
+        feature="approvals", method="POST", title="Decide an access request",
+        description="A reviewer approves, rejects or sends back a request that is in review. The person who asked "
+                    "can never decide it, whatever role they hold. An approval may cover less than was asked, "
+                    "never more, and records a decision: it puts nothing in place.",
+        call=lambda service, ctx, **a: service.workspace.requests.decide(ctx, **a),
+        params=(
+            Param("request_id", "Request identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("decision", "approve, reject or request_changes.", required=True, max_length=20),
+            Param("operations", "With approve: the operations allowed, if fewer than were asked for.",
+                  type="strings", maximum=4),
+            Param("note", "Why. Required to reject or send back.", max_length=400),
+        )),
+    Operation(
+        name="access_request_withdraw", path="/v1/access-requests/{request_id}/withdraw",
+        permission="requests.propose", method="POST", title="Withdraw an access request",
+        description="Close a request from the workspace's side. A withdrawn approval covers nothing from then on. "
+                    "No access is removed by it.",
+        call=lambda service, ctx, **a: service.workspace.requests.withdraw(ctx, **a),
+        params=(
+            Param("request_id", "Request identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+        )),
+    Operation(
+        name="change_route", path="/v1/findings/{finding_id}/route", permission="changes.route",
+        feature="approvals", method="POST", title="Ask for new access to be removed or reviewed",
+        description="For a material access change: record that removal was asked for, or that a named person was "
+                    "asked to review it. The item stays open until a source shows the access gone or a reviewer "
+                    "decides.",
+        call=lambda service, ctx, **a: service.workspace.requests.change_route(ctx, **a),
+        params=(
+            Param("finding_id", "Identifier of a material access change on Today.", required=True, in_path=True,
+                  max_length=64),
+            Param("decision", "ask_removal or refer.", required=True, max_length=20),
+            Param("expected", "The item's revision, as read.", required=True, max_length=32),
+            Param("note", "What was asked, in a sentence.", max_length=400),
+            Param("refer_to", "With refer: the person asked to review, from owners_list.", max_length=64),
+        )),
+    Operation(
+        name="change_approve", path="/v1/findings/{finding_id}/approval", permission="requests.decide",
+        feature="approvals", method="POST", title="Accept new access for a stated time",
+        description="A reviewer accepts access that a source already lists, until a date. It is raised again when "
+                    "the date passes or the access changes further. Nothing is granted by it.",
+        call=lambda service, ctx, **a: service.workspace.requests.change_approve(ctx, **a),
+        params=(
+            Param("finding_id", "Identifier of a material access change on Today.", required=True, in_path=True,
+                  max_length=64),
+            Param("expected", "The item's revision, as read.", required=True, max_length=32),
+            Param("until", "YYYY-MM-DD, after today and within a year.", required=True, max_length=10),
+            Param("note", "Why it is acceptable.", max_length=400),
+        )),
+    Operation(
+        name="contracts_list", path="/v1/contracts", permission="inventory.read",
+        title="List retirement contracts",
+        description="Every unattended asset in the register with the state of its retirement contract: missing, "
+                    "incomplete, complete or needing a refresh after a material change.",
+        call=lambda service, ctx, **a: service.workspace.contracts.contracts_list(ctx, **a)),
+    Operation(
+        name="contract_get", path="/v1/assets/{asset_id}/contract", permission="inventory.read",
+        title="Open an asset's retirement contract",
+        description="How to turn this asset off: what starts it, what it runs as, each thing it can reach with who "
+                    "else is on it and the exit action, who confirms it has stopped, what happens to its data and "
+                    "when this is next reviewed. Rebuilt from evidence; anything unanswered is a named gap.",
+        call=lambda service, ctx, **a: service.workspace.contracts.contract_get(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="contract_record", path="/v1/assets/{asset_id}/contract", permission="contracts.manage", method="POST",
+        title="Record a retirement contract",
+        description="Record the answers only a person can give. Each record replaces the one before it. It "
+                    "describes a shutdown and performs none.",
+        call=lambda service, ctx, **a: service.workspace.contracts.contract_record(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read; 0 where none is recorded.", type="integer",
+                  required=True, minimum=0),
+            Param("verifier_id", "Who confirms that it has stopped, from owners_list.", max_length=64),
+            Param("starts", "schedule, person, event, another_system or not_known.", max_length=20),
+            Param("runs_as", "The name of the account it runs as. Never a credential.", max_length=160),
+            Param("retention", "none_kept, kept_under_policy, deleted_on_exit, handed_to_owner or not_known.",
+                  max_length=20),
+            Param("review_on", "YYYY-MM-DD, after today and within a year.", max_length=10),
+            Param("exits", "Exit actions, each {binding, action}.", type="list", maximum=50),
         )),
 )
 
-# The MCP surface of this build: six reads and nothing else. No tool approves, changes or removes anything.
+# The MCP surface of this build: six reads, and one tool that records a draft. No tool sends a draft for review,
+# decides, approves, changes or removes anything.
 MCP_TOOLS: tuple[str, ...] = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
-                              "change_compare")
+                              "change_compare", "access_propose")
 MCP_OPERATIONS: tuple[Operation, ...] = tuple(
     next(op for op in OPERATIONS if op.name == name) for name in MCP_TOOLS)

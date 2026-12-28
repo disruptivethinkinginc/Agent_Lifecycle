@@ -1,0 +1,6 @@
+Asset key,Resource,Operation,Resource name,Resource type,Report date
+A-1,share-invoices,read,Invoices folder,store,2026-12-24
+A-1,staff-directory,read,Staff directory,store,2026-12-24
+A-2,staff-directory,read,Staff directory,store,2026-12-24
+A-2,hr-timesheets,read,Timesheet records,store,2026-12-24
+A-2,mail-out,send,Outside recipients,external,2026-12-24

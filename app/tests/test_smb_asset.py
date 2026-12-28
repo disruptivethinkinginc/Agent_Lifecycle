@@ -143,7 +143,12 @@ def test_history_and_actions_do_not_overstate_this_build(invoice):
     assert ("access_added", "2026-12-28T07:00:00Z") in history
     assert [h["at"] for h in invoice["history"]] == sorted((h["at"] for h in invoice["history"]), reverse=True)
     assert list(actions) == ["keep", "transfer", "quarantine", "retire", "destroy"]
-    assert all(a["available"] is False and a["status"] == "planned" and a["reason"] for a in actions.values())
+    # Keep and transfer are recorded by a member of an operator workspace (DG-03); a sample sign-in is offered
+    # neither. Quarantine, retire and destroy are described and offered to nobody.
+    assert all(a["available"] is False and a["reason"] for a in actions.values())
+    assert {name: a["status"] for name, a in actions.items()} == {
+        "keep": "not_permitted", "transfer": "not_permitted", "quarantine": "planned", "retire": "planned",
+        "destroy": "planned"}
     assert "Premium" in actions["destroy"]["reason"]
 
 

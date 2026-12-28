@@ -74,3 +74,47 @@ class SubsetMustKeep(LimitExceeded):
     code = "subset_must_keep"
     default_message = ("The chosen subset leaves out a device this workspace already manages and that is still in "
                        "the file. Leaving it out would make it look gone.")
+
+
+class SelfApproval(ServiceError):
+    """The person deciding is the person who asked. Holding a different role by now changes nothing."""
+
+    status, code = 403, "self_approval"
+    default_message = "The person who asked for this cannot decide it. Someone else has to."
+
+
+class Conflict(ServiceError):
+    """The request is well formed and the record it addresses is not in a state that allows it."""
+
+    status, code, default_message = 409, "conflict", "The record is not in a state that allows this."
+
+
+class StaleRevision(Conflict):
+    code = "stale_revision"
+    default_message = "This record has changed since it was read. Read it again before deciding."
+
+
+class KeyConflict(Conflict):
+    code = "key_conflict"
+    default_message = "This operation key was already used for a different request."
+
+
+class NotPending(Conflict):
+    code = "not_pending"
+    default_message = "This request is not waiting for that step."
+
+
+class ApprovalInvalidated(Conflict):
+    code = "approval_invalidated"
+    default_message = ("What this asset can do changed after the request was sent for review, so the request no "
+                       "longer describes it. Propose it again.")
+
+
+class OwnerRequired(Conflict):
+    code = "owner_required"
+    default_message = "This asset has no accountable owner on the current roster. Record an accepted owner first."
+
+
+class NothingProposed(Conflict):
+    code = "nothing_proposed"
+    default_message = "Nobody is proposed for that role and waiting to answer."

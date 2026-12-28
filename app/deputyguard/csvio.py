@@ -16,8 +16,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 
-from .domain import SafeId, Token, canonical_json, sha256
-from .redaction import safe_name
+from .domain import ACTION_PREDICATE, SafeId, Token, canonical_json, sha256
+from .redaction import safe_name, screen
 
 FORMATS_PATH = Path(__file__).parent / "web" / "formats.json"
 MAX_ROWS = 5000
@@ -73,14 +73,34 @@ class AssetRegisterRow(_Row):
     risk: Literal["low", "medium", "high"] | None = None
 
 
+class AccessGrantRow(_Row):
+    """One thing an asset is permitted to do to one resource, as the system that grants it reports it.
+
+    A grant says what the asset could do. It says nothing about whether it ever did.
+    """
+
+    asset_key: Token
+    resource: SafeId                     # the granting system's own identifier for the resource
+    operation: Literal["read", "write", "delete", "send"]
+    resource_name: Cell | None = None
+    resource_type: Literal["store", "tool", "external"] | None = None
+    classification: Literal["public", "internal", "confidential", "restricted"] | None = None
+    grant_ref: SafeId | None = None
+
+
 ROW_MODELS: dict[str, type[_Row]] = {
     "device_software": DeviceSoftwareRow, "aggregate_apps": AggregateAppRow, "roster": RosterRow,
-    "asset_register": AssetRegisterRow,
+    "asset_register": AssetRegisterRow, "access_grants": AccessGrantRow,
 }
 # An import may only target a source that was configured for that kind of export.
 CONNECTOR = {"device_software": "csv.device_software", "aggregate_apps": "csv.aggregate_apps", "roster": "csv.roster",
-             "asset_register": "csv.asset_register"}
+             "asset_register": "csv.asset_register", "access_grants": "csv.access_grants"}
 DEVICE_TYPE = "device.managed"
+RUNTIME_TYPE = "automation.runtime"
+ACCESS_TYPE = {"store": "access.store", "tool": "access.tool", "external": "access.external"}
+ACCESS_KIND = {"store": "store", "tool": "tool", "external": "external_party"}
+# One row of these formats becomes several observations, so a row is screened whole before any of it is kept.
+SCREENED_WHOLE = frozenset({"access_grants"})
 
 
 def formats() -> list[dict]:
@@ -92,6 +112,10 @@ def parse_row(format_id: str, raw: Any) -> tuple[_Row | None, list[str], str]:
     if not isinstance(raw, dict):
         return None, [], "not_an_object"
     model = ROW_MODELS[format_id]
+    if format_id in SCREENED_WHOLE:
+        flagged = screen(raw)
+        if flagged:
+            return None, sorted({safe_name(k) for k, v in raw.items() if screen({k: v})}), flagged[0]
     cleaned = {k: v for k, v in raw.items()
                if not (v is None or (isinstance(v, str) and not v.strip())) or model.model_fields.get(k) is None
                or model.model_fields[k].is_required()}
@@ -159,6 +183,37 @@ def to_observations(format_id: str, run_id: str, at: str, rows: list[_Row]) -> l
                 display_name=row.name, purpose=row.purpose, asset_type=row.type or "automation",
                 business_owner=row.owner, business_owner_ref=row.owner_id, deputy=row.deputy,
                 deputy_ref=row.deputy_id, lifecycle=row.status or "active", risk_class=row.risk or "unclassified"))
+    elif format_id == "access_grants":
+        # The export names the asset each grant belongs to. That explicit key is the only thing that ties a
+        # grant to an asset; a matching name never does.
+        runtimes = list(dict.fromkeys(row.asset_key for row in rows))
+        resources: dict[tuple[str, str], AccessGrantRow] = {}
+        for row in rows:
+            key = (row.resource_type or "store", row.resource)
+            held = resources.get(key)
+            if held is None or (held.resource_name is None and row.resource_name is not None):
+                resources[key] = row
+        for asset_key in runtimes:
+            ref = {"type": RUNTIME_TYPE, "id": asset_key}
+            out.append(_observation("object_seen", _event(run_id, "w", asset_key), at, subject=ref,
+                                    resource_kind="agent_runtime"))
+            out.append(_observation("deployment_mapped", _event(run_id, "m", asset_key), at, subject=ref,
+                                    agent_key=asset_key))
+        for (kind, native), row in resources.items():
+            out.append(_observation(
+                "object_seen", _event(run_id, "t", kind, native), at, subject={"type": ACCESS_TYPE[kind], "id": native},
+                resource_kind=ACCESS_KIND[kind], display_name=row.resource_name, classification=row.classification))
+        listed: set[tuple] = set()
+        for row in rows:
+            kind = row.resource_type or "store"
+            edge = (row.asset_key, kind, row.resource, row.operation)
+            if edge in listed:
+                continue
+            listed.add(edge)
+            out.append(_observation(
+                "relation_asserted", _event(run_id, "g", *edge), at, subject={"type": RUNTIME_TYPE, "id": row.asset_key},
+                object={"type": ACCESS_TYPE[kind], "id": row.resource}, predicate=ACTION_PREDICATE[row.operation].value,
+                attribution="authorized", grant_ref=row.grant_ref, rights=[row.operation]))
     return out
 
 

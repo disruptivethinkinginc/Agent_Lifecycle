@@ -21,9 +21,15 @@ from .errors import NotFound, ServiceError
 from .operations import DATA_NOTICE, MCP_OPERATIONS, execute
 
 INSTRUCTIONS = (
-    "DeputyGuard sample server: a read-only view of a synthetic workspace. Results describe what sources "
-    "reported and how current that is; 'unknown' and 'not_observed' are answers, not errors. " + DATA_NOTICE
-    + " No tool here can approve, change, quarantine or remove anything, and no live system is queried.")
+    "DeputyGuard local server: reads of a synthetic workspace, and one tool, access_propose, that records a draft "
+    "access request. Results describe what sources reported and how current that is; 'unknown' and "
+    "'not_observed' are answers, not errors. " + DATA_NOTICE
+    + " A draft asks nobody for anything and changes no access: a person sends it for review and a different "
+      "person decides it, elsewhere. No tool here can submit, approve, change, quarantine or remove anything, and "
+      "no live system is queried. When you relay an answer, keep what a source observed apart from what is only "
+      "possible and from what is unknown, say what the stated coverage leaves out, and cite the evidence "
+      "identifiers you were given. Counts, dates and states are worked out by this server: do not recompute "
+      "them, and do not turn an answer into a legal or audit conclusion. That is for a named person.")
 
 
 def _result(payload: dict, *, is_error: bool) -> types.CallToolResult:
@@ -42,8 +48,10 @@ def build_server(service, ctx: AuthContext) -> Server:
             types.Tool(
                 name=op.name, title=op.title, description=f"{op.description} {DATA_NOTICE}",
                 inputSchema=op.input_schema(),
-                annotations=types.ToolAnnotations(title=op.title, readOnlyHint=True, destructiveHint=False,
-                                                  idempotentHint=True, openWorldHint=False))
+                # A tool that writes records a draft in the workspace's own log. Its operation key makes a retry
+                # the same draft, and it reaches no other system.
+                annotations=types.ToolAnnotations(title=op.title, readOnlyHint=op.method == "GET",
+                                                  destructiveHint=False, idempotentHint=True, openWorldHint=False))
             for op in MCP_OPERATIONS if op.allowed(ctx) and service.plan_allows(ctx, op.feature)
         ]
 

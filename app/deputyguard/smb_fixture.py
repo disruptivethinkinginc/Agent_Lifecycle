@@ -523,12 +523,16 @@ def _csv(rows: list[dict]) -> str:
 
 
 def operator_samples() -> dict[str, str]:
-    """Six small files for a local operator's own workspace, in the order the walkthrough imports them.
+    """Nine small files for a local operator's own workspace, in the order the walkthroughs import them.
 
     Week one names thirty devices, five more than the Free plan covers, so the operator has to choose
     which to keep. Weeks two and three fit and differ, so they can be compared. The roster carries its
     export date. The register carries none, so the console asks for one. Week four names thirty devices
     again: on Free it must keep what the workspace already manages, and on a larger plan it goes in whole.
+
+    The three access exports say what each asset is permitted to do. The first is the baseline. The second
+    adds a way for the timesheet reminder to send outside the company, which nobody asked for. The third
+    adds the write access that an approved request describes.
     """
     head = "Device ID,Application,Publisher,Version,Department,Status,Report date"
 
@@ -537,6 +541,14 @@ def operator_samples() -> dict[str, str]:
 
     def text(lines: list[str]) -> str:
         return "\n".join(lines) + "\n"
+
+    access_head = "Asset key,Resource,Operation,Resource name,Resource type,Report date"
+
+    def access_rows(day: str) -> list[str]:
+        return [f"A-1,share-invoices,read,Invoices folder,store,{day}",
+                f"A-1,staff-directory,read,Staff directory,store,{day}",
+                f"A-2,staff-directory,read,Staff directory,store,{day}",
+                f"A-2,hr-timesheets,read,Timesheet records,store,{day}"]
 
     return {
         "workspace-1-devices-week-1.csv": text([head, *chatgpt(range(1, 31), "2026-12-14",
@@ -557,6 +569,12 @@ def operator_samples() -> dict[str, str]:
                                                                 lambda n: "Tax" if n <= 23 else "Audit"),
                                                 "D-003,Slack,Slack Technologies,4.0,Tax,reporting,2026-12-28",
                                                 "D-004,Perplexity,Perplexity AI,2.0,Tax,reporting,2026-12-28"]),
+        "workspace-7-access-week-1.csv": text([access_head, *access_rows("2026-12-22")]),
+        "workspace-8-access-week-2.csv": text([access_head, *access_rows("2026-12-24"),
+                                               "A-2,mail-out,send,Outside recipients,external,2026-12-24"]),
+        "workspace-9-access-week-3.csv": text([access_head, *access_rows("2026-12-26"),
+                                               "A-2,mail-out,send,Outside recipients,external,2026-12-26",
+                                               "A-2,hr-timesheets,write,Timesheet records,store,2026-12-26"]),
     }
 
 

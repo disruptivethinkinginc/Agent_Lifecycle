@@ -259,3 +259,13 @@ pre.sample { font-family: var(--mono); font-size: 0.84rem; background: var(--sun
 .row label { font-size: 0.87rem; color: var(--muted); }
 #import-area, #import-result, #compare-output { margin-top: 10px; }
 [hidden] { display: none !important; }
+
+/* Requested, approved and actual sit side by side and are never merged into one statement. */
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 14px 0; }
+.three .card + .card { margin-top: 0; }
+.three h3 { margin-top: 0; }
+.answer { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+fieldset.field { border: 0; padding: 0; margin-left: 0; margin-right: 0; }
+fieldset.field legend { font-size: 0.87rem; color: var(--muted); padding: 0; }
+input[type="date"] { font: inherit; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); }
+@media (max-width: 720px) { .three { grid-template-columns: 1fr; } }

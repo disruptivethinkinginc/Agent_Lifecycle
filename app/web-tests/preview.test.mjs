@@ -178,6 +178,22 @@ test("normalises product names the way the server does", () => {
   assert.equal(matchProduct(catalog, "Microsoft Excel", "Microsoft").status, "unmatched");
 });
 
+test("an access export is read as permissions, with what it does not show said beside it", () => {
+  const { detected, mapped, summary } = preview(sample("workspace-8-access-week-2.csv"));
+  assert.equal(detected.format.id, "access_grants");
+  assert.equal(mapped.rows.length, 5);
+  assert.deepEqual(mapped.rows[4], { asset_key: "A-2", resource: "mail-out", operation: "send", resource_name: "Outside recipients", resource_type: "external" });
+  assert.deepEqual([summary.grain, summary.assets, summary.resources, summary.products.length], ["access", 2, 4, 0]);
+  assert.ok(summary.notes.some((n) => n.includes("not evidence that the access was used")));
+  assert.ok(summary.notes.some((n) => n.includes("not confirmation that access was removed")));
+  // A spelling a granting system might use is read as the operation it means; one nobody listed is a rejected value, not a guess.
+  const spelled = preview("Asset ID,Target,Permission\nA-1,share-1,Editor\nA-1,share-1,owner\n");
+  assert.deepEqual(spelled.mapped.rows, [{ asset_key: "A-1", resource: "share-1", operation: "write" }]);
+  assert.equal(spelled.mapped.errors.length + spelled.mapped.warnings.length, 1);
+  const body = buildImportRequest({ source: "access", format: "access_grants", collectedAt: "2026-12-24T00:00:00Z", rows: mapped.rows }, formats);
+  assert.deepEqual(Object.keys(body.rows[0]).sort(), ["asset_key", "operation", "resource", "resource_name", "resource_type"]);
+});
+
 test("the preview module contains no network or storage call", () => {
   const source = readFileSync(join(WEB, "preview.js"), "utf8");
   for (const token of ["fetch", "XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "localStorage"]) {

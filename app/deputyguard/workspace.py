@@ -5,16 +5,18 @@ Every response names the active workspace, when it was generated, how current ea
 what is not known, what the caller can do next and where to open it in the console. The
 workspace is always the caller's own; no method takes one as an argument.
 
-Nothing here changes a customer system. Two things are written, both to the workspace's own
-records: an explicit import of typed rows by a member who holds ``inventory.import``, through
-the same append-only path as every other source, and a proposed owner for an asset, appended
+Nothing here changes a customer system. What is written goes to the workspace's own records:
+an explicit import of typed rows by a member who holds ``inventory.import``, through the same
+append-only path as every other source, and what members decide about ownership (a proposed
+owner or backup, the answer recorded for them, a keep decision with its next review), appended
 to the workspace event log. A plan's limits apply when an import is stored, never when
-something already stored is read. Keep, transfer, retire and destroy are described and never
-performed.
+something already stored is read. Quarantine, retire and destroy are described and never
+performed, and an ownership change moves no access.
 """
 from __future__ import annotations
 
 from collections import Counter
+from datetime import date, timedelta
 from typing import Any
 
 from pydantic import BaseModel
@@ -24,16 +26,20 @@ from .analysis import (SENSITIVE, Analysis, AssetRef, AttemptView, CapabilityVie
                        IdentityView, ObservedOperation, OwnerSlot, PreserveView, SharedView, Step, Survivor,
                        TriggerView, UsageLabel, phrase)
 from .authz import AuthContext
-from .domain import (EDITIONS, Capability, Presence, ResourceKind, ScopeStatus, iso, make_id, normalize_name,
-                     parse_timestamp)
-from .errors import InvalidRequest, NotFound, SubsetMustKeep
+from .decisions import OWNER_ROLE, ROLE_WORD, Decisions, Proposal
+from .decisions import build as build_decisions
+from .domain import (EDITIONS, Capability, Presence, ResourceKind, ScopeStatus, clean_text, iso, make_id,
+                     normalize_name, parse_timestamp)
+from .errors import InvalidRequest, NotFound, NothingProposed, OwnerRequired, SubsetMustKeep
 from .exposure import ACTION, DELEGATION, IDENTITY, configured, removed
 from .findings import Finding, NextAction, Subject, evaluate
+from .redaction import screen
 from .ingest import ImportRejected, import_run
 from .projection import Agent, Person, Product
 from .service import AgentSummary, Consumer, DeploymentView, ResourceRef, ReviewView, SourceRef, View, valid_id
 
 NO_TEAM = "No team recorded"
+REVIEW_HORIZON_DAYS = 366            # a review date, an expiry or an acceptance is never open-ended
 ROW_ERROR_LIMIT = 50
 CLOCK_SKEW_SECONDS = 300
 MATERIAL_ACTIONS = frozenset({"write", "delete", "send", "delegate", "invoke"})
@@ -101,12 +107,40 @@ class Waiting(BaseModel):
     owner: str
 
 
+class AssetName(BaseModel):
+    id: str | None
+    name: str | None
+
+
+class RequestNote(BaseModel):
+    """An access request that needs someone's attention today."""
+
+    id: str
+    state: str                       # in_review | invalidated | broader_than_approved | in_place_without_approval |
+    title: str                       #   still_in_place_after_expiry
+    detail: str
+    next_step: str
+    asset: AssetName
+    console: str
+
+
+class ReviewDue(BaseModel):
+    asset: AssetName
+    next_review: str
+    recorded_at: str
+    recorded_by: str
+    console: str
+
+
 class Today(BaseModel):
     context: Context
     summary: Summary
     needs_decision: list[Finding]
     baseline_review: BaselineReview | None
     awaiting_acceptance: list[Finding]   # an owner was proposed; the item stays open until they accept
+    awaiting_review: list[Finding]       # new access someone was asked to remove or to review; still open
+    access_requests: list[RequestNote]   # requests waiting for a reviewer, invalidated, or not matching what is in place
+    reviews_due: list[ReviewDue]         # assets whose recorded review date has passed
     waiting_for_evidence: list[Waiting]
 
 
@@ -192,8 +226,8 @@ class HistoryEntry(BaseModel):
 class AssetAction(BaseModel):
     action: str                      # keep | transfer | quarantine | retire | destroy
     label: str
-    available: bool
-    status: str                      # planned: described here, not offered as a control
+    available: bool                  # whether this caller can record it here
+    status: str                      # available | not_permitted | planned: described here, not offered as a control
     reason: str
 
 
@@ -204,14 +238,38 @@ class OwnerChoice(BaseModel):
 
 class Assignment(BaseModel):
     owner: OwnerChoice
-    state: str                       # awaiting_acceptance | lapsed
+    role: str = "owner"              # owner | backup
+    state: str                       # awaiting_acceptance | lapsed | accepted | declined
     assigned_at: str
     assigned_by: str
     note: str
+    recorded_at: str | None = None   # when their answer was recorded, and by which member on their behalf
+    recorded_by: str | None = None
+    said: str | None = None          # how the answer was confirmed, as that member typed it
+    next_review: str | None = None
 
 
 class OwnerAssignment(Assignment):
     asset: Subject
+
+
+class ReviewRecord(BaseModel):
+    next_review: str
+    recorded_at: str
+    recorded_by: str
+    overdue: bool
+
+
+class KeepRecord(BaseModel):
+    asset: Subject
+    owner: OwnerChoice
+    review: ReviewRecord
+    note: str
+
+
+class ContractBrief(BaseModel):
+    state: str                       # missing | incomplete | complete | needs_refresh
+    gaps: int
 
 
 class AssetCard(BaseModel):
@@ -228,6 +286,10 @@ class AssetCard(BaseModel):
     actions: list[AssetAction]
     questions: dict[str, str]        # the three questions the card answers separately
     assignment: Assignment | None    # an owner proposed in this workspace, and whether it still holds
+    backup_assignment: Assignment | None
+    review: ReviewRecord | None      # when it is next reviewed, as last recorded
+    contract: ContractBrief | None   # the retirement contract's state, for an asset in the register
+    people: list[OwnerChoice]        # who can be proposed: people on the current roster
 
 
 class PersonView(BaseModel):
@@ -476,14 +538,15 @@ def _worst(values, order=("unknown", "potential", "declared", "observed", "confi
     return next((v for v in order if v in present), "unknown")
 
 
-# Described, not offered. The console lists these as text and draws no control for them.
-_ACTIONS = (
-    AssetAction(action="keep", label="Keep", available=False, status="planned",
-                reason="Recording a keep decision with an owner and a review date comes in a later build. "
-                       "Nothing here changes the register."),
-    AssetAction(action="transfer", label="Transfer", available=False, status="planned",
-                reason="Transfer with the new owner's acceptance comes in a later build. The departure preview "
-                       "shows what a transfer involves."),
+# Keep and transfer are recorded here by a member who may assign ownership. The other three are described,
+# not offered: the console lists them as text and draws no control for them.
+_RECORDED = {
+    "keep": ("Keep", "Records that the accountable owner keeps it, with the date it is next reviewed. Nothing "
+                     "else changes."),
+    "transfer": ("Transfer", "Propose a new owner. The transfer holds once their acceptance is recorded, and it "
+                             "moves no access."),
+}
+_PLANNED = (
     AssetAction(action="quarantine", label="Quarantine", available=False, status="planned",
                 reason="Stopping new work and containing access, then checking each control from its own source, "
                        "comes in a later build. The checks below show what it would have to confirm."),
@@ -494,10 +557,13 @@ _ACTIONS = (
                 reason="A Premium capability in a later build, after verified quarantine and retirement and with "
                        "a second person's approval. Nothing here deletes anything."),
 )
-# Which plans include a capability. Being in the plan never unblocks it: the evidence decides that.
-AWAITING_NOTE = ("Recorded as the proposed owner. The item stays open until they accept, and accepting is not "
-                 "part of this build. An ownership change does not restore or grant any access.")
+AWAITING_NOTE = ("Recorded as the proposed owner. The item stays open until their acceptance is recorded. An "
+                 "ownership change does not restore or grant any access.")
 LAPSED_NOTE = "The proposed owner has left or is leaving, so this proposal no longer holds. Choose someone else."
+ACCEPTED_NOTE = ("Their acceptance was recorded by a workspace member on their behalf: this build has no sign-in for "
+                 "an owner. Accepting restores or grants no access.")
+DECLINED_NOTE = "Recorded as declined. The asset still needs someone to accept it."
+KEEP_NOTE = "Recorded as kept. Nothing was changed in any other system, and no access was granted or renewed."
 NOUN = {"devices": "device", "assets": "asset"}
 QUESTIONS = {"can_do": "What can it do?", "has_done": "What did it do?",
              "if_turned_off": "What else would break if removed?"}
@@ -515,7 +581,7 @@ class _Event(BaseModel):
 class WorkspaceService:
     def __init__(self, inventory) -> None:
         self.inv = inventory
-        self._history = self._groups = None
+        self._history = self._groups = self._requests = self._contracts = None
 
     @property
     def history(self):
@@ -532,12 +598,30 @@ class WorkspaceService:
             self._groups = Groups(self)
         return self._groups
 
+    @property
+    def requests(self):
+        if self._requests is None:
+            from .requests import Requests
+            self._requests = Requests(self)
+        return self._requests
+
+    @property
+    def contracts(self):
+        if self._contracts is None:
+            from .contracts import Contracts
+            self._contracts = Contracts(self)
+        return self._contracts
+
     # -- shared --
+
+    def analysis(self, view: View) -> Analysis:
+        """Evidence with what members recorded laid over it, both as of the view's moment."""
+        return Analysis(view, build_decisions(self.inv.store, view.tenant.id, view.now))
 
     def _open(self, ctx: AuthContext, permission: str = "inventory.read") -> tuple[View, Analysis]:
         self.inv.require(ctx, permission)
         view = self.inv.view(ctx)
-        return view, Analysis(view)
+        return view, self.analysis(view)
 
     @staticmethod
     def _workspace(view: View) -> WorkspaceRef:
@@ -647,12 +731,14 @@ class WorkspaceService:
 
     def _usage(self, view: View) -> dict[str, int]:
         tenant = view.tenant
-        people = self.inv.store.members(tenant.id) if not tenant.synthetic else tenant.principals
+        # A reviewer decides what someone else asked for and takes none of the plan's places.
+        people = (accounts.seats_used(self.inv.store.members(tenant.id)) if not tenant.synthetic
+                  else len(tenant.principals))
         return {
             "managed_devices": self._summary(view).devices_managed or 0,
             "tracked_agents": len(self._registered(view)),
             "inventory_sources": sum(1 for cfg in tenant.scopes if cfg.key in accounts.INVENTORY_KEYS),
-            "technicians": len(people),
+            "technicians": people,
         }
 
     def _plan(self, view: View) -> PlanView:
@@ -679,6 +765,12 @@ class WorkspaceService:
             if limits["inventory_sources"] is not None and usage["inventory_sources"] > limits["inventory_sources"]:
                 notices.append(f"{usage['inventory_sources']} inventory sources are connected. On {edition} only the "
                                "first accepts new imports; the other stays visible and will show as out of date.")
+            requests = sum(1 for e in self.inv.store.events(tenant.id, "request_proposed"))
+            if requests and not entitlements.includes(edition, "approvals"):
+                notices.append(f"{_plural(requests, 'access request')} {'is' if requests == 1 else 'are'} kept and "
+                               "can be read. A new request or a decision needs a plan that includes approvals. "
+                               "Nothing that was invalidated or refused is reopened, and a pending request is "
+                               "still invalidated by a material change.")
         return PlanView(
             edition=edition, source="workspace_record",
             includes={feature: entitlements.includes(edition, feature) for feature in entitlements.FEATURES},
@@ -753,38 +845,63 @@ class WorkspaceService:
                                 and view.ctx.can_see(view.scope_cfg[key].environment)),
             last_import_at=max(attempts, key=parse_timestamp) if attempts else None)
 
-    # -- proposed owners --
+    # -- owners: proposed, accepted, declined --
 
-    def _assignments(self, an: Analysis) -> dict[str, Assignment]:
-        """The latest proposed owner for each asset key, and whether the proposal still holds."""
-        latest = {e.subject: e for e in self.inv.store.events(an.v.tenant.id, "owner_assigned")}
-        out: dict[str, Assignment] = {}
-        for key, event in latest.items():
-            person = an.people_by_ref.get(event.payload["person_id"])
+    def _assignment(self, an: Analysis, proposal: Proposal) -> Assignment:
+        person = an.people_by_ref.get(proposal.person_ref)
+        choice = OwnerChoice(id=person.id if person else make_id("per", an.v.tenant.id, proposal.person_ref),
+                             name=person.display_name if person else None)
+        if proposal.response == "accept":
+            state, note = "accepted", ACCEPTED_NOTE
+        elif proposal.response == "decline":
+            state, note = "declined", DECLINED_NOTE
+        else:
             holds = person is not None and an.person_state(person) in ("active", "on_leave")
-            out[key] = Assignment(
-                owner=OwnerChoice(id=person.id if person else make_id("per", an.v.tenant.id, event.payload["person_id"]),
-                                  name=person.display_name if person else None),
-                state="awaiting_acceptance" if holds else "lapsed", assigned_at=iso(event.at),
-                assigned_by=event.actor, note=AWAITING_NOTE if holds else LAPSED_NOTE)
-        return out
+            state, note = ("awaiting_acceptance", AWAITING_NOTE) if holds else ("lapsed", LAPSED_NOTE)
+        return Assignment(
+            owner=choice, role=ROLE_WORD[proposal.role], state=state, assigned_at=iso(proposal.at),
+            assigned_by=proposal.by, note=note, recorded_at=iso(proposal.responded_at),
+            recorded_by=proposal.responded_by, said=proposal.said, next_review=proposal.next_review)
+
+    def _assignments(self, an: Analysis, role: str = "business") -> dict[str, Assignment]:
+        """The latest person proposed for a role on each asset key, and what became of the proposal."""
+        proposals = an.decisions.proposals if an.decisions is not None else {}
+        return {key: self._assignment(an, proposal) for (key, held), proposal in proposals.items() if held == role}
+
+    def _review(self, an: Analysis, key: str | None) -> ReviewRecord | None:
+        held = an.decisions.reviews.get(key) if an.decisions is not None and key else None
+        if held is None:
+            return None
+        return ReviewRecord(next_review=held.next_review, recorded_at=iso(held.at), recorded_by=held.by,
+                            overdue=held.next_review < an.today)
 
     def findings(self, an: Analysis) -> list[Finding]:
-        """The five rules, with any proposed owner noted. A proposal never closes an item: acceptance does."""
+        """The five rules, with what members recorded noted on them. A proposal never closes an item:
+        acceptance does. Asking for a removal or a review never closes one either: evidence or a reviewer does."""
         findings, assigned = evaluate(an), self._assignments(an)
-        if not assigned:
+        routed = an.decisions.routed if an.decisions is not None else {}
+        if not assigned and not routed:
             return findings
         keys = {a.id: a.key for a in an.v.agents() if a.key}
         out = []
         for finding in findings:
-            held = assigned.get(keys.get(finding.subject.id)) if finding.subject.type == "asset" else None
-            if held is None or finding.rule != "owner_missing":
-                out.append(finding)
+            key = keys.get(finding.subject.id) if finding.subject.type == "asset" else None
+            if finding.rule == "material_access_change" and key in routed:
+                out.append(self._routed(an, finding, routed[key]))
+                continue
+            held = assigned.get(key) if key else None
+            if held is None or finding.rule != "owner_missing" or held.state == "accepted":
+                out.append(finding)     # an accepted owner who has since left is an owner who has left
             elif held.state == "awaiting_acceptance":
                 out.append(finding.model_copy(update={
                     "status": "awaiting_acceptance", "next_step": "Wait for acceptance",
                     "detail": f"{finding.detail} {held.owner.name} was recorded as the proposed owner on "
                               f"{held.assigned_at[:10]}. The item stays open until they accept."}))
+            elif held.state == "declined":
+                who = held.owner.name or "The proposed owner"
+                out.append(finding.model_copy(update={
+                    "detail": f"{finding.detail} {who} was proposed as owner on {held.assigned_at[:10]} and "
+                              f"declined on {(held.recorded_at or '')[:10]}. Choose someone else."}))
             else:
                 who = held.owner.name or "The proposed owner"
                 out.append(finding.model_copy(update={
@@ -792,11 +909,41 @@ class WorkspaceService:
                               "since left or is leaving. Choose someone else."}))
         return out
 
+    @staticmethod
+    def _routed(an: Analysis, finding: Finding, routed: dict) -> Finding:
+        """A change someone was asked to remove or to review. A further change makes it a new decision."""
+        if routed["revision"] != finding.revision:
+            return finding
+        on, said = routed["at"][:10], f" {routed['note']}" if routed.get("note") else ""
+        if routed["decision"] == "ask_removal":
+            return finding.model_copy(update={
+                "status": "awaiting_removal", "next_step": "Import a fresh access export once it is removed",
+                "detail": f"{finding.detail} Removal was asked for on {on}.{said} It stays open until a source "
+                          "shows the access is gone."})
+        person = an.people_by_ref.get(routed.get("refer_to") or "")
+        who = person.display_name if person else "a reviewer"
+        return finding.model_copy(update={
+            "status": "referred", "next_step": "Wait for the review",
+            "detail": f"{finding.detail} Referred to {who} for review on {on}.{said} It stays open until a "
+                      "reviewer decides or a source shows the access is gone."})
+
+    def _reviews_due(self, view: View, an: Analysis) -> list[ReviewDue]:
+        due = []
+        for agent in self._registered(view):
+            review = self._review(an, agent.key)
+            if review is not None and review.overdue and agent.declared_lifecycle not in ("retired", "removed"):
+                due.append(ReviewDue(
+                    asset=AssetName(id=agent.id, name=agent.display_name or agent.key),
+                    next_review=review.next_review, recorded_at=review.recorded_at, recorded_by=review.recorded_by,
+                    console=f"/#/asset/{agent.id}"))
+        return sorted(due, key=lambda d: (d.next_review, d.asset.name or ""))
+
     def findings_list(self, ctx: AuthContext) -> Today:
         view, an = self._open(ctx)
         findings = self.findings(an)
         awaiting = [f for f in findings if f.status == "awaiting_acceptance"]
-        findings = [f for f in findings if f.status != "awaiting_acceptance"]
+        reviewing = [f for f in findings if f.status in ("awaiting_removal", "referred")]
+        findings = [f for f in findings if f.status not in ("awaiting_acceptance", "awaiting_removal", "referred")]
         needs = [f for f in findings if not f.baseline]
         baseline = [f for f in findings if f.baseline]
         review = None
@@ -808,7 +955,8 @@ class WorkspaceService:
                    self._go("export_inventory", "Export the inventory", None, "/#/reports")]
         return Today(context=self._context(view, "/#/today", next_actions=actions), summary=self._summary(view),
                      needs_decision=needs, baseline_review=review, awaiting_acceptance=awaiting,
-                     waiting_for_evidence=self._waiting(view))
+                     awaiting_review=reviewing, access_requests=self.requests.notes(view, an),
+                     reviews_due=self._reviews_due(view, an), waiting_for_evidence=self._waiting(view))
 
     # -- the asset card --
 
@@ -999,7 +1147,7 @@ class WorkspaceService:
         self.inv.require(ctx, "inventory.read")
         view = self.inv.view(ctx)
         agent = self._agent(view, asset_id)
-        an = Analysis(view)
+        an = self.analysis(view)
 
         owners, usage = an.owner_slots(agent), an.usage(agent)
         runs = [RunsHere(deployment=view.deployment(d), triggers=an.triggers(d), identities=an.identities(d))
@@ -1008,7 +1156,8 @@ class WorkspaceService:
         operations, attempts = an.has_done(agent)
         plan = an.exit_plan(agent)
         history = [HistoryEntry(at=e.at, type=e.type, text=e.text, evidence=e.evidence)
-                   for e in reversed(self._events(an, agent))]
+                   for e in self._events(an, agent)] + self._recorded_history(an, agent)
+        history.sort(key=lambda h: (parse_timestamp(h.at), h.type, h.text), reverse=True)
         mine = [f for f in self.findings(an) if f.subject.type == "asset" and f.subject.id == agent.id]
 
         unknowns = []
@@ -1047,12 +1196,126 @@ class WorkspaceService:
                 data_remaining=plan.data_remaining, exit_checks=plan.checks, steps=plan.steps,
                 verification=plan.verification, blocked_by=plan.blocked_by, scope_limits=plan.scope_limits,
                 gates=self._gates(view, plan)),
-            history=history, findings=mine, actions=list(_ACTIONS), questions=dict(QUESTIONS),
-            assignment=self._assignments(an).get(agent.key) if agent.key else None)
+            history=history, findings=mine, actions=self._actions(ctx, agent), questions=dict(QUESTIONS),
+            assignment=self._assignments(an).get(agent.key) if agent.key else None,
+            backup_assignment=self._assignments(an, "backup").get(agent.key) if agent.key else None,
+            review=self._review(an, agent.key), contract=self.contracts.brief(view, an, agent),
+            people=self._choices(view, an) if ctx.allows("ownership.assign") else [])
 
-    def owner_assign(self, ctx: AuthContext, asset_id: str, owner_id: str) -> OwnerAssignment:
-        """Record a proposed accountable owner. Appended to the workspace log; nothing else changes."""
+    def _choices(self, view: View, an: Analysis) -> list[OwnerChoice]:
+        """People who can be proposed for a role: on the current roster, and neither gone nor going."""
+        people = [p for p in self._visible_people(view) if an.person_state(p) in ("active", "on_leave")]
+        return [OwnerChoice(id=p.id, name=p.display_name)
+                for p in sorted(people, key=lambda p: (normalize_name(p.display_name), p.person_id))]
+
+    @staticmethod
+    def _actions(ctx: AuthContext, agent: Agent) -> list[AssetAction]:
+        may = ctx.allows("ownership.assign") and agent.lifecycle == "registered"
+        recorded = [AssetAction(action=action, label=label, available=may,
+                                status="available" if may else "not_permitted",
+                                reason=reason if may else f"{reason} This sign-in cannot record it.")
+                    for action, (label, reason) in _RECORDED.items()]
+        return recorded + list(_PLANNED)
+
+    def _recorded_history(self, an: Analysis, agent: Agent) -> list[HistoryEntry]:
+        """What members recorded about this asset. Decisions, not evidence: none of them cites a source."""
+        d = an.decisions
+        if d is None or not agent.key:
+            return []
+
+        def who(ref: str | None) -> str:
+            person = an.people_by_ref.get(ref or "")
+            return person.display_name if person else "Someone no longer on the roster"
+
+        lines: list[HistoryEntry] = []
+
+        def add(at, kind: str, text: str) -> None:
+            lines.append(HistoryEntry(at=iso(at) if not isinstance(at, str) else at, type=kind, text=text, evidence=[]))
+
+        proposed: dict[str, str] = {}
+        for event in d.log.get(agent.key, []):
+            payload, by = event.payload, event.actor
+            if event.kind == "owner_assigned":
+                role = payload.get("role", "business")
+                proposed[role] = payload["person_id"]
+                add(event.at, "owner_proposed", f"{who(payload['person_id'])} proposed as "
+                    f"{'accountable owner' if role == 'business' else 'backup owner'} by {by}.")
+            elif event.kind == "owner_responded":
+                role, name = payload["role"], who(proposed.get(payload["role"]))
+                said = "accepted" if payload["response"] == "accept" else "declined"
+                add(event.at, f"owner_{said}", f"{name} {said} as "
+                    f"{'accountable owner' if role == 'business' else 'backup owner'}. Recorded by {by} on their "
+                    "behalf. No access changed.")
+            elif event.kind == "asset_kept":
+                add(event.at, "kept", f"Kept by decision of {by}. Next review {payload['next_review']}.")
+            elif event.kind == "contract_recorded":
+                add(event.at, "contract_recorded", f"Retirement contract recorded by {by} (revision "
+                    f"{payload['revision']}).")
+            elif event.kind == "change_routed":
+                text = ("Removal of new access asked for" if payload["decision"] == "ask_removal"
+                        else f"New access referred to {who(payload.get('refer_to'))} for review")
+                add(event.at, "change_routed", f"{text} by {by}.")
+            elif event.kind == "change_approved":
+                add(event.at, "change_approved", f"New access accepted by reviewer {by} until {payload['until']}: "
+                    f"{_join(sorted(payload.get('says', payload['paths'])))}. Nothing was granted by this; it "
+                    "records a decision about access a source already listed.")
+        for record in d.requests.values():
+            if record.body["asset_key"] != agent.key:
+                continue
+            what = f"Access request ({_join(record.body['operations'])} on " \
+                   f"{record.body.get('resource_name') or record.body['resource']})"
+            for line in record.history:
+                add(line["at"], f"request_{line['type']}", f"{what}: {line['text']}")
+        return lines
+
+    def _asset_in_register(self, view: View, asset_id) -> Agent:
+        agent = self._agent(view, asset_id)
+        if agent.lifecycle != "registered" or not agent.key:
+            raise InvalidRequest("Only an asset in the register can be given an owner.")
+        return agent
+
+    def person_on_roster(self, view: View, an: Analysis, person_id) -> Person:
+        """Someone who can take a role today. Missing and foreign look the same; gone or going is refused."""
+        person = next((p for p in self._visible_people(view) if p.id == person_id), None) \
+            if valid_id(person_id, "per") else None
+        if person is None:
+            raise NotFound()
+        if an.person_state(person) not in ("active", "on_leave"):
+            raise InvalidRequest("That person has left or is leaving. Choose someone on the current roster.")
+        return person
+
+    def future_date(self, value, name: str) -> str:
+        """A date after today and within a year: nothing recorded here is open-ended."""
+        today = self.inv.clock().date()
+        try:
+            chosen = date.fromisoformat(value) if isinstance(value, str) and len(value) == 10 else None
+        except ValueError:
+            chosen = None
+        if chosen is None or not today < chosen <= today + timedelta(days=REVIEW_HORIZON_DAYS):
+            raise InvalidRequest(f"{name} must be a date (YYYY-MM-DD) after today and within "
+                                 f"{REVIEW_HORIZON_DAYS} days.")
+        return chosen.isoformat()
+
+    @staticmethod
+    def typed_text(value, name: str, limit: int, *, required: bool = True) -> str | None:
+        """Text a member typed: kept as data, one line, bounded, and never a credential."""
+        if value is None and not required:
+            return None
+        text = clean_text(value, limit + 1) if isinstance(value, str) else ""
+        if not text and not required:
+            return None
+        if not 1 <= len(text) <= limit:
+            raise InvalidRequest(f"{name} must be 1 to {limit} characters.")
+        if screen({"value": text}):
+            raise InvalidRequest(f"{name} looks like it holds a credential. Describe it without the secret.")
+        return text
+
+    def owner_assign(self, ctx: AuthContext, asset_id: str, owner_id: str, role: str = "owner") -> OwnerAssignment:
+        """Record a proposed owner or backup. Appended to the workspace log; nothing else changes."""
         view, an = self._open(ctx, "ownership.assign")
+        if role not in OWNER_ROLE:
+            raise InvalidRequest("role must be owner or backup.")
+        slot = OWNER_ROLE[role]
         agent = self._agent(view, asset_id)
         person = next((p for p in self._visible_people(view) if p.id == owner_id), None) \
             if valid_id(owner_id, "per") else None
@@ -1062,11 +1325,57 @@ class WorkspaceService:
             raise InvalidRequest("Only an asset in the register can be given an owner.")
         if an.person_state(person) not in ("active", "on_leave"):
             raise InvalidRequest("That person has left or is leaving. Choose someone on the current roster.")
+        other = next(s for s in an.owner_slots(agent) if s.role == ("backup" if slot == "business" else "business"))
+        if slot == "backup" and other.person_id == person.id:
+            raise InvalidRequest("The accountable owner cannot also be the backup. Choose someone else.")
         self.inv.store.append_event(view.tenant.id, "owner_assigned", subject=agent.key, actor=ctx.principal,
-                                    at=self.inv.clock(), payload={"person_id": person.person_id, "role": "business"})
-        held = self._assignments(Analysis(self.inv.view(ctx)))[agent.key]
+                                    at=self.inv.clock(), payload={"person_id": person.person_id, "role": slot})
+        held = self._assignments(self.analysis(self.inv.view(ctx)), slot)[agent.key]
         return OwnerAssignment(asset=Subject(type="asset", id=agent.id, name=agent.display_name or agent.key),
                                **held.model_dump())
+
+    def owner_respond(self, ctx: AuthContext, asset_id: str, role: str, response: str, note: str,
+                      next_review: str | None = None) -> OwnerAssignment:
+        """Record the proposed person's answer, on their behalf. Accepting moves no access.
+
+        This build has no sign-in for an owner, so a member records the answer and says how it was confirmed.
+        The record names that member. It is a statement by them, not a verification of the owner.
+        """
+        view, an = self._open(ctx, "ownership.assign")
+        if role not in OWNER_ROLE or response not in ("accept", "decline"):
+            raise InvalidRequest("role must be owner or backup, and response accept or decline.")
+        slot = OWNER_ROLE[role]
+        said = self.typed_text(note, "note", 300)
+        review = None
+        if response == "accept" and slot == "business":
+            review = self.future_date(next_review, "next_review")
+        elif next_review is not None:
+            raise InvalidRequest("next_review is recorded only when an accountable owner accepts.")
+        agent = self._asset_in_register(view, asset_id)
+        held = self._assignments(an, slot).get(agent.key)
+        if held is None or held.state != "awaiting_acceptance":
+            raise NothingProposed()
+        self.inv.store.append_event(
+            view.tenant.id, "owner_responded", subject=agent.key, actor=ctx.principal, at=self.inv.clock(),
+            payload={"role": slot, "response": response, "note": said, **({"next_review": review} if review else {})})
+        done = self._assignments(self.analysis(self.inv.view(ctx)), slot)[agent.key]
+        return OwnerAssignment(asset=Subject(type="asset", id=agent.id, name=agent.display_name or agent.key),
+                               **done.model_dump())
+
+    def asset_keep(self, ctx: AuthContext, asset_id: str, next_review: str) -> KeepRecord:
+        """Record that the accountable owner keeps the asset, and when it is next reviewed."""
+        view, an = self._open(ctx, "ownership.assign")
+        review = self.future_date(next_review, "next_review")
+        agent = self._asset_in_register(view, asset_id)
+        owner = an.accountable(agent)
+        if owner is None:
+            raise OwnerRequired()
+        self.inv.store.append_event(view.tenant.id, "asset_kept", subject=agent.key, actor=ctx.principal,
+                                    at=self.inv.clock(), payload={"next_review": review})
+        after = self.analysis(self.inv.view(ctx))
+        return KeepRecord(asset=Subject(type="asset", id=agent.id, name=agent.display_name or agent.key),
+                          owner=OwnerChoice(id=owner.person_id, name=owner.name),
+                          review=self._review(after, agent.key), note=KEEP_NOTE)
 
     @staticmethod
     def _gates(view: View, plan: ExitPlan) -> list[Gate]:
@@ -1106,18 +1415,20 @@ class WorkspaceService:
             owned_assets=owned[person.person_id], name_shared=names[normalize_name(person.display_name)] > 1,
             last_listed_at=person.last_listed_at, evidence=an.v.evidence_ids(person.evidence[:1]))
 
-    def _people_index(self, view: View) -> tuple[list[Person], Counter, Counter]:
+    def _people_index(self, view: View, an: Analysis) -> tuple[list[Person], Counter, Counter]:
         people = self._visible_people(view)
+        refs = {person.id: person.person_id for person in view.p.people.values()}
         owned: Counter = Counter()
         for agent in self._registered(view):
-            for ref in {agent.business_owner_ref, agent.technical_owner_ref, agent.deputy_ref} - {None}:
-                owned[ref] += 1
+            # Counted from who holds each role today: a recorded acceptance stands in front of the register.
+            for person_id in {slot.person_id for slot in an.owner_slots(agent)} - {None}:
+                owned[refs[person_id]] += 1
         names = Counter(normalize_name(person.display_name) for person in people)
         return people, owned, names
 
     def owners_list(self, ctx: AuthContext) -> OwnersPage:
         view, an = self._open(ctx)
-        people, owned, names = self._people_index(view)
+        people, owned, names = self._people_index(view, an)
         people.sort(key=lambda person: (normalize_name(person.display_name), person.person_id))
         unknowns = []
         if not people:
@@ -1244,11 +1555,11 @@ class WorkspaceService:
         person_id = owner_id
         if not valid_id(person_id, "per"):
             raise NotFound()
-        people, owned, names = self._people_index(view)
+        an = self.analysis(view)
+        people, owned, names = self._people_index(view, an)
         person = next((p for p in people if p.id == person_id), None)
         if person is None:
             raise NotFound()
-        an = Analysis(view)
 
         assets, possible = [], []
         shared: dict[str, SharedIdentity] = {}
@@ -1342,7 +1653,7 @@ class WorkspaceService:
             except (ValueError, TypeError):
                 raise InvalidRequest("since must be an ISO 8601 timestamp with a timezone.") from None
         view = self.inv.view(ctx)
-        an = Analysis(view)
+        an = self.analysis(view)
 
         changes: list[Change] = []
         for agent in self._registered(view):
@@ -1381,10 +1692,11 @@ class WorkspaceService:
         for agent in view.agents():
             usage = an.usage(agent)
             scopes = {k for d in an.deployments(agent) for k in view.p.nodes[d.runtime_id].scope_keys}
+            slots = {slot.role: slot.name for slot in an.owner_slots(agent)}
             rows.append({
                 "record_type": "asset", "key": agent.key, "name": agent.display_name, "type": agent.asset_type,
-                "approval": agent.approval, "lifecycle": agent.declared_lifecycle, "owner": agent.business_owner,
-                "technical_owner": agent.technical_owner, "backup": agent.deputy, "usage_evidence": usage.label,
+                "approval": agent.approval, "lifecycle": agent.declared_lifecycle, "owner": slots["business"],
+                "technical_owner": slots["technical"], "backup": slots["backup"], "usage_evidence": usage.label,
                 "source_status": "current" if scopes and view.fresh(scopes) else "not current",
                 "open_findings": open_by_subject[agent.id], "as_of": as_of})
         for product in self._product_views(view, an):
@@ -1595,6 +1907,8 @@ class WorkspaceService:
             report = import_run(self.inv.store, ctx.tenant_id, envelope, received_at=now)
         except ImportRejected as error:
             raise InvalidRequest(f"The import was refused: {error.code}.") from None
+        # A new material path invalidates a request that was waiting on a decision or on being put in place.
+        self.requests.after_import(ctx)
         if coverage is not None and report.status == "imported":
             measure, in_file, kept_count = coverage
             self.inv.store.append_event(tenant.id, "import_coverage", subject=scope.key, actor=ctx.principal, at=now,

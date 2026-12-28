@@ -14,13 +14,13 @@ not a verdict, and missing evidence never improves a result.
 
 | Path | What it is |
 |---|---|
-| `app/` | The DeputyGuard prototype at slice DG-02: read-only sample workspaces, plus a workspace of your own kept on this computer, with explicit imports, sample plan limits, proposed owners, groups, import comparison and a digest preview. REST and six MCP read tools. Start with [app/README.md](app/README.md). |
+| `app/` | The DeputyGuard prototype at slice DG-03: read-only sample workspaces, plus a workspace of your own kept on this computer, with explicit imports, sample plan limits, owner and backup acceptance, retirement contracts, access requests decided by someone other than the requester, groups, import comparison and a digest preview. REST, six MCP read tools and one MCP tool that records a draft. Start with [app/README.md](app/README.md). |
 | `lab/` | Dependency-free reference decision model over synthetic retirement snapshots, with a local MCP stdio server. Kept unchanged as a regression oracle. |
 | `endpoint-fixtures.mjs` | Twelve synthetic contract tests for endpoint AI-use signal semantics. |
 
-Nothing here connects to a live system, scans an endpoint, authenticates a user, changes or deletes
-anything outside its own local data file, bills anyone, sends data to a model or issues a
-certificate. Every organization, person, identifier and observation in the fixtures is fictional.
+Nothing here connects to a live system, scans an endpoint, authenticates a user, grants, changes or
+removes access, changes or deletes anything outside its own local data file, bills anyone, sends a
+message, sends data to a model, reaches a legal conclusion or issues a certificate. Every organization, person, identifier and observation in the fixtures is fictional.
 
 ## Run the prototype
 
@@ -34,7 +34,8 @@ uv run --frozen pytest              # the acceptance tests
 ~~~
 
 [app/README.md](app/README.md) has a five-minute walkthrough of the sample workspace, a second one
-for a workspace of your own, sample requests and a list of what is built and what is not.
+for a workspace of your own, a third for requests, ownership and contracts, sample requests, a list
+of what is built and what is not, and the planned regulated extension.
 
 ## Run the baseline checks
 
