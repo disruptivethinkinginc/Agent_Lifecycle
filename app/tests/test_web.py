@@ -1,0 +1,141 @@
+"""The console is static, loads nothing from elsewhere, and previews files without sending them."""
+from __future__ import annotations
+
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from alm import csvio
+from alm import smb_fixture as fx
+from alm import synthetic as syn
+from alm.catalog import default_catalog
+from alm.rest import create_app
+
+from conftest import only, seeded_world
+
+APP = Path(__file__).resolve().parents[1]
+WEB = APP / "alm" / "web"
+WEB_TESTS = APP / "web-tests"
+SAMPLES = APP / "samples"
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="Node 20+ is required for the browser-module tests")
+
+
+def auth(principal: str) -> dict:
+    return {"Authorization": f"Bearer {syn.fixture_token(principal)}"}
+
+
+@pytest.fixture(scope="module")
+def client(demo) -> TestClient:
+    return TestClient(create_app(demo.store, demo.service))
+
+
+def test_console_is_served_with_a_policy_that_forbids_other_origins(client):
+    page = client.get("/")
+    policy = page.headers["content-security-policy"]
+
+    assert page.status_code == 200 and page.headers["content-type"].startswith("text/html")
+    assert "default-src 'self'" in policy and "connect-src 'self'" in policy and "form-action 'none'" in policy
+    assert "unsafe-inline" not in policy and "unsafe-eval" not in policy
+    for asset in ("app.js", "preview.js", "style.css", "catalog.json", "formats.json"):
+        assert client.get(f"/ui/{asset}").status_code == 200, asset
+    assert client.get("/v1/findings", headers=auth("acct-tech")).headers["cache-control"] == "no-store"
+
+
+def test_console_files_reference_no_other_origin_and_contain_no_inline_script():
+    files = [p for p in WEB.iterdir() if p.suffix in (".html", ".js", ".css", ".json")]
+    assert {p.name for p in files} >= {"index.html", "app.js", "preview.js", "style.css", "catalog.json", "formats.json"}
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert not re.search(r"https?://", text), path.name
+        assert not re.search(r"""(?:src|href)\s*=\s*["']//""", text), path.name
+    html = (WEB / "index.html").read_text(encoding="utf-8")
+    assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", html)
+    assert not re.search(r"\son[a-z]+\s*=", html)
+    assert "<form" not in html.lower() or 'action=' not in html.lower()
+
+
+def test_the_preview_module_has_no_way_to_reach_a_network():
+    source = (WEB / "preview.js").read_text(encoding="utf-8")
+    for token in ("fetch", "XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "navigator", "import(",
+                  "localStorage", "sessionStorage", "indexedDB", "document.", "window."):
+        assert token not in source, token
+    assert "import " not in source        # self-contained: it cannot pull in something that can
+
+
+def test_the_console_sends_data_through_one_door_only():
+    source = (WEB / "app.js").read_text(encoding="utf-8")
+
+    assert source.count("fetch(") == 1                 # one helper; every call goes through it
+    assert source.count('"/v1/imports"') == 1          # one explicit import action
+    for token in ("sendBeacon", "WebSocket", "XMLHttpRequest", "EventSource", "innerHTML", "outerHTML",
+                  "insertAdjacentHTML", "document.write", "eval(", "localStorage"):
+        assert token not in source, token
+
+
+def test_format_definitions_match_the_server_models():
+    formats = {f["id"]: f for f in json.loads((WEB / "formats.json").read_text(encoding="utf-8"))["formats"]}
+
+    assert set(formats) == set(csvio.ROW_MODELS)
+    for format_id, model in csvio.ROW_MODELS.items():
+        declared = {f["name"]: f.get("required", False) for f in formats[format_id]["fields"]}
+        assert declared == {name: field.is_required() for name, field in model.model_fields.items()}, format_id
+        assert formats[format_id]["source"] in {s["key"] for s in fx.workspace_scopes()}
+
+
+def test_sample_files_on_disk_are_the_generated_ones():
+    generated = fx.sample_files()
+
+    assert {p.name for p in SAMPLES.glob("*.csv")} == set(generated)
+    for name, text in generated.items():
+        assert (SAMPLES / name).read_text(encoding="utf-8") == text, name
+
+
+@needs_node
+def test_browser_module_tests_pass():
+    result = subprocess.run([NODE, "--test", str(WEB_TESTS)], capture_output=True, text=True, timeout=120, cwd=APP)
+
+    assert result.returncode == 0, result.stdout[-3000:] + result.stderr[-2000:]
+    assert re.search(r"# fail 0\b", result.stdout)
+    assert int(re.search(r"# pass (\d+)", result.stdout).group(1)) >= 10
+
+
+@needs_node
+def test_browser_and_server_match_products_the_same_way():
+    vectors = [["ChatGPT", "OpenAI"], ["chatgpt", ""], ["Cursor 0.48.2 (x64)", "Anysphere Inc."], ["Claude", "Somebody"],
+               ["Microsoft Excel", "Microsoft"], ["Ollama (User)", ""], ["copilot", "Microsoft Corporation"],
+               ["GitHub Copilot Chat", "GitHub"], ["  LM   Studio  ", ""], ["Otter.ai", "Otter.ai Inc."],
+               ["=HYPERLINK(\"x\")", ""], ["Grammarly for Windows 1.2.3", "Grammarly"], ["Jan", ""], ["", ""],
+               ["Perplexity [beta] v2.41.0 arm64", "Perplexity AI"], ["Notion", "Notion Labs"], ["CLAUDE CODE", "Anthropic"]]
+    result = subprocess.run([NODE, str(WEB_TESTS / "match-cli.mjs")], input=json.dumps(vectors), capture_output=True,
+                            text=True, timeout=60, cwd=APP)
+    assert result.returncode == 0, result.stderr
+    catalog = default_catalog()
+    ours = [[m.key, m.status] for m in (catalog.match(name, publisher or None) for name, publisher in vectors)]
+
+    assert json.loads(result.stdout) == ours
+    assert ours[0] == ["chatgpt-desktop", "catalog"] and ours[3][1] == "ambiguous" and ours[4][1] == "unmatched"
+
+
+@needs_node
+def test_what_the_browser_builds_is_what_the_server_accepts():
+    world = seeded_world()
+    client = TestClient(create_app(world.store, world.service))
+    built = subprocess.run(
+        [NODE, str(WEB_TESTS / "build-request.mjs"), str(SAMPLES / "device-software-week-2.csv"),
+         "2026-12-28T08:10:00Z"], capture_output=True, text=True, timeout=60, cwd=APP)
+    assert built.returncode == 0, built.stderr
+    payload = json.loads(built.stdout)
+
+    response = client.post("/v1/imports", json=payload, headers=auth("lab-tech"))
+    products = client.get("/v1/products", headers=auth("lab-tech")).json()["products"]
+
+    assert set(payload) == {"source", "format", "collected_at", "rows"}
+    assert (payload["source"], payload["format"], len(payload["rows"])) == ("devices", "device_software", 59)
+    assert response.status_code == 200 and response.json()["rejected"] == {}
+    assert only(p for p in products if p["name"] == "Perplexity")["installations"]["count"] == 6

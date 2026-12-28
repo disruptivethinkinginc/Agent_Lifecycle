@@ -1,0 +1,152 @@
+"""The small-business reads are the same facts through the service, REST and MCP, and stay inside a workspace."""
+from __future__ import annotations
+
+import asyncio
+import json
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+from mcp.shared.memory import create_connected_server_and_client_session
+
+from alm import smb_fixture as fx
+from alm import synthetic as syn
+from alm.errors import Forbidden
+from alm.mcp_server import build_server
+from alm.rest import create_app
+
+from smbkit import asset_id, dump, person_id
+
+ACCT = "acct-tech"
+
+
+def auth(principal: str) -> dict:
+    return {"Authorization": f"Bearer {syn.fixture_token(principal)}"}
+
+
+@pytest.fixture(scope="module")
+def client(demo) -> TestClient:
+    return TestClient(create_app(demo.store, demo.service))
+
+
+def mcp_session(world, principal: str, calls: list[tuple[str, dict]]):
+    async def run():
+        server = build_server(world.service, world.ctx(principal, client="mcp"))
+        async with create_connected_server_and_client_session(server) as session:
+            tools = (await session.list_tools()).tools
+            return tools, [await session.call_tool(name, args) for name, args in calls]
+    return asyncio.run(run())
+
+
+def acct_calls(demo) -> list[tuple[str, dict, str, dict]]:
+    """``(tool, arguments, REST path, query)`` for every small-business read on the seeded firm."""
+    calls = [("workspace_get", {}, "/v1/workspace", {}), ("findings_list", {}, "/v1/findings", {}),
+             ("people_list", {}, "/v1/people", {}), ("products_list", {}, "/v1/products", {}),
+             ("changes_list", {}, "/v1/changes", {}),
+             ("changes_list", {"since": "2026-12-01T00:00:00Z"}, "/v1/changes", {"since": "2026-12-01T00:00:00Z"})]
+    for key in ("PAY-01", "INV-02", "EXP-03", "REC-04", "HLP-05"):
+        asset = asset_id(demo, key, ACCT)
+        calls.append(("asset_get", {"asset_id": asset}, f"/v1/assets/{asset}", {}))
+    for native in (fx.LEAVER, fx.DEPARTED, fx.NAMESAKE):
+        person = person_id(demo, native, ACCT)
+        calls.append(("owner_impact", {"person_id": person}, f"/v1/people/{person}/impact", {}))
+    return calls
+
+
+def test_console_rest_and_mcp_return_the_same_decisions(demo, client):
+    calls = acct_calls(demo)
+    _, results = mcp_session(demo, ACCT, [(name, args) for name, args, _, _ in calls])
+    workspace = demo.service.workspace
+    direct = {
+        "workspace_get": lambda a: workspace.workspace_get(demo.ctx(ACCT, client="rest")),
+        "findings_list": lambda a: workspace.findings_list(demo.ctx(ACCT)),
+        "people_list": lambda a: workspace.people_list(demo.ctx(ACCT)),
+        "products_list": lambda a: workspace.products_list(demo.ctx(ACCT)),
+        "changes_list": lambda a: workspace.changes_list(demo.ctx(ACCT), **a),
+        "asset_get": lambda a: workspace.asset_get(demo.ctx(ACCT), **a),
+        "owner_impact": lambda a: workspace.owner_impact(demo.ctx(ACCT), **a),
+    }
+    for (name, args, path, query), result in zip(calls, results):
+        rest = client.get(path, headers=auth(ACCT), params=query)
+        assert rest.status_code == 200, (name, rest.text[:200])
+        assert result.isError is False
+        assert result.structuredContent == rest.json() == dump(direct[name](args)), name
+        assert json.loads(result.content[0].text) == rest.json()
+
+
+def test_errors_match_on_both_interfaces(demo, client):
+    asset = asset_id(demo, "INV-02", ACCT)
+    cases = [
+        ("asset_get", {"asset_id": "agt_" + "0" * 20}, f"/v1/assets/agt_{'0' * 20}", {}, 404, "not_found"),
+        ("asset_get", {"asset_id": "not-an-id"}, "/v1/assets/not-an-id", {}, 404, "not_found"),
+        ("owner_impact", {"person_id": "per_" + "0" * 20}, f"/v1/people/per_{'0' * 20}/impact", {}, 404, "not_found"),
+        ("changes_list", {"since": "yesterday"}, "/v1/changes", {"since": "yesterday"}, 400, "invalid_request"),
+        ("findings_list", {"rule": "all"}, "/v1/findings", {"rule": "all"}, 400, "invalid_request"),
+        ("asset_get", {"asset_id": asset, "plan": "premium"}, f"/v1/assets/{asset}", {"plan": "premium"}, 400,
+         "invalid_request"),
+    ]
+    _, results = mcp_session(demo, ACCT, [(name, args) for name, args, *_ in cases])
+
+    for (_, _, path, query, status, code), result in zip(cases, results):
+        rest = client.get(path, headers=auth(ACCT), params=query)
+        assert (rest.status_code, rest.json()["error"]["code"]) == (status, code)
+        assert result.isError is True and result.structuredContent == rest.json()
+
+
+def test_another_workspace_cannot_reach_any_of_it(demo, client):
+    asset, person = asset_id(demo, "INV-02", ACCT), person_id(demo, fx.LEAVER, ACCT)
+    finding_evidence = dump(demo.service.workspace.findings_list(demo.ctx(ACCT)))["needs_decision"][0]["evidence"][0]
+    probes = [(f"/v1/assets/{asset}", f"/v1/assets/agt_{'0' * 20}"),
+              (f"/v1/people/{person}/impact", f"/v1/people/per_{'0' * 20}/impact"),
+              (f"/v1/evidence/{finding_evidence}", f"/v1/evidence/ev_{'0' * 20}")]
+    for outsider in ("t2-operator", "t1-operator", "lab-tech"):
+        for real, never_existed in probes:
+            responses = [client.get(p, headers=auth(outsider)) for p in (real, never_existed)]
+            assert {r.status_code for r in responses} == {404}
+            assert len({r.content for r in responses}) == 1
+        text = "\n".join(client.get(p, headers=auth(outsider)).text for p in (
+            "/v1/findings", "/v1/people", "/v1/products", "/v1/changes", "/v1/workspace", "/v1/agents",
+            "/v1/reports/inventory.csv"))
+        for marker in ("Morgan Ellis", "Payroll", "Invoice Assistant", "svc-finance-automation", "Alder & Finch",
+                       "Perplexity"):
+            assert marker not in text, (outsider, marker)
+    mine = "\n".join(client.get(p, headers=auth(ACCT)).text for p in ("/v1/findings", "/v1/people", "/v1/products"))
+    assert "Morgan Ellis" in mine and "Perplexity" in mine
+    ids = set(re.findall(r"\b(?:agt|res|ev|per|prd|fnd)_[0-9a-f]{20}\b", mine))
+    theirs = "\n".join(client.get(p, headers=auth("t2-operator")).text for p in ("/v1/findings", "/v1/agents"))
+    assert len(ids) > 100 and not [i for i in ids if i in theirs]
+
+
+def test_mcp_stays_read_only_whatever_the_caller_may_do_elsewhere(demo):
+    tools, [imported, destroyed] = mcp_session(demo, "lab-tech", [
+        ("imports_create", {"source": "devices", "format": "device_software", "rows": []}),
+        ("destruction_request", {"asset_id": "agt_" + "0" * 20, "plan": "premium"})])
+
+    assert "inventory.import" in demo.ctx("lab-tech").permissions
+    assert all(t.annotations.readOnlyHint is True and t.annotations.destructiveHint is False for t in tools)
+    assert not [t.name for t in tools if any(word in t.name for word in ("import", "destroy", "destruction", "delete",
+                                                                         "approve", "case"))]
+    assert imported.isError is True and destroyed.isError is True
+
+
+def test_workspace_get_names_the_active_workspace_and_what_the_caller_may_do(demo):
+    acct = dump(demo.service.workspace.workspace_get(demo.ctx(ACCT, client="rest")))
+    lab = dump(demo.service.workspace.workspace_get(demo.ctx("lab-tech", client="rest")))
+
+    assert acct["workspace"] == {"id": "acct", "label": "Alder & Finch Accounting (synthetic demo)", "synthetic": True}
+    assert acct["principal"]["permissions"] == ["evidence.read", "inventory.read"]
+    assert acct["imports"] == {"allowed": False, "sources": []}
+    assert {(s["source"], s["format"]) for s in lab["imports"]["sources"]} == {
+        ("devices", "device_software"), ("apps", "aggregate_apps"), ("roster", "roster")}
+    assert lab["imports"]["allowed"] is True
+
+
+def test_a_viewer_without_evidence_access_still_sees_findings_but_not_records():
+    from smbkit import D1, VIEWER, W, devices_run, smb_world, sw, today
+    world = smb_world()
+    world.load(W, devices_run("dev-1", D1, [sw(1, "Claude", "Anthropic")]))
+    finding = today(world, VIEWER)["baseline_review"]["findings"][0]
+
+    assert finding["evidence"]
+    with pytest.raises(Forbidden):
+        world.service.evidence_get(world.ctx(VIEWER), finding["evidence"][0])

@@ -75,15 +75,16 @@ def deployment_mapped(event_id: str, at: str, runtime: dict, key: str, *, versio
                         {"subject": runtime, "agent_key": key, **fields})
 
 
-def software_reported(event_id: str, at: str, product_name: str, device_count: int, *, version: int = 1,
+def software_reported(event_id: str, at: str, product_name: str, device_count: int, *, event_version: int = 1,
                       **fields) -> dict:
-    return _observation("software_reported", event_id, at, version,
+    """``version`` here is the product's version; the event's own version is ``event_version``."""
+    return _observation("software_reported", event_id, at, event_version,
                         {"product_name": product_name, "device_count": device_count, **fields})
 
 
-def installation_seen(event_id: str, at: str, device: dict, product_name: str, *, version: int = 1,
+def installation_seen(event_id: str, at: str, device: dict, product_name: str, *, event_version: int = 1,
                       **fields) -> dict:
-    return _observation("installation_seen", event_id, at, version,
+    return _observation("installation_seen", event_id, at, event_version,
                         {"subject": device, "product_name": product_name, **fields})
 
 

@@ -23,6 +23,8 @@ from conftest import agent_by_key
 PRINCIPALS = ["t1-operator", "t1-auditor", "t1-test-reviewer", "t1-maker", "t2-operator"]
 NO_AGENT = "agt_" + "0" * 20
 NO_EVIDENCE = "ev_" + "0" * 20
+READ_TOOLS = {"agents_list", "agent_dependencies", "evidence_get", "workspace_get", "findings_list", "asset_get",
+              "people_list", "owner_impact", "products_list", "changes_list"}
 
 
 def auth(principal: str) -> dict:
@@ -107,8 +109,8 @@ def test_mcp_advertises_only_the_tools_the_caller_may_use(demo):
     maker_tools, [refused] = mcp_session(demo, "t1-maker", [("evidence_get", {"evidence_id": NO_EVIDENCE})])
     operator_tools, _ = mcp_session(demo, "t1-operator", [])
 
-    assert {t.name for t in maker_tools} == {"agents_list", "agent_dependencies"}
-    assert {t.name for t in operator_tools} == {"agents_list", "agent_dependencies", "evidence_get"}
+    assert {t.name for t in maker_tools} == READ_TOOLS - {"evidence_get"}
+    assert {t.name for t in operator_tools} == READ_TOOLS
     assert refused.isError is True
 
 
@@ -121,7 +123,15 @@ def test_mcp_tools_take_only_bounded_inputs_and_never_a_tenant(demo):
         "agents_list": {"environment_id", "cursor", "limit"},
         "agent_dependencies": {"agent_id", "as_of"},
         "evidence_get": {"evidence_id"},
+        "workspace_get": set(),
+        "findings_list": set(),
+        "asset_get": {"asset_id"},
+        "people_list": set(),
+        "owner_impact": {"person_id"},
+        "products_list": set(),
+        "changes_list": {"since"},
     }
+    assert all(t.inputSchema["additionalProperties"] is False for t in tools)
     for tool in tools:
         assert tool.annotations.readOnlyHint is True
         assert tool.annotations.destructiveHint is False
@@ -144,7 +154,7 @@ def test_mcp_stdio_server_serves_the_seeded_estate(demo):
                 return names, await session.call_tool("agents_list", {})
     names, result = asyncio.run(run())
 
-    assert names == ["agent_dependencies", "agents_list", "evidence_get"]
+    assert names == sorted(READ_TOOLS)
     assert result.isError is False
     assert result.structuredContent == demo.agents("t2-operator")
 
@@ -164,7 +174,7 @@ def test_mcp_stdio_server_refuses_to_start_without_a_known_principal(principal):
 
 # --- REST surface -----------------------------------------------------------------
 
-def test_rest_surface_is_small_and_read_only(client):
+def test_rest_surface_is_exactly_the_declared_operations(client):
     spec = client.get("/openapi.json").json()
 
     assert {path: sorted(ops) for path, ops in spec["paths"].items()} == {
@@ -172,9 +182,22 @@ def test_rest_surface_is_small_and_read_only(client):
         "/v1/agents": ["get"],
         "/v1/agents/{agent_id}/dependencies": ["get"],
         "/v1/evidence/{evidence_id}": ["get"],
+        "/v1/workspace": ["get"],
+        "/v1/findings": ["get"],
+        "/v1/assets/{asset_id}": ["get"],
+        "/v1/people": ["get"],
+        "/v1/people/{person_id}/impact": ["get"],
+        "/v1/products": ["get"],
+        "/v1/changes": ["get"],
+        "/v1/reports/inventory.csv": ["get"],
+        # The one write: an explicit import, with its own permission, into a workspace that accepts it.
+        "/v1/imports": ["post"],
     }
     for method in ("post", "put", "patch", "delete"):
-        assert client.request(method, "/v1/agents", headers=auth("t1-operator")).status_code == 405
+        for path in ("/v1/agents", "/v1/findings", "/v1/products"):
+            assert client.request(method, path, headers=auth("t1-operator")).status_code == 405
+    for method in ("get", "put", "patch", "delete"):
+        assert client.request(method, "/v1/imports", headers=auth("lab-tech")).status_code == 405
 
 
 def test_unknown_query_parameters_are_rejected(client):

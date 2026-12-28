@@ -1,0 +1,138 @@
+// Browser-local preview: parsing, mapping and grouping happen in this module and nowhere else.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+
+import {
+  buildImportRequest, detectFormat, mapRows, matchProduct, parseCsv, productToken, summarize,
+} from "../alm/web/preview.js";
+import { WEB, catalog, formats, sample } from "./helpers.mjs";
+
+// Any attempt to reach a network during these tests is a failure.
+const forbidden = (name) => () => { throw new Error(`${name} was called during a local preview`); };
+globalThis.fetch = forbidden("fetch");
+globalThis.XMLHttpRequest = forbidden("XMLHttpRequest");
+globalThis.WebSocket = forbidden("WebSocket");
+
+function preview(text) {
+  const parsed = parseCsv(text);
+  const detected = detectFormat(parsed.headers, formats);
+  const mapped = mapRows(parsed, detected.format, detected.mapping);
+  return { parsed, detected, mapped, summary: summarize(detected.format, mapped.rows, catalog) };
+}
+
+test("parses quoted fields, embedded commas, doubled quotes, CRLF and a byte-order mark", () => {
+  const parsed = parseCsv('\uFEFFName,Note\r\n"Ellis, Morgan","said ""hi"""\r\n\r\nplain,"two\nlines"\r\n');
+  assert.deepEqual(parsed.headers, ["Name", "Note"]);
+  assert.deepEqual(parsed.rows, [["Ellis, Morgan", 'said "hi"'], ["plain", "two\nlines"]]);
+  assert.equal(parsed.truncated, false);
+});
+
+test("stops at the row limit and says so", () => {
+  const lines = ["Device ID,Application"];
+  for (let i = 0; i < 5200; i += 1) lines.push(`dev-${i},Claude`);
+  const parsed = parseCsv(lines.join("\n"));
+  assert.equal(parsed.rows.length, 5000);
+  assert.equal(parsed.truncated, true);
+});
+
+test("recognises a device-level inventory and groups it by product", () => {
+  const { detected, mapped, summary } = preview(sample("device-software-week-2.csv"));
+  assert.equal(detected.format.id, "device_software");
+  assert.deepEqual(detected.mapping, {
+    device_id: "Device ID", product: "Application", publisher: "Publisher", version: "Version",
+    team: "Department", device_status: "Status",
+  });
+  assert.equal(mapped.rows.length, 59);
+  assert.deepEqual(mapped.errors, []);
+  assert.equal(summary.grain, "device");
+  assert.equal(summary.devices, 48);
+  const perplexity = summary.products.find((p) => p.name === "Perplexity");
+  assert.deepEqual([perplexity.aiCapable, perplexity.devices, perplexity.match], [true, 6, "catalog"]);
+  assert.deepEqual(perplexity.teams, { Advisory: 6 });
+  const ledger = summary.products.find((p) => p.name === "Ledger Desktop");
+  assert.deepEqual([ledger.aiCapable, ledger.match], [false, "unmatched"]);
+  assert.equal(summary.aiProducts, 6);
+});
+
+test("keeps an aggregate export aggregate: counts, and no devices", () => {
+  const { detected, mapped, summary } = preview(sample("application-summary.csv"));
+  assert.equal(detected.format.id, "aggregate_apps");
+  assert.equal(mapped.rows.length, 4);
+  assert.equal(summary.grain, "aggregate");
+  assert.equal(summary.devices, null);
+  const otter = summary.products.find((p) => p.name === "Otter.ai");
+  assert.deepEqual([otter.devices, otter.reportedDevices, otter.aiCapable], [null, 4, true]);
+  assert.ok(summary.notes.some((note) => note.includes("count") && note.includes("device")));
+  assert.equal(typeof mapped.rows[0].device_count, "number");
+});
+
+test("reads a roster and separates leaving from left", () => {
+  const { detected, mapped, summary } = preview(sample("staff-roster.csv"));
+  assert.equal(detected.format.id, "roster");
+  assert.equal(mapped.rows.length, 94);
+  assert.equal(summary.grain, "people");
+  assert.deepEqual([summary.people, summary.departed, summary.withEndDate], [94, 1, 2]);
+  assert.equal(mapped.rows.find((r) => r.person_id === "p-0001").end_date, undefined);
+});
+
+test("reports a bad row by number and field name, and keeps untrusted text as text", () => {
+  const { mapped, summary } = preview(sample("untrusted-names.csv"));
+  assert.equal(mapped.rows.length, 2);
+  assert.deepEqual(mapped.errors, [{ row: 3, fields: ["device_id"], reason: "missing" }]);
+  assert.equal(mapped.rows[0].product, '=HYPERLINK("http://example.invalid","Open")');
+  assert.equal(mapped.rows[0].team, "+Tax");
+  const odd = summary.products.find((p) => p.name.startsWith("=HYPERLINK"));
+  assert.deepEqual([odd.aiCapable, odd.match], [false, "unmatched"]);
+  for (const product of summary.products) assert.equal(typeof product.name, "string");
+});
+
+test("sends only mapped, allowlisted fields and never the file", () => {
+  const text = "Device ID,Application,Serial number,Logged-in user\ndev-9,Claude,SN-SECRET-1,pat@example.test\n";
+  const { detected, mapped } = preview(text);
+  const request = buildImportRequest({
+    source: detected.format.source, format: detected.format.id, collectedAt: "2026-12-28T08:10:00Z", rows: mapped.rows,
+  }, formats);
+  assert.deepEqual(Object.keys(request).sort(), ["collected_at", "format", "rows", "source"]);
+  assert.deepEqual(request.rows, [{ device_id: "dev-9", product: "Claude" }]);
+  const wire = JSON.stringify(request);
+  assert.ok(!wire.includes("SN-SECRET-1") && !wire.includes("pat@example.test") && !wire.includes("Serial"));
+  assert.deepEqual(detected.unmapped, ["Serial number", "Logged-in user"]);
+});
+
+test("refuses to build a request from rows carrying a field the format does not list", () => {
+  assert.throws(() => buildImportRequest({
+    source: "devices", format: "device_software", collectedAt: "2026-12-28T08:10:00Z",
+    rows: [{ device_id: "dev-1", product: "Claude", notes: "x" }],
+  }, formats), /not part of/);
+});
+
+test("a header set that fits no format is reported, not guessed", () => {
+  const parsed = parseCsv("Colour,Size\nred,9\n");
+  const detected = detectFormat(parsed.headers, formats);
+  assert.equal(detected.format, null);
+  assert.deepEqual(detected.missing, []);
+});
+
+test("normalises product names the way the server does", () => {
+  assert.equal(productToken("Cursor 0.48.2 (x64)"), "cursor");
+  assert.equal(productToken("  LM   Studio  "), "lm studio");
+  assert.equal(matchProduct(catalog, "ChatGPT", "OpenAI").key, "chatgpt-desktop");
+  assert.equal(matchProduct(catalog, "Claude", "Somebody Else").status, "ambiguous");
+  assert.equal(matchProduct(catalog, "Microsoft Excel", "Microsoft").status, "unmatched");
+});
+
+test("the preview module contains no network or storage call", () => {
+  const source = readFileSync(join(WEB, "preview.js"), "utf8");
+  for (const token of ["fetch", "XMLHttpRequest", "WebSocket", "sendBeacon", "EventSource", "localStorage"]) {
+    assert.ok(!source.includes(token), token);
+  }
+});
+
+test("the whole preview ran without touching the network", () => {
+  for (const name of ["device-software-week-1.csv", "device-software-week-2.csv", "application-summary.csv",
+    "staff-roster.csv", "untrusted-names.csv"]) {
+    assert.ok(preview(sample(name)).summary);
+  }
+});
