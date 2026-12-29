@@ -380,6 +380,9 @@ def seed_demo(store: Store, received_at: str = SYNTHETIC_NOW) -> dict[str, list[
     # The regulated sample is collected, not loaded: its register arrives through the two collectors.
     from . import regulated_fixture
     regulated_fixture.seed(store, received)
+    # One more sample for each kind of organisation: a studio, an investment adviser, a clinic group, a utility.
+    from . import industry_fixture
+    industry_fixture.seed(store, received)
     return reports
 
 

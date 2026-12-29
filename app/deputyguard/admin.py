@@ -4,7 +4,7 @@
     python -m deputyguard.admin plan <workspace-id> <Free|Essentials|Professional|Premium>
     python -m deputyguard.admin grant <workspace-id> <sign-in> <technician|viewer|reviewer|compliance|legal|auditor|security>
     python -m deputyguard.admin revoke <workspace-id> <sign-in>
-    python -m deputyguard.admin practice <workspace-id>
+    python -m deputyguard.admin practice <workspace-id> [small_business|insurer|adviser|healthcare|utility]
     python -m deputyguard.admin source <workspace-id> <connector> <file.json>
 
 A reviewer reads the workspace and decides what someone else asked for. A reviewer takes none of
@@ -13,9 +13,11 @@ membership changes. No REST route and no MCP tool reaches them,
 so nothing a caller sends can choose a plan or add a person to a workspace. Plans are synthetic
 records: nothing is charged, and a plan change deletes, hides and rewrites nothing.
 
-``practice`` loads the synthetic insurer's sources into an empty operator workspace, so that its own
-compliance officer, counsel and auditor can practise the regulated workflows. Every record in them is
-invented. It queries nothing: the two collections read fixtures that live in this package.
+``practice`` loads invented practice sources into an empty operator workspace, so that its own people can
+practise the workflows. It loads what the workspace said it is (a studio, an insurer, an investment adviser, a
+healthcare provider or a utility) and never guesses: a workspace that has not said is asked to, or the kind is
+named on the command. Every record in them is invented. It queries nothing: the sources are fixtures that live
+in this package.
 
 ``source`` sets what a connector's scripted source answers in one operator workspace, from a JSON file on
 this computer (see ``samples/source-*.json``). It is the only way a scripted source changes: no request can
@@ -32,7 +34,8 @@ from pathlib import Path
 
 from . import accounts
 from . import connectors
-from . import regulated_fixture
+from . import industry_fixture
+from .ext import industry
 from .errors import ServiceError
 from .runtime import clock, data_url
 from .store import Store
@@ -62,10 +65,10 @@ def main(argv: list[str] | None = None) -> int:
         elif len(args) == 3 and args[0] == "revoke":
             accounts.revoke(store, args[1], args[2], actor="fixture", now=now)
             print(f"{args[2]} is no longer a member of {args[1]}.")
-        elif len(args) == 2 and args[0] == "practice":
-            regulated_fixture.seed_workspace(store, args[1], now)
-            print(f"{args[1]} now holds the synthetic insurer's sources. Every record in them is invented, and "
-                  "no examination, matter or route was created.")
+        elif len(args) in (2, 3) and args[0] == "practice":
+            kind = industry_fixture.practice(store, args[1], now, args[2] if len(args) == 3 else None)
+            print(f"{args[1]} now holds practice sources for {industry.article(kind)}. Every record in them is "
+                  "invented, and no examination, matter, route or rule set was created.")
         elif len(args) == 4 and args[0] == "source":
             path = Path(args[3])
             if not path.is_file() or path.stat().st_size > 1_048_576:
