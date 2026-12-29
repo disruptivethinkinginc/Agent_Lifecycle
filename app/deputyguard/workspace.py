@@ -609,6 +609,7 @@ class WorkspaceService:
         self.inv = inventory
         self._history = self._groups = self._requests = self._contracts = self._quarantines = None
         self._retirements = self._compliance = None
+        self._preservation = self._notify = self._examinations = None
 
     @property
     def history(self):
@@ -660,6 +661,30 @@ class WorkspaceService:
             from .compliance import Compliance
             self._compliance = Compliance(self)
         return self._compliance
+
+    @property
+    def preservation(self):
+        """Legal holds across cases: counsel's matters, and the neutral block everyone else is told about."""
+        if self._preservation is None:
+            from .preservation import Preservation
+            self._preservation = Preservation(self)
+        return self._preservation
+
+    @property
+    def notify(self):
+        """Who needs to know, and whether a route delivered it. Simulated: nothing is sent."""
+        if self._notify is None:
+            from .notify import Notify
+            self._notify = Notify(self)
+        return self._notify
+
+    @property
+    def examinations(self):
+        """Frozen samples, exception cases and the document request list."""
+        if self._examinations is None:
+            from .examinations import Examinations
+            self._examinations = Examinations(self)
+        return self._examinations
 
     # -- shared --
 

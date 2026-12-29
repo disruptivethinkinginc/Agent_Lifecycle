@@ -414,7 +414,7 @@ It proves both directions of MCP, and they are separate connections:
    not an agent.
 7. Switch to **Regulated sample · IT operator** and open **Quote Assistant** in the inventory.
    Under *Disposal restrictions* it reads *Preservation required. Contact Legal.* with reference
-   `LR-0001`, and a copy that can still be recovered. Reports offers no examination and no matter,
+   `LR-235DF3`, and a copy that can still be recovered. Reports offers no examination and no matter,
    and `/#/matters` answers *Not available*.
 8. Switch to **Regulated sample · counsel**, then **Reports → Legal matters and holds**. Only this
    sign-in sees the matter's title and what it holds.
@@ -464,10 +464,143 @@ synthetic archive over stdio and nothing else.
 | `exams_list`, `audit_population`, `evidence_gaps`, `decision_trace` | Compliance officer, counsel, auditor | Professional sample plan and above |
 | `GET /v1/matters` | Counsel | Every plan. Console and REST only; never an MCP tool. |
 
-What this slice does not do: it places, changes or releases no hold, opens no examination and
-chooses no sample (the examination and the matter are supplied fixture facts), computes no
-deadline, sends nothing, and reads no decision's content. A decision is a set of references. Its
-reason, its score and the people involved stay in the business system.
+What this slice does not do: it reads no decision's content. A decision is a set of references.
+Its reason, its score and the people involved stay in the business system. Holds, samples,
+exception cases and routes are the next section; deadlines are DG-03C.
+
+## Attention and preservation (DG-02C)
+
+The second slice of the regulated extension, again a **fixture demonstration**. Counsel places a
+hold while disposal is pending, IT and Legal read two different views of it, a company-chosen
+route is simulated end to end, and a compliance officer and an auditor work an examination:
+a frozen sample, a case per evidence gap, and a document request list.
+
+Read this first. DeputyGuard **sends nothing**: a route is a stand-in inside this process that
+records what would have been delivered and answers as a provider would. It **preserves nothing**
+in any other system: a hold stops disposal hand-offs in this workspace and records what each
+custodian's system reported. It releases nothing, disposes of nothing and files nothing.
+Destruction does not exist in this build, so "pending disposal" is the disposal hand-offs of a
+retirement case. None of this is a control in production, and no output is a legal conclusion.
+
+| Who | Writes | Never |
+|---|---|---|
+| Counsel (`legal`) | Opens a matter, places a hold, records a custodian's acknowledgement, imports readings, releases a hold | Operates nothing. Not an MCP tool, on any plan. |
+| IT (`technician`) | Chooses and tests notification routes, delivers what is due | Opens or reads a matter |
+| Compliance officer (`compliance`) | Opens an examination, assigns a gap, accepts a risk until a date, drafts and moves document requests, records a production | Marks a gap as passed |
+| Auditor (`auditor`) | Freezes a sample | Edits anything operations own |
+| Everyone with a role | Acknowledges a notice addressed to that role | Anything else from a notice |
+
+The rules it holds, with tests in `tests/test_dg02c.py`:
+
+- **A hold blocks disposal and nothing else.** Every hand-off that would dispose of something of
+  the asset's is refused with `preservation_required`, the first time, a repeat and a retry, on
+  every plan and after a downgrade. Stopping the asset and removing its access go on. The hold
+  returns nothing to service and approves nothing.
+- **Four states per custodian.** Requested, acknowledged (their word), confirmed (only by a reading
+  from their own system) and unknown. A vendor that does not answer in time becomes an escalation
+  and is never reported as preserved. No field lets a caller mark a hold as applied.
+- **Two holds.** When one of two holds on an asset is released, the asset stays restricted. A
+  release disposes of nothing and approves nothing.
+- **Two views.** Counsel reads the matter's title, its holds and each custodian. Everyone else
+  reads *Preservation required. Contact Legal.* with one routing reference per asset. The answer is
+  the same for one matter or five: no count, no title, no reference that numbers them, in any read,
+  export, search, MCP answer or notification preview. Counsel's own task is kept in the console
+  and is posted to no route.
+- **Routes are identifiers.** A route is a workspace or tenant identifier and a conversation
+  identifier. A display name or a channel name is refused. A route is used only after a test to it
+  was accepted, and the test line holds nothing sensitive.
+- **Fallback, once.** When the primary route fails the backup is tried. An accepted notice is never
+  delivered again, a replay adds nothing, retries are bounded, and a failure stays a failure.
+  Accepted by a provider is not acknowledged by a person, and acknowledged is not done. Everything
+  is also kept on Today, on every plan, whatever happens to a route.
+- **Activity after retirement.** One fresh attributed success reopens the case and alerts the
+  responder at once; an old event that arrives late is judged by when it happened. If nobody
+  acknowledges, the backup is told, once.
+- **A notice carries no more than its reader may open.** What a route receives about an exception
+  case names no decision and no person.
+- **A case per gap.** One gap of one decision is assigned once, to one person, with what protects
+  the business meanwhile and a due date. Reminders escalate. An accepted risk is a decision until
+  a date: the gap is still counted, and the case cannot be closed while the evidence is missing.
+- **A frozen sample.** Population, filter, method, seed or rationale, exclusions, evidence
+  versions and time are kept. Drawing again gives the same decisions; a later arrival is listed
+  apart as a delta.
+- **A document request list.** Each item has a scope, a responsible person, a due date, a status,
+  an approved redaction and a delivery record. A production lists what was not produced beside
+  what was, so a partial production says it is partial.
+
+The fixture policies here are examples, not anyone's deadline: 48 hours for a custodian to answer,
+5 minutes to acknowledge an immediate alert, a reminder 2 days before a due date, 3 attempts per
+route.
+
+### See it in the regulated sample
+
+The sample is read-only, so its state is seeded: the casework below was done before today.
+
+1. **Regulated sample · IT operator → Today.** *Waiting for your role* shows *Preservation
+   required for Quote Assistant. Contact Legal.* with reference `LR-235DF3`, *accepted by slack
+   (backup route)* and *Not acknowledged*. A sample sign-in is offered no button.
+2. **Settings → Notification routes and deliveries.** Two routes, each tested. For the same notice
+   the attempts read *Teams · failed: app not installed* then *Slack · accepted*. The notice about
+   the exception case names no decision here.
+3. **Regulated sample · counsel → Reports → Legal matters and holds → the matter.** One hold on
+   Quote Assistant, in force, and three custodians: the underwriting system *Confirmed*, the
+   archive vendor *Acknowledged* (their word only), the mail archive *Unknown* and marked
+   *Escalate*. The page says what everyone else sees instead.
+4. **Regulated sample · compliance officer → Reports.** EX-17 has a frozen sample, `EX-17:r1`, and
+   one exception case, EXC-0001, for the missing vendor score revision of UWD-0977. Open the
+   examination: the sample still reads *9 of 12*, and *Document requests* shows a *Partial
+   production · 1 produced, 2 missing*.
+
+### Do it yourself
+
+Writes need a workspace of your own and people in it. All of this is done on the computer that
+holds the data, never through the page:
+
+~~~sh
+uv run --frozen python -m deputyguard.admin workspaces
+uv run --frozen python -m deputyguard.admin plan <workspace-id> Professional
+uv run --frozen python -m deputyguard.admin practice <workspace-id>     # an empty workspace only
+uv run --frozen python -m deputyguard.admin grant <workspace-id> counsel legal
+uv run --frozen python -m deputyguard.admin grant <workspace-id> compliance compliance
+uv run --frozen python -m deputyguard.admin grant <workspace-id> auditor auditor
+uv run --frozen python -m deputyguard.admin grant <workspace-id> security security
+~~~
+
+`practice` loads the synthetic insurer's sources into an empty workspace, so there are decisions
+to sample. It creates no examination, matter or route. Then, in the console:
+
+1. **Your workspace · local operator → Settings → Notification routes.** Save a primary and a
+   backup, for example Teams `9f3c1a52-7b1e-4a0e-9a55-0c2d6e7f8a91` / `19:finance-ops@thread.v2`
+   and Slack `T04DEPUTY01` / `C07ONCALL22`, and test each.
+2. **Counsel → Reports → Legal matters and holds.** Open a matter, then place a hold on an asset
+   and name its custodians. Record an acknowledgement, then a reading, and watch the two differ.
+3. **Local operator.** The asset's passport reads *Preservation required. Contact Legal.*; the
+   matter's page answers *Not available*; Today asks for an acknowledgement.
+4. **Compliance officer → Reports → Open an examination.** Then as the **auditor**, freeze a
+   sample on its page: the auditor is offered that and nothing else.
+5. **Compliance officer.** Assign a gap, accept its risk until a date and see the sample count
+   unchanged. Draft two document requests, confirm them, receive and approve one, and record a
+   production: it reads *Partial production · 1 produced, 1 missing*.
+
+Over REST the same writes are `POST /v1/matters`, `/v1/matters/{id}/holds`, `/acknowledgements`,
+`/readings` and `/release`; `/v1/notifications/routes`, `/routes/test` and `/dispatch`;
+`/v1/me/attention/{id}/acknowledge`; `/v1/exams`, `/v1/exams/{id}/samples` and `/productions`;
+`/v1/exceptions`, `/v1/exceptions/{id}/decision` and `/closure`; `/v1/evidence-requests/drafts`
+and `/v1/evidence-requests/{id}/status`. Over MCP there are two additions and no more: every
+caller can read `my_attention`, and an assistant acting for a compliance officer can call
+`evidence_request_draft`, which records a draft that asks nobody for anything.
+
+| Operation | Who | Plan |
+|---|---|---|
+| Matters, holds, their release, and the block they cause | Counsel; the block applies to everyone | Every plan. A restriction is never stranded by a plan. |
+| `my_attention`, acknowledging, the delivery log | Every role | Every plan |
+| Saving and testing a route | Technician | Professional sample plan and above |
+| Examinations, samples, exception cases, document requests | Compliance officer; an auditor freezes samples | Professional sample plan and above |
+
+What this slice does not do: it contacts no chat service, mail server or custodian; it computes no
+regulatory deadline (DG-03C); it keeps no document, only where one is kept; it has one pair of
+routes per workspace, not one per audience; and it has no trail of what an assistant read.
+
 
 ## Sample requests
 
@@ -510,12 +643,13 @@ sign-in is refused on all five. Refusals come in a fixed order: who you are (401
 ids). An import above a plan limit answers 409 `limit_exceeded` with the totals and stores nothing
 until the request names a subset.
 
-Nine reads are MCP tools on a local stdio server for anyone who reads the inventory:
+Ten reads are MCP tools on a local stdio server for anyone who reads the inventory:
 `findings_list`, `agents_list`, `agent_dependencies` (`agent_id`), `owner_impact` (`owner_id`),
-`changes_list`, `change_compare`, `source_coverage`, `ai_use_list` and `disposition_constraints`
-(`asset_id`). They return the same facts, blockers and scope as the REST routes and the console.
-There is no write, approve, execute or delete tool. A compliance officer, counsel or auditor is
-also offered `exams_list`, `audit_population`, `evidence_gaps` and `decision_trace`. On the Professional sample plan an operator's workspace
+`changes_list`, `change_compare`, `source_coverage`, `ai_use_list`, `disposition_constraints`
+(`asset_id`) and `my_attention`. They return the same facts, blockers and scope as the REST routes
+and the console. There is no approve, execute or delete tool. A compliance officer, counsel or
+auditor is also offered `exams_list`, `audit_population`, `evidence_gaps` and `decision_trace`,
+and a compliance officer `evidence_request_draft`, which records a draft. On the Professional sample plan an operator's workspace
 also offers the case tools; for a retirement those are two reads, `retirement_preview` (`asset_id`)
 and `case_status` (`case_id`). The sample workspaces answer over MCP on every plan; MCP
 reads of an operator's own workspace are part of the Essentials sample plan.
@@ -620,6 +754,11 @@ that does not arrive, a join made only on an explicit identifier, a collector th
 approved resource and never calls a tool, an item outside the contract, a real MCP client over
 stdio, the stories S01, S02, S03, S05, S10, C01, C03 and I01, the twelve-decision question over
 MCP, REST and the console, the neutral restriction, the role and plan rules, and isolation.
+`tests/test_dg02c.py` holds the DG-02C acceptance tests: the stories L01 to L04, S04, S06 and C04
+to C06, a hold placed while disposal is pending, the separate Legal and IT views, one chat service
+accepting and the other failing, the backup delivering, acknowledgement and replay, isolation
+between workspaces, that no sample sign-in can make any of the writes, that nothing is sent
+anywhere, the local command that loads the practice sources, and the console.
 `tests/test_dg05.py` holds the DG-05 acceptance tests: the preview, a draft approved by someone
 else by its digest, the four answers, the seven snapshots of the kit's lab reproduced through the
 product with their history kept across a restart, the twelve retirement failure cases, two holds
@@ -636,7 +775,9 @@ DG-02 section from creating a workspace to the second operator seeing none of it
 fixture then puts that workspace on the Professional sample plan and adds the reviewer, on the
 server's side, and a second run drives the DG-03 section. A third run drives the quarantine
 screens, after the fixture has registered two more assets there, and a fourth retires one of them.
-A fifth reads the regulated sample as each of its four roles.
+A fifth reads the regulated sample as each of its four roles. A sixth and a seventh drive DG-02C:
+the operator saves and tests two routes, the fixture removes the chat app from one of them, and
+counsel, IT, a compliance officer and an auditor do the rest in two workspaces.
 Set
 `DEPUTYGUARD_CHROME` to a browser path if Chrome is not in the usual place. Without Node or Chrome
 those tests are skipped and reported as skipped. The tests never touch `app/var/`.
@@ -683,16 +824,18 @@ node endpoint-fixtures.mjs
 | Holds, and what remains | Built, on every plan. A hold stops every hand-off for the item and is lifted only by whoever placed it. Something kept, transferred or still recoverable is listed with its custodian and a review date; a date that passes escalates and assumes nothing. |
 | Reopening | Built. Attributed activity after retirement, a restored copy or a contradicting reading opens a new generation, supersedes the earlier record and keeps it. |
 | Independent verification of a retirement | Professional and above: the Retirement Evidence Record, and a reviewer's sign-off when nothing remains. Below that the same receipts are shown as reported and a finished case is a completed checklist. No certificate is issued on any plan. |
-| REST, and twenty-two MCP tools | Built: six reads, three more that are open on every plan (`source_coverage`, `ai_use_list`, `disposition_constraints`), four for the compliance role (Professional and above), `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
+| REST, and twenty-four MCP tools | Built: six reads, four more that are open on every plan (`source_coverage`, `ai_use_list`, `disposition_constraints`, `my_attention`), four reads and one draft (`evidence_request_draft`) for the compliance role (Professional and above), `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
 | Collected sources (DG-01C) | Built as a fixture demonstration, for the regulated sample only. A paged API fixture and an approved read-only MCP inventory are read by the server at start. No operator workspace collects anything, and no caller can start a collection. |
 | Compliance workspace reads (DG-01C) | Built: review population, sampled decisions with named gaps, a decision's chain as references, AI use in scripts and jobs, what each source covers, and a neutral disposal restriction. Reads only. |
-| Holds, exceptions, frozen samples, notification routes, deadline clocks | Not built. They are DG-02C and DG-03C. |
+| Holds, exception cases, frozen samples, document requests (DG-02C) | Built as a fixture demonstration: counsel's matters and holds with four states per custodian, a block on disposal hand-offs on every plan, a neutral view for everyone else, frozen samples with rerun and delta, a case per gap, and a document request list with partial productions. |
+| Notification routes (DG-02C) | Simulated. Routes bound to identifiers, a test before use, fallback, bounded retries, one delivery per event, acknowledgement, and an in-app queue on every plan. Nothing is sent anywhere. |
+| Deadline clocks, thresholds, a filing appendix | Not built. They are DG-03C. |
 | Quarantine decision model (`deputyguard/quarantine.py`) | The rules every quarantine case is replayed through. Its destruction and certificate parts are reached by no surface of this build. Retirement has its own rules in `deputyguard/retirements.py`. |
 | Containing or retiring anything in another system | Not built. DeputyGuard changes no schedule, account, grant, credential or stored data anywhere. A case records what people did and what systems reported. |
 | Destruction, certificates | Not built. The console lists destroy as planned and offers no control for it. A case says why nothing can be disposed of and names what is known to remain. |
 | Granting, changing or removing access anywhere | Not built, and not planned for this prototype. |
-| Sign-in (including one for owners), billing, notifications, scheduled or background collection, team ownership, live connectors | Not built |
-| The regulated extension: compliance workspace, legal holds, deadlines, evidence requests, audit samples, notification routes, collecting from an MCP source | Not built. Planned as separate slices, on request (last section). |
+| Sign-in (including one for owners), billing, sending a notification to any real service, scheduled or background collection, team ownership, live connectors | Not built |
+| The regulated extension beyond DG-01C and DG-02C: deadline clocks and thresholds, a filing appendix, a trail of what an assistant read, routes per audience | Not built. DG-03C is the next slice, on request (last section). |
 
 How the plan wording was read, where it left a choice:
 
@@ -807,7 +950,7 @@ conclusion. A simulated gate is never described as a production control.
 | Slice | What it would add | Depends on |
 |---|---|---|
 | DG-01C | **Built as a fixture demonstration** (see *The regulated sample* above). An approved read-only MCP inventory collected beside an API fixture and reconciled; an examination sample answered the same way over MCP, REST and the console; restricted detail withheld from operations | DG-01 to DG-03 (built) |
-| DG-02C | Preservation holds that block disposal without returning anything to service, separate legal and operations views, exception cases, simulated notification routes with fallback and replay | Simulates quarantine and disposal until DG-04 to DG-06 exist |
+| DG-02C | **Built as a fixture demonstration** (see *Attention and preservation* above). Preservation holds that block disposal without returning anything to service, separate legal and operations views, exception cases, frozen samples, document requests, simulated notification routes with fallback and replay | DG-04 and DG-05 (built). Disposal is the retirement case's hand-offs until DG-06 exists |
 | DG-03C | Deadline clocks with their separate starting facts, sector thresholds, a filing evidence appendix | Simulates incident and retirement records until DG-05 exists |
 | Pilot readiness | The remaining stories, and sandboxes that are separately authorized | DG-07 |
 
@@ -839,9 +982,18 @@ DG-01C adds, with tests in `tests/test_dg01c.py`:
 - Potential AI use, observed AI use and documented agents as three separate lists.
 - A restriction on disposal in neutral words for everyone, and the matter behind it for counsel.
 
-The examination and the matter in the sample are supplied facts. Nothing in this build is an
-obligation register, a deadline calculator, a hold a user can place or release, a sampling tool or
-a notification. No row of any audit register is marked as met.
+DG-02C adds, with tests in `tests/test_dg02c.py`:
+
+- A hold that blocks disposal hand-offs, retries included, on every plan, and nothing else.
+- Requested, acknowledged, confirmed and unknown as four states per custodian.
+- A matter for counsel, and one neutral sentence with one routing reference for everyone else.
+- Simulated routes with a test before use, fallback, bounded retries and one delivery per event.
+- A frozen sample that reruns to the same decisions, a case per gap in which an accepted risk is
+  never a passed test, and a document request list whose productions name what is missing.
+
+The examination and the matter in the regulated sample are supplied facts, and so is the casework
+seeded on it. Nothing in this build is an obligation register or a deadline calculator, no message
+leaves it, and no row of any audit register is marked as met.
 
 ## Brand files
 

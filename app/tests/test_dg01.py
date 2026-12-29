@@ -27,7 +27,8 @@ from deputyguard.mcp_server import build_server
 from deputyguard.operations import CASE_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS, OPERATIONS
 from deputyguard.rest import create_app
 
-from conftest import CASE_WRITES, NO_CASE, NO_RETIREMENT, RETIREMENT_WRITES, only, seeded_world
+from conftest import (CASE_WRITES, COMPLIANCE_WRITES, NO_CASE, NO_RETIREMENT, RETIREMENT_WRITES, nowhere, only,
+                      seeded_world)
 from smbkit import all_findings, asset_id, card, dump, found, impact, person_id, products, today
 
 APP = Path(__file__).resolve().parents[1]
@@ -362,19 +363,23 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
     # adds the quarantine case tools: three reads, two drafts and a request for fresh readings. DG-05 adds two
     # retirement reads and no tool that drafts, approves, hands off or imports for a retirement. DG-01C adds seven
     # reads for the regulated extension: three for anyone who reads the inventory, four for the compliance role.
-    # The matter list is not among them.
+    # The matter list is not among them. DG-02C adds a read of what is waiting for the caller's role, and one tool
+    # that drafts a document request for the compliance role. A draft asks nobody for anything.
     assert MCP_TOOLS == ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
                          "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS)
-    assert COMPLIANCE_TOOLS == (*OPEN_TOOLS, "exams_list", "audit_population", "evidence_gaps", "decision_trace")
-    assert OPEN_TOOLS == ("source_coverage", "ai_use_list", "disposition_constraints")
+    assert COMPLIANCE_TOOLS == (*OPEN_TOOLS, "exams_list", "audit_population", "evidence_gaps", "decision_trace",
+                                "evidence_request_draft")
+    assert OPEN_TOOLS == ("source_coverage", "ai_use_list", "disposition_constraints", "my_attention")
     assert CASE_TOOLS == ("quarantine_preview", "quarantine_request", "quarantine_status", "quarantine_recheck",
                           "quarantine_release_draft", "quarantine_disposition_preview",
                           "retirement_preview", "case_status")
     assert [op.name for op in OPERATIONS if op.name in MCP_TOOLS and op.method != "GET"] == [
-        "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft"]
+        "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft",
+        "evidence_request_draft"]
     by_name = {op.name: op for op in OPERATIONS}
     assert by_name["owner_impact"].path == "/v1/owners/{owner_id}/impact"
-    assert all(by_name[name].method == "GET" for name in COMPLIANCE_TOOLS) and "matters_list" not in MCP_TOOLS
+    assert all(by_name[name].method == "GET" for name in COMPLIANCE_TOOLS if name != "evidence_request_draft")
+    assert not [name for name in MCP_TOOLS if re.search(r"matter|hold|route|deliver|acknowledge", name)]
     assert [by_name[name].path for name in MCP_TOOLS[:3]] == [
         "/v1/findings", "/v1/agents", "/v1/agents/{agent_id}/dependencies"]
     # Nothing anywhere certifies, destroys, deletes, purges or executes. Since DG-04 a quarantine case is a record
@@ -486,7 +491,8 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
                              "/v1/assets/{asset_id}/keep", "/v1/assets/{asset_id}/contract", "/v1/access-requests",
                              "/v1/access-requests/{request_id}/submit", "/v1/access-requests/{request_id}/decision",
                              "/v1/access-requests/{request_id}/withdraw", "/v1/findings/{finding_id}/route",
-                             "/v1/findings/{finding_id}/approval", *CASE_WRITES, *RETIREMENT_WRITES])
+                             "/v1/findings/{finding_id}/approval", *CASE_WRITES, *RETIREMENT_WRITES,
+                             *COMPLIANCE_WRITES])
     assert not [path for path in writes if re.search(r"certif|destroy|delete|purge|execute|provision", path)]
     # The only writes that mention retirement are the records of a retirement case. None of them retires anything.
     assert [path for path in writes if "retire" in path] == sorted(RETIREMENT_WRITES)
@@ -502,7 +508,8 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
                            (f"/v1/access-requests/req_{'0' * 20}/withdraw", {}),
                            (f"/v1/findings/fnd_{'0' * 20}/route", {}), (f"/v1/findings/fnd_{'0' * 20}/approval", {}),
                            *((path.replace("{case_id}", NO_CASE), {}) for path in CASE_WRITES),
-                           *((path.replace("{case_id}", NO_RETIREMENT), {}) for path in RETIREMENT_WRITES)):
+                           *((path.replace("{case_id}", NO_RETIREMENT), {}) for path in RETIREMENT_WRITES),
+                           *((nowhere(path), {}) for path in COMPLIANCE_WRITES)):
             assert client.post(path, headers=auth(principal), json=body).status_code == 403, (principal, path)
 
     c = card(demo, "INV-02", SAMPLE)

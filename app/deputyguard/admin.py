@@ -2,14 +2,19 @@
 
     python -m deputyguard.admin workspaces
     python -m deputyguard.admin plan <workspace-id> <Free|Essentials|Professional|Premium>
-    python -m deputyguard.admin grant <workspace-id> <sign-in> <technician|viewer|reviewer>
+    python -m deputyguard.admin grant <workspace-id> <sign-in> <technician|viewer|reviewer|compliance|legal|auditor|security>
     python -m deputyguard.admin revoke <workspace-id> <sign-in>
+    python -m deputyguard.admin practice <workspace-id>
 
 A reviewer reads the workspace and decides what someone else asked for. A reviewer takes none of
 the plan's places, so a one-person workspace can have one. These are the only way a plan or a
 membership changes. No REST route and no MCP tool reaches them,
 so nothing a caller sends can choose a plan or add a person to a workspace. Plans are synthetic
 records: nothing is charged, and a plan change deletes, hides and rewrites nothing.
+
+``practice`` loads the synthetic insurer's sources into an empty operator workspace, so that its own
+compliance officer, counsel and auditor can practise the regulated workflows. Every record in them is
+invented. It queries nothing: the two collections read fixtures that live in this package.
 """
 from __future__ import annotations
 
@@ -17,6 +22,7 @@ import sys
 from datetime import datetime, timezone
 
 from . import accounts
+from . import regulated_fixture
 from .errors import ServiceError
 from .runtime import clock, data_url
 from .store import Store
@@ -46,6 +52,10 @@ def main(argv: list[str] | None = None) -> int:
         elif len(args) == 3 and args[0] == "revoke":
             accounts.revoke(store, args[1], args[2], actor="fixture", now=now)
             print(f"{args[2]} is no longer a member of {args[1]}.")
+        elif len(args) == 2 and args[0] == "practice":
+            regulated_fixture.seed_workspace(store, args[1], now)
+            print(f"{args[1]} now holds the synthetic insurer's sources. Every record in them is invented, and "
+                  "no examination, matter or route was created.")
         else:
             print(USAGE, file=sys.stderr)
             return 2

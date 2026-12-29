@@ -62,7 +62,32 @@ RETIREMENT_WRITES = (
 # DG-01C: the regulated extension's reads. Every one is a GET.
 COMPLIANCE_PATHS = ("/v1/sources/coverage", "/v1/ai-use", "/v1/assets/{asset_id}/constraints", "/v1/exams",
                     "/v1/exams/{exam_id}/population", "/v1/exams/{exam_id}/gaps", "/v1/decisions/{decision_id}/trace",
-                    "/v1/matters")
+                    "/v1/matters",
+                    # DG-02C: counsel's matter, the routes and what they delivered, what waits for a role, a frozen
+                    # sample, the exception cases and the document request list.
+                    "/v1/matters/{matter_id}", "/v1/notifications/routes", "/v1/notifications/deliveries",
+                    "/v1/me/attention", "/v1/samples/{sample_id}", "/v1/exceptions",
+                    "/v1/exceptions/{exception_id}", "/v1/exams/{exam_id}/requests")
+# DG-02C: the regulated extension's writes. Each records in the workspace's own log: a matter and its holds, a
+# route and its test, a delivery attempt to a simulated destination, an acknowledgement, an examination, a frozen
+# sample, an exception case, a document request and a production. None sends anything, preserves anything in
+# another system, releases anything or disposes of anything.
+COMPLIANCE_WRITES = (
+    "/v1/matters", "/v1/matters/{matter_id}/holds", "/v1/matters/{matter_id}/acknowledgements",
+    "/v1/matters/{matter_id}/readings", "/v1/matters/{matter_id}/release",
+    "/v1/notifications/routes", "/v1/notifications/routes/test", "/v1/notifications/dispatch",
+    "/v1/me/attention/{notice_id}/acknowledge",
+    "/v1/exams", "/v1/exams/{exam_id}/samples", "/v1/exams/{exam_id}/productions",
+    "/v1/exceptions", "/v1/exceptions/{exception_id}/decision", "/v1/exceptions/{exception_id}/closure",
+    "/v1/evidence-requests/drafts", "/v1/evidence-requests/{request_id}/status")
+_NOTHING = {"matter_id": "mtr", "notice_id": "ntc", "exam_id": "exm", "exception_id": "exc", "request_id": "erq",
+            "sample_id": "smp"}
+
+
+def nowhere(path: str) -> str:
+    """A regulated path with every identifier replaced by one that names nothing."""
+    import re
+    return re.sub(r"\{([a-z_]+)\}", lambda m: _NOTHING[m.group(1)] + "_" + "0" * 20, path)
 RETIREMENT_READS = ("/v1/assets/{asset_id}/retirement-preview", "/v1/retirements", "/v1/retirements/{case_id}")
 NO_RETIREMENT = "ret_" + "0" * 20
 
@@ -392,6 +417,33 @@ def browser():
                 f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
         else:
             seen["dg05"] = _Failed(final.stderr[-3000:] or final.stdout[-3000:])
+        # DG-02C. Counsel and a security lead join the operator's workspace. A second workspace, the other
+        # operator's, is given the synthetic insurer's sources, a compliance officer and an auditor. All of it is
+        # done here, on the server's side: nothing a browser can send adds a person or starts a collection.
+        try:
+            from deputyguard import regulated_fixture as rf
+            for who, role in (("counsel", "legal"), ("security", "security")):
+                accounts.grant(world.store, workspace, who, role, actor="fixture", now=world.clock())
+            theirs = [t for t in world.store.tenant_ids() if "operator-2" in world.store.members(t)]
+            practice = theirs[0] if theirs else accounts.create_workspace(
+                world.store, "operator-2", "Tidewater practice", now=world.clock()).id
+            accounts.set_plan(world.store, practice, "Professional", now=world.clock())
+            rf.seed_workspace(world.store, practice, world.clock())
+            for who, role in (("compliance", "compliance"), ("auditor", "auditor")):
+                accounts.grant(world.store, practice, who, role, actor="fixture", now=world.clock())
+            routes = subprocess.run([*script, "dg02c-routes"], capture_output=True, text=True, timeout=300)
+            assert routes.returncode == 0, routes.stderr[-3000:] or routes.stdout[-3000:]
+            # The chat app is removed from the primary conversation. Only the simulated destination knows.
+            world.service.workspace.notify.sinks["teams"].uninstall("19:finance-ops@thread.v2")
+            rest = subprocess.run([*script, "dg02c"], capture_output=True, text=True, timeout=300)
+            assert rest.returncode == 0, rest.stderr[-3000:] or rest.stdout[-3000:]
+            first, second = json.loads(routes.stdout), json.loads(rest.stdout)
+            seen["dg02c"] = {**first, **second, **{name: first[name] + second[name] for name in (
+                "dead_controls", "console_errors", "requests_elsewhere", "writes")}}
+            seen["dg02c"]["allowed_writes"] = sorted(
+                f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
+        except Exception as problem:  # noqa: BLE001  (reported by the tests that read this phase)
+            seen["dg02c"] = _Failed(f"{type(problem).__name__}: {problem}")
         yield seen
     finally:
         server.should_exit = True

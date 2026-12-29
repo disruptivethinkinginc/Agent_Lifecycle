@@ -38,7 +38,8 @@ from .fixture_sources import INVENTORY_URI, InventoryServer, PagedApi
 from .ingest import import_run
 
 __all__ = ["APPROVED", "DECLINED_COMPLETE", "DECLINED_NO_REVISION", "EXAM_REF", "INVENTORY_URI", "LABEL",
-           "MATTER_TITLE", "TENANT", "account_ref", "archive", "deployment_ref", "registry_pages", "seed", "tenant"]
+           "MATTER_TITLE", "SAMPLED", "TENANT", "account_ref", "add_decisions", "archive", "deployment_ref",
+           "registry_pages", "seed", "seed_workspace", "tenant"]
 
 DAY = syn.DAY
 ENV = smb_fixture.ENV
@@ -51,6 +52,9 @@ DECLINED_COMPLETE, DECLINED_NO_REVISION = "UWD-0412", "UWD-0977"
 T_COLLECT = "2026-12-28T06:00:00Z"
 T_ENROL = "2026-02-02T09:00:00Z"
 T_RETIRED = "2026-09-30T17:00:00Z"
+# Destinations of the sample's simulated routes. Identifiers of this fixture only: nothing is ever sent to them.
+TEAMS_ROUTE = ("5d1f0c8e-2b7a-4c11-9e36-a40b7c2d9f10", "19:underwriting-ops@thread.v2")
+SLACK_ROUTE = ("T04TIDEWTR1", "C07ITDUTY01")
 
 ROLES = (("it", "IT generalist (regulated sample, read only)", ()),
          ("cco", "Compliance officer (regulated sample, read only)", ("compliance.read",)),
@@ -288,23 +292,140 @@ def runs(at: str = T_COLLECT) -> list[dict]:
             syn.run("plat-1", "platform", at, [])]
 
 
+def _sources(store, tenant_id: str, received: datetime) -> None:
+    """Both collections and the ordinary exports, through the same paths as any other workspace."""
+    collected = parse_timestamp(T_COLLECT)
+    collect_api(store, tenant_id, "registry-api", PagedApi(registry_pages()), run_id="api-1", at=collected)
+    collect_mcp(store, tenant_id, "archive-mcp", archive().connect, approved=APPROVED, run_id="mcp-1", at=collected)
+    for envelope in runs():
+        import_run(store, tenant_id, envelope, received_at=received)
+
+
 def seed(store, received_at: datetime | str, tenant_id: str = TENANT, **layout) -> None:
     """Build the regulated sample through the collectors and the ordinary import path."""
     from . import compliance
 
     received = parse_timestamp(received_at) if isinstance(received_at, str) else received_at
-    collected = parse_timestamp(T_COLLECT)
     store.put_tenant(tenant(tenant_id, **layout))
-    collect_api(store, tenant_id, "registry-api", PagedApi(registry_pages()), run_id="api-1", at=collected)
-    collect_mcp(store, tenant_id, "archive-mcp", archive().connect, approved=APPROVED, run_id="mcp-1", at=collected)
-    for envelope in runs():
-        import_run(store, tenant_id, envelope, received_at=received)
-    compliance.record_exam(
+    _sources(store, tenant_id, received)
+    if store.events(tenant_id, "exam_opened"):
+        return                                   # seeded before: the supplied facts are recorded once
+    exam_id = compliance.record_exam(
         store, tenant_id, ref=EXAM_REF, title="Underwriting and pricing review, 2026",
         period=("2026-01-01", "2026-12-31"), sample=[row[0] for row in SAMPLED], method="judgment",
         rationale="Twelve decisions chosen by the examiner across outcomes and issuing systems.",
         at=parse_timestamp("2026-12-14T10:00:00Z"), actor="fixture")
-    compliance.record_matter(
-        store, tenant_id, title=MATTER_TITLE, asset_key="UW-15",
-        items=["Underwriting decision file", "Quote Assistant export"],
-        at=parse_timestamp("2026-12-10T09:00:00Z"), actor="fixture")
+    _casework(store, tenant_id, exam_id, received)
+
+
+def seed_workspace(store, tenant_id: str, at: datetime) -> None:
+    """Load the synthetic insurer's sources into an operator's own workspace, to practise the regulated workflows.
+
+    A server-side function: no REST route and no MCP tool reaches it, so no caller can start a collection. It
+    records no examination, no matter and no route. Those are for the workspace's own people to create.
+    """
+    from .domain import TenantConfig
+
+    base = store.tenant(tenant_id)
+    if base is None or base.synthetic:
+        raise ValueError("not an operator workspace")
+    if store.observations(tenant_id):
+        raise ValueError("this workspace already holds imported records. The practice sources are loaded into an "
+                         "empty workspace, so that nothing of its own is replaced")
+    layout = TenantConfig.model_validate(tenant(tenant_id))
+    have = {scope.key for scope in base.scopes}
+    store.put_tenant(base.model_copy(update={
+        "scopes": (*base.scopes, *(scope for scope in layout.scopes if scope.key not in have)),
+        "boundaries": layout.boundaries,
+        "environments": tuple(sorted(set(base.environments) | set(layout.environments)))}))
+    _sources(store, tenant_id, at)
+
+
+def add_decisions(store, tenant_id: str, rows: list[tuple[str, str, str]], at: datetime) -> None:
+    """Fixture: later decision references arrive from the business system. Each is (reference, outcome, system key)."""
+    made = []
+    for ref, outcome, system in rows:
+        dep, number = "D" + system.split("-")[1].lstrip("0"), ref.split("-")[1]
+        adverse = outcome == "declined"
+        made.append(syn._observation("decision_recorded", f"dec-late:{ref}", "2026-12-20T15:00:00Z", 1, {  # noqa: SLF001
+            "decision_ref": ref, "subject": deployment_ref(dep), "outcome": outcome, "business_activity": "underwriting",
+            "model_revision": _REVISION.get(dep), "human_review_ref": f"HR-{number}", "reason_ref": f"RSN-{number}",
+            "notice_required": adverse, "notice_ref": f"NTC-{number}" if adverse else None,
+            "score_source": "credit-score-vendor", "score_revision": "2026.2", "complaint_ref": None}))
+    stamp = at.strftime("%Y-%m-%dT%H:%M:%SZ")
+    import_run(store, tenant_id, syn.run(f"dec-late-{rows[0][0]}", "decisions", stamp, made), received_at=at)
+
+
+def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
+    """What the sample's people did before today, written through the same services a person would use.
+
+    Routes were configured and tested, then the chat app was removed from one conversation. Counsel opened a
+    matter and placed a hold on Quote Assistant's records. An auditor froze the examiner's sample, a compliance
+    officer assigned one gap and assembled a document request list. Supplied fixture facts, all of them.
+    """
+    from .authz import AuthContext
+    from .service import InventoryService
+
+    moment = [received]
+    service = InventoryService(store, clock=lambda: moment[0], cursor_key=b"regulated-sample-fixture-key-000")
+    ws = service.workspace
+
+    def at(stamp: str) -> None:
+        moment[0] = min(parse_timestamp(stamp), received)
+
+    def actor(name: str, *held: str) -> AuthContext:
+        return AuthContext(tenant_id=tenant_id, principal=name, client="fixture", environments=frozenset(),
+                           all_environments=True,
+                           permissions=frozenset({"inventory.read", "evidence.read", "compliance.read", *held}))
+
+    it = actor("fixture-it", "routes.manage")
+    counsel = actor("fixture-counsel", "matters.read", "matters.manage")
+    auditor = actor("fixture-auditor", "audit.sample")
+    cco = actor("fixture-compliance", "compliance.manage")
+
+    at("2026-12-09T09:00:00Z")
+    ws.notify.routes_save(it, 0, "teams", TEAMS_ROUTE[0], TEAMS_ROUTE[1], "slack", SLACK_ROUTE[0], SLACK_ROUTE[1])
+    ws.notify.route_test(it, "primary")
+    ws.notify.route_test(it, "fallback")
+    ws.notify.sinks["teams"].uninstall(TEAMS_ROUTE[1])       # the app was later removed from that conversation
+
+    view, an = ws._open(counsel)                             # noqa: SLF001
+    held = next(a.id for a in view.agents() if a.key == "UW-15")
+    at("2026-12-10T09:00:00Z")
+    matter = ws.preservation.matter_open(counsel, MATTER_TITLE)
+    placed = ws.preservation.hold_place(counsel, matter.id, held, ["Underwriting decision file", "Quote Assistant export"], [
+        {"source": "Underwriting system", "custodian": "Records team"},
+        {"source": "Document archive", "custodian": "Vendor: Archivum"},
+        {"source": "Mail archive", "custodian": "IT"}])
+    hold_id = placed.holds[0].id
+    at("2026-12-11T10:00:00Z")
+    ws.preservation.hold_acknowledge(counsel, matter.id, hold_id, "Underwriting system", "Records team")
+    ws.preservation.hold_readings(counsel, matter.id, "2026-12-11T10:00:00Z", [
+        {"hold": hold_id, "source": "Underwriting system", "result": "held", "occurred_at": "2026-12-11T08:00:00Z"}])
+    ws.preservation.hold_acknowledge(counsel, matter.id, hold_id, "Document archive", "Vendor: Archivum",
+                                     "By email; no report from their system yet")
+
+    at("2026-12-14T11:00:00Z")
+    ws.examinations.sample_freeze(auditor, exam_id, "judgment", selected=[row[0] for row in SAMPLED],
+                                  rationale="Twelve decisions chosen by the examiner across outcomes and issuing systems.")
+    at("2026-12-15T09:00:00Z")
+    people = {person.display_name: person.id for person in an.people_by_ref.values()}
+    gaps = ws.compliance.evidence_gaps(cco, exam_id)
+    gap = next(d for d in gaps.decisions if d.ref == DECLINED_NO_REVISION)
+    ws.examinations.exception_open(cco, exam_id, gap.id, "vendor_revision", people["Soren Halvorsen"],
+                                   "Decisions that use this score are reviewed by a second underwriter", "2027-01-11")
+    asked = [ws.examinations.evidence_request_draft(cco, exam_id, scope, people["Tomas Lindqvist"], "2027-01-08", key)
+             for scope, key in (("Model validation report for the pricing assistant, 2026", "pbc-1"),
+                                ("Notice templates in force during the period", "pbc-2"),
+                                ("Vendor score release notes, 2026", "pbc-3"))]
+    asked = [ws.examinations.evidence_request_status(cco, item.id, item.revision, "requested") for item in asked]
+    at("2026-12-21T15:00:00Z")
+    first = ws.examinations.evidence_request_status(cco, asked[0].id, asked[0].revision, "received",
+                                                    reference="DOC-7781 in the document system")
+    ws.examinations.evidence_request_status(cco, asked[1].id, asked[1].revision, "received",
+                                            reference="DOC-7790 in the document system")
+    ws.examinations.evidence_request_status(cco, first.id, first.revision, "approved", redaction="identifiers_removed")
+    at("2026-12-22T10:00:00Z")
+    ws.examinations.production_record(cco, exam_id, "Examiner (synthetic)", "First set")
+    moment[0] = received
+    ws.notify.dispatch(tenant_id)

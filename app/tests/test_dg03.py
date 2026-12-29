@@ -16,7 +16,7 @@ import pytest
 from deputyguard import accounts
 from deputyguard.operations import CASE_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS, OPERATIONS
 
-from conftest import CASE_WRITES, RETIREMENT_WRITES, only
+from conftest import CASE_WRITES, COMPLIANCE_WRITES, RETIREMENT_WRITES, only
 from test_dg02 import (OP, OP2, _demo, asset_id, auth, create, events, imp, mcp, ok, person_id, plan, read,
                        send, status, today)
 from test_dg02 import register as _register
@@ -245,7 +245,7 @@ def test_dg03_02_the_mcp_tool_drafts_the_same_proposal_and_can_do_nothing_more(o
     # or (DG-04) a list of readings to ask for.
     writes = {op.name for op in OPERATIONS if op.method == "POST"}
     assert writes & set(MCP_TOOLS) == {"access_propose", "quarantine_request", "quarantine_recheck",
-                                       "quarantine_release_draft"}
+                                       "quarantine_release_draft", "evidence_request_draft"}
     assert not [name for name in MCP_TOOLS
                 if re.search(r"submit|decid|approv|withdraw|delete|remove|execute|confirm|close", name)]
     _, (refused,) = mcp(owned, OP, [("access_request_decide", {"request_id": draft["id"], "decision": "approve"})])
@@ -796,7 +796,7 @@ def test_dg03_12_reads_write_nothing_and_no_route_acts_on_another_system(owned):
         "/v1/access-requests/{request_id}/withdraw", "/v1/assets/{asset_id}/contract", "/v1/assets/{asset_id}/keep",
         "/v1/assets/{asset_id}/owner", "/v1/assets/{asset_id}/owner/response", "/v1/findings/{finding_id}/approval",
         "/v1/findings/{finding_id}/route", "/v1/groups", "/v1/groups/{group_id}/remove", *CASE_WRITES,
-        *RETIREMENT_WRITES])
+        *RETIREMENT_WRITES, *COMPLIANCE_WRITES])
     # A quarantine case (DG-04) is a record here. No operation provisions, revokes, contains or removes anything.
     names = " ".join(op.name for op in OPERATIONS)
     assert not re.search(r"provision|execute|revoke|grant_|contain|retire_|destroy|delete|send_", names)

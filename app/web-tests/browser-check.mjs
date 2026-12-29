@@ -1,4 +1,4 @@
-// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium> [dg03|dg04|dg05|dg01c]
+// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium> [dg03|dg04|dg05|dg01c|dg02c-routes|dg02c]
 //
 // With no third argument it walks the sample workspaces and then a local operator's first workspace.
 // With "dg03" it continues in that operator's workspace, which the caller has meanwhile put on the
@@ -893,7 +893,8 @@ async function dg01c() {
   // Every link these screens offer leads somewhere, and nothing on them can be pressed to change anything.
   const walked = await crawl(["#/today?as=ins-cco", "#/inventory/assets?as=ins-cco", "#/reports?as=ins-cco", "#/sources?as=ins-cco",
     "#/today?as=ins-it", "#/reports?as=ins-it", "#/reports?as=ins-counsel", "#/reports?as=ins-audit"],
-  { asset: 5, owners: 2, product: 2, evidence: 4, decision: 4, exam: 4, inventory: 8, retirement: 2, quarantine: 2 });
+  { asset: 5, owners: 2, product: 2, evidence: 4, decision: 4, exam: 4, inventory: 8, retirement: 2, quarantine: 2, matter: 2,
+    sample: 2, exception: 2 });
   Object.assign(out, { visited: walked.visited, left_unvisited: walked.left_unvisited, unavailable: walked.unavailable,
     dead_controls: walked.dead_controls, buttons: walked.buttons, kinds: walked.kinds });
   const inline = (r) => r.url.startsWith("data:") || r.url.startsWith("blob:");
@@ -903,9 +904,191 @@ async function dg01c() {
   return out;
 }
 
+// DG-02C. "dg02c-routes" is the operator choosing and testing two simulated routes. The caller then removes the
+// chat app from the primary conversation, on the server's side, and "dg02c" goes on: counsel opens a matter and
+// places a hold, IT reads the neutral block and sees the backup route take the notice, and in a second workspace
+// that holds the synthetic insurer's sources a compliance officer and an auditor work an examination.
+const HELD_ASSET = "Payroll runner";
+const PRACTICE_TITLE = "Supplier dispute 2026-044 (synthetic)";
+const SAMPLED = ["UWD-0412", "UWD-0433", "UWD-0458", "UWD-0502", "UWD-0519", "UWD-0544", "UWD-0561", "UWD-0603", "UWD-0625", "UWD-0977", "UWD-0981", "UWD-0990"];
+
+function driver(out) {
+  const scan = async () => {
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    out.dead_controls.push(...dead);
+  };
+  const set = (id, value) => js(`(document.getElementById(${JSON.stringify(id)}).value = ${JSON.stringify(value)}, true)`);
+  const pick = (id, starts) => js(`(() => { const s = document.getElementById(${JSON.stringify(id)});
+    s.value = Array.from(s.options).find((o) => o.textContent.startsWith(${JSON.stringify(starts)})).value; return true; })()`);
+  const press = (id) => js(`(document.getElementById(${JSON.stringify(id)}).click(), true)`);
+  const texts = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).map((e) => e.textContent.trim().replace(/\\s+/g, " "))`);
+  const shown = () => js('document.getElementById("main").textContent');
+  const fresh = async (hash, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), location.hash = ${JSON.stringify(hash)}, true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+    await scan();
+  };
+  // Press a recorder and wait for the screen it draws afterwards.
+  const record = async (id, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), document.getElementById(${JSON.stringify(id)}).click(), true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+    await scan();
+  };
+  const finish = () => {
+    const inline = (r) => r.url.startsWith("data:") || r.url.startsWith("blob:");
+    out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank" && !inline(r)).map((r) => r.url);
+    out.writes = requests.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.url.slice(base.length).split("?")[0].replace(/[a-z]+_[0-9a-f]{20}/g, "{id}")}`);
+    out.console_errors = consoleErrors;
+    return out;
+  };
+  return { scan, set, pick, press, texts, shown, fresh, record, finish };
+}
+
+async function dg02cRoutes() {
+  await connect();
+  const out = { dead_controls: [] };
+  const d = driver(out);
+  await send("Page.navigate", { url: `${base}/#/sources?as=operator` });
+  await until('document.getElementById("notifications-link")', "Settings with the way to notifications");
+  await d.fresh("#/notifications?as=operator", 'document.getElementById("routes-save")', "the notification routes");
+  out.routes_say = (await d.shown()).includes("sends nothing");
+  await d.set("primary-service", "teams");
+  await d.set("primary-workspace", "9f3c1a52-7b1e-4a0e-9a55-0c2d6e7f8a91");
+  await d.set("primary-conversation", "19:finance-ops@thread.v2");
+  await d.set("fallback-service", "slack");
+  await d.set("fallback-workspace", "T04DEPUTY01");
+  await d.set("fallback-conversation", "C07ONCALL22");
+  await d.record("routes-save", 'document.getElementById("primary-test") && document.getElementById("fallback-test")', "the saved routes");
+  out.saved = await d.texts("#primary-verified, #fallback-verified");
+  await d.record("primary-test", '(document.getElementById("primary-verified") || {}).textContent === "Tested and accepted"', "the primary route's test");
+  await d.record("fallback-test", '(document.getElementById("fallback-verified") || {}).textContent === "Tested and accepted"', "the backup route's test");
+  out.tested = await d.texts("#primary-verified, #fallback-verified");
+  return d.finish();
+}
+
+async function dg02c() {
+  await connect();
+  const out = { dead_controls: [] };
+  const d = driver(out);
+  const api = (path, who) => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
+
+  // Counsel: a matter, then a hold on one asset with two custodians.
+  await send("Page.navigate", { url: `${base}/#/reports?as=counsel` });
+  await until('document.getElementById("matters-link")', "Reports as counsel");
+  await d.fresh("#/matters?as=counsel", 'document.getElementById("matter-open")', "the matter list with its form");
+  await d.set("matter-title", PRACTICE_TITLE);
+  await d.record("matter-open", 'location.hash.includes("/matter/mtr_") && document.getElementById("hold-place")', "the new matter");
+  const matterId = (await js("location.hash")).match(/mtr_[0-9a-f]{20}/)[0];
+  await d.pick("hold-asset", HELD_ASSET);
+  await d.set("hold-items", "Run history, Payroll export");
+  await d.set("hold-source-1", "Storage");
+  await d.set("hold-custodian-1", "Records team");
+  await d.set("hold-source-2", "Search index");
+  await d.set("hold-custodian-2", "Vendor: Indexa");
+  await d.record("hold-place", 'document.querySelector("#main .hold .hold-state")', "the placed hold");
+  out.hold_state = await js(textOf("#main .hold .hold-state"));
+  out.bindings = await d.texts("#main .hold .binding-state");
+  out.counsel_sees_title = (await d.shown()).includes(PRACTICE_TITLE);
+
+  // IT: the passport says preservation is required and nothing about why. The matter page is not there at all.
+  const held = (await api("/v1/agents?limit=200", "operator")).agents.find((a) => a.display_name === HELD_ASSET).id;
+  const read = [];
+  await d.fresh(`#/asset/${held}?as=operator`, 'document.querySelector("#constraints .restriction")', "the restriction on the passport");
+  out.it_restriction = await js(textOf("#constraints .restriction strong"));
+  read.push(await d.shown());
+  await d.fresh("#/notifications?as=operator", 'document.querySelector("#deliveries .attempt")', "the deliveries with their attempts");
+  out.route_states = await js(`(() => { const row = Array.from(document.querySelectorAll("#deliveries tbody tr")).find((r) => r.textContent.includes("Preservation required for ${HELD_ASSET}"));
+    return row ? Array.from(row.querySelectorAll(".attempt")).map((e) => e.textContent.trim()) : []; })()`);
+  read.push(await d.shown());
+  await d.fresh("#/today?as=operator", 'document.querySelector("#attention .attention-state")', "what is waiting for IT");
+  const mine = `Array.from(document.querySelectorAll("#attention li")).find((r) => r.textContent.includes("Preservation required for ${HELD_ASSET}"))`;
+  out.attention_before = await js(`${mine}.querySelector(".attention-state").textContent.trim()`);
+  read.push(await d.shown());
+  await js(`(${mine}.querySelector("button").click(), true)`);
+  await until(`(${mine} || { querySelector: () => null }).querySelector(".attention-state") && ${mine}.querySelector(".attention-state").textContent.trim() === "Acknowledged"`, "the acknowledgement");
+  await d.scan();
+  out.attention_after = await js(`${mine}.querySelector(".attention-state").textContent.trim()`);
+  out.still_restricted = (await api(`/v1/assets/${held}/constraints`, "operator")).blocked;
+  for (const hash of ["#/reports?as=operator", "#/requests?as=operator", "#/sources?as=operator"]) {
+    await d.fresh(hash, 'document.querySelector("#main h1")', `the screen at ${hash}`);
+    read.push(await d.shown());
+  }
+  out.it_sees_title = read.some((text) => text.includes(PRACTICE_TITLE) || text.includes("2026-044"));
+  await d.fresh(`#/matter/${matterId}?as=operator`, 'document.querySelector("#main h1")', "the matter page as IT");
+  out.it_matter_page = await js(textOf("#main h1"));
+
+  // The second workspace: a compliance officer opens an examination and an auditor freezes its sample.
+  await d.fresh("#/reports?as=compliance", 'document.getElementById("exam-open")', "Reports as the compliance officer");
+  await d.set("exam-ref", "EX-21");
+  await d.set("exam-title", "Underwriting review, practice run");
+  await d.set("exam-from", "2026-01-01");
+  await d.set("exam-to", "2026-12-31");
+  await d.record("exam-open", 'location.hash.includes("/exam/exm_") && document.getElementById("sample-count")', "the new examination");
+  const examId = (await js("location.hash")).match(/exm_[0-9a-f]{20}/)[0];
+  out.sample_before = await js(textOf("#sample-count"));
+
+  await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("sample-freeze")', "the examination as the auditor");
+  out.auditor_buttons = await d.texts("#main button");
+  await d.set("sample-method", "judgment");
+  await d.set("sample-selected", SAMPLED.join(", "));
+  await d.set("sample-rationale", "Twelve decisions chosen across outcomes and issuing systems.");
+  await d.record("sample-freeze", 'document.getElementById("snapshot")', "the frozen sample");
+  out.snapshot = await js(textOf("#snapshot"));
+  out.sample = await js(textOf("#sample-count"));
+  await js('(window.__before = document.querySelector("#main > *"), document.getElementById("snapshot").click(), true)');
+  await until('document.querySelector("#main > *") !== window.__before && document.getElementById("rerun")', "the frozen sample's page");
+  await d.scan();
+  out.rerun = await js(textOf("#rerun strong"));
+
+  // The compliance officer assigns one gap, accepts its risk until a date, and the gap is still a gap.
+  await d.fresh(`#/exam/${examId}?as=compliance`, 'document.getElementById("exception-open")', "the examination as the compliance officer");
+  await d.pick("exception-gap", "UWD-0977");
+  await d.pick("exception-owner", "Soren Halvorsen");
+  await d.set("exception-protection", "Decisions that use this score are reviewed by a second underwriter");
+  await d.set("exception-due", "2027-01-15");
+  await d.record("exception-open", 'location.hash.includes("/exception/exc_") && document.getElementById("exception-state")', "the exception case");
+  out.exception_state = await js(textOf("#exception-state"));
+  await d.set("accept-until", "2027-03-31");
+  await d.set("accept-note", "Accepted by the compliance officer while the vendor supplies its release notes");
+  await d.record("exception-accept", '(document.getElementById("exception-state") || {}).textContent !== "Open"', "the accepted risk");
+  out.exception_after = await js(textOf("#exception-state"));
+  out.evidence_on_record = await js(textOf("#evidence-on-record"));
+  await d.fresh(`#/exam/${examId}?as=compliance`, 'document.getElementById("sample-count")', "the examination after the acceptance");
+  out.still_a_gap = (await js(textOf("#sample-count"))).startsWith("9 of 12")
+    && await js('Array.from(document.querySelectorAll("#sample tbody tr")).find((r) => r.textContent.includes("UWD-0977")).textContent.includes("Incomplete")');
+
+  // Two document requests. One is received, approved and produced; the other stays visible as missing.
+  for (const [scope, n] of [["Model validation report for the pricing assistant, 2026", 1], ["Notice templates in force during the period", 2]]) {
+    await d.set("request-scope", scope);
+    await d.pick("request-owner", "Tomas Lindqvist");
+    await d.set("request-due", "2027-01-08");
+    await d.record("request-draft", `document.querySelectorAll("#requests tbody tr").length === ${n}`, `document request ${n}`);
+  }
+  for (let left = 2; left > 0; left -= 1) {
+    await js('(window.__before = document.querySelector("#main > *"), document.querySelector(\'#requests button[id^="confirm-"]\').click(), true)');
+    await until(`document.querySelector("#main > *") !== window.__before && document.querySelectorAll('#requests button[id^="confirm-"]').length === ${left - 1}`, "a confirmed request");
+  }
+  await d.scan();
+  await js('(document.querySelector(\'#requests input[id^="where-"]\').value = "DOC-7781 in the document system", true)');
+  await js('(window.__before = document.querySelector("#main > *"), document.querySelector(\'#requests button[id^="receive-"]\').click(), true)');
+  await until('document.querySelector("#main > *") !== window.__before && document.querySelector(\'#requests button[id^="approve-"]\')', "the received document");
+  await js('(window.__before = document.querySelector("#main > *"), document.querySelector(\'#requests button[id^="approve-"]\').click(), true)');
+  await until('document.querySelector("#main > *") !== window.__before && document.getElementById("production-record")', "the approved document");
+  await d.scan();
+  await d.set("production-recipient", "Examiner (synthetic)");
+  await d.record("production-record", 'document.getElementById("production-summary")', "the recorded production");
+  out.production = await js(textOf("#production-summary"));
+  out.request_summary = await js(textOf("#request-summary"));
+
+  // The auditor reads all of it and is still offered one thing to press.
+  await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("production-summary")', "the examination as the auditor, afterwards");
+  out.auditor_buttons_after = await d.texts("#main button");
+  return d.finish();
+}
+
 let code = 0;
 try {
-  const phases = { dg03, dg04, dg05, dg01c };
+  const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c };
   console.log(JSON.stringify(await (phases[phase] || run)(), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));

@@ -5,7 +5,7 @@ cannot disagree about names, inputs, permissions, plan checks or the service cal
 them. Most operations are reads. Those that write (an owner and their answer, a keep
 decision, a saved group, an access request and its review, a retirement contract, a
 quarantine case and what is recorded on it) write only to the workspace's own records. The
-operations named in ``MCP_TOOLS`` are also MCP tools: the reads, and four that record a
+operations named in ``MCP_TOOLS`` are also MCP tools: the reads, and five that record a
 draft or a list of readings to ask for and nothing else. Sending a draft for review,
 confirming a plan, importing a reading, deciding, approving, closing and withdrawing are
 never offered to an MCP caller.
@@ -774,7 +774,7 @@ OPERATIONS: tuple[Operation, ...] = (
                     "is required, with a routing reference, and any copy that can still be recovered. Never a "
                     "matter's title, contents or count. Taking the asset out of service is not affected. Shown on "
                     "every plan.",
-        call=lambda service, ctx, **a: service.workspace.compliance.disposition_constraints(ctx, **a),
+        call=lambda service, ctx, **a: service.workspace.preservation.constraints(ctx, **a),
         params=(
             Param("asset_id", "Asset identifier from agents_list.", required=True, in_path=True, max_length=64),
         )),
@@ -821,9 +821,272 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="matters_list", path="/v1/matters", permission="matters.read",
         title="List legal matters",
-        description="For counsel only: each matter with its title and what it holds. Everyone else is told only "
-                    "that preservation is required. Not offered to an assistant.",
-        call=lambda service, ctx, **a: service.workspace.compliance.matters_list(ctx, **a)),
+        description="For counsel only: each matter with its title, what it holds, and what each custodian's system "
+                    "reported. Everyone else is told only that preservation is required. Not offered to an "
+                    "assistant. Shown on every plan: a restriction is never stranded by a plan.",
+        call=lambda service, ctx, **a: service.workspace.preservation.matters_list(ctx, **a)),
+    Operation(
+        name="matter_get", path="/v1/matters/{matter_id}", permission="matters.read",
+        title="Show a legal matter",
+        description="For counsel only: one matter, its holds, the state of each custodian and its history.",
+        call=lambda service, ctx, **a: service.workspace.preservation.matter_get(ctx, **a),
+        params=(Param("matter_id", "Matter identifier.", required=True, in_path=True, max_length=64),)),
+    Operation(
+        name="matter_open", path="/v1/matters", permission="matters.manage", method="POST",
+        title="Open a legal matter",
+        description="Counsel records a matter. Its title is shown to counsel and to nobody else, in no list, "
+                    "count, search, notification or report.",
+        call=lambda service, ctx, **a: service.workspace.preservation.matter_open(ctx, **a),
+        params=(Param("title", "The matter's title. Counsel's eyes only.", required=True, max_length=160),)),
+    Operation(
+        name="hold_place", path="/v1/matters/{matter_id}/holds", permission="matters.manage", method="POST",
+        title="Place a hold on an asset's records",
+        description="Counsel places a hold under a matter. From then on nothing of that asset's is handed off for "
+                    "disposal in this workspace, a retry included, on every plan. Stopping the asset and removing "
+                    "its access are not affected. Each custodian starts as requested: nothing is preserved "
+                    "anywhere by this, and nothing is asked of anyone outside this console.",
+        call=lambda service, ctx, **a: service.workspace.preservation.hold_place(ctx, **a),
+        params=(
+            Param("matter_id", "Matter identifier.", required=True, in_path=True, max_length=64),
+            Param("asset_id", "Asset identifier from agents_list.", required=True, max_length=64),
+            Param("items", "What is held, in a few words each.", type="strings", required=True, maximum=8),
+            Param("custodians", "Who holds it, each {source, custodian}.", type="list", required=True, maximum=12),
+            Param("basis", "A neutral note for counsel's own record.", max_length=200),
+        )),
+    Operation(
+        name="hold_acknowledge", path="/v1/matters/{matter_id}/acknowledgements", permission="matters.manage",
+        method="POST", title="Record a custodian's acknowledgement",
+        description="Record that a custodian said they received the hold. It is their word, recorded as that. Only "
+                    "a reading from the custodian's own system confirms a hold.",
+        call=lambda service, ctx, **a: service.workspace.preservation.hold_acknowledge(ctx, **a),
+        params=(
+            Param("matter_id", "Matter identifier.", required=True, in_path=True, max_length=64),
+            Param("hold_id", "Hold identifier.", required=True, max_length=64),
+            Param("source", "The custodian's system, as named on the hold.", required=True, max_length=80),
+            Param("by", "Who acknowledged it.", required=True, max_length=80),
+            Param("note", "How it was acknowledged.", max_length=200),
+        )),
+    Operation(
+        name="hold_readings", path="/v1/matters/{matter_id}/readings", permission="matters.manage", method="POST",
+        title="Import what custodians' systems reported",
+        description="Import readings of a hold, one row per system: held, not_held or unreachable. A row counts "
+                    "only when it comes from the system named for that custodian. Anything else is rejected and "
+                    "listed with the reason.",
+        call=lambda service, ctx, **a: service.workspace.preservation.hold_readings(ctx, **a),
+        params=(
+            Param("matter_id", "Matter identifier.", required=True, in_path=True, max_length=64),
+            Param("collected_at", "ISO 8601 timestamp with timezone: when these readings were taken. Not later "
+                                  "than now.", required=True, max_length=40),
+            Param("rows", "Readings, each {hold, source, result, occurred_at, reported_by?}.", type="list",
+                  required=True, maximum=100),
+        )),
+    Operation(
+        name="hold_release", path="/v1/matters/{matter_id}/release", permission="matters.manage", method="POST",
+        title="Release a hold",
+        description="Counsel releases one hold. It disposes of nothing and approves nothing: an asset under "
+                    "another hold stays restricted, and any disposal still needs its own review.",
+        call=lambda service, ctx, **a: service.workspace.preservation.hold_release(ctx, **a),
+        params=(
+            Param("matter_id", "Matter identifier.", required=True, in_path=True, max_length=64),
+            Param("hold_id", "Hold identifier.", required=True, max_length=64),
+            Param("expected_revision", "The matter revision that was read.", type="integer", required=True,
+                  minimum=0),
+            Param("reason", "Why it is released, for counsel's record.", required=True, max_length=300),
+        )),
+    Operation(
+        name="routes_get", path="/v1/notifications/routes", permission="inventory.read",
+        title="Show notification routes",
+        description="Where this workspace asks for attention outside the console: a primary and a backup route, "
+                    "each bound to a workspace or tenant identifier and a conversation identifier, with its last "
+                    "test. Simulated in this build: DeputyGuard sends nothing. The in-app queue is on every plan.",
+        call=lambda service, ctx, **a: service.workspace.notify.routes_get(ctx, **a)),
+    Operation(
+        name="routes_save", path="/v1/notifications/routes", permission="routes.manage", method="POST",
+        feature="routes", title="Save notification routes",
+        description="Choose a primary and an optional backup route by identifier, never by display name. A saved "
+                    "route is not used until a test to it is accepted.",
+        call=lambda service, ctx, **a: service.workspace.notify.routes_save(ctx, **a),
+        params=(
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("primary_service", "slack, teams or email.", max_length=12),
+            Param("primary_workspace_ref", "The chat workspace or tenant identifier.", max_length=80),
+            Param("primary_conversation_ref", "The conversation identifier, or a test mailbox.", max_length=120),
+            Param("fallback_service", "slack, teams or email.", max_length=12),
+            Param("fallback_workspace_ref", "The chat workspace or tenant identifier.", max_length=80),
+            Param("fallback_conversation_ref", "The conversation identifier, or a test mailbox.", max_length=120),
+        )),
+    Operation(
+        name="route_test", path="/v1/notifications/routes/test", permission="routes.manage", method="POST",
+        feature="routes", title="Test a notification route",
+        description="Deliver a fixed line with nothing sensitive in it to one route's simulated destination, and "
+                    "record whether it was accepted. Nothing leaves this build.",
+        call=lambda service, ctx, **a: service.workspace.notify.route_test(ctx, **a),
+        params=(Param("route", "primary or fallback.", required=True, max_length=12),)),
+    Operation(
+        name="deliveries_list", path="/v1/notifications/deliveries", permission="inventory.read",
+        title="Show what was raised and whether a route took it",
+        description="Each notice this caller's role may see, with every delivery attempt: queued, accepted by the "
+                    "provider, failed and why, acknowledged by a person. Accepted is not acknowledged, and "
+                    "acknowledged is not done. A notice to staff is not evidence that anyone outside was told.",
+        call=lambda service, ctx, **a: service.workspace.notify.deliveries_list(ctx, **a)),
+    Operation(
+        name="deliveries_dispatch", path="/v1/notifications/dispatch", permission="routes.manage", method="POST",
+        title="Deliver what is due",
+        description="Work out what needs attention now and try each undelivered notice on the tested routes: the "
+                    "backup when the primary fails, a bounded number of times, and never twice once accepted.",
+        call=lambda service, ctx, **a: service.workspace.notify.deliveries_dispatch(ctx, **a)),
+    Operation(
+        name="my_attention", path="/v1/me/attention", permission="inventory.read",
+        title="Show what is waiting for my role",
+        description="What needs this caller's attention, by role, in neutral words, with where to open it in the "
+                    "console and whether a route delivered it. Kept in the console on every plan, whatever happens "
+                    "to an outside route. Never a matter's title, a record or a credential.",
+        call=lambda service, ctx, **a: service.workspace.notify.my_attention(ctx, **a)),
+    Operation(
+        name="attention_acknowledge", path="/v1/me/attention/{notice_id}/acknowledge",
+        permission="attention.acknowledge", method="POST", title="Acknowledge a notice",
+        description="Say that you have seen a notice addressed to your role. It completes nothing, resolves "
+                    "nothing and lifts nothing.",
+        call=lambda service, ctx, **a: service.workspace.notify.attention_acknowledge(ctx, **a),
+        params=(Param("notice_id", "Notice identifier.", required=True, in_path=True, max_length=64),)),
+    Operation(
+        name="exam_open", path="/v1/exams", permission="compliance.manage", method="POST", feature="compliance",
+        title="Open an examination",
+        description="Record an examination or review and the period it covers. It selects nothing: freeze a sample "
+                    "next.",
+        call=lambda service, ctx, **a: service.workspace.examinations.exam_open(ctx, **a),
+        params=(
+            Param("ref", "A short reference, such as EX-21.", required=True, max_length=24),
+            Param("title", "What is being reviewed.", required=True, max_length=160),
+            Param("period_start", "First day of the period (YYYY-MM-DD).", required=True, max_length=10),
+            Param("period_end", "Last day of the period (YYYY-MM-DD).", required=True, max_length=10),
+        )),
+    Operation(
+        name="sample_freeze", path="/v1/exams/{exam_id}/samples", permission="audit.sample", method="POST",
+        feature="compliance", title="Freeze a sample",
+        description="Freeze the decisions in scope and choose from them, at random from a seed or by judgment with "
+                    "a rationale. The population, filter, method, exclusions, evidence versions and time are kept, "
+                    "so the same draw can be made again and a later arrival is reported apart.",
+        call=lambda service, ctx, **a: service.workspace.examinations.sample_freeze(ctx, **a),
+        params=(
+            Param("exam_id", "Examination identifier from exams_list.", required=True, in_path=True, max_length=64),
+            Param("method", "random or judgment.", required=True, max_length=12),
+            Param("size", "How many to draw, for a random sample.", type="integer", minimum=1, maximum=200),
+            Param("seed", "The seed of a random sample.", max_length=64),
+            Param("rationale", "Why these were chosen, for a judgment sample.", max_length=300),
+            Param("selected", "The decision references chosen by judgment.", type="strings", maximum=200),
+            Param("outcomes", "Keep only decisions with these outcomes.", type="strings", maximum=5),
+            Param("system", "Keep only decisions issued by the system with this key.", max_length=64),
+            Param("exclusions", "Decisions left out, each {ref, reason}.", type="list", maximum=50),
+        )),
+    Operation(
+        name="sample_get", path="/v1/samples/{sample_id}", permission="compliance.read", feature="compliance",
+        title="Show a frozen sample",
+        description="A frozen sample: its population, how it was chosen, what was excluded, the same draw made "
+                    "again, and whatever arrived or changed since, kept apart.",
+        call=lambda service, ctx, **a: service.workspace.examinations.sample_get(ctx, **a),
+        params=(Param("sample_id", "Sample identifier.", required=True, in_path=True, max_length=64),)),
+    Operation(
+        name="exceptions_list", path="/v1/exceptions", permission="compliance.read", feature="compliance",
+        title="List exception cases",
+        description="One case per evidence gap: who it is assigned to, what protects the business meanwhile, when "
+                    "it is due and whether the risk was accepted until a date. An accepted risk is a decision, "
+                    "never a passed test.",
+        call=lambda service, ctx, **a: service.workspace.examinations.exceptions_list(ctx, **a)),
+    Operation(
+        name="exception_get", path="/v1/exceptions/{exception_id}", permission="compliance.read",
+        feature="compliance", title="Show an exception case",
+        description="One exception case, with its history and whether the missing evidence is on record now.",
+        call=lambda service, ctx, **a: service.workspace.examinations.exception_get(ctx, **a),
+        params=(Param("exception_id", "Exception case identifier.", required=True, in_path=True, max_length=64),)),
+    Operation(
+        name="exception_open", path="/v1/exceptions", permission="compliance.manage", method="POST",
+        feature="compliance", title="Assign an evidence gap",
+        description="Assign one gap in one decision to one person, with what protects the business meanwhile and a "
+                    "due date. Asking again for the same gap returns the case that exists.",
+        call=lambda service, ctx, **a: service.workspace.examinations.exception_open(ctx, **a),
+        params=(
+            Param("exam_id", "Examination identifier.", required=True, max_length=64),
+            Param("decision_id", "Decision identifier from evidence_gaps.", required=True, max_length=64),
+            Param("gap", "What is missing, as evidence_gaps names it.", required=True, max_length=40),
+            Param("owner_id", "The person it is assigned to, from owners_list.", required=True, max_length=64),
+            Param("interim_protection", "What protects the business until it is fixed.", required=True,
+                  max_length=300),
+            Param("due", "When it is due (YYYY-MM-DD).", required=True, max_length=10),
+        )),
+    Operation(
+        name="exception_accept", path="/v1/exceptions/{exception_id}/decision", permission="compliance.manage",
+        method="POST", feature="compliance", title="Accept a risk until a date",
+        description="Record that the risk of a gap is accepted until a date. It supplies no evidence: the gap is "
+                    "still counted as a gap, and the case reopens when the date passes.",
+        call=lambda service, ctx, **a: service.workspace.examinations.exception_accept(ctx, **a),
+        params=(
+            Param("exception_id", "Exception case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("outcome", "risk_accepted.", required=True, max_length=20),
+            Param("until", "The date the acceptance ends (YYYY-MM-DD).", required=True, max_length=10),
+            Param("note", "Who decided and why.", required=True, max_length=300),
+        )),
+    Operation(
+        name="exception_close", path="/v1/exceptions/{exception_id}/closure", permission="compliance.manage",
+        method="POST", feature="compliance", title="Close an exception case",
+        description="Close a case whose missing evidence is now on record. Refused while the record still lacks "
+                    "it, whatever anyone says.",
+        call=lambda service, ctx, **a: service.workspace.examinations.exception_close(ctx, **a),
+        params=(
+            Param("exception_id", "Exception case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("note", "What was checked.", required=True, max_length=300),
+        )),
+    Operation(
+        name="evidence_requests_list", path="/v1/exams/{exam_id}/requests", permission="compliance.read",
+        feature="compliance", title="Show the document request list",
+        description="Each requested item of an examination: scope, responsible person, due date, status, approved "
+                    "redaction and delivery record, with every production and what it left out.",
+        call=lambda service, ctx, **a: service.workspace.examinations.evidence_requests_list(ctx, **a),
+        params=(
+            Param("exam_id", "Examination identifier from exams_list.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="evidence_request_draft", path="/v1/evidence-requests/drafts", permission="compliance.manage",
+        method="POST", feature="compliance", title="Draft a document request",
+        description="Draft one item for an examination's document request list: a scope, a responsible person and "
+                    "a due date. It is a draft. Nothing is asked of anyone, approved or produced until a person "
+                    "does that in the console.",
+        call=lambda service, ctx, **a: service.workspace.examinations.evidence_request_draft(ctx, **a),
+        params=(
+            Param("exam_id", "Examination identifier from exams_list.", required=True, max_length=64),
+            Param("scope", "What is asked for, in one line.", required=True, max_length=200),
+            Param("assignee_id", "The responsible person, from owners_list.", required=True, max_length=64),
+            Param("due", "When it is due (YYYY-MM-DD).", required=True, max_length=10),
+            Param("operation_key", "Your own identifier for this draft, so a repeat is the same draft.",
+                  required=True, max_length=64),
+        )),
+    Operation(
+        name="evidence_request_status", path="/v1/evidence-requests/{request_id}/status",
+        permission="compliance.manage", method="POST", feature="compliance", title="Move a document request on",
+        description="Confirm a draft as requested, record where a received document is kept, approve it with its "
+                    "redaction, or withdraw it. An item is produced only by recording a production.",
+        call=lambda service, ctx, **a: service.workspace.examinations.evidence_request_status(ctx, **a),
+        params=(
+            Param("request_id", "Request identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("status", "requested, received, approved or withdrawn.", required=True, max_length=12),
+            Param("reference", "Where the received document is kept. Never its content.", max_length=200),
+            Param("redaction", "none, identifiers_removed or privileged_withheld.", max_length=24),
+        )),
+    Operation(
+        name="production_record", path="/v1/exams/{exam_id}/productions", permission="compliance.manage",
+        method="POST", feature="compliance", title="Record a production",
+        description="Record that the approved items were handed over, to whom. Items still outstanding are listed "
+                    "as missing in the same record, so a partial production says it is partial. Nothing is sent "
+                    "by DeputyGuard.",
+        call=lambda service, ctx, **a: service.workspace.examinations.production_record(ctx, **a),
+        params=(
+            Param("exam_id", "Examination identifier from exams_list.", required=True, in_path=True, max_length=64),
+            Param("recipient", "Who it was handed to.", required=True, max_length=120),
+            Param("note", "A note for the record.", max_length=300),
+        )),
 )
 
 # The case tools. Quarantine: three reads, two drafts and a request for fresh readings. Retirement: two reads, and
@@ -834,11 +1097,14 @@ CASE_TOOLS: tuple[str, ...] = ("quarantine_preview", "quarantine_request", "quar
                                "retirement_preview", "case_status")
 # The MCP surface of this build: the reads, and tools that record a draft or a list of readings to ask for. No
 # tool sends a draft for review, confirms, decides, approves, changes or removes anything.
-# The regulated extension's reads. Three are for anyone who may read the inventory and are on every plan; four
-# are the compliance workspace's. The matter list is for counsel in the console and is never an assistant's.
-OPEN_TOOLS: tuple[str, ...] = ("source_coverage", "ai_use_list", "disposition_constraints")
+# The regulated extension's tools. Four are for anyone who may read the inventory and are on every plan; the
+# others are the compliance workspace's: four reads and one draft of a document request. The matter list is for
+# counsel in the console and is never an assistant's, and no tool opens a matter, places or releases a hold,
+# configures or tests a route, acknowledges a notice, freezes a sample, decides an exception or records a
+# production.
+OPEN_TOOLS: tuple[str, ...] = ("source_coverage", "ai_use_list", "disposition_constraints", "my_attention")
 COMPLIANCE_TOOLS: tuple[str, ...] = (*OPEN_TOOLS, "exams_list", "audit_population", "evidence_gaps",
-                                     "decision_trace")
+                                     "decision_trace", "evidence_request_draft")
 MCP_TOOLS: tuple[str, ...] = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
                               "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS)
 MCP_OPERATIONS: tuple[Operation, ...] = tuple(

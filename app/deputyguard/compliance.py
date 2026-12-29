@@ -48,7 +48,6 @@ NEXT_STEP = {
     "reason": ("Underwriting operations", "Locate where the reason given was recorded."),
     "notice_reference": ("Underwriting operations", "Locate the notice record, or record that none was sent."),
 }
-PRESERVE_TEXT = "Preservation required. Contact Legal."
 TOOLS_NOTE = ("A tool the server lists is something it offers. A listed tool is not an agent, and a listing does "
               "not show that anything used it.")
 
@@ -144,12 +143,15 @@ class ExamRow(ExamRef):
     period_end: str
     sampled: int
     method: str
+    snapshot: str | None             # the newest frozen sample, if one was frozen
+    sample_id: str | None
     opened_at: str
 
 
 class ExamsPage(BaseModel):
     workspace: WorkspaceRef
     exams: list[ExamRow]
+    can: dict[str, bool]
 
 
 class BridgeRow(BaseModel):
@@ -200,6 +202,7 @@ class SampledDecision(BaseModel):
     missing: list[str]
     responsible: str | None
     next_step: str | None
+    exception: dict | None           # {id, state} of the case this gap was assigned to, if any
     evidence: list[str]
 
 
@@ -253,42 +256,6 @@ class TraceView(BaseModel):
     source: str
 
 
-class Reason(BaseModel):
-    code: str                        # preservation_required | unresolved_copy
-    text: str
-    route: str
-    reference: str | None = None     # a routing reference. Never a title.
-
-
-class Constraints(BaseModel):
-    asset: SystemRef
-    as_of: str
-    blocked: bool
-    reasons: list[Reason]
-    says: str
-
-
-class HoldView(BaseModel):
-    asset: SystemRef | None
-    items: list[str]
-    placed_at: str
-
-
-class MatterView(BaseModel):
-    id: str
-    reference: str
-    title: str
-    opened_at: str
-    opened_by: str
-    holds: list[HoldView]
-
-
-class MattersPage(BaseModel):
-    workspace: WorkspaceRef
-    matters: list[MatterView]
-    says: str
-
-
 # --- server-side fixture functions ------------------------------------------------------------------------------
 # No REST route and no MCP tool calls these. They put supplied demo facts into a workspace's own log.
 
@@ -300,18 +267,6 @@ def record_exam(store, tenant_id: str, *, ref: str, title: str, period: tuple[st
         "ref": ref, "title": title, "period_start": period[0], "period_end": period[1], "sample": list(sample),
         "method": method, "rationale": rationale})
     return exam_id
-
-
-def record_matter(store, tenant_id: str, *, title: str, asset_key: str, items: list[str], at: datetime,
-                  actor: str) -> str:
-    number = len(store.events(tenant_id, "matter_opened")) + 1
-    reference = f"LR-{number:04d}"
-    matter_id = make_id("mtr", tenant_id, reference)
-    store.append_event(tenant_id, "matter_opened", subject=matter_id, actor=actor, at=at,
-                       payload={"reference": reference, "title": title})
-    store.append_event(tenant_id, "hold_placed", subject=matter_id, actor=actor, at=at, payload={
-        "asset_id": make_id("agt", tenant_id, "key", asset_key), "items": list(items)})
-    return matter_id
 
 
 # --- the service ---------------------------------------------------------------------------------------------------
@@ -451,16 +406,36 @@ class Compliance:
             raise NotFound()
         return ExamRef(id=exam_id, ref=found[0]["ref"], title=found[0]["title"]), found[0]
 
+    def _sampled(self, tenant_id: str, exam_id: str, payload: dict) -> tuple[list[str], str, str, int]:
+        """The decisions under review, how they were chosen, and which frozen sample that is."""
+        frozen = self._frozen(tenant_id, exam_id)
+        if frozen:
+            return frozen[-1]["selected"], frozen[-1]["method"], f"{payload['ref']}:r{len(frozen)}", len(frozen)
+        return payload["sample"], payload["method"], f"{payload['ref']}:r1", 0
+
+    def _frozen(self, tenant_id: str, exam_id: str) -> list[dict]:
+        from .examinations import samples
+        return samples(self.store, tenant_id).get(exam_id, [])
+
     def exams_list(self, ctx: AuthContext) -> ExamsPage:
         view = self._view(ctx, "compliance.read")
-        rows = [ExamRow(id=exam_id, ref=p["ref"], title=p["title"], period_start=p["period_start"],
-                        period_end=p["period_end"], sampled=len(p["sample"]), method=p["method"], opened_at=at)
-                for exam_id, (p, at) in self._exams(view.tenant.id).items()]
-        return ExamsPage(workspace=self.ws._workspace(view), exams=sorted(rows, key=lambda r: r.opened_at, reverse=True))
+        rows = []
+        for exam_id, (p, at) in self._exams(view.tenant.id).items():
+            refs, method, label, frozen = self._sampled(view.tenant.id, exam_id, p)
+            rows.append(ExamRow(id=exam_id, ref=p["ref"], title=p["title"], period_start=p["period_start"],
+                                period_end=p["period_end"], sampled=len(refs), method=method,
+                                snapshot=label if frozen else None,
+                                sample_id=self._frozen(view.tenant.id, exam_id)[-1]["id"] if frozen else None,
+                                opened_at=at))
+        own = not view.tenant.synthetic
+        return ExamsPage(workspace=self.ws._workspace(view), exams=sorted(rows, key=lambda r: r.opened_at, reverse=True),
+                         can={"open": own and ctx.allows("compliance.manage"),
+                              "freeze": own and ctx.allows("audit.sample")})
 
     def audit_population(self, ctx: AuthContext, exam_id: str) -> PopulationView:
         view = self._view(ctx, "compliance.read")
-        exam, _ = self._exam(view, exam_id)
+        exam, payload = self._exam(view, exam_id)
+        _, _, label, frozen = self._sampled(view.tenant.id, exam.id, payload)
         declaring: dict[str, set[str]] = {}
         rows = []
         for agent in view.agents():
@@ -494,7 +469,7 @@ class Compliance:
                  for cfg in view.tenant.scopes
                  if ctx.can_see(cfg.environment) and (cfg.has(Capability.REGISTRY) or cfg.has(Capability.INVENTORY))]
         return PopulationView(
-            exam=exam, snapshot=f"{exam.ref}:r1", as_of=iso(view.now), frozen=False, systems=len(rows),
+            exam=exam, snapshot=label, as_of=iso(view.now), frozen=bool(frozen), systems=len(rows),
             by_lifecycle=counts, deployments=deployments, duplicates_resolved=duplicates, primary_source=primary,
             registry_gap=gap, bridge=rows, scope=scope, complete=view.coverage.complete, statement=statement)
 
@@ -557,10 +532,13 @@ class Compliance:
 
     def evidence_gaps(self, ctx: AuthContext, exam_id: str) -> GapsView:
         view = self._view(ctx, "compliance.read")
+        from .examinations import by_gap
         exam, payload = self._exam(view, exam_id)
+        refs, _, label, _ = self._sampled(view.tenant.id, exam.id, payload)
+        assigned = by_gap(self.store, view.tenant.id, view.now.date())
         known = self._decisions(view)
-        rows, missing_refs, tally = [], [], dict.fromkeys(GAP_ORDER, 0)
-        for ref in payload["sample"]:
+        rows, missing_refs, tally, accepted = [], [], dict.fromkeys(GAP_ORDER, 0), 0
+        for ref in refs:
             entry = known.get(ref)
             if entry is None:
                 missing_refs.append(ref)
@@ -572,13 +550,16 @@ class Compliance:
                 tally[name] += 1
             agent, _ = self._issuer(view, record)
             first = missing[0] if missing else None
+            case = next((assigned[(entry["id"], gap)] for gap in missing if (entry["id"], gap) in assigned), None)
+            accepted += bool(case and case["state"] == "risk_accepted")
             rows.append(SampledDecision(
                 id=entry["id"], ref=ref, outcome=record.result, decided_at=record.occurred_at,
                 system=agent.display_name if agent else None, supported=not missing, missing=missing,
                 responsible=NEXT_STEP[first][0] if first else None, next_step=NEXT_STEP[first][1] if first else None,
+                exception={"id": case["id"], "state": case["state"]} if case else None,
                 evidence=view.evidence_ids([record.id])))
         supported = sum(1 for r in rows if r.supported)
-        sampled = len(payload["sample"])
+        sampled = len(refs)
         gaps = [GapCount(type=name, count=n) for name, n in tally.items() if n]
         gaps.sort(key=lambda g: (-g.count, GAP_ORDER.index(g.type)))
         words = {"vendor_revision": "the outside score's revision", "notice_reference": "a reference to the notice",
@@ -590,16 +571,22 @@ class Compliance:
             statement += f" Of the rest: {detail}."
         if missing_refs:
             statement += f" {len(missing_refs)} sampled references are not in the decision source at all."
+        if accepted:
+            statement += (f" For {accepted} of the gaps the risk is accepted until a date. An accepted risk is a "
+                          "decision, not support: the gap is still counted.")
+        if not sampled:
+            statement = "No decision has been sampled yet. Freeze a sample first."
         statement += (" This describes the sample and what is on record for it. It is not a finding about the "
                       "book of business, and it is for a named person to conclude from.")
         decisions_scope = [cfg.key for cfg in view.tenant.scopes if cfg.has(Capability.RECORDS)]
         return GapsView(
-            exam=exam, snapshot=f"{exam.ref}:r1", as_of=iso(view.now),
+            exam=exam, snapshot=label, as_of=iso(view.now),
             scope=f"{sampled} selected decisions, not the entire book", sampled=sampled, supported=supported,
             incomplete=sampled - supported, gaps=gaps,
             coverage="complete" if decisions_scope and view.fresh(decisions_scope) and not missing_refs else "partial",
             decisions=rows, not_found=missing_refs,
-            evidence_refs=[e for r in rows for e in r.evidence], allowed_next=[],
+            evidence_refs=[e for r in rows for e in r.evidence],
+            allowed_next=["evidence_request_draft"] if ctx.allows("compliance.manage") else [],
             destination=f"/exam/{exam.id}", disposition="human review required", statement=statement)
 
     def decision_trace(self, ctx: AuthContext, decision_id: str) -> TraceView:
@@ -626,55 +613,3 @@ class Compliance:
             as_of=iso(view.now), chain=chain, unresolved=unresolved,
             reconstruction="cannot_reconstruct" if unresolved else "complete", statement=statement,
             source=view.scope_cfg[record.scope_key].label or record.scope_key)
-
-    # -- preservation, as everyone sees it --
-
-    def _holds(self, tenant_id: str) -> list[dict]:
-        """Holds in force, oldest first, with the matter each belongs to."""
-        matters = {e.subject: e.payload for e in self.store.events(tenant_id, "matter_opened")}
-        return [{"matter": e.subject, "reference": matters[e.subject]["reference"], "at": iso(e.at), **e.payload}
-                for e in self.store.events(tenant_id, "hold_placed") if e.subject in matters]
-
-    def disposition_constraints(self, ctx: AuthContext, asset_id: str) -> Constraints:
-        view, an = self.ws._open(ctx)
-        agent = self.ws._agent(view, asset_id)
-        reasons = []
-        held = [h for h in self._holds(view.tenant.id) if h["asset_id"] == agent.id]
-        if held:
-            # One reason and one routing reference, however many matters there are. Nothing here counts them.
-            reasons.append(Reason(code="preservation_required", text=PRESERVE_TEXT, route="Legal",
-                                  reference=held[0]["reference"]))
-        for item in an.exit_plan(agent).data_remaining:
-            if item.observed_state == "not_observed":
-                continue
-            name = item.resource.display_name or item.resource.native.id
-            reasons.append(Reason(code="unresolved_copy", route=item.resource.custodian or "Records",
-                                  text=f"{name} can still be recovered and nobody has decided what happens to it."))
-        return Constraints(
-            asset=self._system(agent), as_of=iso(view.now), blocked=bool(reasons), reasons=reasons,
-            says=("Nothing of this asset's may be disposed of while a reason is listed. Taking it out of service "
-                  "and removing its access are not affected." if reasons else
-                  "No restriction is recorded for this asset. That is not clearance to dispose of anything: "
-                  "disposal has its own review."))
-
-    # -- the matter, for counsel --
-
-    def matters_list(self, ctx: AuthContext) -> MattersPage:
-        view = self._view(ctx, "matters.read")
-        holds = self._holds(view.tenant.id)
-        rows = []
-        for event in self.store.events(view.tenant.id, "matter_opened"):
-            mine = []
-            for hold in holds:
-                if hold["matter"] != event.subject:
-                    continue
-                agent = view.p.agents.get(hold["asset_id"])
-                mine.append(HoldView(asset=self._system(agent) if agent and view.agent_visible(agent) else None,
-                                     items=list(hold["items"]), placed_at=hold["at"]))
-            rows.append(MatterView(id=event.subject, reference=event.payload["reference"],
-                                   title=event.payload["title"], opened_at=iso(event.at), opened_by=event.actor,
-                                   holds=mine))
-        return MattersPage(
-            workspace=self.ws._workspace(view), matters=rows,
-            says="Only counsel sees this list. Everyone else is told that preservation is required, with a routing "
-                 "reference and nothing more.")

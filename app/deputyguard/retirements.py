@@ -36,6 +36,7 @@ from .projection import Agent
 from .quarantines import KEY, PersonRef, _line, _names, _Pending, _stamp, next_number
 from .redaction import screen
 from .service import View, valid_id
+from .preservation import PRESERVE_TEXT
 from .workspace import AssetName, CaseBrief, CaseNote, Context
 
 SIMULATION = ("Simulation. DeputyGuard changed nothing in any other system: each hand-off is a proposal for the named "
@@ -293,6 +294,7 @@ class _Facts:
     decision: str
     obligations: list
     independent: bool
+    preserved: bool = False          # a legal hold is in force on this asset: nothing of its is handed off for disposal
 
 
 def _last(items):
@@ -936,7 +938,8 @@ class Retirements:
             decision = "incomplete"
         return _Facts(agent=agent, changed=stored != live, changes=changes, current_digest=live, states=states,
                       approval=approval, owner=owner, escalated=escalated, collateral=collateral, decision=decision,
-                      obligations=obligations, independent=independent)
+                      obligations=obligations, independent=independent,
+                      preserved=self.ws.preservation.restricted(view.tenant.id, agent.id if agent else None))
 
     # -- the view --
 
@@ -1051,6 +1054,9 @@ class Retirements:
                                        "expired": "The approval has lapsed.",
                                        "rejected": "The plan was rejected."}[facts.approval["state"]],
                             "resolver": "A reviewer who did not draft it"})
+        if facts.preserved:
+            blocked.append({"reason": f"{PRESERVE_TEXT} Nothing of this asset's is handed off for disposal.",
+                            "resolver": "Legal"})
         for harm in facts.collateral:
             blocked.append({"reason": harm["text"], "resolver": run.base["survivor_owners"].get(harm["name"])
                             or f"{harm['name']} owner"})
@@ -1460,6 +1466,11 @@ class Retirements:
     @staticmethod
     def _may_hand_off(run: _Run, facts: _Facts, spec: dict) -> None:
         state = facts.states[spec["key"]]
+        if facts.preserved and spec["path"] == "data":
+            # Before every other rule, on every plan, and for a retry as for a first request.
+            raise CaseRefused("preservation_required",
+                              f"{PRESERVE_TEXT} Nothing of this asset's is handed off for disposal, a retry "
+                              "included. Stopping it and removing its access are not affected.")
         if state["held"]:
             raise CaseRefused("held", f"\"{spec['label']}\" is under a hold. Nothing is handed off for it, a retry "
                                       "included, until whoever placed the hold lifts it.")
@@ -1624,6 +1635,11 @@ class Retirements:
         return accepted, rejected
 
     def readings(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list) -> ReceiptsResult:
+        result = self._readings(ctx, case_id, collected_at, rows)
+        self.ws.notify.dispatch(ctx.tenant_id)      # a case that was reopened alerts its responder at once
+        return result
+
+    def _readings(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list) -> ReceiptsResult:
         """Import what the governing systems reported. Each receipt is weighed by the rules, never taken on trust."""
         view, an = self.ws._open(ctx, "retirement.manage")
         record, run, plans = self._load(view, case_id)

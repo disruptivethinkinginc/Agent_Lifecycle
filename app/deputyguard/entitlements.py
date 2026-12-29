@@ -30,6 +30,7 @@ FEATURES: dict[str, str] = {
     "verified_quarantine": "Professional",  # readings weighed as independent evidence; the records that follow
     "verified_retirement": "Professional",  # receipts weighed as independent evidence; the Retirement Evidence Record
     "compliance": "Professional",          # the compliance workspace: examinations, samples and decision traces
+    "routes": "Professional",              # company-chosen notification routes; the in-app queue is on every plan
     "destroy": "Premium",                  # later builds
 }
 FEATURE_SAYS = {
@@ -44,6 +45,8 @@ FEATURE_SAYS = {
                       "be read, extended and closed, and what is known about it stays visible.",
     "case_tools": "Case and preview tools over MCP are part of the Professional plan. Every case stays readable "
                   "in the console and over REST.",
+    "routes": "Notification routes are part of the Professional plan. Everything that needs someone stays in the "
+              "in-app queue on every plan, and a preservation block applies on every plan.",
     "compliance": "The compliance workspace (examinations, samples and decision traces) is part of the "
                   "Professional plan. Source gaps, what each source covers and every preservation block stay "
                   "visible on every plan.",

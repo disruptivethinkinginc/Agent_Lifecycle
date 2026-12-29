@@ -18,18 +18,25 @@ from .store import Store
 ROLE_PERMISSIONS = {
     "technician": frozenset({"inventory.read", "inventory.import", "evidence.read", "ownership.assign",
                              "groups.manage", "requests.propose", "changes.route", "contracts.manage",
-                             "quarantine.manage", "retirement.manage"}),
+                             "quarantine.manage", "retirement.manage", "routes.manage"}),
     "viewer": frozenset({"inventory.read", "evidence.read"}),
     "reviewer": frozenset({"inventory.read", "evidence.read", "requests.decide", "quarantine.review",
                            "retirement.review"}),
     # The regulated extension. IT stays the operator. These four read the same evidence for their own purpose and
     # operate nothing: a compliance officer assembles the record, counsel alone sees a legal matter, an auditor
     # reads without editing, and the security lead works containment.
-    "compliance": frozenset({"inventory.read", "evidence.read", "compliance.read"}),
-    "legal": frozenset({"inventory.read", "evidence.read", "compliance.read", "matters.read"}),
-    "auditor": frozenset({"inventory.read", "evidence.read", "compliance.read"}),
+    # Who writes what: a compliance officer opens examinations, exception cases and document requests; counsel
+    # alone opens a matter and places or releases a hold; an auditor freezes a sample and edits nothing that
+    # operations own. Routes for notifications are the technician's, as the workspace's administrator.
+    "compliance": frozenset({"inventory.read", "evidence.read", "compliance.read", "compliance.manage",
+                             "audit.sample"}),
+    "legal": frozenset({"inventory.read", "evidence.read", "compliance.read", "matters.read", "matters.manage"}),
+    "auditor": frozenset({"inventory.read", "evidence.read", "compliance.read", "audit.sample"}),
     "security": frozenset({"inventory.read", "evidence.read", "quarantine.manage"}),
 }
+# Every member can say they have seen what is waiting for their role. It does nothing else, and a sample sign-in,
+# which is not a member of anything, cannot.
+ROLE_PERMISSIONS = {role: held | {"attention.acknowledge"} for role, held in ROLE_PERMISSIONS.items()}
 
 
 @dataclass(frozen=True)

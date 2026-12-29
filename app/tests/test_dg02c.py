@@ -85,7 +85,7 @@ def routes(world, primary: dict = TEAMS, fallback: dict | None = SLACK, who: str
     return send(world, "/v1/notifications/routes", body, who)
 
 
-def tested(world, which: str, who: str = OP):
+def trial(world, which: str, who: str = OP):
     return send(world, "/v1/notifications/routes/test", {"route": which}, who)
 
 
@@ -246,7 +246,7 @@ def test_dg02c_l03_one_hold_ends_while_another_remains_and_nothing_is_disposed_o
 
 def test_dg02c_l04_nobody_but_counsel_can_work_out_the_matter_from_any_read_count_or_preview(r):
     case_id = approved(r)
-    ok(routes(r, SLACK, None)) and ok(tested(r, "primary"))
+    ok(routes(r, SLACK, None)) and ok(trial(r, "primary"))
     first, second = matter(r), matter(r, SECOND)
     ok(hold(r, first["id"], r.a1))
     one_hold = constraints(r, r.a1)
@@ -259,7 +259,8 @@ def test_dg02c_l04_nobody_but_counsel_can_work_out_the_matter_from_any_read_coun
     assert re.fullmatch(r"LR-[0-9A-F]{6}", reference)
     for who in (OP, REV, AUD, CCO, SEC):
         seen = everything_readable(r, who, r.a1)
-        for secret in (TITLE, SECOND, "dispute", "inquiry", first["id"], second["id"]):
+        for secret in (TITLE, SECOND, "Supplier dispute", "Regulator inquiry", "2026-044", "2026-051",
+                       first["id"], second["id"]):
             assert secret.lower() not in seen.lower(), (who, secret)
         assert status(r, "/v1/matters", who) == (403, "forbidden")
         assert status(r, f"/v1/matters/{first['id']}", who) == (403, "forbidden")
@@ -313,7 +314,7 @@ def test_dg02c_s06_a_route_is_bound_to_identifiers_and_a_test_reaches_only_the_s
     assert saved["fallback"]["conversation_ref"] == SLACK["conversation_ref"]
 
     before = {name: len(sink.received) for name, sink in sinks(r).items()}
-    result = ok(tested(r, "fallback"))
+    result = ok(trial(r, "fallback"))
     assert result["fallback"]["verified"] is True and result["fallback"]["last_test"]["state"] == "accepted"
     got = sinks(r)["slack"].received[-1]
     assert got["conversation_ref"] == SLACK["conversation_ref"] and "test" in got["text"].lower()
@@ -332,8 +333,8 @@ def test_dg02c_s06_a_route_is_bound_to_identifiers_and_a_test_reaches_only_the_s
 def test_dg02c_s06_one_service_accepts_the_other_fails_the_backup_delivers_and_a_replay_adds_nothing(r):
     approved(r)
     ok(routes(r, TEAMS, SLACK))
-    assert ok(tested(r, "primary"))["primary"]["verified"] is True
-    assert ok(tested(r, "fallback"))["fallback"]["verified"] is True
+    assert ok(trial(r, "primary"))["primary"]["verified"] is True
+    assert ok(trial(r, "fallback"))["fallback"]["verified"] is True
     sinks(r)["teams"].uninstall(TEAMS["conversation_ref"])       # the chat app is removed from that conversation
     opened = matter(r)
     ok(hold(r, opened["id"], r.a1))
@@ -368,7 +369,7 @@ def test_dg02c_s06_one_service_accepts_the_other_fails_the_backup_delivers_and_a
 
 def test_dg02c_s06_when_every_route_fails_the_failure_is_visible_and_the_queue_still_holds_it(r):
     approved(r)
-    ok(routes(r, TEAMS, None)) and ok(tested(r, "primary"))
+    ok(routes(r, TEAMS, None)) and ok(trial(r, "primary"))
     sinks(r)["teams"].uninstall(TEAMS["conversation_ref"])
     opened = matter(r)
     ok(hold(r, opened["id"], r.a1))
@@ -386,7 +387,7 @@ def test_dg02c_s06_when_every_route_fails_the_failure_is_visible_and_the_queue_s
 # --- DG-S04: a retired deployment operates again ------------------------------------------------------------
 
 def test_dg02c_s04_fresh_activity_after_retirement_reopens_the_case_and_alerts_the_responder_at_once(r):
-    ok(routes(r, SLACK, None)) and ok(tested(r, "primary"))
+    ok(routes(r, SLACK, None)) and ok(trial(r, "primary"))
     case_id = retired(r)
     at(r, 400)
     # An old event that arrives late is judged by when it happened. It reopens nothing and alerts nobody.
@@ -426,6 +427,7 @@ def exam(world, who: str = CCO, **over):
 
 def frozen(world, exam_id: str, who: str = AUD, **over):
     body = {"method": "random", "size": 12, "seed": "EX-21-seed-7", **over}
+    body = {name: value for name, value in body.items() if value is not None}     # None: leave the input out
     return send(world, f"/v1/exams/{exam_id}/samples", body, who)
 
 
@@ -436,7 +438,7 @@ def test_dg02c_c04_a_gap_is_assigned_once_with_an_owner_interim_protection_and_a
     gaps = read(x, f"/v1/exams/{made['id']}/gaps", CCO)
     assert (gaps["sampled"], gaps["supported"], gaps["snapshot"]) == (12, 9, sample["snapshot"])
     gap = only(d for d in gaps["decisions"] if d["ref"] == rf.DECLINED_NO_REVISION)
-    owner = only(p["id"] for p in read(x, "/v1/owners", CCO)["owners"] if p["name"] == "Soren Halvorsen")
+    owner = only(p["id"] for p in read(x, "/v1/owners", CCO)["owners"] if p["display_name"] == "Soren Halvorsen")
     body = {"exam_id": made["id"], "decision_id": gap["id"], "gap": "vendor_revision", "owner_id": owner,
             "interim_protection": "Decisions that use this score are reviewed by a second underwriter",
             "due": "2027-01-11"}
@@ -460,17 +462,26 @@ def test_dg02c_c04_a_gap_is_assigned_once_with_an_owner_interim_protection_and_a
 
 
 def test_dg02c_c04_reminders_escalate_and_an_accepted_risk_is_never_a_passed_test(x):
+    ok(routes(x, SLACK, None)) and ok(trial(x, "primary"))
     made = ok(exam(x))
     ok(frozen(x, made["id"], method="judgment", size=None, seed=None, selected=[row[0] for row in rf.SAMPLED],
               rationale="The examiner's twelve"))
     gap = only(d for d in read(x, f"/v1/exams/{made['id']}/gaps", CCO)["decisions"] if d["ref"] == rf.DECLINED_NO_REVISION)
-    owner = only(p["id"] for p in read(x, "/v1/owners", CCO)["owners"] if p["name"] == "Soren Halvorsen")
+    owner = only(p["id"] for p in read(x, "/v1/owners", CCO)["owners"] if p["display_name"] == "Soren Halvorsen")
     opened = ok(send(x, "/v1/exceptions", {
         "exam_id": made["id"], "decision_id": gap["id"], "gap": "vendor_revision", "owner_id": owner,
         "interim_protection": "Second underwriter reviews", "due": "2026-12-31"}, CCO))
 
     first = only(n for n in notices(x, CCO) if n["event"] == "missing_evidence")
     assert (first["stage"], first["audience"], first["assignee"]) == (0, "compliance", "Soren Halvorsen")
+    # A technician cannot read an examination. What reaches the route, and what IT reads of the notice, names no
+    # decision and no person, and leads nowhere IT cannot go.
+    for_it = only(n for n in notices(x, OP) if n["event"] == "missing_evidence")
+    assert (for_it["id"], for_it["state"], for_it["destination"], for_it["assignee"]) == (first["id"], "accepted", None, None)
+    posted = only(m for m in sinks(x)["slack"].received if "EXC-" in m["text"])
+    for text in (json.dumps(for_it), posted["text"]):
+        assert rf.DECLINED_NO_REVISION not in text and "Soren" not in text and "vendor" not in text.lower()
+    assert rf.DECLINED_NO_REVISION in first["text"] and first["destination"] == f"/exception/{opened['id']}"
     at(x, 60 * 24 * 2)                                           # one day before it is due
     ok(send(x, "/v1/notifications/dispatch", {}))
     at(x, 60 * 24 * 4)                                           # past due
@@ -539,7 +550,7 @@ def test_dg02c_c05_a_frozen_sample_reruns_to_the_same_ids_and_later_additions_ar
 
 def test_dg02c_c06_each_requested_item_has_its_owner_date_status_redaction_and_delivery_record(x):
     made = ok(exam(x))
-    owner = only(p["id"] for p in read(x, "/v1/owners", CCO)["owners"] if p["name"] == "Tomas Lindqvist")
+    owner = only(p["id"] for p in read(x, "/v1/owners", CCO)["owners"] if p["display_name"] == "Tomas Lindqvist")
 
     def ask(scope: str, key: str, who: str = CCO, **over):
         return send(x, "/v1/evidence-requests/drafts", {"exam_id": made["id"], "scope": scope, "assignee_id": owner,
@@ -608,9 +619,34 @@ def test_dg02c_the_new_writes_change_only_this_workspaces_records_and_no_sample_
     assert read(x, "/v1/exceptions", "ins-cco")["cases"] and read(x, "/v1/me/attention", "ins-it")["items"]
 
 
+def test_dg02c_the_practice_sources_reach_an_operator_workspace_by_a_local_command_and_no_other_way(tmp_path, monkeypatch, capsys):
+    from deputyguard import admin
+    from test_dg02 import _demo, imp, installs
+
+    first = _demo(tmp_path, monkeypatch)
+    empty, used = create(first, name="Practice"), create(first, OP2, "In use")
+    ok(imp(first, installs("ChatGPT", range(1, 4)), key=OP2))
+    first.store.close()
+
+    assert admin.main(["practice", empty]) == 0
+    assert "invented" in capsys.readouterr().out
+    # Nothing of a workspace's own is replaced, and a sample workspace is nobody's to load into.
+    for refused in (["practice", used], ["practice", "acct"], ["practice", "ws-0000000000000000"]):
+        assert admin.main(refused) == 1, refused
+    assert capsys.readouterr().err.count("Refused:") == 3
+
+    second = _demo(tmp_path, monkeypatch)
+    assert len(read(second, "/v1/agents", limit=200)["agents"]) >= 17
+    assert second.store.events(empty, "exam_opened") == [] and second.store.events(empty, "matter_opened") == []
+    assert today(second, OP2)["summary"]["devices_managed"] == 3
+    # No route and no tool starts a collection or loads a fixture.
+    assert not [op.name for op in OPERATIONS if re.search(r"practice|collect|seed|fixture", op.name + op.path)]
+    second.store.close()
+
+
 def test_dg02c_nothing_is_sent_anywhere_and_no_text_claims_otherwise(r):
     approved(r)
-    ok(routes(r, TEAMS, SLACK)) and ok(tested(r, "primary")) and ok(tested(r, "fallback"))
+    ok(routes(r, TEAMS, SLACK)) and ok(trial(r, "primary")) and ok(trial(r, "fallback"))
     opened = matter(r)
     ok(hold(r, opened["id"], r.a1))
     page = read(r, "/v1/notifications/deliveries")

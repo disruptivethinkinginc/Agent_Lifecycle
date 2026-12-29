@@ -289,3 +289,12 @@ input[type="date"] { font: inherit; padding: 5px 8px; border: 1px solid var(--li
 .chain-link.missing { border-left-color: var(--danger); background: var(--danger-bg); }
 .chain-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
 .chain-name { font-weight: 600; }
+
+/* DG-02C: delivery attempts, routes and the short forms inside a card. */
+.attempts { list-style: none; margin: 0; padding: 0; font-size: 0.86rem; }
+.attempts li { padding: 1px 0; }
+.route { border-top: 1px solid var(--line, #d9e0e8); margin-top: 12px; padding-top: 4px; }
+.route:first-of-type { border-top: 0; }
+.card.hold h3 .tag, .route h4 .tag { vertical-align: middle; margin-left: 6px; }
+details.evidence .field { margin-top: 8px; }
+textarea { width: 100%; max-width: 40rem; font: inherit; padding: 6px 8px; border: 1px solid var(--line, #c9d3de); border-radius: 6px; }

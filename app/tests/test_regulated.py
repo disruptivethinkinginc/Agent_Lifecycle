@@ -87,7 +87,8 @@ def test_no_tool_an_assistant_can_reach_decides_releases_files_or_notifies():
     # What writes records a draft, or a list of readings to ask for. A release can be drafted where an assistant
     # can reach; it is reviewed by a person, elsewhere, and never by whoever drafted it.
     assert {name for name, op in reachable.items() if op.method != "GET"} == {
-        "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft"}
+        "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft",
+        "evidence_request_draft"}
     for name in reachable:
         for word in ("approve", "decide", "confirm", "close", "hold", "file", "submit", "notify", "send", "destroy",
                      "certif"):

@@ -41,7 +41,7 @@ def mcp_session(world, principal: str, calls: list[tuple[str, dict]]):
 
 
 MCP_TOOLS = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list", "change_compare",
-             "source_coverage", "ai_use_list", "disposition_constraints")
+             "source_coverage", "ai_use_list", "disposition_constraints", "my_attention")
 
 
 def acct_calls(demo) -> list[tuple[str, dict, str, dict]]:
@@ -169,11 +169,13 @@ def test_workspace_get_names_the_active_workspace_and_what_the_caller_may_do(dem
     assert acct["workspace"] == {"id": "acct", "label": fx.SAMPLE_LABEL, "synthetic": True, "edition": "Professional"}
     assert acct["plan"]["includes"] == {"groups": True, "digest": True, "mcp_reads": True, "approvals": True,
                                         "guided_release": True, "case_tools": True, "verified_quarantine": True,
-                                        "verified_retirement": True, "compliance": True, "destroy": False}
+                                        "verified_retirement": True, "compliance": True, "routes": True,
+                                        "destroy": False}
     assert lab["plan"]["edition"] == "Free" and lab["plan"]["source"] == "workspace_record"
     assert lab["plan"]["includes"] == {"groups": False, "digest": False, "mcp_reads": False, "approvals": False,
                                        "guided_release": False, "case_tools": False, "verified_quarantine": False,
-                                       "verified_retirement": False, "compliance": False, "destroy": False}
+                                       "verified_retirement": False, "compliance": False, "routes": False,
+                                       "destroy": False}
     assert acct["principal"]["permissions"] == ["evidence.read", "inventory.read"]
     # Every sample workspace is read-only: no sample sign-in is offered an import or any other write.
     assert acct["imports"] == lab["imports"] == {"allowed": False, "sources": []}
