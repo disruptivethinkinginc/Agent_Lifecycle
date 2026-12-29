@@ -90,7 +90,7 @@ export function phases(t) {
       await d.set("disclosure-people", "12");
       await d.record("assess-save", 'document.getElementById("assessment-reading")', "the recorded assessment");
       out.after = { reading: await one("#assessment-reading"), recorded: await one("#assessment .recorded-line"),
-        disclosures: await d.texts("#assessment-disclosures tbody tr") };
+        disclosures: await d.texts("#assessment-disclosures tbody td") };
       return d.finish();
     },
   };

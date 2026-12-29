@@ -463,6 +463,6 @@ def test_industry_console_a_compliance_officer_records_the_four_factors_on_the_i
     assert "a low probability cannot be shown" in k["after"]["reading"] and "Case file PF-7" in k["after"]["reading"]
     # The local compliance sign-in gave no name, and the record says exactly that.
     assert "by the compliance officer role, no person recorded" in k["after"]["recorded"]
-    assert k["after"]["disclosures"] == ["A vendor (synthetic) 2026-12-20 Routing 12"]
+    assert k["after"]["disclosures"] == ["A vendor (synthetic)", "2026-12-20", "Routing", "12"]
     assert seen["stored"]["events"] == 1
     assert sorted(set(k["writes"])) == ["POST /v1/boundary", "POST /v1/incidents/{id}/assessment", "POST /v1/settings"]
