@@ -118,6 +118,13 @@ class DeploymentCounts(BaseModel):
     disputed: int = 0
 
 
+class Answerable(BaseModel):
+    """Who answers for a system today. A recorded acceptance stands in front of what the list names."""
+    name: str | None
+    state: str                       # the staff list's word for them: active | departed | ... | unassigned
+    basis: str                       # accepted: recorded here | register: named by the systems list
+
+
 class AgentSummary(BaseModel):
     id: str
     key: str | None
@@ -129,6 +136,7 @@ class AgentSummary(BaseModel):
     risk_class: str
     owners: Owners
     ownership_status: str            # named | incomplete | missing
+    answers: Answerable | None = None   # filled in by the list of systems; owners stays what the list names
 
 
 class AgentView(AgentSummary):
@@ -797,8 +805,14 @@ class InventoryService:
             start = sum(1 for a in matching if a.id <= after)
         page = matching[start:start + limit]
         more = start + limit < len(matching)
+        # owners is what the systems list names. Whoever accepted it since, and whether the person named has
+        # left, is said beside it, so that no screen reading this list names a leaver as answering for a system.
+        shown, an = [view.agent(a) for a in page], self.workspace.analysis(view) if page else None
+        for agent, summary in zip(page, shown):
+            slot = next(s for s in an.owner_slots(agent) if s.role == "business")
+            summary.answers = Answerable(name=slot.name, state=slot.roster_status, basis=slot.basis)
         return AgentsPage(
-            agents=[view.agent(a) for a in page],
+            agents=shown,
             next_cursor=cursors.encode(self._cursor_key, binding, page[-1].id) if more and page else None,
             total=Total(returned=len(page), matching=len(matching),
                         estate=len(everyone) if view.coverage.complete else "unknown"),

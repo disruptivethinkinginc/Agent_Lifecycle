@@ -10,6 +10,11 @@ from deputyguard import accounts
 from conftest import only
 from test_dg02 import OP, create, ok, plan, read, register, send
 from test_dg02 import w  # noqa: F401  (the fixture: seeded samples plus the local sign-ins)
+from test_dg02c import LEGAL, hold, matter, staffed
+from test_dg03 import REV, accept, decide, in_review
+from test_dg03 import pro  # noqa: F401  (the fixture: a Professional workspace with a reviewer)
+from test_dg04 import build
+from test_dg05 import approve, case, draft
 
 SEC = "security"
 
@@ -110,3 +115,131 @@ def test_what_others_recorded_is_counted_in_plain_words_and_gives_away_no_restri
     legal = only(x for x in theirs["entries"] if x["kind"] == "legal")
     assert legal["says"] == "about matters and holds" and legal["count"] >= 4      # the matter, the hold, two answers
     assert theirs_week(w)["verified"] > week_before["verified"]
+
+
+# -- Found by the second round of simulated participants, in records a person would sign or send ------------------
+
+def test_a_rejected_retirement_plan_is_never_recorded_as_approved_and_does_not_move_the_stage(w):  # noqa: F811
+    """A records manager rejected a plan. The printable record named her as the person who approved it, and the
+    system's stage moved to "being retired" as if the work had started."""
+    world = build(w)
+    made = ok(draft(world))
+    before = read(world, f"/v1/assets/{world.a1}/verdict")["rail"][4]
+    assert (before["key"], before["state"]) == ("retired", "none")                 # a draft starts nothing
+
+    rejected = ok(approve(world, made["id"], decision="reject", note="No retention rule is named for the invoices"))
+    assert rejected["plan"]["approval"]["state"] == "rejected"
+    people = case(world, made["id"])["people"]
+    assert people["approved"] is None and people["rejected"]
+    assert people["plan_says"].startswith("Plan rejected by ") and "approved by" not in people["plan_says"]
+    who = only(s for s in read(world, f"/v1/retirements/{made['id']}/document")["sections"] if s["heading"] == "Who")
+    said = " ".join(who["lines"])
+    assert "Plan rejected by" in said and "Plan approved by" not in said
+    # A rejected plan has started nothing: the stage stays where a draft left it.
+    after = read(world, f"/v1/assets/{world.a1}/verdict")["rail"][4]
+    assert (after["key"], after["state"]) == ("retired", "none")
+
+    # Approved by a reviewer, the record names the approver and the stage is under way.
+    approved = ok(approve(world, made["id"]))
+    assert approved["plan"]["approval"]["state"] == "current"
+    people = case(world, made["id"])["people"]
+    assert people["approved"] and people["rejected"] is None and people["plan_says"].startswith("Plan approved by ")
+    assert read(world, f"/v1/assets/{world.a1}/verdict")["rail"][4]["state"] == "now"
+
+
+def release(world, matter_id: str, hold_id: str, reason: str):
+    revision = read(world, f"/v1/matters/{matter_id}", LEGAL)["revision"]
+    return send(world, f"/v1/matters/{matter_id}/release",
+                {"hold_id": hold_id, "expected_revision": revision, "reason": reason}, LEGAL)
+
+
+def test_releasing_one_hold_never_tells_a_custodian_that_a_reference_still_in_force_is_released(w):  # noqa: F811
+    """Counsel placed two holds on one system. Everyone is given one reference for a system, so both notices
+    carried it. Releasing one produced a notice saying the reference was released and that usual retention rules
+    applied again, while the other hold was still in force."""
+    world = staffed(build(w))
+    opened = matter(world)
+    first = only(ok(hold(world, opened["id"], world.a1))["holds"])
+    ok(hold(world, opened["id"], world.a1, items=["Invoice exports"],
+            custodians=[{"source": "Finance share", "custodian": "Finance operations"}]))
+    released = ok(release(world, opened["id"], first["id"], "The first request was narrowed"))
+    gone = only(h for h in released["holds"] if h["id"] == first["id"])
+    notice = gone["bindings"][0]["release_notice"]["text"]
+    assert "still in force" in notice and "usual retention rules apply again" not in notice
+    assert "approves no deletion" in notice
+    # The block itself never lifted: the other hold still restricts disposal.
+    assert read(world, f"/v1/assets/{world.a1}/constraints")["blocked"] is True
+
+    # Released when no other hold covers the system, the notice says the usual rules apply again.
+    other = only(h for h in released["holds"] if h["id"] != first["id"])
+    done = ok(release(world, opened["id"], other["id"], "The dispute was settled"))
+    last = only(h for h in done["holds"] if h["id"] == other["id"])["bindings"][0]["release_notice"]["text"]
+    assert "usual retention rules apply again" in last and "still in force" not in last
+
+
+def test_an_incident_with_no_rule_set_answers_the_risk_assessment_question_plainly(w):  # noqa: F811
+    """Legal lets the security lead open a plain incident with no rule set; industry's page reads every incident.
+
+    Found in the second round: the page asked for the assessment of such an incident and the service fell over.
+    """
+    w.ws = create(w, name="Harbor Line Architecture")
+    plan(w, w.ws, "Professional")
+    staffed(w)
+    opened = ok(send(w, "/v1/incident-reports", {
+        "title": "Invoice assistant sent files outside (synthetic)",
+        "what_happened": "The assistant emailed three invoices to an outside address on Monday."}, SEC))
+    assert opened["pack"] is None
+    path = f"/v1/incidents/{opened['id']}/assessment"
+    page = read(w, path, SEC)
+    assert page["applies"] is False and page["factors"] == [] and page["can_record"] is False
+    assert "no rule set" in page["says"]
+    refused = send(w, path, {"expected_revision": 0, "factors": [], "reading": "not_concluded", "kept_in": "A file"}, SEC)
+    assert refused.status_code in (400, 409), refused.text
+
+
+def test_a_reason_that_is_too_long_is_refused_with_the_limit_in_words(pro):  # noqa: F811
+    """Found in the second round: a 390-character reason was answered "note is not valid" and the limit was a guess."""
+    request_id = in_review(pro)
+    refused = decide(pro, request_id, "reject", note="x" * 390)
+    assert refused.status_code == 400
+    says = refused.json()["error"]["message"]
+    assert "too long" in says and "390 characters" in says and "300 characters" in says and "x" * 20 not in says
+    fits = decide(pro, request_id, "reject", note="x" * 300)
+    assert fits.status_code == 200, fits.text
+
+
+def test_every_list_names_whoever_accepted_a_system_and_never_a_leaver_as_answering_for_it(pro):  # noqa: F811
+    """The list of systems is read by Today, Inventory, the map and the brief; an acceptance is recorded elsewhere.
+
+    Found in the second round: after Cy Okoro accepted the invoice matcher, the one-page brief a person prints
+    still named Bo Lind, who had left, as answering for it, and counted it as having an accountable owner.
+    """
+    def listed() -> dict:
+        return {a["key"]: a for a in read(pro, "/v1/agents", limit=200)["agents"]}
+
+    def brief() -> tuple[dict, dict]:
+        page = read(pro, "/v1/brief")
+        return {o["who"]: o for o in page["owners"]}, page
+
+    before = listed()
+    assert before["A-1"]["owners"]["business"] == "Bo Lind"            # what the list names is still said as it is
+    assert before["A-1"]["answers"] == {"name": "Bo Lind", "state": "departed", "basis": "register"}
+    assert before["A-2"]["answers"] == {"name": None, "state": "unassigned", "basis": "register"}
+    who, page = brief()
+    assert who["Bo Lind (has left)"]["systems"] == ["Invoice matcher"] and who["Bo Lind (has left)"]["named"] is False
+    assert who["Nobody named"]["systems"] == ["Timesheet reminder"]
+    assert page["coverage"]["systems"] == 2 and page["coverage"]["unowned"] == 2
+    assert "2 with no accountable owner" in page["headline"]
+
+    ok(accept(pro, pro.a1, pro.cy))
+    after = listed()
+    assert after["A-1"]["owners"]["business"] == "Bo Lind"
+    assert after["A-1"]["answers"] == {"name": "Cy Okoro", "state": "active", "basis": "accepted"}
+    who, page = brief()
+    assert who["Cy Okoro"]["systems"] == ["Invoice matcher"] and who["Cy Okoro"]["named"] is True
+    assert not any("Bo Lind" in name for name in who)
+    assert page["coverage"]["unowned"] == 1 and "1 with no accountable owner" in page["headline"]
+    # The copy without staff names says the same thing without the names.
+    board = read(pro, "/v1/brief", copy="board")
+    assert "Cy Okoro" not in str(board) and "Bo Lind" not in str(board)
+    assert sorted(o["who"] for o in board["owners"]) == ["A named owner", "Nobody named"]

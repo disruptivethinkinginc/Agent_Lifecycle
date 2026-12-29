@@ -1305,7 +1305,18 @@ class Retirements:
             o["rule_says"] = self.ws.ext("disposal").rule_says(view.tenant.id, o["basis"])
             obligations.append(o)
         approved = dict(facts.approval, by_says=says(facts.approval["by"]))
-        people = {"asked": says(record.by), "decides": owner["name"], "approved": approved["by_says"],
+        # A reviewer who rejected the plan is never named as the person who approved it.
+        standing, reviewer = facts.approval["state"], approved["by_says"]
+        people = {"asked": says(record.by), "decides": owner["name"],
+                  "approved": reviewer if standing in ("current", "stale", "expired") else None,
+                  "rejected": reviewer if standing == "rejected" else None,
+                  "plan_says": {
+                      "none": "Plan approved by: nobody yet.",
+                      "current": f"Plan approved by {reviewer}.",
+                      "rejected": f"Plan rejected by {reviewer}. Nobody has approved it.",
+                      "stale": f"An earlier version of the plan was approved by {reviewer}. The plan has changed "
+                               "since, and nobody has approved it as it stands.",
+                      "expired": f"Plan approved by {reviewer}. That approval has lapsed."}[standing],
                   "signed": says(run.signed["by"]) if run.signed else None,
                   "says": "The person who decides answers for the system. The reviewer approves the plan and is "
                           "never the person who asked."}

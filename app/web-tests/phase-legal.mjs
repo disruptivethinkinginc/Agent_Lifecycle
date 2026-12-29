@@ -251,8 +251,13 @@ export function phases(t) {
       await d.set("hold-items", "Run history, Payroll export");
       await d.set("hold-from", "2026-01-01");
       await d.set("hold-to", "2026-06-30");
-      await d.set("hold-source-1", "Storage");
+      // A custodian typed with no place named is never dropped quietly: the hold is not placed, and the form says why.
       await d.set("hold-custodian-1", "Records team");
+      const refusal = 'document.getElementById("hold-place").parentElement.querySelector("[role=status]")';
+      await d.press("hold-place");
+      await t.until(`${refusal} && ${refusal}.textContent.startsWith("Not recorded")`, "the hold refused in the form");
+      out.custodian_without_place = { says: await t.js(`${refusal}.textContent`), holds: await t.js('document.querySelectorAll("#main .hold").length') };
+      await d.set("hold-source-1", "Storage");
       await d.set("hold-contact-1", "records@hale.example");
       await d.set("hold-source-2", "Search index");
       await d.set("hold-custodian-2", "Vendor: Indexa");

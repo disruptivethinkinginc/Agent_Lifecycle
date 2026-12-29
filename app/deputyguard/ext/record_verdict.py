@@ -174,8 +174,12 @@ class Verdicts:
         if r_now is not None:
             links["retired"] = (r_now.number, f"/#/retirement/{r_now.id}")
             says["retired"] = r_now.headline
+            # A plan nobody has approved, or one a reviewer rejected, has started nothing unless a check is
+            # already confirmed by its own system.
+            unapproved = r_now.plan["approval"]["state"] in ("none", "rejected") and not any(
+                c.get("state") in ("verified", "reported") for c in r_now.checks)
             states["retired"] = ("done" if r_now.decision in RETIRED else "disputed" if r_now.decision == "reopened"
-                                 else "none" if r_now.decision == "draft" else "now")
+                                 else "none" if r_now.decision == "draft" or unapproved else "now")
         elif declared in ("retired", "removed"):
             states["retired"] = "done"
             says["retired"] = (f"Listed as {declared} on your systems list since {_day(agent.lifecycle_since)}. "

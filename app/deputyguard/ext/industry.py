@@ -433,7 +433,7 @@ class Service:
         view = self.inv.view(ctx)
         tenant = view.tenant
         inc = self._incident(view, incident_id)
-        applies = ob.CATALOGUE[inc["pack"]]["entity"] == "provider"
+        applies = self._healthcare(inc)
         base = self.ws.ext("base")
         made = self._recorded(tenant.id, incident_id)
         last = made[-1].payload if made else None
@@ -456,14 +456,19 @@ class Service:
             can_record=applies and ctx.allows("incidents.manage") and not tenant.synthetic,
             says=ASSESSMENT_SAYS if applies else
             "A risk assessment with these four factors belongs to an incident opened under a healthcare rule set. "
-            "This incident was opened under another one.")
+            + ("This incident was opened under another one." if inc["pack"] else "This incident has no rule set."))
+
+    @staticmethod
+    def _healthcare(inc: dict) -> bool:
+        """A plain incident has no rule set at all, and so is under no healthcare one."""
+        return bool(inc["pack"]) and ob.CATALOGUE[inc["pack"]]["entity"] == "provider"
 
     def assessment_record(self, ctx: AuthContext, incident_id: str, expected_revision: int, factors: list,
                           reading: str, kept_in: str, disclosures: list | None = None) -> AssessmentPage:
         self.inv.require(ctx, "incidents.manage")
         view = self.inv.view(ctx)
         inc = self._incident(view, incident_id)
-        if ob.CATALOGUE[inc["pack"]]["entity"] != "provider":
+        if not self._healthcare(inc):
             raise CaseRefused("not_this_kind", "A risk assessment with these four factors belongs to an incident "
                                                "opened under a healthcare rule set.")
         if expected_revision != len(self._recorded(view.tenant.id, incident_id)):

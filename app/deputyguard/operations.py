@@ -42,8 +42,11 @@ def bind(operation: Operation, raw: Mapping[str, Any]) -> dict:
             if (not isinstance(value, list) or len(value) > (param.maximum or 8)
                     or not all(isinstance(item, str) and len(item) <= 40 for item in value)):
                 raise InvalidRequest(f"{name} is not valid.")
-        elif not isinstance(value, str) or len(value) > param.max_length:
+        elif not isinstance(value, str):
             raise InvalidRequest(f"{name} is not valid.")
+        elif len(value) > param.max_length:
+            # The limit is said, and what was typed is never repeated back.
+            raise InvalidRequest(f"{name} is too long: {len(value)} characters, and at most {param.max_length} characters fit.")
         arguments[name] = value
     if any(p.required and p.name not in arguments for p in operation.params):
         raise InvalidRequest("A required parameter is missing.")
@@ -316,7 +319,7 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("decision", "approve, reject or request_changes.", required=True, max_length=20),
             Param("operations", "With approve: the operations allowed, if fewer than were asked for.",
                   type="strings", maximum=4),
-            Param("note", "Why. Required to reject or send back.", max_length=400),
+            Param("note", "Why. Required to reject or send back.", max_length=300),
         )),
     Operation(
         name="access_request_withdraw", path="/v1/access-requests/{request_id}/withdraw",
@@ -340,7 +343,7 @@ OPERATIONS: tuple[Operation, ...] = (
                   max_length=64),
             Param("decision", "ask_removal or refer.", required=True, max_length=20),
             Param("expected", "The item's revision, as read.", required=True, max_length=32),
-            Param("note", "What was asked, in a sentence.", max_length=400),
+            Param("note", "What was asked, in a sentence.", max_length=300),
             Param("refer_to", "With refer: the person asked to review, from owners_list.", max_length=64),
         )),
     Operation(
@@ -354,7 +357,7 @@ OPERATIONS: tuple[Operation, ...] = (
                   max_length=64),
             Param("expected", "The item's revision, as read.", required=True, max_length=32),
             Param("until", "YYYY-MM-DD, after today and within a year.", required=True, max_length=10),
-            Param("note", "Why it is acceptable.", max_length=400),
+            Param("note", "Why it is acceptable.", max_length=300),
         )),
     Operation(
         name="contracts_list", path="/v1/contracts", permission="inventory.read",
@@ -554,7 +557,7 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
             Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
             Param("decision", "approve or reject.", required=True, max_length=20),
-            Param("note", "Why. Required to reject.", max_length=400),
+            Param("note", "Why. Required to reject.", max_length=300),
         )),
     Operation(
         name="quarantine_close", path="/v1/quarantines/{case_id}/closure", permission="quarantine.manage",
@@ -565,7 +568,7 @@ OPERATIONS: tuple[Operation, ...] = (
         params=(
             Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
             Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
-            Param("note", "Why it is being closed.", required=True, max_length=400),
+            Param("note", "Why it is being closed.", required=True, max_length=300),
             Param("handover_id", "Who looks after what stays in place, from owners_list.", required=True,
                   max_length=64),
         )),

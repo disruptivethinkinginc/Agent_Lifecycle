@@ -736,7 +736,7 @@ function headline(role, page, work, mine) {
 function foundPanel(found, page, space, products, agents) {
   const s = page.summary;
   const tools = products.filter((p) => p.ai_capable);
-  const owned = agents.filter((a) => a.owners.business).length;
+  const owned = agents.filter((a) => answerable(a).answering).length;
   const out = found.results.filter((r) => !r.ok);
   const partial = found.results.filter((r) => r.ok && r.kept !== null && r.kept < r.inFile);
   const inv = page.context.sources.filter((src) => /device|application/i.test(src.label)).map((src) => src.label);
@@ -765,7 +765,7 @@ function firstPictures(page, products, agents) {
   const most = Math.max(1, page.summary.devices_managed || 0, ...tools.map((t) => t.installations.count));
   const byOwner = new Map();
   for (const a of agents) {
-    const who = a.owners.business || "";
+    const who = answerable(a).says;
     if (!byOwner.has(who)) byOwner.set(who, []);
     byOwner.get(who).push(a);
   }
@@ -1123,7 +1123,7 @@ async function assetsTab() {
       { label: "Type", cell: (a) => words(a.asset_type) },
       { label: "On your list", cell: (a) => (a.lifecycle === "registered" ? (a.declared_lifecycle === "active" ? "On your list" : tag(ON_LIST[a.declared_lifecycle] || words(a.declared_lifecycle), "medium")) : tag("Found by a source, not on your list", "medium")) },
       { label: "Approval", cell: (a) => words(a.approval) },
-      { label: "Owner", cell: (a) => (a.owners.business ? flaggedName(a.owners.business) : tag("No owner", "medium")) },
+      { label: "Owner", cell: (a) => { const o = answerable(a); return o.name ? [flaggedName(o.name), o.gone ? [" ", tag(o.gone === "has left" ? "Left" : "Not on the staff list", "medium")] : null] : tag("No owner", "medium"); } },
       { label: "Places it runs", num: true, cell: (a) => a.deployments.length },
       { label: "Open reviews", num: true, cell: (a) => a.open_reviews },
     ], page.agents, "No automation or agent is on your list or listed by a connected source.")];
@@ -1313,14 +1313,15 @@ async function mapTab() {
   narrow.addEventListener("change", () => { state.mapFilter = narrow.value; render(); });
   shown.forEach((a, i) => {
     const name = a.display_name || a.key || "A system with no name";
-    const who = a.owners.business;
+    const answers = answerable(a);
+    const who = answers.says;
     const out = deps[i] ? deps[i].deployments.flatMap((dep) => dep.dependencies).filter((e) => e.direction === "outbound") : [];
     const has = { all: true, nobody: !who, outside: out.some((e) => e.resource.kind === "external_party"),
       shared: out.some((e) => e.resource.ownership_mode === "shared" || (e.resource.consumers || []).length > 1) };
     if (!has[only]) return;
     drawn += 1;
     const pid = who ? `p:${who}` : "p:none";
-    if (!people.has(pid)) people.set(pid, who ? { id: pid, kind: "person", label: who, sub: "Business owner", n: 0 } : { id: pid, kind: "unknown", tone: "unknown", label: "Nobody named", sub: "No business owner", n: 0 });
+    if (!people.has(pid)) people.set(pid, who ? { id: pid, kind: "person", label: who, sub: answers.gone ? "Named on the list" : "Business owner", n: 0 } : { id: pid, kind: "unknown", tone: "unknown", label: "Nobody named", sub: "No business owner", n: 0 });
     people.get(pid).n += 1;
     const sid = `s:${a.id}`;
     const retired = a.declared_lifecycle === "retired" || a.declared_lifecycle === "removed";
@@ -3520,7 +3521,7 @@ async function viewRetirement(id) {
     h("h2", {}, "The plan"),
     h("div", { class: "card", id: "plan" },
       h("p", {}, h("span", { class: "mono" }, `${c.plan.digest.slice(0, 19)}…`), ` · revision ${c.plan.revision} · `, tag(...pair(APPROVAL, approval.state)),
-        approval.by ? h("span", { class: "muted small", id: "approved-by" }, ` ${approval.state === "rejected" ? "rejected by" : "approved by"} ${approval.by_says || approval.by} on ${day(approval.at)}${approval.state === "current" ? ` · lasts until ${day(approval.expires_at)}` : ""}`) : null),
+        approval.by ? h("span", { class: "muted small", id: "approved-by" }, ` ${approval.state === "rejected" ? "by" : "approved by"} ${approval.by_says || approval.by} on ${day(approval.at)}${approval.state === "current" ? ` · lasts until ${day(approval.expires_at)}` : ""}`) : null),
       approval.note ? h("p", { class: "muted" }, `Reviewer's note: ${approval.note}`) : null,
       c.plan.changed ? h("div", { class: "verdict medium", id: "plan-changed" }, h("strong", {}, "What the sources show has changed since this plan was written"),
         h("ul", { class: "unknowns" }, c.plan.changes.map((x) => h("li", {}, x)))) : null,
@@ -3619,7 +3620,7 @@ async function viewRetirement(id) {
     h("div", { class: "card", id: "case-documents" },
       h("p", {}, h("a", { id: "record-document", href: link(`/retention/record/${c.id}`) }, "Open the Retirement Evidence Record as a page to print"), c.records.length ? " · stamped with when it was made, for whom and a fingerprint." : " · none exists yet, and the page says why."),
       h("p", {}, h("a", { id: "recovery-link", href: link(`/retention/recovery/${c.id}`) }, "Recovery plan, restore drill, replacement and recipe")),
-      h("p", { class: "muted small", id: "people-says" }, `Asked for by ${c.people.asked}. Plan approved by ${c.people.approved || "nobody yet"}. Signed off by ${c.people.signed || "nobody yet"}. ${c.people.says}`)),
+      h("p", { class: "muted small", id: "people-says" }, `Asked for by ${c.people.asked}. ${c.people.plan_says} Signed off by ${c.people.signed || "nobody yet"}. ${c.people.says}`)),
     h("h2", {}, "What happened, in order"),
     h("div", { id: "case-chronology" }, chronology(c.chronology, { now: c.as_of })),
     h("h2", {}, "History"),
@@ -4020,6 +4021,7 @@ async function viewMatter(id) {
         field("hold-items", "What must be kept, separated by commas", items),
         h("div", { class: "row" }, field("hold-from", "Period covered: from", from), field("hold-to", "to", to))),
       h("fieldset", { class: "hold-part" }, h("legend", {}, "Custodians: who holds it"),
+        h("p", { class: "muted small" }, "One row for each place it is kept. \"System\" is where it is kept (a system, a mailbox, a shared folder); the custodian is who looks after that place. The system chosen above is not carried down here."),
         rows.map(([source, custodian, contact], n) => h("div", { class: "row" },
           field(`hold-source-${n + 1}`, `System ${n + 1}`, source), field(`hold-custodian-${n + 1}`, `Custodian ${n + 1}`, custodian),
           field(`hold-contact-${n + 1}`, `Where you reach them ${n + 1} (optional)`, contact)))),
@@ -4028,6 +4030,12 @@ async function viewMatter(id) {
         field("hold-basis", "Basis, for counsel's record (optional)", basis)),
       h("div", { class: "row" }, recorder("hold-place", "Place hold", true, () => {
         const chosen = [asset.value, ...Array.from(more.selectedOptions).map((o) => o.value)].filter(Boolean);
+        // A custodian typed with no place named is never dropped quietly: a hold placed without them would look complete.
+        rows.forEach(([source, custodian, contact], n) => {
+          if (!source.value.trim() && (custodian.value.trim() || contact.value.trim())) {
+            throw new Error(`Custodian ${n + 1} has no place named. Say where they keep it (a system, a mailbox, a shared folder) in "System ${n + 1}", or clear that row.`);
+          }
+        });
         const body = {
           asset_ids: [...new Set(chosen)], items: pieces(items.value),
           scope: scope.filter(([, name]) => name.value.trim()).map(([kind, name]) => ({ kind: kind.value, name: name.value.trim() })),
@@ -6191,6 +6199,16 @@ const offered = {};
 // A name is data and is always shown as text. One that holds markup characters is also flagged, so that a
 // reader knows it was seen and is inert, not something to raise a ticket about.
 const UNUSUAL = /[<>{}`]|&[a-z#0-9]+;|javascript:/i;
+// Who answers for a system in the list. Whoever accepted it stands in front of the name on the list, and a person
+// who has left answers for nothing: they are shown as having left, never as the accountable owner.
+const GONE = { departed: "has left", not_on_roster: "no longer on the staff list" };
+function answerable(a) {
+  const said = a.answers || { name: a.owners.business, state: "named" };
+  const name = said.name || "";
+  const gone = name ? GONE[said.state] || "" : "";
+  return { name, gone, says: gone ? `${name} (${gone})` : name, answering: Boolean(name) && !gone };
+}
+
 function flaggedName(text) {
   const value = String(text === null || text === undefined ? "" : text);
   return UNUSUAL.test(value) ? [value, " ", h("span", { class: "tag plain unusual-name", title: "Shown exactly as the source wrote it. It is text here and cannot run." }, "Unusual characters in this name")] : value;

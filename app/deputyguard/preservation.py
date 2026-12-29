@@ -361,9 +361,19 @@ class Preservation:
                  if a is not None and view.agent_visible(a)]
         lines = [f"To: {binding['custodian']} ({binding['source']})", f"Reference: {ref}", ""]
         if release:
-            lines += [f"The preservation notice with reference {ref} is released as of "
-                      f"{iso(hold['released']['at'])[:10]}.",
-                      "Your usual retention rules apply again to what it covered:"]
+            # Everyone is given one reference for a system, so another hold still in force on the same system
+            # carries the same one. This notice must not read as the end of that one.
+            others = {h["id"] for i in hold["asset_ids"]
+                      for h in in_force(self.store, view.tenant.id, view.now).get(i, []) if h["id"] != hold["id"]}
+            if others:
+                lines += [f"One preservation notice with reference {ref} is released as of "
+                          f"{iso(hold['released']['at'])[:10]}. Another notice with the same reference is still in "
+                          "force: keep everything that notice names, and do not treat the reference as released.",
+                          "This release covers only what is listed here, where no other notice names it:"]
+            else:
+                lines += [f"The preservation notice with reference {ref} is released as of "
+                          f"{iso(hold['released']['at'])[:10]}.",
+                          "Your usual retention rules apply again to what it covered:"]
         else:
             lines += ["Please keep the following exactly as it is. Do not delete, overwrite or change it, and "
                       "pause any automatic deletion that would remove it:"]

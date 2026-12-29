@@ -188,6 +188,34 @@ the file layouts keep their column names, so nothing that calls them has to chan
 - Not built, because this prototype rules them out: a live connection to any system, real
   authentication, sending anything, and public hosting.
 
+### What a second walk-through found and what was corrected
+
+The finished console was walked through a second time by the same simulated readers. Seven things
+met in that walk-through, or while preparing it, were wrong in a record or a page a person would
+sign, print or send. Each was corrected with a test that failed first (`tests/test_gap_wiring.py`,
+`tests/test_gap_legal.py`):
+
+- A retirement plan that was rejected is recorded as rejected. It was written as approved by the
+  person who rejected it, and the system's stage moved to "Being retired".
+- When one of two holds with the same reference on a system is released, the release notice says
+  the other is still in force. The block itself never lifted; the notice said the reference was
+  released.
+- A custodian typed with no place named is refused in the form, which says why. The hold was
+  placed without them.
+- Text that is too long is refused with its length and the limit. The answer was "note is not
+  valid", and five reason fields declared 400 characters where the service accepts 300.
+- An incident with no rule set answers the risk-assessment question plainly. The service failed
+  behind the page.
+- "Since you last looked" on Today counts what others recorded by subject, in plain words, and
+  leaves out what the reader may not open.
+- Who answers for a system. `GET /v1/agents` keeps `owners` as the systems list names them and
+  adds `answers`: the person whose acceptance is recorded here, in front of the name on the list,
+  with the staff list's word for them. The one-page brief, Today, the Inventory owner column and
+  the map read it. A person who has left is shown as having left and answers for nothing, so that
+  system counts as having no accountable owner.
+
+The rest of what the second walk-through found is not built.
+
 ## Five-minute walkthrough
 
 1. Open <http://127.0.0.1:8017/> and choose **Look around a sample instead**. The orange *Sample data*

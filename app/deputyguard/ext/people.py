@@ -344,6 +344,22 @@ def _truth(rows) -> list[dict]:
 
 # --- the service -------------------------------------------------------------------------------------------------
 
+_GONE = {"departed": "has left", "not_on_roster": "no longer on the staff list"}
+
+
+def _answers(system: dict) -> tuple[str, str]:
+    """Who is named for a system in the list, and why they can no longer answer for it ("" while they can)."""
+    said = system.get("answers") or {"name": system["owners"]["business"], "state": "named"}
+    name = said["name"] or ""
+    return name, _GONE.get(said["state"], "") if name else ""
+
+
+def _answering(system: dict) -> bool:
+    """Somebody is named and has not gone. A person who has left answers for nothing."""
+    name, gone = _answers(system)
+    return bool(name) and not gone
+
+
 def _plural(n: int, noun: str, many: str | None = None) -> str:
     return f"{n} {noun if n == 1 else many or noun + 's'}"
 
@@ -607,7 +623,7 @@ class Service:
                                     "says": "Not known here: assessment against a rule set is kept in the "
                                             "compliance record, which this role does not read."}
         stale = [s for s in sources if s["status"] != "fresh"]
-        unowned = [a for a in agents if not a["owners"]["business"]]
+        unowned = [a for a in agents if not _answering(a)]
         tiles = [
             ({"key": "not_covered", "figure": str(assessed["figure"]), "of": str(assessed["of"]),
               "label": "systems not assessed", "from": "Counted from the active rule sets' rows", "tone": "medium" if assessed["figure"] else "ok"}
@@ -641,12 +657,17 @@ class Service:
             parts.append(f"{_plural(len(needs), 'decision')} {'is' if len(needs) == 1 else 'are'} waiting"
                          + (f", the oldest for {_plural(oldest, 'day')}." if oldest else "."))
 
-        by_owner: dict[str, list[str]] = {}
+        # Whoever accepted a system stands in front of the name on the list, and a person who has left answers
+        # for nothing: they are named as having left, and the system counts as having no accountable owner.
+        by_owner: dict[tuple, list[str]] = {}
         for a in agents:
-            by_owner.setdefault(a["owners"]["business"] or "", []).append(a.get("display_name") or a["key"])
-        owners_out = [{"who": ("Nobody named" if not who else "A named owner" if board else who), "named": bool(who),
-                       "systems": sorted(names)}
-                      for who, names in sorted(by_owner.items(), key=lambda kv: (kv[0] != "", kv[0].casefold()))]
+            by_owner.setdefault(_answers(a), []).append(a.get("display_name") or a["key"])
+        owners_out = [{"who": ("Nobody named" if not who else
+                               ("A named owner" + (f" who {gone}" if gone == "has left" else f", {gone}" if gone else ""))
+                               if board else f"{who} ({gone})" if gone else who),
+                       "named": bool(who) and not gone, "systems": sorted(names)}
+                      for (who, gone), names in sorted(by_owner.items(),
+                                                       key=lambda kv: (kv[0][0] != "", kv[0][0].casefold(), kv[0][1]))]
         tools = sorted((p for p in products if p.get("ai_capable")), key=lambda p: -p["installations"]["count"])
         role = self._role(ctx)
         return BriefPage(
@@ -702,7 +723,7 @@ class Service:
                 "high_decisions": sum(1 for f in needs if f["consequence"] == "high"),
                 "overdue": overdue, "sources": len(sources),
                 "sources_out_of_date": sum(1 for s in sources if s["status"] != "fresh"),
-                "systems": len(agents), "unowned": sum(1 for a in agents if not a["owners"]["business"]),
+                "systems": len(agents), "unowned": sum(1 for a in agents if not _answering(a)),
                 "devices_managed": summary.get("devices_managed"), "devices_reporting": summary.get("devices_reporting")}
 
     @staticmethod

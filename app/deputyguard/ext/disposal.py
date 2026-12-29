@@ -610,7 +610,7 @@ class Service:
                 f"Plan fingerprint: {shown['plan_digest']}."]})
         sections.append({"heading": "Who", "table": None, "lines": [
             f"Asked for by: {people['asked']}.", f"Decides for the system: {people['decides']}.",
-            f"Plan approved by: {people['approved'] or 'nobody yet'}.",
+            people["plan_says"],
             f"Signed off by: {people['signed'] or 'nobody yet'}.", people["says"]]})
         sections.append({"heading": "Checks", "lines": [], "table": {
             "columns": ["Ref", "Check", "Standing", "Confirmed by", "Kind of evidence", "Last confirmed"],

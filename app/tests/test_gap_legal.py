@@ -783,6 +783,9 @@ def test_browser_counsel_places_a_wider_hold_copies_the_notice_and_records_by_ha
     for label in ("System of this workspace", "Kind 1", "Name 1", "What must be kept, separated by commas",
                   "Period covered: from", "to", "System 1", "Custodian 1", "Written instruction, in a line (optional)"):
         assert label in m["form_labels"], label
+    # Found in the second round: a custodian typed with no place named was dropped and the hold placed without them.
+    assert m["custodian_without_place"]["holds"] == 0
+    assert "Custodian 1" in m["custodian_without_place"]["says"] and "where" in m["custodian_without_place"]["says"]
     assert m["system_options"][0] == "No system of this workspace"
     assert any(o.startswith("Payroll runner (A-2)") for o in m["system_options"])
     assert "Mailbox: ap@hale.example" in m["scope"] and "Indexa search logs" in m["scope"]
