@@ -13,6 +13,8 @@ const DEVICES = ["Device ID,Computer name,User,Application,Publisher,Department,
     const rows = [`${id},${label},Microsoft Excel,Microsoft,${i < 15 ? "Studio" : "Office"},2026-12-27`];
     if (i < 10) rows.push(`${id},${label},ChatGPT,OpenAI,Studio,2026-12-27`);
     if (i >= 25) rows.push(`${id},${label},Claude,Anthropic,Office,2026-12-27`);
+    // One application is named with markup. It has to stay text, and be flagged as unusual.
+    if (i === 2) rows.push(`${id},${label},<img src=x onerror="window.__ran=1">,Nobody,Studio,2026-12-27`);
     return rows.join("\n");
   })].join("\n");
 const STAFF = "Name,Department,Status\nAna Ruiz,Studio,active\nBo Lind,Studio,active\nCy Okoro,Office,active\n";
@@ -73,11 +75,12 @@ export function phases(t) {
 
       // Settings: one section at a time, each with its own address, and the same count of sources as everywhere.
       await d.fresh("#/sources?as=acct-tech", 'document.getElementById("settings-sections") && document.getElementById("sources-account")', "Settings");
-      out.settings = { tabs: await d.texts("#settings-sections a"), count: await one("#source-count"),
+      out.settings = { tabs: await d.texts("#settings-sections button"), count: await one("#source-count"),
         shown: await t.js('Array.from(document.querySelectorAll(".settings-section")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-section"))'),
         arrived: await d.texts("#sources-account tbody tr td:nth-child(3)"), states: await d.texts("#sources-account tbody tr td:nth-child(2)"),
-        raw_codes: /declared_incomplete|watermark_lag|rows_quarantined/.test(await one("#settings-sources")) };
-      await d.fresh("#/sources/rules?as=acct-tech", 'document.getElementById("file-only")', "Data rules");
+        raw_codes: /declared_incomplete|watermark_lag|rows_quarantined/.test(await one("#settings-sources")),
+        flagged: await t.js('document.querySelectorAll("#settings-sources .unusual-name").length') };
+      await d.record("settings-tab-rules", 'document.getElementById("file-only") && location.hash.startsWith("#/sources/rules")', "Data rules, from its tab");
       out.settings.rules_shown = await t.js('Array.from(document.querySelectorAll(".settings-section")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-section"))');
       out.settings.rules = { file_only: await one("#file-only-says"), fields: await one("#fields-taken"), signals: await one("#signal-rules-says"),
         controls: await t.js('document.querySelectorAll("#settings-rules button, #settings-rules input").length') };
@@ -89,6 +92,10 @@ export function phases(t) {
 
       await d.fresh("#/reports?as=acct-tech", 'document.getElementById("download-says")', "Reports");
       out.reports = await one("#download-says");
+      // A review that leaves the building names what no source covers.
+      await d.fresh("#/reports?as=ins-cco", `document.querySelector('#main a[href^="#/exam/"]')`, "Reports as compliance");
+      await d.fresh(await t.js(`document.querySelector('#main a[href^="#/exam/"]').getAttribute("href")`), 'document.getElementById("exam-not-covered")', "a review with what it does not cover");
+      out.exam = await one("#exam-not-covered");
       // Where each list comes from, for someone who cannot import: steps, a request to send, a sample file.
       await d.fresh("#/add?as=acct-tech", 'document.getElementById("guide-roster")', "the guides");
       out.guides = { lists: await t.js('document.querySelectorAll("[id^=guide-]").length'), roster: await one("#guide-roster"), ask: await one("#ask-roster"),
@@ -151,6 +158,8 @@ export function phases(t) {
       out.inventory.app_owners = await d.texts("#everything-table tbody tr td:nth-child(6)");
       await d.fresh("#/inventory/applications?as=operator", 'document.getElementById("app-owner-card")', "applications");
       out.inventory.application_columns = await d.texts("#main thead th");
+      out.inventory.unusual = { flagged: await t.js('document.querySelectorAll("#main .unusual-name").length'),
+        injected: await t.js('document.querySelectorAll("#main img, #main script").length'), ran: await t.js("Boolean(window.__ran)") };
       const product = await t.js(`document.querySelector('#main table a[href^="#/product/"]').getAttribute("href")`);
       await d.fresh(product, 'document.getElementById("product-owner-card")', "an application");
       out.product = { owner: await one("#product-owner-card"), computers: await d.texts("#main table tbody tr td:first-child") };

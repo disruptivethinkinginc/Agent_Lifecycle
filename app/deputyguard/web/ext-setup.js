@@ -302,15 +302,20 @@ export async function typedForms() {
 // --- Settings in sections (G-105), with one count of sources (G-038) ---------------------------------------------
 
 // Each part of Settings is one section. All of them stay in the page; one is shown at a time and each has its
-// own address, so a link can open the part it means.
+// own address, so a link can open the part it means and the back button returns to the part before.
 export function settingsSections(current, parts) {
   const { h, link } = K;
   const open = SECTIONS.some(([key]) => key === current) ? current : "sources";
+  const tab = (key, label) => {
+    const button = h("button", { type: "button", role: "tab", id: `settings-tab-${key}`, "aria-selected": key === open ? "true" : "false", "aria-controls": `settings-${key}` }, label);
+    button.addEventListener("click", () => { location.hash = link(`/sources/${key}`); });
+    return button;
+  };
   return [
-    h("div", { class: "tabs", id: "settings-sections", role: "navigation", "aria-label": "Parts of Settings" },
-      SECTIONS.filter(([key]) => parts[key]).map(([key, label]) => h("a", { href: link(`/sources/${key}`), "aria-current": key === open ? "page" : null, id: `settings-tab-${key}` }, label))),
+    h("div", { class: "tabs", id: "settings-sections", role: "tablist", "aria-label": "Parts of Settings" },
+      SECTIONS.filter(([key]) => parts[key]).map(([key, label]) => tab(key, label))),
     SECTIONS.filter(([key]) => parts[key]).map(([key, label]) =>
-      h("section", { class: "settings-section", id: `settings-${key}`, "data-section": key, hidden: key !== open, "aria-label": label }, parts[key])),
+      h("section", { class: "settings-section", id: `settings-${key}`, "data-section": key, hidden: key !== open, role: "tabpanel", "aria-label": label }, parts[key])),
   ];
 }
 

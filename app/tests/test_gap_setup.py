@@ -843,6 +843,8 @@ def test_console_every_system_is_ai_or_not_and_coverage_is_one_number(console):
     assert re.match(r"\d+ of \d+ systems? ha(s|ve) been (reviewed|assessed)", s["today"]["coverage"])
     assert "Personal and unmanaged computers" in s["today"]["no_source"] and s["today"]["not_included"] is False
     assert "Owner" in s["applications"]["columns"] and "Since the first import" in s["applications"]["columns"]
+    assert "No source in this workspace covers" in s["exam"] and "Personal and unmanaged computers" in s["exam"]
+    assert "systems" in s["exam"] and "size is not known" in s["exam"]
     assert "main user" in s["people"]["who_uses"].lower()
 
 
@@ -903,6 +905,8 @@ def test_console_owners_answers_marks_and_typed_entries_carry_a_name(console):
     inv = o["inventory"]
     assert inv["owner"] in ("Ana Ruiz", "Bo Lind", "Cy Okoro") and any(inv["owner"] in cell for cell in inv["app_owners"])
     assert "Owner" in inv["application_columns"]
+    # G-043: a name that holds markup is shown as text, flagged, and runs nothing.
+    assert inv["unusual"] == {"flagged": 1, "injected": 0, "ran": False}
     assert "Owner:" in o["product"]["owner"] and any("Front desk laptop" in c or "Studio Mac" in c for c in o["product"]["computers"])
     assert any(row.startswith("Ana Ruiz") and "Front desk laptop" in row for row in o["who_uses"])
     assert any("Not AI because It only moves files on a timer" in cell and "Not verified" in cell for cell in o["ai"]["answers"])
