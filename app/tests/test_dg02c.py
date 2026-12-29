@@ -645,7 +645,7 @@ def test_dg02c_the_practice_sources_reach_an_operator_workspace_by_a_local_comma
     assert not [op.name for op in OPERATIONS if re.search(r"practice|seed|fixture", op.name + op.path)]
     reads = {op.name: [p.name for p in op.params] for op in OPERATIONS if "collect" in op.name + op.path}
     assert reads == {"connector_collect": ["key"], "quarantine_collect": ["case_id"],
-                     "retirement_collect": ["case_id"]}
+                     "retirement_collect": ["case_id"], "destruction_collect": ["case_id"]}   # the last: gap G-104
     second.store.close()
 
 

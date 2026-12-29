@@ -262,12 +262,12 @@ class Service:
                          examples=[dict(e) for e in EXAMPLE_RULES], note=NOT_ADVICE,
                          can_manage=ctx.allows("records.manage") and not view.tenant.synthetic)
 
-    def rule_save(self, ctx: AuthContext, name: str, covers: str, period: str, trigger: str | None = None,
+    def rule_save(self, ctx: AuthContext, name: str, covers: str, period: str, counted_from: str | None = None,
                   basis: str | None = None) -> RulesPage:
         view, _ = self.ws._open(ctx, "records.manage")
         payload = {"name": self._text(name, "name", 80), "covers": self._text(covers, "covers", 200),
                    "period": self._text(period, "period", 60),
-                   "trigger": self._text(trigger, "trigger", 120, required=False),
+                   "trigger": self._text(counted_from, "counted_from", 120, required=False),
                    "basis": self._text(basis, "basis", 200, required=False)}
         # A rule is known by its name: saving the same name again replaces what it says, and the log keeps both.
         self._append(ctx, view.tenant.id, "retention_rule_set",
@@ -427,7 +427,7 @@ class Service:
 
     def record_save(self, ctx: AuthContext, asset_id: str, what: str, kept_in: str, holder: str,
                     series: str | None = None, rule_id: str | None = None, keep_until: str | None = None,
-                    trigger: str | None = None) -> SystemRecords:
+                    depends_on: str | None = None) -> SystemRecords:
         view, an = self.ws._open(ctx, "records.manage")
         agent = self.ws._agent(view, asset_id)
         if not agent.key:
@@ -439,7 +439,7 @@ class Service:
                    "kept_in": self._text(kept_in, "kept_in", 120), "holder": self._text(holder, "holder", 120),
                    "series": self._text(series, "series", 80, required=False), "rule_id": rule_id,
                    "keep_until": _day(keep_until, "keep_until"),
-                   "trigger": self._text(trigger, "trigger", 160, required=False)}
+                   "trigger": self._text(depends_on, "depends_on", 160, required=False)}
         record_id = make_id("rec", tid, agent.key, payload["what"].casefold(), payload["kept_in"].casefold())
         before = self._records(tid).get(record_id)
         asked = self._asking(view, an, agent.key, ctx.principal)
@@ -453,7 +453,7 @@ class Service:
     def copy_save(self, ctx: AuthContext, asset_id: str, what: str, relation: str, holder: str, holder_kind: str,
                   evidence: str, source: str | None = None, source_version: str | None = None,
                   run: str | None = None, destination: str | None = None, until: str | None = None,
-                  trigger: str | None = None, reference: str | None = None) -> SystemRecords:
+                  depends_on: str | None = None, reference: str | None = None) -> SystemRecords:
         view, _ = self.ws._open(ctx, "records.manage")
         agent = self.ws._agent(view, asset_id)
         if not agent.key:
@@ -467,7 +467,7 @@ class Service:
                    "source_version": self._text(source_version, "source_version", 60, required=False),
                    "run": self._text(run, "run", 60, required=False),
                    "destination": self._text(destination, "destination", 120, required=False),
-                   "until": _day(until, "until"), "trigger": self._text(trigger, "trigger", 160, required=False),
+                   "until": _day(until, "until"), "trigger": self._text(depends_on, "depends_on", 160, required=False),
                    "reference": self._text(reference, "reference", 120, required=False)}
         self._append(ctx, view.tenant.id, "copy_recorded",
                      make_id("cpy", view.tenant.id, agent.key, payload["what"].casefold(),
@@ -497,12 +497,12 @@ class Service:
     # -- a clearance: all of the list, part of it, refused, or withdrawn (G-025, G-068) --
 
     def clearance(self, ctx: AuthContext, case_id: str, decision: str, expected_digest: str | None = None,
-                  items: list | None = None, condition: str | None = None, note: str | None = None):
+                  items: list | None = None, only_if: str | None = None, note: str | None = None):
         if decision != "withdraw" and not expected_digest:
             raise InvalidRequest("expected_digest is the fingerprint of the list that was read. It is needed to "
                                  "clear or refuse.")
         return self.ws.destructions.decide(ctx, case_id, expected_digest, decision, note, items=items or None,
-                                           condition=condition)
+                                           condition=only_if)
 
     # -- collected reports for a disposal case (G-104) --
 
@@ -1091,7 +1091,7 @@ OPERATIONS: tuple[Operation, ...] = (
         params=(Param("name", "The rule's name.", required=True, max_length=80),
                 Param("covers", "Which records it covers.", required=True, max_length=200),
                 Param("period", "How long they are kept, in words.", required=True, max_length=60),
-                Param("trigger", "What the period counts from.", max_length=120),
+                Param("counted_from", "What the period counts from.", max_length=120),
                 Param("basis", "Where the rule comes from: a policy, a contract, a reference.", max_length=200))),
     Operation(
         name="retention_system", path="/v1/retention/systems/{asset_id}", permission="inventory.read",
@@ -1113,7 +1113,7 @@ OPERATIONS: tuple[Operation, ...] = (
                 Param("series", "The record series, if the organisation names one.", max_length=80),
                 Param("rule_id", "A rule from the workspace's rule set.", max_length=64),
                 Param("keep_until", "The date they are kept until, YYYY-MM-DD. Leave out if not known.", max_length=10),
-                Param("trigger", "What the date depends on, if it is not known yet.", max_length=160))),
+                Param("depends_on", "What the date depends on, if it is not known yet.", max_length=160))),
     Operation(
         name="retention_copy_save", path="/v1/retention/systems/{asset_id}/copies", permission="records.manage",
         method="POST", title="Record a copy made from a system's records",
@@ -1131,7 +1131,7 @@ OPERATIONS: tuple[Operation, ...] = (
                 Param("run", "The run that made it.", max_length=60),
                 Param("destination", "Where it went.", max_length=120),
                 Param("until", "The date it is kept until, YYYY-MM-DD. Leave out if not known.", max_length=10),
-                Param("trigger", "What that date depends on.", max_length=160),
+                Param("depends_on", "What that date depends on.", max_length=160),
                 Param("reference", "A contract clause, ticket or report reference.", max_length=120))),
     Operation(
         name="retention_copy_statement", path="/v1/retention/copies/{copy_id}/statements",
@@ -1156,7 +1156,7 @@ OPERATIONS: tuple[Operation, ...] = (
                 Param("expected_digest", "The fingerprint of the list that was read.", max_length=80),
                 Param("items", "For a clearance in part: the references of the items cleared, such as M3.",
                       type="strings", maximum=60),
-                Param("condition", "A condition the clearance carries.", max_length=300),
+                Param("only_if", "A condition the clearance carries.", max_length=300),
                 Param("note", "Why. Required to refuse or withdraw.", max_length=300))),
     Operation(
         name="destruction_collect", path="/v1/destructions/{case_id}/collection", permission="destruction.manage",

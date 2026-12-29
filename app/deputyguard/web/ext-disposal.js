@@ -101,7 +101,7 @@ export function install(kit) {
         h("p", { class: "muted small" }, "Saving a name that exists replaces what it says. Both versions stay in the log."),
         h("div", { class: "form-grid" }, field("rule-name", "Name", name), field("rule-covers", "Which records it covers", covers), field("rule-period", "How long they are kept", period),
           field("rule-trigger", "Counted from (optional)", trigger), field("rule-basis", "Where the rule comes from (optional)", basis)),
-        h("div", { class: "row" }, recorder("rule-save", "Save the rule", true, () => filled({ name, covers, period, trigger, basis }), "/v1/retention/rules"))) : null,
+        h("div", { class: "row" }, recorder("rule-save", "Save the rule", true, () => filled({ name, covers, period, counted_from: trigger, basis }), "/v1/retention/rules"))) : null,
       section("Examples to start from", `${page.examples.length} · invented, not legal advice`, false, table([
         { label: "Example", cell: (r) => r.name }, { label: "Covers", cell: (r) => r.covers },
         { label: "Kept for", cell: (r) => `${r.period}${r.trigger ? ` ${r.trigger}` : ""}` },
@@ -158,7 +158,7 @@ export function install(kit) {
         h("div", { class: "form-grid" }, field("record-what", "What the records are", what), field("record-kept-in", "Kept in", keptIn), field("record-holder", "Who holds them", holder),
           field("record-series", "Record series (optional)", series), field("record-rule", "Rule", rule), field("record-until", "Kept until (leave empty if not known)", until),
           field("record-trigger", "What the date depends on (optional)", trigger)),
-        h("div", { class: "row" }, recorder("record-save", "Save the record set", true, () => filled({ what, kept_in: keptIn, holder, series, rule_id: rule, keep_until: until, trigger }), `${base}/records`)));
+        h("div", { class: "row" }, recorder("record-save", "Save the record set", true, () => filled({ what, kept_in: keptIn, holder, series, rule_id: rule, keep_until: until, depends_on: trigger }), `${base}/records`)));
       const cWhat = text("copy-what", 120), cHolder = text("copy-holder", 120), cSource = text("copy-source", 120), cVersion = text("copy-version", 60), cRun = text("copy-run", 60), cRef = text("copy-reference", 120), cUntil = date("copy-until");
       const relation = pick("copy-relation", [["derived_from", "Made from it"], ["replicated_to", "A copy sent somewhere"], ["restorable_from", "Can be restored from it"], ["held_by", "Held by someone else"]]);
       const kind = pick("copy-holder-kind", [["vendor", "A vendor"], ["ai_provider", "An AI provider"], ["inside", "Inside the organisation"]]);

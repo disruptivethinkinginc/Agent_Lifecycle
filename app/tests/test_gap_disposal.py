@@ -76,7 +76,7 @@ def system(world, who: str = OP) -> dict:
 
 def rule(world, name: str = "Client work files", who: str = OP, **over) -> str:
     body = {"name": name, "covers": "Documents made while working for a client", "period": "7 years",
-            "trigger": "after the engagement ends", "basis": "Firm policy FP-12", **over}
+            "counted_from": "after the engagement ends", "basis": "Firm policy FP-12", **over}
     page = ok(send(world, "/v1/retention/rules", body, who))
     return only(x["id"] for x in page["rules"] if x["name"] == name)
 
@@ -145,7 +145,7 @@ def test_g025_a_clearance_can_cover_part_of_the_list_and_only_that_part_can_be_w
     made = ok(request(p))
     view = dcase(p, made["id"])
     part = [ref(view, "Its schedule"), ref(view, "Assistant memory")]
-    out = ok(clearance(p, made["id"], items=part, condition="Only after the month-end close"))
+    out = ok(clearance(p, made["id"], items=part, only_if="Only after the month-end close"))
     approval = out["approval"]
     assert (approval["state"], approval["partial"]) == ("current", True)
     assert approval["cleared"] == part and ref(view, BACKUP) in approval["not_cleared"]
@@ -350,7 +350,7 @@ def test_g065_records_a_system_leaves_block_disposal_until_their_date_and_say_by
     assert err(record(p, OP, keep_until="2026-01-01")) == (403, "self_approval")
     assert err(record(p, REV, keep_until="2026-01-01"))[0] == 403    # a reviewer keeps no records
     # A date nobody knows blocks too, and says so. Not known is never free to dispose of.
-    unknown = only(ok(record(p, keeper, rule_id=rule_id, trigger="Seven years after the engagement ends"))["records"])
+    unknown = only(ok(record(p, keeper, rule_id=rule_id, depends_on="Seven years after the engagement ends"))["records"])
     assert unknown["blocks"] is True and unknown["says"].startswith("Nobody has said until when")
     assert "nobody has said how long" in dcase(p, case_id)["headline"]
     # A date that has passed no longer blocks, and is not an instruction to dispose of anything.
@@ -369,7 +369,7 @@ def test_g065_a_reason_is_not_a_rule_and_typed_input_is_checked(p):
                                    "until": "2027-01-16", "basis": "Backup rotation", "result": "Ages out"}]))
     kept = only(o for o in case(p, p.retirement)["obligations"] if o["kind"] == "recoverable")
     assert kept["rule_says"].startswith("\"Backup rotation\" is the reason its holder gave. It is not a retention rule")
-    rule(p, "Backup rotation", period="35 days", trigger="after the backup is taken")
+    rule(p, "Backup rotation", period="35 days", counted_from="after the backup is taken")
     kept = only(o for o in case(p, p.retirement)["obligations"] if o["kind"] == "recoverable")
     assert kept["rule_says"].startswith("Rule: Backup rotation: 35 days after the backup is taken. Entered by ")
     # Rules: examples are marked as examples, and nothing typed is taken as checked.
@@ -544,8 +544,11 @@ def test_g104_connected_adapters_report_for_a_disposal_case_and_a_caller_supplie
     case_id = cleared(p)
     path = f"/v1/destructions/{case_id}/collection"
     assert err(send(p, path, {})) == (409, "not_enrolled")
+    assert "collect" not in dcase(p, case_id)["offers"]                 # nothing is connected, so nothing is offered
     at(p, 200)
     paired(p, 200, schedule="removed", access="detached")
+    # The case offers it to whoever manages it once a connected system governs one of its items, and to nobody else.
+    assert "collect" in dcase(p, case_id)["offers"] and "collect" not in dcase(p, case_id, REV)["offers"]
     got = ok(send(p, path, {}))
     assert got["status"] == "collected" and got["accepted"] == 2 and got["rejected"] == []
     assert [(f["connector"], f["rows"]) for f in got["from"]] == [("scheduler", 1), ("access_authority", 1)]

@@ -2858,7 +2858,7 @@ async function viewDestruction(id) {
       const payload = decided("approve")();
       const chosen = boxes.map((b) => b.querySelector("input")).filter((i) => i.checked && !i.disabled).map((i) => i.value);
       if (chosen.length) payload.items = chosen;
-      if (terms.value.trim()) payload.condition = terms.value;
+      if (terms.value.trim()) payload.only_if = terms.value;
       return payload;
     };
     clear = h("div", { id: "clear" },
