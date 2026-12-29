@@ -1,1 +1,36 @@
 /* DeputyGuard console: styles of gap package "compliance". Tokens come from style.css. */
+
+/* Jump links at the head of a long page, and the print and file controls beside them. */
+.jumps { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline; margin: 10px 0 4px; }
+.jumps a { font-weight: 600; }
+.doc-tools { margin: 6px 0 12px; }
+.nowrap { white-space: nowrap; }
+
+/* What a page says about itself when it is handed over: as of when, read by whom, and a fingerprint. */
+.stamp, .doc-foot { margin: 18px 0 0; padding-top: 10px; border-top: 1px solid var(--line); color: var(--ink-700); }
+.stamp .mono, .doc-foot .mono { overflow-wrap: anywhere; }
+
+/* The freeze form: what would be drawn, shown before anything is stored. */
+.preview-box { border: 1px solid var(--action); border-radius: var(--radius); padding: 12px 14px; margin-top: 10px; background: var(--surface); }
+.preview-box[hidden], #random-fields[hidden], #judgment-fields[hidden] { display: none; }
+.preview-box h4 { margin: 0 0 6px; }
+.preview-box .mono { overflow-wrap: anywhere; }
+
+/* The published method and a decision's plain sheet. */
+.steps { margin: 10px 0; padding-left: 22px; display: grid; gap: 6px; }
+.method-notes { margin: 12px 0 0; display: grid; gap: 4px; }
+.method-notes dt { font-weight: 650; }
+.method-notes dd { margin: 0 0 8px; }
+.lookup { margin-top: 6px; padding: 8px 10px; border-left: 3px solid var(--ink-500); background: var(--sunken); border-radius: 6px; }
+.missing-list strong { font-weight: 650; }
+#provider-systems { min-width: 280px; max-width: 100%; }
+
+/* A page printed from the browser reads as a document: no controls, nothing cut in two, every part open. */
+@media print {
+  .jumps, .doc-tools, #report-tabs, .doc .crumbs { display: none !important; }
+  .doc .card { box-shadow: none; break-inside: avoid; }
+  .doc .table-wrap { overflow: visible; }
+  .doc table { font-size: 0.82rem; }
+  .doc .stamp, .doc .doc-foot { border-top: 1px solid #999; color: #000; }
+  .doc a { color: inherit; text-decoration: none; }
+}

@@ -3313,50 +3313,11 @@ const choice = (id, pairs) => h("select", { id }, pairs.map(([value, label]) => 
 const pieces = (value) => value.split(/[,\n]/).map((part) => part.trim()).filter(Boolean);
 const goTo = (path) => { const target = link(path); if (location.hash === target) render(); else location.hash = target; };
 
-async function complianceCard(space) {
-  const counsel = space && space.principal.permissions.includes("matters.read");
-  const matters = counsel ? h("p", {}, h("a", { class: "next quiet", id: "matters-link", href: link("/matters") }, "Legal matters and holds")) : null;
-  let page;
-  let cases = null;
-  try {
-    page = await get("/v1/exams");
-    cases = await get("/v1/exceptions");
-  } catch (error) {
-    if (error.code === "plan_required") return [planGate("Compliance workspace", error, "compliance"), matters];
-    if (error.status !== 403) throw error;
-    return h("div", { class: "card", id: "compliance" },
-      h("h3", {}, "Compliance workspace"),
-      h("p", { class: "muted" }, "Review populations, sampled decisions and decision traces are read by a compliance officer, counsel or an auditor. This sign-in is none of those. What restricts disposal of an asset is on its passport, and what each source covers is under Settings; both are open to everyone who reads the inventory."));
-  }
-  const ref = text("exam-ref", { maxlength: "24" });
-  const title = text("exam-title", { maxlength: "160" });
-  const from = date("exam-from");
-  const to = date("exam-to");
-  return h("div", { class: "card", id: "compliance" },
-    h("h3", {}, "Compliance workspace"),
-    h("p", { class: "muted" }, "The same evidence, read for a review: what the connected sources list, which sampled decisions have their support on record, and the chain behind one decision. Counts only. No rate, score or conclusion is given."),
-    table([
-      { label: "Examination", cell: (e) => [h("a", { href: link(`/exam/${e.id}`) }, `${e.ref} · ${e.title}`)] },
-      { label: "Period", cell: (e) => `${day(e.period_start)} to ${day(e.period_end)}` },
-      { label: "Sampled decisions", num: true, cell: (e) => e.sampled },
-      { label: "How the sample was chosen", cell: (e) => cap(e.method) },
-      { label: "Frozen sample", cell: (e) => (e.sample_id ? h("a", { class: "mono", href: link(`/sample/${e.sample_id}`) }, e.snapshot) : "Not frozen") },
-    ], page.exams, "No examination is recorded in this workspace."),
-    cases.cases.length ? [h("h4", {}, "Exception cases"), table([
-      { label: "Case", cell: (c) => h("a", { href: link(`/exception/${c.id}`) }, `${c.number} · ${c.decision.ref}`) },
-      { label: "What is missing", cell: (c) => cap(c.gap_says) },
-      { label: "Assigned to", cell: (c) => c.owner.name || "Nobody on the roster" },
-      { label: "Due", cell: (c) => [c.due, c.overdue ? [" ", tag("Overdue", "high")] : null] },
-      { label: "State", cell: (c) => tag(...pair(EXC_STATE, c.state)) },
-    ], cases.cases), h("p", { class: "muted small" }, cases.says)] : null,
-    page.can.open ? h("details", { class: "evidence", id: "open-exam" },
-      h("summary", {}, "Open an examination"),
-      field("exam-ref", "Reference, such as EX-21", ref), field("exam-title", "What is being reviewed", title),
-      field("exam-from", "Period from", from), field("exam-to", "Period to", to),
-      h("div", { class: "row" }, recorder("exam-open", "Open examination", true,
-        () => ({ ref: ref.value, title: title.value, period_start: from.value, period_end: to.value }), "/v1/exams",
-        (made) => goTo(`/exam/${made.id}`)))) : null,
-    matters);
+// What the review screens are built from. The compliance module draws them, with these labels and cards of
+// this file handed over so that one screen and the next say the same words.
+function reviewParts() {
+  return { GAP, CHAIN, CHAIN_STATE, LIFE, EXC_STATE, SOURCE, REPORT_KIND, SECTION_STATE, requestsCard, assignCard, planGate, planned,
+    regulatoryCard, inventoryCard, there, named };
 }
 
 // One requested document: what can be done next with it, by a compliance officer, and nothing for anyone else.
@@ -3414,24 +3375,6 @@ function requestsCard(id, req, people) {
         () => ({ recipient: recipient.value, ...(note.value ? { note: note.value } : {}) }), `/v1/exams/${id}/productions`))) : null);
 }
 
-function freezeCard(id) {
-  const method = choice("sample-method", [["random", "At random, from a seed"], ["judgment", "By judgment, with a rationale"]]);
-  const size = h("input", { type: "number", id: "sample-size", min: "1", max: "200" });
-  const seed = text("sample-seed", { maxlength: "64" });
-  const chosen = h("textarea", { id: "sample-selected", rows: "3" });
-  const why = text("sample-rationale", { maxlength: "300" });
-  return h("details", { class: "evidence", id: "freeze" },
-    h("summary", {}, "Freeze a sample"),
-    h("p", { class: "muted small" }, "Freezing keeps the population, the method and the evidence versions as they are now. A decision that arrives later is reported apart and is not added."),
-    field("sample-method", "How it is chosen", method),
-    field("sample-size", "At random: how many", size), field("sample-seed", "At random: seed", seed),
-    field("sample-selected", "By judgment: decision references, separated by commas", chosen),
-    field("sample-rationale", "By judgment: why these", why),
-    h("div", { class: "row" }, recorder("sample-freeze", "Freeze a sample", false, () => (method.value === "random"
-      ? { method: "random", size: Number(size.value), seed: seed.value }
-      : { method: "judgment", selected: pieces(chosen.value), rationale: why.value }), `/v1/exams/${id}/samples`)));
-}
-
 function assignCard(id, gaps, people) {
   const open = gaps.decisions.flatMap((d) => (d.exception ? [] : d.missing.map((m) => [`${d.id}|${m}`, `${d.ref} · ${GAP[m] || cap(words(m))}`])));
   if (!open.length) return null;
@@ -3449,157 +3392,10 @@ function assignCard(id, gaps, people) {
     }, "/v1/exceptions", (made) => goTo(`/exception/${made.id}`))));
 }
 
-async function viewExam(id) {
-  const [pop, gaps, exams, req, owners] = await Promise.all([get(`/v1/exams/${id}/population`), get(`/v1/exams/${id}/gaps`), get("/v1/exams"),
-    get(`/v1/exams/${id}/requests`), get("/v1/owners")]);
-  const several = pop.bridge.filter((r) => r.sources.length > 1);
-  const row = exams.exams.find((e) => e.id === id) || {};
-  const people = roster(owners);
-  return h("div", {},
-    head(`${pop.exam.ref} · ${pop.exam.title}`, "What the connected sources list, and what is on record for the sampled decisions.",
-      h("a", { href: link("/reports") }, "Reports")),
-    h("div", { class: "card", id: "population" },
-      h("h3", { id: "population-count" }, `${pop.systems} distinct systems`),
-      h("dl", { class: "facts" },
-        Object.entries(pop.by_lifecycle).map(([k, n]) => h("div", {}, h("dt", {}, LIFE[k] || cap(words(k))), h("dd", { class: "num" }, n))),
-        h("div", {}, h("dt", {}, "Deployments, counted separately"), h("dd", { class: "num" }, pop.deployments)),
-        h("div", {}, h("dt", {}, "Listed by more than one source, counted once"), h("dd", { class: "num" }, pop.duplicates_resolved))),
-      h("p", {}, pop.statement),
-      pop.registry_gap.length ? h("div", { class: "verdict medium", id: "registry-gap" },
-        h("strong", {}, `${count(pop.registry_gap.length, "system")} not in the main register today`),
-        ` ${list(pop.registry_gap.map((r) => `${r.name} (${r.key})`))}. Each comes from another source and is counted once.`) : null,
-      h("details", { class: "evidence", open: true },
-        h("summary", {}, `Every system and which source lists it (${pop.bridge.length})`),
-        table([
-          { label: "System", cell: (r) => [h("a", { href: link(`/asset/${r.id}`) }, r.name || r.key || r.id), r.key ? h("div", { class: "muted small mono" }, r.key) : null] },
-          { label: "Lifecycle", cell: (r) => tag(LIFE[r.lifecycle] || cap(words(r.lifecycle)), r.lifecycle === "in_use" ? "ok" : "plain") },
-          { label: "Listed by", cell: (r) => r.sources.join(", ") || "No register" },
-          { label: "Deployments", num: true, cell: (r) => r.deployments },
-        ], pop.bridge)),
-      several.length ? h("p", { class: "muted small" }, `Counted once though two sources list them: ${list(several.map((r) => r.key || r.name))}.`) : null,
-      h("h4", {}, "Sources behind this count"),
-      table([
-        { label: "Source", cell: (x) => x.label },
-        { label: "Status", cell: (x) => tag(SOURCE[x.status] || words(x.status), x.status === "fresh" ? "ok" : "medium") },
-        { label: "Complete up to", cell: (x) => when(x.last_complete_at) },
-      ], pop.scope)),
-    h("div", { class: "card", id: "sample" },
-      h("h3", { id: "sample-count" }, gaps.sampled ? `${gaps.supported} of ${gaps.sampled} sampled decisions have the support that was asked for` : "No sample yet"),
-      gaps.gaps.length ? h("ul", { class: "unknowns", id: "gap-list" }, gaps.gaps.map((g) => h("li", {}, `${GAP[g.type] || cap(words(g.type))} · ${g.count}`))) : null,
-      h("p", {}, gaps.statement),
-      h("p", { class: "muted small" }, `Scope: ${gaps.scope}. `,
-        row.sample_id ? ["Frozen sample ", h("a", { class: "mono", id: "snapshot", href: link(`/sample/${row.sample_id}`) }, gaps.snapshot)] : `Snapshot ${gaps.snapshot}, not frozen`,
-        `, as of ${when(gaps.as_of)}. ${cap(gaps.disposition)}.`),
-      table([
-        { label: "Decision", cell: (d) => [h("a", { href: link(`/decision/${d.id}`) }, d.ref), evidence(d.evidence)] },
-        { label: "Outcome", cell: (d) => cap(words(d.outcome)) },
-        { label: "Decided", cell: (d) => day(d.decided_at) },
-        { label: "System", cell: (d) => d.system || "Not tied to a system" },
-        { label: "Support", cell: (d) => (d.supported ? tag("On record", "ok") : tag("Incomplete", "medium")) },
-        { label: "Missing", cell: (d) => d.missing.map((m) => GAP[m] || cap(words(m))).join("; ") },
-        { label: "Who can supply it", cell: (d) => (d.responsible ? [d.responsible, h("div", { class: "muted small" }, d.next_step)] : "") },
-        { label: "Exception case", cell: (d) => (d.exception ? h("a", { href: link(`/exception/${d.exception.id}`) }, pair(EXC_STATE, d.exception.state)[0]) : "") },
-      ], gaps.decisions, gaps.sampled ? "None of the sampled decisions is in the decision source." : "Freeze a sample to see which decisions have their support on record."),
-      gaps.not_found.length ? h("p", { class: "muted" }, `Sampled and not in the decision source: ${gaps.not_found.join(", ")}.`) : null,
-      exams.can.open ? assignCard(id, gaps, people) : null,
-      exams.can.freeze ? freezeCard(id) : null),
-    requestsCard(id, req, people));
-}
-
-async function viewSample(id) {
-  const s = await get(`/v1/samples/${id}`);
-  const lines = (items, none) => (items.length ? h("p", { class: "mono small" }, items.join(", ")) : h("p", { class: "muted" }, none));
-  return h("div", {},
-    head(`Frozen sample ${s.snapshot}`, s.says, [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link(`/exam/${s.exam.id}`) }, s.exam.ref)]),
-    h("div", { class: "card" },
-      h("dl", { class: "facts" },
-        h("div", {}, h("dt", {}, "Population"), h("dd", { class: "num" }, s.population.count)),
-        h("div", {}, h("dt", {}, "Selected"), h("dd", { class: "num" }, s.selected.length)),
-        h("div", {}, h("dt", {}, "Excluded"), h("dd", { class: "num" }, s.exclusions.length)),
-        h("div", {}, h("dt", {}, "Arrived since"), h("dd", { class: "num" }, s.delta.added.length))),
-      h("p", {}, s.method === "random" ? `Chosen at random from seed ${s.seed}.` : `Chosen by judgment: ${s.rationale}`,
-        ` Frozen ${when(s.frozen_at)} by ${s.frozen_by}.`),
-      h("p", { class: "muted small" }, "Evidence versions: ", h("span", { class: "mono" }, s.evidence_digest),
-        Object.keys(s.filter).length ? ` · filter: ${Object.entries(s.filter).map(([k, v]) => `${k} = ${[].concat(v).join(", ")}`).join("; ")}` : " · no filter")),
-    h("div", { class: "card" }, h("h3", {}, "Selected"), lines(s.selected, "Nothing was selected."),
-      h("div", { class: `verdict ${s.rerun.matches ? "ok" : "high"}`, id: "rerun" },
-        h("strong", {}, s.rerun.matches ? "Drawn again: the same decisions" : "Drawn again: a different result"),
-        " The same method over the frozen population."),
-      s.exclusions.length ? [h("h4", {}, "Excluded, and why"), h("ul", { class: "unknowns" }, s.exclusions.map((x) => h("li", {}, h("span", { class: "mono" }, x.ref), ` · ${x.reason}`)))] : null),
-    h("div", { class: "card" }, h("h3", {}, "Since it was frozen"),
-      h("h4", {}, "Arrived later, not in this sample"), lines(s.delta.added, "Nothing has arrived since."),
-      h("h4", {}, "No longer in the decision source"), lines(s.delta.removed, "Nothing was removed."),
-      h("h4", {}, "Evidence changed"), lines(s.delta.evidence_changed, "No record behind the population changed.")),
-    section("The frozen population", count(s.population.count, "decision"), false, lines(s.population.refs, "Empty.")));
-}
-
-async function viewException(id) {
-  const e = await get(`/v1/exceptions/${id}`);
-  const until = date("accept-until");
-  const why = text("accept-note", { maxlength: "300" });
-  const checked = text("close-note", { maxlength: "300" });
-  const state = e.state === "risk_accepted" ? `Risk accepted until ${e.accepted_until}` : pair(EXC_STATE, e.state)[0];
-  return h("div", {},
-    head(`${e.number} · ${cap(e.gap_says)}`, `Decision ${e.decision.ref}, in ${e.exam.ref}.`,
-      [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link(`/exam/${e.exam.id}`) }, e.exam.ref)]),
-    h("div", { class: `verdict ${e.state === "closed" ? "ok" : "medium"}` }, h("strong", { id: "exception-state" }, state), ` ${e.says}`,
-      e.overdue ? [" ", tag("Overdue", "high")] : null),
-    h("div", { class: "card" },
-      h("dl", { class: "facts" },
-        h("div", {}, h("dt", {}, "Assigned to"), h("dd", {}, e.owner.name || "Nobody on the roster")),
-        h("div", {}, h("dt", {}, "Due"), h("dd", {}, e.due)),
-        h("div", {}, h("dt", {}, "Missing evidence"), h("dd", { id: "evidence-on-record" }, e.evidence_on_record ? "On record now" : "Still missing"))),
-      h("p", {}, h("strong", {}, "Meanwhile: "), e.interim_protection),
-      e.acceptance_note ? h("p", { class: "muted" }, `Accepted by ${e.accepted_by}: ${e.acceptance_note}`) : null,
-      h("p", {}, h("a", { class: "next quiet", href: link(`/decision/${e.decision.id}`) }, "Open the decision's trace"))),
-    e.can.accept_risk ? h("div", { class: "card", id: "accept-risk" },
-      h("h3", {}, "Accept the risk until a date"),
-      h("p", { class: "muted small" }, "A decision, recorded with its date and its reason. It supplies no evidence: the gap is still counted, and the case reopens when the date passes."),
-      field("accept-until", "Until", until), field("accept-note", "Who decided and why", why),
-      h("div", { class: "row" }, recorder("exception-accept", "Record the acceptance", false,
-        () => ({ expected_revision: e.revision, outcome: "risk_accepted", until: until.value, note: why.value }), `/v1/exceptions/${id}/decision`))) : null,
-    e.can.close ? h("div", { class: "card", id: "close-exception" },
-      h("h3", {}, "Close the case"),
-      h("p", { class: "muted small" }, "The missing evidence is on record now."),
-      field("close-note", "What was checked", checked),
-      h("div", { class: "row" }, recorder("exception-close", "Close case", false,
-        () => ({ expected_revision: e.revision, note: checked.value }), `/v1/exceptions/${id}/closure`))) : null,
-    section("History", count(e.history.length, "entry").replace("entrys", "entries"), true,
-      h("ul", { class: "timeline" }, e.history.map((x) => h("li", {}, h("time", { datetime: x.at }, when(x.at)), h("div", {}, `${x.text} · ${x.by}`))))));
-}
-
-async function viewDecision(id) {
-  const t = await get(`/v1/decisions/${id}/trace`);
-  const whole = t.reconstruction === "complete";
-  return h("div", {},
-    head(`Decision ${t.ref}`, `${cap(words(t.outcome))} on ${day(t.decided_at)}. From ${t.source}.`, h("a", { href: link("/reports") }, "Reports")),
-    h("div", { class: `verdict ${whole ? "ok" : "high"}` },
-      h("strong", { id: "reconstruction" }, whole ? "On record" : "Cannot reconstruct"), ` ${t.statement}`),
-    h("div", { class: "diagram", id: "lineage" }, h("div", { class: "graph-scroll" }, flow({ wide: true,
-      label: `How decision ${t.ref} traces back to what is on record. The list below gives the same facts.`,
-      columns: [
-        { title: "What it rests on", nodes: t.chain.map((l, i) => ({ id: `l${i}`, label: CHAIN[l.link] || cap(words(l.link)), kind: l.state === "missing" ? "unknown" : l.system ? "asset" : "record",
-          sub: l.state === "missing" ? "Missing" : l.state === "not_applicable" ? "Does not apply" : (l.system ? l.system.name || l.system.key : l.reference) || "On record",
-          tone: l.state === "missing" ? "warn" : l.state === "on_record" ? "ok" : "plain", href: l.system ? link(`/asset/${l.system.id}`) : null })) },
-        { title: "Decision", nodes: [{ id: "d", label: t.ref, sub: `${cap(words(t.outcome))} · ${day(t.decided_at)}`, kind: "check", tone: whole ? "ok" : "warn" }] },
-        { title: "Can it be reconstructed", nodes: [{ id: "r", label: whole ? "On record" : "Cannot reconstruct", sub: whole ? "Every link has a record" : `${count(t.unresolved.length, "link")} missing`, kind: whole ? "record" : "unknown", tone: whole ? "ok" : "warn" }] }],
-      edges: [...t.chain.map((l, i) => ({ from: `l${i}`, to: "d", tone: l.state === "missing" ? "warn" : null, inferred: l.state !== "on_record" })), { from: "d", to: "r", tone: whole ? null : "warn" }] })),
-      h("p", { class: "muted small" }, "A dashed line is a link with no record behind it. Nothing is filled in where the record is silent.")),
-    h("ol", { class: "chain", id: "chain" }, t.chain.map((l) => h("li", { class: `chain-link ${l.state}` },
-      h("div", { class: "chain-head" }, h("span", { class: "chain-name" }, CHAIN[l.link] || cap(words(l.link))), tag(...CHAIN_STATE[l.state])),
-      l.system ? h("div", {}, h("a", { href: link(`/asset/${l.system.id}`) }, l.system.name || l.system.key),
-        ` · ${LIFE[l.system.lifecycle] || words(l.system.lifecycle)} now`, l.revision ? ` · revision ${l.revision}` : "") : null,
-      l.reference && !l.system ? h("div", { class: "mono" }, l.reference) : null,
-      h("div", { class: "muted small" }, l.says), evidence(l.evidence)))),
-    h("details", { class: "card section" }, h("summary", {}, "The same chain as a table"),
-      table([
-        { label: "Link", cell: (l) => CHAIN[l.link] || cap(words(l.link)) },
-        { label: "State", cell: (l) => tag(...CHAIN_STATE[l.state]) },
-        { label: "Reference", cell: (l) => l.reference || "" },
-        { label: "What the record says", cell: (l) => l.says },
-      ], t.chain)),
-    h("p", { class: "muted small" }, `As of ${when(t.as_of)}. These are references to where each record is kept. The reason's words, a score and a person's name are not held here, and nothing is filled in where the record is silent.`));
-}
+const viewExam = (id) => extCompliance.viewExam(reviewParts(), id);
+const viewSample = (id) => extCompliance.viewSample(reviewParts(), id);
+const viewException = (id) => extCompliance.viewException(reviewParts(), id);
+const viewDecision = (id) => extCompliance.viewDecision(reviewParts(), id);
 
 const HOLD_STATE = { in_force: ["In force", "medium"], released: ["Released", "plain"] };
 // What each custodian's state is called. "Not yet sent" is where every hold starts: DeputyGuard tells nobody.
@@ -4102,7 +3898,7 @@ const CLOCK = {
   precautionary: ["Running as a precaution", "high"], overdue: ["Overdue", "high"], met: ["Done on time", "ok"],
   late: ["Done late", "high"], no_notice: ["No notice required", "plain"],
 };
-const SECTION_STATE = { supported: ["Held", "ok"], partial: ["Held in part", "medium"], unsupported: ["Not held", "high"] };
+const SECTION_STATE = { supported: ["On record", "ok"], partial: ["Partly on record", "medium"], unsupported: ["Not on record", "high"] };
 const REPORT_KIND = { ai_governance_appendix: "AI governance evidence appendix", deadline_record: "Decision and deadline record" };
 const there = (local, zone) => (local ? `${local.slice(0, 10)} ${local.slice(11, 16)} (${zone})` : "");
 const named = (who) => (who && who.name ? who.name : "Nobody named");
@@ -4598,62 +4394,8 @@ async function viewIncident(id) {
       h("div", { class: "row" }, recorder("record-save", "Record", false, build, `/v1/incidents/${id}/record`))) : null);
 }
 
-async function viewPreviews() {
-  const quiet = (promise, empty) => promise.catch((error) => { if (error.status !== 403) throw error; return empty; });
-  const [page, exams, cases, owners] = await Promise.all([get("/v1/reports/previews"), quiet(get("/v1/exams"), { exams: [] }),
-    quiet(get("/v1/incidents"), { incidents: [] }), get("/v1/owners")]);
-  const subjects = [...exams.exams.map((e) => [`ai_governance_appendix|${e.id}`, `Appendix · ${e.ref} ${e.title}`]),
-    ...cases.incidents.map((i) => [`deadline_record|${i.id}`, `Deadline record · ${i.number}`])];
-  const subject = choice("preview-subject", subjects);
-  const reviewer = h("select", { id: "preview-reviewer" }, options(roster(owners), "Choose the reviewer"));
-  const redaction = choice("preview-redaction", page.redactions.map((r) => [r.redaction, r.words]));
-  return h("div", {},
-    head("Report previews", page.says, [h("a", { href: link("/reports") }, "Reports"), " / Report previews"]),
-    h("div", { class: "card", id: "previews" },
-      page.plan_note ? h("p", { class: "muted small" }, page.plan_note) : null,
-      table([
-        { label: "Preview", cell: (r) => h("a", { href: link(`/report/${r.id}`) }, `${r.number} · ${REPORT_KIND[r.kind] || r.title}`) },
-        { label: "For", cell: (r) => r.scope.exam || r.scope.incident || "" },
-        { label: "Drawn", cell: (r) => when(r.generated_at) },
-        { label: "Named reviewer", cell: (r) => named(r.reviewer) },
-        { label: "Copy", cell: (r) => cap(r.redaction) },
-        { label: "State", cell: (r) => (r.superseded_by ? tag(`Replaced by ${r.superseded_by}`, "plain") : tag("Newest", "ok")) },
-      ], page.reports, "No preview has been drawn in this workspace."),
-      page.can.preview && subjects.length ? h("details", { class: "evidence", id: "preview-form" },
-        h("summary", {}, "Draw a preview"),
-        h("p", { class: "muted small" }, "A preview is a snapshot for a named person to review. It is never final, signed or submitted, and nothing is sent to anyone."),
-        field("preview-subject", "What to draw", subject), field("preview-reviewer", "Named reviewer", reviewer), field("preview-redaction", "Copy", redaction),
-        h("div", { class: "row" }, recorder("preview-draw", "Draw preview", false, () => {
-          const [kind, id] = subject.value.split("|");
-          return { kind, reviewer_id: reviewer.value, redaction: redaction.value, ...(kind === "deadline_record" ? { incident_id: id } : { exam_id: id }) };
-        }, "/v1/reports/previews", (made) => goTo(`/report/${made.id}`)))) : null));
-}
-
-async function viewReport(id) {
-  const r = await get(`/v1/reports/previews/${id}`);
-  return h("div", {},
-    head(`${r.number} · ${REPORT_KIND[r.kind] || r.title}`, r.says, [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link("/previews") }, "Report previews"), ` / ${r.number}`]),
-    h("div", { class: "card", id: "report-facts" },
-      h("p", {}, h("span", { class: "tag medium", id: "report-state" }, "Preview · not final, not signed, not submitted"),
-        r.superseded_by ? [" ", tag(`Replaced by ${r.superseded_by}`, "plain")] : null, r.supersedes ? [" ", tag(`Replaces ${r.supersedes}`, "plain")] : null),
-      h("dl", { class: "facts" },
-        h("div", {}, h("dt", {}, "For"), h("dd", {}, r.scope.exam || r.scope.incident || "")),
-        h("div", {}, h("dt", {}, "Drawn"), h("dd", {}, `${when(r.generated_at)} · ${there(r.generated_local, r.zone)}`)),
-        h("div", {}, h("dt", {}, "Prepared by"), h("dd", {}, r.prepared_by)),
-        h("div", {}, h("dt", {}, "Named reviewer"), h("dd", {}, named(r.reviewer))),
-        h("div", {}, h("dt", {}, "Copy"), h("dd", {}, r.redaction_says))),
-      h("p", { class: "muted small mono" }, r.digest)),
-    r.sections.map((sec) => h("div", { class: "card report-section", id: `section-${sec.key}` },
-      h("h3", {}, sec.title, " ", h("span", { class: `tag ${pair(SECTION_STATE, sec.state)[1]} section-state` }, pair(SECTION_STATE, sec.state)[0])),
-      h("ul", { class: "unknowns" }, sec.lines.map((line) => h("li", {}, line))))),
-    r.unresolved.length ? h("div", { class: "card", id: "unresolved" }, h("h3", {}, "Unresolved"), h("ul", { class: "unknowns" }, r.unresolved.map((line) => h("li", {}, line)))) : null,
-    h("div", { class: "card", id: "omissions" }, h("h3", {}, "Left out"), h("ul", { class: "unknowns" }, r.omissions.map((line) => h("li", {}, line)))),
-    r.signatories.length ? h("div", { class: "card", id: "signatories" },
-      h("h3", {}, "Signatures and the company-wide basis"),
-      h("p", { class: "muted" }, "Never ticked from here. These belong to named people and to the rest of the company."),
-      table([{ label: "What", cell: (x) => x.what }, { label: "State", cell: () => tag("Open", "medium") }, { label: "Where", cell: (x) => x.note }], r.signatories)) : null,
-    r.sources.length ? h("div", { class: "card", id: "report-sources" }, h("h3", {}, "Sources"), h("ul", { class: "unknowns" }, r.sources.map((line) => h("li", { class: "small" }, line)))) : null);
-}
+const viewPreviews = () => extCompliance.viewPreviews(reviewParts());
+const viewReport = (id) => extCompliance.viewReport(reviewParts(), id);
 
 // What a plan does not include is said in words, with no control that looks live and is not.
 function planGate(title, error, id) {
@@ -4663,26 +4405,8 @@ function planGate(title, error, id) {
     h("p", { class: "muted small" }, "Plans here are sample records. Nothing is charged, and no plan hides a warning, a source gap, an export or anything already recorded."));
 }
 
-async function digestCard() {
-  let digest;
-  try {
-    digest = await get("/v1/digest/preview");
-  } catch (error) {
-    if (error.code !== "plan_required") throw error;
-    return planGate("Weekly digest", error, "digest");
-  }
-  const button = h("button", { type: "button" }, "Download digest (text)");
-  button.addEventListener("click", () => download(digest.text, "text/plain", "weekly-digest-preview.txt"));
-  return h("div", { class: "card", id: "digest" },
-    h("h3", {}, "Weekly digest (preview)"),
-    h("p", { class: "muted" }, `${day(digest.period.from)} to ${day(digest.period.to)}. ${digest.note}`),
-    h("dl", { class: "facts" }, ["new", "unresolved", "resolved", "unknown"].map((k) => h("div", {}, h("dt", {}, cap(k)), h("dd", { class: "num" }, digest.counts[k])))),
-    h("pre", { class: "sample" }, digest.text), button);
-}
-
-async function viewReports() {
-  const space = await workspace().catch(() => null);
-  const [digest, compliance, regulatory] = [await digestCard(), await complianceCard(space), await regulatoryCard()];
+// The inventory as a file. Available on every plan.
+function inventoryCard() {
   const status = h("p", { class: "muted small", role: "status" });
   const button = h("button", { type: "button", class: "primary" }, "Download inventory (CSV)");
   button.addEventListener("click", async () => {
@@ -4697,24 +4421,14 @@ async function viewReports() {
     }
     button.disabled = false;
   });
-  return h("div", {},
-    head("Reports", "What you can hand to a manager or an insurer."),
-    h("div", { class: "card" },
-      h("h3", {}, "Inventory"),
-      h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, register state, owner, usage evidence, device counts and whether the source is current. Cells a spreadsheet could read as a formula are written as text. Available on every plan."),
-      button, status),
-    digest,
-    compliance,
-    regulatory,
-    h("h2", {}, "Planned, not in this build"),
-    planned([
-      ["Sending the digest", "the digest is a preview on this page. Nothing is emailed or posted."],
-      ["Open obligations and change history", "Today and What changed are on screen only."],
-      ["Departure record", "the departure preview records nothing, so there is nothing to export."],
-      ["Retirement Evidence Record as a file", "what is on record is shown on each retirement case, under Requests. No file of it is produced here."],
-      ["Agent Destruction Certificate as a file", "whether one could be issued, and why not, is shown on each destruction case. Nothing here deletes anything or certifies that anything is gone."],
-    ]));
+  return h("div", { class: "card", id: "inventory-file" },
+    h("h3", {}, "Inventory"),
+    h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, register state, owner, usage evidence, device counts and whether the source is current. Cells a spreadsheet could read as a formula are written as text. Available on every plan."),
+    button, status);
 }
+
+// Reports, in tabs: what is downloaded, and the reviews with the records behind them.
+const viewReports = (tab) => extCompliance.viewReports(reviewParts(), tab);
 
 // Connectors (DG-07). Why a read stopped short, in a few words, and what each kind of connector is for.
 const RUN_REASON = { page_missing: "a page did not arrive", access_denied: "the source refused the read", cursor_stale: "the source's place in the listing expired",

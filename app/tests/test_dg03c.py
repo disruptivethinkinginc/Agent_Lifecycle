@@ -891,7 +891,7 @@ def test_dg03c_the_appendix_is_a_preview_of_what_is_held_and_never_a_filing_or_a
         assert phrase in first["says"].lower()
     sections = {s["key"]: s for s in first["sections"]}
     assert list(sections) == ["inventory", "applicability", "decisions", "exceptions", "preservation", "testing",
-                              "deadlines"]
+                              "oversight", "deadlines"]
     assert sections["inventory"]["state"] == "partial"
     assert "17 systems" in " ".join(sections["inventory"]["lines"])
     assert "9 of 12" in " ".join(sections["decisions"]["lines"]) and "not a rate" in " ".join(sections["decisions"]["lines"])
@@ -1012,7 +1012,7 @@ def test_dg03c_console_a_clock_runs_from_a_fact_loosens_only_on_review_and_a_pre
     assert seen["subjects"] == ["Appendix · EX-21 Underwriting review, practice run", "Deadline record · INC-0001"]
     words = "Preview · not final, not signed, not submitted"
     assert seen["record"]["state"] == words and seen["record"]["sections"] and seen["record"]["omissions"] >= 1
-    assert seen["appendix"]["state"] == words and seen["appendix"]["testing"] == "Not held"
+    assert seen["appendix"]["state"] == words and seen["appendix"]["testing"] == "Not on record"
     assert seen["appendix"]["signatories"] and set(seen["appendix"]["signatories"]) == {"Open"}
     assert seen["appendix"]["unresolved"] >= 1 and seen["no_percentage"] is True
     assert seen["it_deadlines_link"] is False

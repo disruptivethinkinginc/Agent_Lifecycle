@@ -544,7 +544,8 @@ def test_dg02c_c05_a_frozen_sample_reruns_to_the_same_ids_and_later_additions_ar
     assert later["selected"] == snap["selected"] and later["population"] == snap["population"]
     assert later["delta"]["added"] == ["UWD-1201"] and later["rerun"]["matches"] is True
     population = read(x, f"/v1/exams/{made['id']}/population", AUD)
-    assert population["frozen"] is True and population["snapshot"] == "EX-21:r2"
+    # The review reports the sample it relies on: the first one frozen, until a compliance officer marks another.
+    assert population["frozen"] is True and population["snapshot"] == "EX-21:r1"
     # The auditor freezes a sample and edits nothing that operations own.
     assert context_for_principal(x.store, AUD, workspace=x.ws).permissions & {"inventory.import", "retirement.manage", "compliance.manage",
                                                     "matters.manage", "routes.manage"} == set()
@@ -694,4 +695,5 @@ def test_dg02c_console_compliance_freezes_a_sample_opens_an_exception_and_record
     assert seen["exception_state"] == "Open" and seen["exception_after"] == "Risk accepted until 2027-03-31"
     assert seen["still_a_gap"] is True
     assert seen["production"] == "Partial production · 1 produced, 1 missing"
-    assert seen["auditor_buttons"] == ["Freeze a sample"]
+    # Print, and the one thing an auditor may record: a sample, previewed first and then confirmed.
+    assert seen["auditor_buttons"] == ["Print or save as PDF", "Preview the sample"]
