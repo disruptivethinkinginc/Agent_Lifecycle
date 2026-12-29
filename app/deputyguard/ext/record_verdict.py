@@ -301,7 +301,7 @@ class Verdicts:
             remains.append(f"{len(q_left)} of {len(q_now.checks)} checks not confirmed on out-of-service case "
                            f"{q_now.number}")
         if r_now is not None and r_now.decision == "draft":
-            remains.append(f"Retirement case {r_now.number} is a draft: its plan is not approved")
+            remains.append(f"Retirement case {r_now.number} is a draft: nobody has approved it yet")
         elif r_now is not None and r_now.decision == "reopened":
             remains.append(f"Retirement case {r_now.number} was reopened")
         elif r_now is not None and states["retired"] in ("now",) and r_left:
@@ -318,8 +318,8 @@ class Verdicts:
             for source in older:
                 first = next(c for c in open_checks if c.source == source)
                 remains.append(f"{source} of {_day(first.as_of)} is older than the reports this rests on and still "
-                               f"lists {_plural(sum(c.source == source for c in open_checks), 'thing')} in place. "
-                               "Bring in a fresh one.")
+                               f"lists {_plural(sum(c.source == source for c in open_checks), 'thing')} in place: "
+                               "bring in a fresh one")
         if r_now is None and states["retired"] == "done":
             remains.append("No retirement case: this rests on the register entry alone")
             absent = sum(c.nothing_known for c in plan.checks)
@@ -327,7 +327,7 @@ class Verdicts:
                 remains.append(f"{_plural(absent, 'check')} rest{'s' if absent == 1 else ''} on nothing being listed, "
                                "which is not the same as switched off")
         if STAGE_ORDER[stage] >= STAGE_ORDER["out_of_service"] and reached and declared == "active":
-            remains.append(f"{register_name} still lists it as in use. Update it there and bring it in again.")
+            remains.append(f"{register_name} still lists it as in use: update it there and bring it in again")
         remains_says = ("Nothing open" if not remains else remains[0] if len(remains) == 1
                         else f"{remains[0]}, and {len(remains) - 1} more")
 

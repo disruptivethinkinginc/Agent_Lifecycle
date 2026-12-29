@@ -152,7 +152,8 @@ def test_history_and_actions_do_not_overstate_this_build(invoice):
         "retire": "not_permitted", "destroy": "not_permitted"}
     assert "simulation" in actions["quarantine"]["reason"].lower()
     assert "simulation" in actions["retire"]["reason"].lower() and "changes" in actions["retire"]["reason"]
-    assert "Premium" in actions["destroy"]["reason"]
+    # Gap G-020: a system's own record carries no sentence about what the workspace pays for.
+    assert "Premium" not in actions["destroy"]["reason"] and "simulation" in actions["destroy"]["reason"].lower()
 
 
 def test_other_seeded_cards(demo):

@@ -50,6 +50,29 @@ def known(basis: str, *, source: str | None = None, by: str | None = None, at: s
     return Known(basis=basis, says=SCALE[basis], source=source, by=by, at=at)
 
 
+class Brought(BaseModel):
+    """Who brought an extract into the workspace, where that was kept."""
+
+    by: str | None
+    by_says: str | None
+    at: str | None
+    recorded_at: str | None
+
+
+class Provenance(BaseModel):
+    """Which extract an evidence record came from. Metadata only: no row, body or file is kept or shown."""
+
+    source: str                      # the source, by name
+    kind: str                        # system | file
+    kind_says: str
+    extract_at: str | None           # how far the extract reaches
+    rows: int | None                 # how many rows of it were stored
+    complete: bool | None            # whether the extract said it was whole
+    fingerprint: str | None
+    fingerprint_of: str              # what the fingerprint covers, in a sentence
+    brought: Brought | None
+
+
 class SystemName(BaseModel):
     id: str | None
     name: str | None

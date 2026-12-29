@@ -244,7 +244,8 @@ def test_evidence_is_redacted_metadata_with_a_separately_checked_source_referenc
     assert set(operator) == {
         "id", "kind", "basis", "source", "occurred_at", "occurred_at_source", "observed_at", "received_at",
         "subject", "object", "action", "result", "details", "freshness", "superseded_by",
-        "conflict_reported", "payload_digest", "redaction", "source_reference"}
+        "conflict_reported", "payload_digest", "redaction", "source_reference",
+        "provenance", "known"}               # gap G-047: which extract it came from, and how firmly it is known
     assert operator["source_reference"] == {
         "status": "withheld", "requires": "evidence.source", "run_id": None, "event_id": None,
         "event_version": None}

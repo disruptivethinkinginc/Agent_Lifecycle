@@ -29,7 +29,8 @@ from test_dg06 import p  # noqa: F401
 
 SCALE = {"system", "file", "person", "asked", "open", "unknown"}
 STAGES = ["found", "owned", "exit_plan", "out_of_service", "retired", "disposed"]
-PLAN_WORDS = re.compile(r"\b(Free|Essentials|Professional|Premium)\b|\bplan\b")
+# The plan a workspace pays for. "Exit plan" is the record's own term and is not plan wording.
+PLAN_WORDS = re.compile(r"\b(Free|Essentials|Professional|Premium)\b|(?<!exit )(?<!Exit )\bplan\b")
 
 
 def name(world, who: str, called: str) -> None:
@@ -216,7 +217,8 @@ def test_g046_evidence_is_named_by_its_source_and_date(q):
     assert read(q, "/v1/evidence-names", ids="ev_" + "0" * 20) == {"records": [], "missing": 1}
     assert status(q, "/v1/evidence-names", ids="ev_1; drop table")[0] == 400
     assert status(q, "/v1/evidence-names")[0] == 400
-    assert status(q, "/v1/evidence-names", "board", ids=ids[0])[0] in (403, 404)
+    add(q, "board", "board")                             # a board reader has the brief and no evidence
+    assert status(q, "/v1/evidence-names", "board", ids=ids[0])[0] == 403
 
 
 def test_g047_an_evidence_record_says_which_extract_it_came_from_and_who_brought_it_in(q):
@@ -382,10 +384,15 @@ def test_g036_a_retired_system_has_a_dated_entry_for_each_check_that_was_confirm
 
 # -- G-022: who decides, by when, and how long it has been open ---------------------------------------------------------
 
+def unowned(world) -> dict:
+    """The item for the system that names no accountable owner."""
+    return only(f for f in rule(today(world), "owner_missing") if f["variant"] == "no_owner")
+
+
 def test_g022_a_decision_names_who_decides_how_long_it_has_been_open_and_the_next_step(pro):  # noqa: F811
-    before = only(rule(today(pro), "owner_missing"))
+    before = unowned(pro)
     name(pro, OP, "Dana Whitfield")
-    named = only(rule(today(pro), "owner_missing"))
+    named = unowned(pro)
 
     assert before["decider"] == {"says": "the IT operator role, no person recorded", "named": False, "role": "technician"}
     assert named["decider"] == {"says": "Dana Whitfield, IT operator", "named": True, "role": "technician"}
@@ -394,16 +401,16 @@ def test_g022_a_decision_names_who_decides_how_long_it_has_been_open_and_the_nex
 
 
 def test_g022_a_date_and_a_named_person_can_be_set_on_a_decision(pro):  # noqa: F811
-    finding = only(rule(today(pro), "owner_missing"))
+    finding = unowned(pro)
     path = f"/v1/findings/{finding['id']}/plan"
     made = ok(send(pro, path, {"decider_id": pro.cy, "due": "2027-01-08"}))
-    seen = only(rule(today(pro), "owner_missing"))
+    seen = unowned(pro)
 
     assert made["id"] == finding["id"] and seen["due"] == "2027-01-08" and seen["due_basis"] == "set"
     assert seen["decider"]["says"] == "Cy Okoro" and seen["decider"]["named"] is True
     assert seen["due_says"] == "Due 2027-01-08, in 11 days"
     pro.clock.set("2027-01-09T09:00:00Z")
-    assert only(rule(today(pro), "owner_missing"))["due_says"] == "Due 2027-01-08, 1 day overdue"
+    assert unowned(pro)["due_says"] == "Due 2027-01-08, 1 day overdue"
     assert err(send(pro, path, {"due": "2026-01-01"}))[0] == 400
     assert err(send(pro, path, {}))[0] == 400
     assert err(send(pro, path, {"due": "2027-01-20"}, REV)) == (403, "forbidden")
