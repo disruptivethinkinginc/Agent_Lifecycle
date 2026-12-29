@@ -149,7 +149,7 @@ def test_ux_07_a_held_asset_says_so_first_and_its_passport_is_read_one_part_at_a
     held = ux["held"]
     assert held["banner"].startswith("Legal hold") and "Contact Legal" in held["banner"]
     assert "Taking it out of service is not affected" in held["banner"]
-    assert held["parts"] == ["Overview", "Connections", "Passport", "History", "All"]
+    assert held["parts"] == ["Overview", "Connections", "Activity", "Exit plan", "Evidence", "History", "Everything"]
     assert held["shown"] == ["overview"] and held["after_connections"] == ["connections"]
     assert held["map"]["drawn"] is True and held["map"]["label"]
     assert held["map"]["table_rows"] >= 1 and held["map"]["picture_hidden"] is True    # a table for every picture
@@ -159,8 +159,9 @@ def test_ux_08_the_workspace_is_drawn_as_a_map_with_the_same_facts_as_a_table(ux
     m = ux["map"]
     assert m["nodes"] >= 8 and m["links_to_assets"] >= 1 and m["table_rows"] >= 1
     assert len(m["facts"]) >= 3 and len(m["legend"]) >= 5
-    assert ux["passport"]["stages"] == ["Found", "Owned", "Contained", "Retired", "Disposed of"]
-    assert len(ux["passport"]["states"]) == 5
+    assert ux["passport"]["stages"] == ["Found", "Owned", "Exit plan agreed", "Out of service (quarantine)", "Retired",
+                                        "Disposed of"]
+    assert len(ux["passport"]["states"]) == 6
     assert ux["preview_holds"].startswith("Holds and restrictions on this asset:")
 
 

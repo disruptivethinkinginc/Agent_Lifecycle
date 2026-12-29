@@ -417,6 +417,7 @@ class OwnerImpact(BaseModel):
     shared_identities: list[SharedIdentity]
     unattributed_activity: list[ReviewView]
     totals: Totals
+    signs_in_as: dict | None = None   # the sign-in an IT operator said this person is, where one was recorded
 
 
 class Approval(BaseModel):
@@ -588,8 +589,8 @@ def _worst(values, order=("unknown", "potential", "declared", "observed", "confi
 _RECORDED = {
     "keep": ("Keep", "Records that the accountable owner keeps it, with the date it is next reviewed. Nothing "
                      "else changes."),
-    "transfer": ("Transfer", "Propose a new owner. The transfer holds once their acceptance is recorded, and it "
-                             "moves no access."),
+    "transfer": ("Transfer", "A transfer starts when a new owner is proposed. It holds once their acceptance is "
+                             "recorded, and it moves no access."),
 }
 _QUARANTINE = ("Quarantine", "Opens a case that lists what has to stop, who can change it and which system has to "
                                "confirm each check. A simulation: DeputyGuard changes nothing in any other system.")
@@ -1340,6 +1341,9 @@ class WorkspaceService:
         operations, attempts = an.has_done(agent)
         plan = an.exit_plan(agent)
         history, said = self._asset_history(an, agent), self.ext("record")
+        # One scale for every row of the record: what starts it, the accounts it runs as and what it can reach.
+        for row in [*capabilities, *(t for run in runs for t in run.triggers), *(i for run in runs for i in run.identities)]:
+            row.known = said.known_of(view, row.evidence, row.certainty)
         mine = [f for f in self.findings(an) if f.subject.type == "asset" and f.subject.id == agent.id]
 
         unknowns = []
@@ -1835,6 +1839,7 @@ class WorkspaceService:
                             "and assigned to none.")
         actions = [self._go("open_asset", f"Open {a.asset.display_name or a.asset.key}", "asset_get",
                             f"/#/asset/{a.asset.id}", a.asset.id) for a in assets]
+        signs_in = self.ext("record").signed_in_as(view, person)
         return OwnerImpact(
             context=self._context(view, f"/#/owners/{person.id}", unknowns, actions), preview=True,
             headline=self._headline(an, person, assets),
@@ -1842,7 +1847,8 @@ class WorkspaceService:
             possible_matches=sorted(possible, key=lambda m: (m.asset.key or "", m.role)),
             shared_identities=sorted(shared.values(), key=lambda s: s.identity.native.id),
             unattributed_activity=[reviews[key] for key in sorted(reviews)],
-            totals=Totals(**Counter(a.recommended for a in assets)))
+            totals=Totals(**Counter(a.recommended for a in assets)),
+            signs_in_as=signs_in.model_dump(mode="json") if signs_in is not None else None)
 
     # -- products --
 

@@ -15,7 +15,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from .domain import AssertionClass, Capability, Predicate, Presence, ResourceKind, normalize_name, parse_timestamp
-from .known import SYSTEM_CONNECTORS
+from .known import SYSTEM_CONNECTORS, Known
 from .exposure import ACTION, ACTION_NAME, DELEGATION, IDENTITY, STARTS, Path, Reach, certainty, configured, reach, removed
 from .projection import Agent, Deployment, Edge, Node, Person
 from .service import Consumer, DeploymentView, ResourceRef, ResourceView, ReviewView, View, Window
@@ -82,6 +82,7 @@ class TriggerView(BaseModel):
     state: str | None
     current: bool
     evidence: list[str]
+    known: Known | None = None       # how firmly it is known, on the one scale; filled where a system's record is drawn
 
 
 class IdentityView(BaseModel):
@@ -92,6 +93,7 @@ class IdentityView(BaseModel):
     certainty: str
     current: bool
     evidence: list[str]
+    known: Known | None = None       # how firmly it is known, on the one scale; filled where a system's record is drawn
 
 
 class CapabilityView(BaseModel):
@@ -111,6 +113,7 @@ class CapabilityView(BaseModel):
     label: str = "Potential access"  # what it could do; " · observed in use" is added only on evidence of use
     deployment_id: str
     evidence: list[str]
+    known: Known | None = None       # how firmly it is known, on the one scale; filled where a system's record is drawn
 
 
 class ObservedOperation(BaseModel):

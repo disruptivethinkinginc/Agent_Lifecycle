@@ -620,3 +620,184 @@ def test_what_a_person_enters_is_never_stored_as_evidence_and_the_log_keeps_who(
     assert kinds[-2:] == ["approval_recorded", "purpose_recorded"]
     assert last.actor == OP and last.actor_name == "Dana Whitfield" and last.recorded_at is not None
     assert "hunter2" not in json.dumps([e.payload for e in q.store.events(q.ws)])
+
+
+# -- in a browser -------------------------------------------------------------------------------------------------
+
+SCALE_WORDS = {"Read from the system itself (a scripted connection in this build)", "From an uploaded file",
+               "Entered by a person, not verified", "Asked, not confirmed", "Not confirmed", "Not known"}
+SIX = ["Found", "Owned", "Exit plan agreed", "Out of service (quarantine)", "Retired", "Disposed of"]
+
+
+@pytest.fixture(scope="module")
+def console():
+    """The record's screens in headless Chrome on loopback: a read-only sample, then a local operator who keeps a
+    system's record and a business owner who answers for themselves."""
+    import subprocess
+    import threading
+    import time
+
+    import uvicorn
+
+    from conftest import APP, CHROME, NODE, free_port
+    from deputyguard.rest import create_app
+    from test_dg02 import asset, asset_id, op_world
+    from test_dg03 import register
+    from test_dg04 import SYSTEMS, build
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world = build(op_world())
+    name(world, OP, "Dana Whitfield")
+    name(world, "owner", "Ana Ruiz")
+    add(world, "owner", "owner")
+    # A third system that nobody answers for, with Ana Ruiz proposed as its owner, and a case on the first.
+    extra = asset("A-3", "Timesheet reminder", purpose="Reminds staff about timesheets")
+    assert register(world, SYSTEMS + [extra], at="2026-12-23T08:00:00Z").status_code == 200
+    ok(send(world, f"/v1/assets/{asset_id(world, 'A-3')}/owner", {"owner_id": world.ana, "role": "owner"}))
+    opened(world)
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    try:
+        found = {}
+        for phase in ("sample", "local"):
+            run = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME,
+                                  f"record:{phase}"], capture_output=True, text=True, timeout=300)
+            assert run.returncode == 0, run.stderr[-3000:] or run.stdout[-3000:]
+            found[phase] = json.loads(run.stdout)
+        found["events"] = [e.kind for e in world.store.events(world.ws)]
+        yield found
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_console_a_system_page_leads_with_the_one_verdict_and_six_stages(console):
+    system = console["sample"]["system"]
+    assert system["line"].startswith("Evidence disagrees · Found · From an uploaded file · ")
+    assert system["stages"] == SIX and len(system["words"]) == 6 and system["words"][4] == "Disputed"
+    # Both readings are named with their dates, and the page says which governs and why.
+    assert len(system["readings"]) == 2 and system["readings"][0].startswith("Asset register: ")
+    assert system["readings"][1].endswith("Governs") and "more cautious reading governs" in system["disagrees"]
+    assert system["parts"] == ["Overview", "Connections", "Activity", "Exit plan", "Evidence", "History", "Everything"]
+    assert system["shown"] == ["overview"] and system["after_exit"] == ["exit"] and system["after_everything"] == 6
+    assert system["plan_words"] == [] and system["writes_offered"] == 0            # G-020, and a sample only reads
+    assert "propose a new owner above" not in system["keep"]                       # G-147
+    assert system["stops"].startswith("If this is switched off: what stops is not known.")
+    assert "no approver, date, version or place" in system["approval"] and system["in_place"].startswith("Cannot be compared")
+    assert "reports version r2" in system["versions"] and system["work_rows"] >= 1
+    assert system["history_rows"] >= 3 and "Source: Asset register" in system["history_first"]
+
+
+def test_console_statements_use_one_scale_and_evidence_is_named_not_coded(console):
+    system = console["sample"]["system"]
+    assert system["chips"] and set(system["chips"]) <= SCALE_WORDS and "Not known" in system["chips"]
+    assert system["codes_in_text"] == 0
+    assert all(re.search(r"^Evidence: [A-Z].* \(\d{4}-\d{2}-\d{2}\)", line) for line in system["evidence_summaries"])
+    assert all(re.search(r" · \w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d UTC ", row) for row in system["evidence_rows"])
+    assert all(row.endswith(tuple(SCALE_WORDS)) for row in system["evidence_rows"])
+    evidence = console["sample"]["evidence"]
+    assert "Brought in by" in evidence["provenance"] and "not a fingerprint of the original file" in evidence["provenance"]
+    assert evidence["chip"] == "From an uploaded file" and evidence["reference"].startswith("Not shown to this sign-in.")
+
+
+def test_console_inventory_rows_and_cases_carry_the_same_rail(console):
+    inventory, case = console["sample"]["inventory"], console["local"]["case"]
+    assert inventory["rails"] == inventory["rows"] >= 5 and inventory["marks"] == 6 * inventory["rows"]
+    assert inventory["spoken"].startswith("Found: Recorded, Owned: ") and "Exit plan agreed" in inventory["key"]
+    assert case["stages"] == SIX and case["words"][3] == "In progress"
+    assert case["line"] == case["line_on_system"]                                  # one verdict, wherever it is shown
+    assert case["line"].startswith("Going out of service (quarantine) · Asked, not confirmed · ")
+
+
+def test_console_a_today_card_says_the_next_step_and_its_task_is_first_on_the_record(console):
+    sample = console["sample"]
+    assert "Start offboarding" in sample["today"]["buttons"] and "Open the passport" not in sample["today"]["buttons"]
+    assert all(line.startswith("Who decides: ") and " · By when: " in line and " · Open: " in line
+               for line in sample["today"]["who"])
+    task = sample["task"]
+    assert task["heading"] == "What you came here to do" and task["first_in_pane"] == "task-first"
+    assert task["href"].endswith(f"task={task['first']}") and task["self_links"] == 0
+    plan = console["local"]["plan"]
+    assert plan["who_before"].startswith("Who decides: Dana Whitfield, IT operator · By when: No date set")
+    assert plan["who_after"].startswith("Who decides: Cy Okoro · By when: Due 2027-01-08, in 11 days (a member set the date)")
+
+
+def test_console_a_sample_offers_nothing_that_writes_and_no_dead_control(console):
+    import pins_record
+    sample = console["sample"]
+    before = {"Overview", "Connections", "History", "Map", "Table", "Print or save as PDF", "Close preview", "Show",
+              "Waiting on you", "Waiting on others", "Everything", "For you to read", "Got it"}
+    seen = {re.sub(r" \(\d+\)$", "", label) for label in sample["buttons"]}      # a count beside a label is not the label
+    assert pins_record.BUTTONS <= seen <= before | pins_record.BUTTONS
+    assert sample["writes"] == [] and sample["dead_controls"] == [] and sample["console_errors"] == []
+    assert sample["requests_elsewhere"] == []
+    assert sample["leaver_button"] == "Start offboarding" and sample["person"]["start_offered"] == 0
+    assert "a sample is read-only" in sample["person"]["offboarding"]
+    assert "No sign-in is tied to this person" in sample["person"]["sign_in"]
+    assert "stands for a role, not for a person" in sample["mine"]
+    assert sample["offboardings"].startswith("No offboarding record has been opened.")
+
+
+def test_console_a_person_enters_what_stops_an_approval_a_version_and_who_does_an_item(console):
+    local = console["local"]
+    assert local["stops"]["sentence"].startswith("If this is switched off: this work stops: Matching supplier invoices")
+    assert local["stops"]["chip"] == "Entered by a person, not verified"
+    assert local["stops"]["by"].endswith("by Dana Whitfield, IT operator.")
+    assert local["approval"]["says"].startswith("Approved by Helen Brandt, Finance director on 2026-11-20, version r1.")
+    assert local["approval"]["chip"] == "Entered by a person, not verified"
+    assert local["approval"]["in_place"].startswith("Cannot be compared")
+    assert "credit notes" in only(local["versions"]) and "Entered by a person, not verified" in only(local["versions"])
+    assert all("Nobody named: falls to" in row for row in local["work_before"])
+    assert "Cy Okoro" in only(local["work_after"]) and "by Dana Whitfield, IT operator." in only(local["work_after"])
+    assert any("Approval entered" in line and "By Dana Whitfield, IT operator" in line for line in local["history"])
+    assert "To transfer it, propose a new owner above." in local["before"]["keep"]   # said where the form is above
+
+
+def test_console_a_refusal_on_someones_behalf_asks_twice(console):
+    decline = console["local"]["decline"]
+    assert decline["confirm_hidden_first"] and decline["confirm_shown"] and decline["after_leaving"]
+    assert "refusal on their behalf, under your name" in decline["asks"]
+    assert decline["state"] == "Not yet accepted"                                  # leaving it recorded nothing
+    assert console["events"].count("owner_responded") == 1                         # only the owner's own acceptance
+
+
+def test_console_one_offboarding_record_is_opened_assigned_ticked_and_not_closed_early(console):
+    local = console["local"]
+    off = local["offboarding"]
+    assert "No sign-in is tied" in local["person"]["sign_in_before"]
+    assert "Ana Ruiz, Business owner is this person" in local["person"]["sign_in_after"]
+    assert off["title"] == "Offboarding: Ana Ruiz" and off["lede"] == "Last day 2027-01-15. 0 of 4 tasks ticked."
+    assert off["tasks"] == 4 and off["picture_nodes"] >= 3 and off["table_rows"] >= 1   # a table for the picture
+    assert off["buttons"] == ["Print or save as PDF", "Copy as text"] and "Nothing was sent" in off["note"]
+    assert "Cy Okoro" in off["ticked"] and "2027-01-10" in off["ticked"] and "Agreed with Cy by phone" in off["ticked"]
+    assert off["lede_after"].endswith("1 of 4 tasks ticked.") and "Tasks are still open" in off["close_refused"]
+    assert only(off["listed"]).startswith("Ana Ruiz2027-01-15Open1 of 4")
+    assert "offboarding_closed" not in console["events"]
+
+
+def test_console_a_business_owner_is_asked_on_today_and_answers_for_themselves(console):
+    local = console["local"]
+    owner = local["owner"]
+    assert owner["today"].startswith("For you, Ana Ruiz1 question is waiting for your own answer.")
+    assert owner["shortcut"] == ["My systems"] and owner["ask"] == "Will you be accountable for Timesheet reminder?"
+    assert "recorded as your own answer" in owner["decline_asks"]
+    assert owner["systems_before"] == ["Invoice assistant"]
+    assert owner["systems_after"] == ["Invoice assistant", "Timesheet reminder"]
+    assert owner["verdicts"][1].startswith("Owned · Entered by a person, not verified · ")
+    assert only(owner["decided"]).endswith("answering for themselves. No access changed.")
+    assert local["writes"] == [
+        "POST /v1/assets/{id}/purpose", "POST /v1/assets/{id}/approval", "POST /v1/assets/{id}/versions",
+        "POST /v1/assets/{id}/work", "POST /v1/findings/{id}/plan", "POST /v1/owners/{id}/sign-in",
+        "POST /v1/owners/{id}/offboarding", "POST /v1/offboardings/{id}/tasks", "POST /v1/offboardings/{id}/closure",
+        "POST /v1/assets/{id}/owner/answer"]
+    assert local["dead_controls"] == [] and local["console_errors"] == [] and local["requests_elsewhere"] == []
+    for kind in ("purpose_recorded", "approval_recorded", "version_recorded", "work_assigned", "decision_planned",
+                 "owner_linked", "offboarding_opened", "offboarding_task"):
+        assert kind in console["events"], kind

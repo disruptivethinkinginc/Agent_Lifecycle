@@ -289,17 +289,11 @@ function recorder(id, label, primary, build, path, done) {
   return [button, status];
 }
 
+// Evidence is shown as named sources with dates, not as codes. The list is the record package's.
 function evidence(ids, label = "Evidence") {
-  if (!ids || !ids.length) return null;
-  const shown = ids.slice(0, 12);
-  return h("details", { class: "evidence" },
-    h("summary", {}, `${label} (${ids.length})`),
-    h("ul", {},
-      shown.map((id) => h("li", {}, ID.test(id) ? h("a", { class: "mono", href: link(`/evidence/${id}`) }, id) : h("span", { class: "mono" }, id))),
-      ids.length > shown.length ? h("li", { class: "muted" }, `and ${ids.length - shown.length} more`) : null));
+  return extRecord.evidenceNames(ids, label);
 }
 
-// Replace what an element holds, skipping what is absent, the way h() does.
 function fill(el, ...children) {
   el.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false).map((c) => (c instanceof Node ? c : document.createTextNode(String(c)))));
   return el;
@@ -438,10 +432,14 @@ const REQUEST_NOTE = {
 // opens views and changes nothing.
 function findingItem(f) {
   const action = f.next_actions.find((a) => fromConsole(a.console));
-  const target = action ? fromConsole(action.console) : null;
-  return h("li", { class: f.consequence },
+  const where = action ? CONSOLE_PATH.exec(action.console)[1] : null;
+  // A card that leads to a system's record says which task it led there for, so that the record puts it first.
+  const target = !where ? null : /^\/asset\//.test(where) && ID.test(f.id) ? link(where, { task: f.id }) : link(where);
+  const here = where !== null && where === pathOf(location.hash);
+  const space = state.workspaces[cacheKey()];
+  return h("li", { class: f.consequence, "data-finding": f.id },
     h("div", { class: "q-body" },
-      h("div", { class: "q-title" }, target ? h("a", { href: target }, f.title) : f.title),
+      h("div", { class: "q-title" }, target && !here ? h("a", { href: target }, f.title) : f.title),
       h("p", { class: "q-detail" }, f.detail),
       h("div", { class: "row" },
         tag(`${cap(f.consequence)} consequence`, f.consequence === "low" ? "" : f.consequence),
@@ -450,13 +448,18 @@ function findingItem(f) {
         f.status === "awaiting_acceptance" ? tag("Owner proposed, not yet accepted", "medium") : null,
         f.status === "awaiting_removal" ? tag("Removal asked for, not yet shown by a source", "medium") : null,
         f.status === "referred" ? tag("Referred for review, not yet decided", "medium") : null,
-        f.due ? tag(`Due ${f.due}`, "plain") : null,
         h("span", { class: "muted small" }, count(f.supporting_records, "supporting record"),
           f.first_seen ? ` · first seen ${day(f.first_seen)}` : "")),
+      h("p", { class: "q-who" }, h("strong", {}, "Who decides: "), f.decider ? flaggedName(f.decider.says) : "Nobody named",
+        h("strong", {}, " · By when: "), f.due_says || (f.due ? `Due ${f.due}` : "No date set"),
+        f.due_basis === "evidence" ? " (the date comes from a source)" : f.due_basis === "set" ? " (a member set the date)" : "",
+        f.open_days === null || f.open_days === undefined ? "" : [h("strong", {}, " · Open: "), count(f.open_days, "day")]),
       h("p", { class: "q-step" }, h("strong", {}, "Next: "), f.next_step),
       f.unknowns.length ? h("ul", { class: "unknowns" }, f.unknowns.map((u) => h("li", {}, u))) : null,
-      evidence(f.evidence)),
-    target ? h("a", { class: "next q-next", href: target }, action.label) : null);
+      evidence(f.evidence),
+      space && space.operations.includes("decision_plan") && ID.test(f.id) ? extRecord.planForm(f) : null),
+    // The button says what to do next, not where it goes.
+    target && !here ? h("a", { class: "next q-next", href: target }, f.action || action.label) : null);
 }
 
 const NOTICE = {
@@ -1275,7 +1278,7 @@ function section(title, hint, open, ...children) {
 function ownerRows(owners) {
   return table([
     { label: "Role", cell: (o) => ROLE[o.role] },
-    { label: "Name", cell: (o) => (o.person_id && ID.test(o.person_id) ? h("a", { href: link(`/owners/${o.person_id}`) }, o.name) : o.name || "") },
+    { label: "Name", cell: (o) => (o.person_id && ID.test(o.person_id) ? h("a", { href: link(`/owners/${o.person_id}`) }, flaggedName(o.name)) : flaggedName(o.name || "")) },
     { label: "Roster", cell: (o) => tag(ROSTER[o.roster_status] || words(o.roster_status), o.roster_status === "active" ? "ok" : "medium") },
     { label: "End date", cell: (o) => o.end_date || "" },
   ], owners);
@@ -1293,7 +1296,7 @@ function gateList(off) {
   return [
     off.gates.map((g) => h("div", { class: `verdict ${g.status === "blocked" ? "high" : "ok"}` },
       h("strong", {}, `${g.label}: ${g.status === "blocked" ? "blocked" : "nothing in connected sources stands in the way"}`),
-      g.text, " ", g.plan_note)),
+      g.text)),
     reasons.length ? [h("h4", {}, "What is missing, and who is next"), table([
       { label: "Still to settle", cell: (r) => r.text },
       { label: "State", cell: (r) => tag(...(CHECK[r.status] || [words(r.status), ""])) },
@@ -1315,15 +1318,18 @@ function proposalCard(card, space, role) {
   const path = `/v1/assets/${card.asset.id}/owner`;
   const pre = owner ? "owner" : "backup";
   const parts = [h("h3", {}, owner ? "Accountable owner" : "Backup owner"),
-    h("p", {}, slot && slot.name ? [h("strong", {}, slot.name), " · ", tag(ROSTER[slot.roster_status] || words(slot.roster_status), slot.roster_status === "active" ? "ok" : "medium"),
+    h("p", {}, slot && slot.name ? [h("strong", {}, flaggedName(slot.name)), " · ", tag(ROSTER[slot.roster_status] || words(slot.roster_status), slot.roster_status === "active" ? "ok" : "medium"),
       h("span", { class: "muted small" }, slot.basis === "accepted" ? " · accepted in this workspace" : " · named in the asset register")]
       : h("span", { class: "muted" }, owner ? "Nobody answers for this asset." : "No backup is named."))];
   if (held) {
-    parts.push(h("p", {}, "Proposed: ", h("strong", {}, held.owner.name || "Someone no longer on the roster"),
+    parts.push(h("p", {}, "Proposed: ", h("strong", {}, flaggedName(held.owner.name || "Someone no longer on the roster")),
       ` · recorded ${day(held.assigned_at)} by ${held.assigned_by} · `, tag(...(PROPOSAL[held.state] || [words(held.state), ""]))));
     if (held.recorded_at) {
       parts.push(h("p", {}, `${held.state === "accepted" ? "Acceptance" : "Their answer"} recorded ${day(held.recorded_at)} by ${held.recorded_by}: `,
         h("q", {}, held.said || ""), held.next_review ? ` Next review ${held.next_review}.` : ""));
+    }
+    if (held.question && held.state === "awaiting_acceptance") {
+      parts.push(h("p", { class: "asked-first" }, "They asked first: ", h("q", {}, held.question.text || ""), " Answer them yourself: nothing is sent from here."));
     }
     parts.push(h("p", { class: "muted" }, held.note));
   } else if (canAssign) {
@@ -1342,8 +1348,11 @@ function proposalCard(card, space, role) {
       h("p", { class: "muted small" }, "You record it on their behalf, and the record names you. Say how they told you. Never paste a password or a key."),
       field(`${pre}-note`, "How they confirmed it, for example by email on a date", note),
       owner ? field(`${pre}-review`, "Date of the next review, within a year (needed to accept)", review) : null,
-      h("div", { class: "row" }, recorder(`${pre}-accept`, "Record acceptance", true, answer("accept"), `${path}/response`),
-        recorder(`${pre}-decline`, "Record that they declined", false, answer("decline"), `${path}/response`))));
+      h("div", { class: "row" }, recorder(`${pre}-accept`, "Record acceptance", true, answer("accept"), `${path}/response`)),
+      // A refusal recorded for someone else asks twice, like releasing a hold.
+      risky(`${pre}-decline`, "Record that they declined",
+        `This records a refusal on their behalf, under your name. ${owner ? "The system then has nobody proposed as accountable owner" : "The system then has no backup proposed"} until someone else is proposed. Record it?`,
+        recorder(`${pre}-decline-confirm`, "Yes, record that they declined", false, answer("decline"), `${path}/response`))));
   }
   if (canAssign && card.people.length) {
     const select = h("select", { id: `${pre}-select` }, options(card.people));
@@ -1366,7 +1375,9 @@ function keepCard(card, space) {
     review
       ? h("p", {}, "Next review: ", h("strong", {}, review.next_review), ` · recorded ${day(review.recorded_at)} by ${review.recorded_by} `, review.overdue ? tag("Overdue", "medium") : null)
       : h("p", { class: "muted" }, "No review date has been recorded."),
-    h("p", { class: "muted small" }, keep ? keep.reason : "", transfer ? ` To transfer it, propose a new owner above. ${transfer.reason}` : ""),
+    h("p", { class: "muted small", id: "keep-says" }, keep ? keep.reason : "",
+      // "Above" is said only where the form to propose an owner is drawn above.
+      transfer ? `${space.operations.includes("owner_assign") && card.people.length ? " To transfer it, propose a new owner above." : ""} ${transfer.reason}` : ""),
     keep && keep.available && space.operations.includes("asset_keep")
       ? [field("keep-review", "Date of the next review, within a year", date),
         h("div", { class: "row" }, recorder("keep-asset", "Record keep decision", false, () => ({ next_review: date.value }), `/v1/assets/${card.asset.id}/keep`))]
@@ -1414,7 +1425,7 @@ function contractCard(card, contract, space) {
       exits.map((e, i) => field(`exit-${i}`, `Exit action for: ${e.label}${e.carried ? " (one is already carried by an approved request)" : ""}`, e.input)),
       h("div", { class: "row" }, recorder("record-contract", "Record contract", false, build, `/v1/assets/${card.asset.id}/contract`))));
   }
-  return [h("h2", {}, "Retirement contract"),
+  return [h("h2", {}, "Exit plan"),
     h("div", { class: "card", id: "contract" },
       h("p", {}, h("span", { id: "contract-state", class: `tag ${(CONTRACT[contract.state] || ["", ""])[1]}` }, (CONTRACT[contract.state] || [words(contract.state)])[0]),
         " How to turn this off, agreed while it is still running. Recording it stops nothing."),
@@ -1472,9 +1483,6 @@ function changeCard(finding, card, space) {
         return payload;
       }, `${base}/approval`)));
   }
-  if (!space.plan.includes.approvals) {
-    parts.push(h("p", { class: "muted small", id: "change-plan-note" }, "Recording who was asked, and a reviewer's acceptance, are part of the Professional plan. The change itself stays on Today on every plan."));
-  }
   return h("div", { class: "card", id: "change-review" }, parts);
 }
 
@@ -1505,44 +1513,15 @@ function diagram(id, { title, lede, picture, key, facts }) {
     map, legend, tab);
 }
 
-// Where an asset stands, read from its register entry and its own cases. A case is never guessed at:
-// each stage shows what that record says, and a line underneath says so when two records disagree.
+// Where a system stands is the one verdict the server makes for it. The rail, the map and every case draw
+// from the same answer, so no two of them can say different things.
 function standing(card) {
-  const a = card.identity;
-  if (card.destruction) return [card.destruction.headline, card.destruction.state === "destroyed" ? "ok" : "medium", `Disposal case ${card.destruction.number}`];
-  if (card.retirement) return [card.retirement.headline, /^retired/.test(card.retirement.state) ? "ok" : "medium", `Retirement case ${card.retirement.number}`];
-  if (card.quarantine) return [card.quarantine.headline, "medium", `Quarantine case ${card.quarantine.number}`];
-  if (!a.declared_lifecycle) return ["Running, and not in the register", "medium", "No register entry"];
-  return [`${REGISTER[a.declared_lifecycle] || cap(words(a.declared_lifecycle))} since ${day(a.lifecycle_since)}`, a.declared_lifecycle === "active" ? "plain" : "medium", "The register"];
+  const v = card.verdict;
+  return [v.stage_says, v.disagrees ? "medium" : v.stage === "found" ? "plain" : "ok", `the one verdict for this system (${v.line})`];
 }
 
 function lifecycleRail(card) {
-  const a = card.identity;
-  const owner = a.owners.find((o) => o.role === "business");
-  const owned = owner && owner.name && owner.roster_status !== "departed" && owner.roster_status !== "unassigned";
-  const to = (c) => (c && fromConsole(c.console) ? fromConsole(c.console) : null);
-  const stages = [
-    { name: "Found", state: a.declared_lifecycle ? "done" : "now", says: a.declared_lifecycle ? `${REGISTER[a.declared_lifecycle] || cap(words(a.declared_lifecycle))} since ${day(a.lifecycle_since)}` : "Seen running. Not in the register." },
-    { name: "Owned", state: owned ? "done" : "open", says: owned ? `${owner.name} is accountable` : owner && owner.name ? `${owner.name} has left: no accountable owner` : "No accountable owner is named" },
-    { name: "Contained", state: card.quarantine ? (card.quarantine.state === "open" ? "now" : "done") : "none", says: card.quarantine ? card.quarantine.headline : "No quarantine case", href: to(card.quarantine), ref: card.quarantine && card.quarantine.number },
-    { name: "Retired", state: card.retirement ? (/^retired/.test(card.retirement.state) ? "done" : "now") : "none", says: card.retirement ? card.retirement.headline : "No retirement case", href: to(card.retirement), ref: card.retirement && card.retirement.number },
-    { name: "Disposed of", state: card.destruction ? (card.destruction.state === "destroyed" ? "done" : "now") : "none", says: card.destruction ? card.destruction.headline : "No disposal case", href: to(card.destruction), ref: card.destruction && card.destruction.number },
-  ];
-  const WORD = { done: "Recorded", now: "In progress", open: "Open", none: "Not started" };
-  const clash = [];
-  if (card.quarantine && card.quarantine.state === "open" && card.retirement && /^retired/.test(card.retirement.state)) {
-    clash.push(`Retirement case ${card.retirement.number} reads as retired while quarantine case ${card.quarantine.number} still has open checks. They are separate records, each resting on its own readings: open ${card.quarantine.number} to see which checks it still waits for.`);
-  }
-  if ((card.retirement || card.destruction) && a.declared_lifecycle === "active") {
-    clash.push("The register still lists this asset as active. The register is a source DeputyGuard reads, and it changes only when the register itself is updated and imported again.");
-  }
-  return h("div", { class: "card rail-card", id: "lifecycle" },
-    h("ol", { class: "rail" }, stages.map((st) => h("li", { class: `stage ${st.state}` },
-      h("span", { class: "stage-dot", "aria-hidden": "true" }),
-      h("span", { class: "stage-name" }, st.name),
-      h("span", { class: "stage-word" }, WORD[st.state]),
-      h("span", { class: "stage-says" }, st.href ? h("a", { href: st.href }, `${st.ref}: ${st.says}`) : st.says)))),
-    clash.length ? h("div", { class: "verdict medium", id: "records-disagree" }, h("strong", {}, "These records do not say the same thing yet"), clash.map((c) => h("p", {}, c))) : null);
+  return extRecord.rail(card.verdict);
 }
 
 function assetMap(card) {
@@ -1550,7 +1529,7 @@ function assetMap(card) {
   const off = card.if_turned_off;
   const name = a.name || a.key || "Unnamed runtime";
   const ROLE = { business: "Business owner", technical: "Technical owner", backup: "Deputy" };
-  const firm = (x) => (CERTAINTY[x.certainty] || words(x.certainty || "unknown"));
+  const firm = (x) => (x.known ? x.known.says : CERTAINTY[x.certainty] || words(x.certainty || "unknown"));
   const owners = a.owners.map((o, i) => {
     const gone = o.roster_status === "departed";
     const none = !o.name;
@@ -1608,10 +1587,23 @@ function assetMap(card) {
 }
 const clipText = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
+// The parts of a system's record, one at a time. "Everything" shows every part.
+const RECORD_PARTS = [["overview", "Overview"], ["connections", "Connections"], ["activity", "Activity"], ["exit", "Exit plan"],
+  ["evidence", "Evidence"], ["history", "History"], ["all", "Everything"]];
+// A name is flagged once, beside the title, where it holds markup characters.
+const unusual = (text) => { const out = flaggedName(text); return Array.isArray(out) ? out[2] : null; };
+const nmf = (ref) => flaggedName(nm(ref));
+
 async function viewAsset(id) {
-  const [card, space, limits] = await Promise.all([get(`/v1/assets/${id}`), workspace(), get(`/v1/assets/${id}/constraints`)]);
+  const [card, space, limits, versions, work] = await Promise.all([get(`/v1/assets/${id}`), workspace(), get(`/v1/assets/${id}/constraints`),
+    get(`/v1/assets/${id}/versions`).catch(() => null), get(`/v1/assets/${id}/work`).catch(() => null)]);
   const contract = card.contract ? await get(`/v1/assets/${id}/contract`) : null;
-  const change = card.findings.find((f) => f.rule === "material_access_change" && f.revision);
+  const systems = versions && versions.can_record ? await get("/v1/agents", { limit: 200 }).then((page) => page.agents).catch(() => []) : [];
+  // The task a Today card led here for is put first, with the form that settles it directly underneath.
+  const task = state.query.get("task");
+  const findings = [...card.findings].sort((x, y) => Number(y.id === task) - Number(x.id === task));
+  const change = findings.find((f) => f.rule === "material_access_change" && f.revision);
+  const ownerTask = findings.length > 0 && /owner/.test(findings[0].rule);
   const mayDraft = space.operations.includes("access_propose") && card.identity.declared_lifecycle;
   const a = card.identity;
   const off = card.if_turned_off;
@@ -1623,50 +1615,27 @@ async function viewAsset(id) {
   const triggers = card.runs_here.flatMap((r) => r.triggers);
   const departure = card.context.next_actions.find((x) => x.action === "preview_departure");
   const departureLink = departure ? fromConsole(departure.console) : null;
+  const firm = (x) => extRecord.chip(x.known) || CERTAINTY[x.certainty] || words(x.certainty);
 
-  // One part at a time, so that the page answers one question. Nothing is removed: "All" shows every part.
+  // One part at a time, so that the page answers one question. Nothing is removed: "Everything" shows every part.
+  const asked = state.query.get("part");
+  if ((task || asked) && state.recordFrom !== location.hash) {
+    state.recordFrom = location.hash;
+    state.recordTab[id] = RECORD_PARTS.some(([key]) => key === asked) ? asked : "overview";
+  }
   const panes = [];
   const pane = (key, ...children) => { const el = h("section", { class: "record-pane", "data-pane": key }, children); panes.push([key, el]); return el; };
-  const tabs = [["overview", "Overview"], ["connections", "Connections"], ["passport", "Passport"], ["history", "History"], ["all", "All"]].map(([key, label]) => {
+  const tabs = RECORD_PARTS.map(([key, label]) => {
     const button = h("button", { type: "button", class: "seg", id: `part-${key}` }, label);
     button.addEventListener("click", () => { state.recordTab[id] = key; showPart(); });
     return [key, button];
   });
   const showPart = () => {
-    const which = state.recordTab[id] || "overview";
+    const which = RECORD_PARTS.some(([key]) => key === state.recordTab[id]) ? state.recordTab[id] : "overview";
     for (const [key, el] of panes) el.hidden = !(which === "all" || which === key);
     for (const [key, button] of tabs) button.setAttribute("aria-pressed", String(key === which));
   };
-  const page = h("div", {},
-    head(name, a.purpose, h("a", { href: link("/inventory/assets") }, "Inventory")),
-    h("div", { class: "row" },
-      a.key ? h("span", { class: "mono" }, a.key) : null, tag(cap(words(a.asset_type))),
-      tag(`Approval: ${words(a.approval)}`, "plain"),
-      a.declared_lifecycle ? tag(`${REGISTER[a.declared_lifecycle] || cap(words(a.declared_lifecycle))} since ${day(a.lifecycle_since)}`, a.declared_lifecycle === "active" ? "plain" : "medium") : tag("Not in the register", "medium"),
-      tag(`Usage evidence: ${a.usage.label}`, "plain")),
-    h("p", { class: "muted small" }, asOf(card.context)),
-
-    limits.blocked ? h("div", { class: `verdict ${legalHold(limits) ? "hold" : "medium"}`, id: "held-banner" },
-      h("strong", {}, legalHold(limits) ? "Legal hold" : "Disposal restricted"),
-      h("span", {}, ` ${limits.reasons.map((r) => r.text).join(" ")} `, limits.reasons.filter((r) => r.reference).map((r) => h("span", { class: "mono small" }, `${r.reference} `)),
-        "Nothing of it may be handed off for disposal. Taking it out of service is not affected.")) : null,
-    h("div", { class: "segs record-tabs", role: "group", "aria-label": "Parts of this passport" }, tabs.map(([, button]) => button)),
-
-    pane("overview",
-    h("h2", {}, "Where it stands"),
-    lifecycleRail(card),
-
-    h("h2", {}, "In short"),
-    h("div", { class: "card" }, h("ul", { class: "says" }, card.summary.map((s) => h("li", {},
-      h("div", { class: "say-text" }, s.text),
-      h("div", { class: "row small muted" }, CERTAINTY[s.certainty] || words(s.certainty), s.as_of ? ` · as of ${when(s.as_of)}` : " · no supporting record"),
-      evidence(s.evidence))))),
-    departureLink ? h("p", {}, h("a", { class: "next quiet", href: departureLink }, "Preview the owner's departure")) : null,
-
-    card.findings.length ? [h("h2", {}, "Open on this asset"), h("ul", { class: "queue plain" }, card.findings.map(findingItem))] : null,
-    change ? changeCard(change, card, space) : null,
-    ownershipCards(card, space),
-    contractCard(card, contract, space),
+  const nextSteps = [
     mayDraft ? h("p", {}, h("a", { class: "next quiet", id: "draft-for-asset", href: link("/requests/new", { asset: card.asset.id }) }, "Draft an access request for this asset")) : null,
     card.quarantine && fromConsole(card.quarantine.console)
       ? h("div", { class: "verdict medium", id: "case-on-asset" }, h("strong", {}, "A quarantine case is open on this asset"),
@@ -1681,86 +1650,116 @@ async function viewAsset(id) {
     card.destruction && fromConsole(card.destruction.console)
       ? h("div", { class: "verdict medium", id: "destruction-on-asset" }, h("strong", {}, "This asset has a destruction case"),
         h("a", { id: "destruction-link", href: fromConsole(card.destruction.console) }, `${card.destruction.number}: ${card.destruction.headline}`))
-      : null),
+      : null];
 
-    pane("connections", h("h2", {}, "Connections"), assetMap(card)),
+  const page = h("div", {},
+    head(name, a.purpose, h("a", { href: link("/inventory/assets") }, "Inventory")),
+    h("div", { class: "row" },
+      a.key ? h("span", { class: "mono" }, a.key) : null, tag(cap(words(a.asset_type))), unusual(name),
+      tag(`Register lists it as ${words(a.approval)}`, "plain"),
+      a.declared_lifecycle ? tag(`Register: ${(REGISTER[a.declared_lifecycle] || cap(words(a.declared_lifecycle))).toLowerCase()} since ${day(a.lifecycle_since)}`, a.declared_lifecycle === "active" ? "plain" : "medium") : tag("Not in the register", "medium"),
+      tag(`Usage evidence: ${a.usage.label}`, "plain")),
+    // The one verdict: the same line the inventory, a case and a report show for this system.
+    extRecord.verdictLine(card.verdict),
+    h("p", { class: "muted small" }, asOf(card.context)),
 
-    pane("passport",
-    h("h2", {}, "Passport"),
+    limits.blocked ? h("div", { class: `verdict ${legalHold(limits) ? "hold" : "medium"}`, id: "held-banner" },
+      h("strong", {}, legalHold(limits) ? "Legal hold" : "Disposal restricted"),
+      h("span", {}, ` ${limits.reasons.map((r) => r.text).join(" ")} `, limits.reasons.filter((r) => r.reference).map((r) => h("span", { class: "mono small" }, `${r.reference} `)),
+        "Nothing of it may be handed off for disposal. Taking it out of service is not affected.")) : null,
+    h("div", { class: "segs record-tabs", role: "group", "aria-label": "Parts of this record" }, tabs.map(([, button]) => button)),
+
+    pane("overview",
+    findings.length ? [h("h2", { id: "task-first" }, task && findings[0].id === task ? "What you came here to do" : "Open on this system"),
+      h("ul", { class: "queue plain", id: "open-here" }, findings.map(findingItem)),
+      change ? changeCard(change, card, space) : null,
+      ownerTask ? ownershipCards(card, space) : null] : null,
+
+    h("h2", {}, "Where it stands"),
+    lifecycleRail(card),
+
+    h("h2", {}, "If it is switched off"),
+    extRecord.stopsCard(card),
+
+    h("h2", {}, "In short"),
+    h("div", { class: "card" }, h("ul", { class: "says" }, card.summary.map((s) => h("li", {},
+      h("div", { class: "say-text" }, s.text),
+      h("div", { class: "row small" }, extRecord.chip(s.known)),
+      evidence(s.evidence))))),
+    departureLink ? h("p", {}, h("a", { class: "next quiet", href: departureLink }, "Preview the owner's departure")) : null,
+    ownerTask ? null : ownershipCards(card, space),
+    nextSteps),
+
+    pane("connections", h("h2", {}, "Connections"), assetMap(card),
     section("Owner and deputy", null, true, ownerRows(a.owners)),
-
-    section("Purpose, version and host", null, false,
-      h("dl", { class: "kv" },
-        h("dt", {}, "Purpose"), h("dd", {}, a.purpose || "Not recorded"),
-        h("dt", {}, "Register"), h("dd", {}, a.declared_lifecycle ? `${REGISTER[a.declared_lifecycle] || words(a.declared_lifecycle)} since ${day(a.lifecycle_since)}` : "Not in the register",
-          ` · risk class ${words(a.risk_class)} · review due ${a.review_due || "not set"}`),
-        h("dt", {}, "Usage evidence"), h("dd", {}, `${a.usage.label}. ${a.usage.safe_decision}.`, a.usage.signals.length ? ` Signals: ${a.usage.signals.map(words).join(", ")}.` : "", evidence(a.usage.evidence))),
-      card.runs_here.length ? card.runs_here.map((r) => [
-        h("h4", {}, `${nm(r.deployment.runtime)} · ${r.deployment.environment === "prod" ? "production" : r.deployment.environment}`),
-        h("dl", { class: "kv" },
-          h("dt", {}, "Version"), h("dd", {}, r.deployment.revision_label || "Not recorded"),
-          h("dt", {}, "Host"), h("dd", {}, h("span", { class: "mono" }, `${r.deployment.runtime.native.type} ${r.deployment.runtime.native.id}`),
-            r.deployment.runtime.referenced_only ? " · never listed by a connected source" : ` · ${words(r.deployment.runtime.observed_state)}${r.deployment.runtime.state ? `, ${r.deployment.runtime.state}` : ""}`),
-          h("dt", {}, "Tied to this asset"), h("dd", {}, `${words(r.deployment.attribution.status)} (${r.deployment.attribution.basis.join(", ") || "no basis"})`)),
-      ]) : h("p", { class: "muted" }, "No runtime is mapped to this asset.")),
-
-    section("Triggers", count(triggers.length, "known trigger"), false, triggers.length
-      ? table([
-        { label: "What starts it", cell: (t) => [nm(t.resource), evidence(t.evidence)] },
-        { label: "State", cell: (t) => t.state || "Not reported" },
-        { label: "How firmly known", cell: (t) => [CERTAINTY[t.certainty] || t.certainty, t.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
-      ], triggers)
-      : h("p", { class: "muted" }, "Nothing is known to start it. That is not evidence that nothing does.")),
 
     section("Credentials by reference", count(accounts.length, "account"), false,
       h("p", { class: "muted small" }, "Accounts and credential references only. Secret values are never collected, stored or shown."),
       accounts.length
         ? table([
-          { label: "Acts as", cell: (i) => [nm(i.resource), evidence(i.evidence)] },
+          { label: "Acts as", cell: (i) => [nmf(i.resource), evidence(i.evidence)] },
           { label: "Shared", cell: (i) => (i.shared ? tag(`Shared with ${count(i.consumers - 1, "other")}`, "medium") : "No other user known") },
-          { label: "How firmly known", cell: (i) => [CERTAINTY[i.certainty] || i.certainty, i.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
+          { label: "How firmly known", cell: (i) => [firm(i), i.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
         ], accounts)
         : h("p", { class: "muted" }, "No account or credential reference is listed by a connected source. That is not evidence that it holds none.")),
 
     section("Tool and MCP connections", count(tools.length, "connection"), false, tools.length
       ? table([
-        { label: "Connection", cell: (c) => [nm(c.resource), evidence(c.evidence)] },
+        { label: "Connection", cell: (c) => [nmf(c.resource), evidence(c.evidence)] },
         { label: "Since baseline", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
         { label: "Seen in use", cell: (c) => (c.observed ? tag("Observed", "ok") : "Not observed") },
       ], tools)
       : h("p", { class: "muted" }, "No tool or MCP connection is listed by a connected source.")),
 
     section(q.can_do, `Potential access · ${count(card.can_do.length, "route")}`, false, table([
-      { label: "It could", cell: (c) => [canPhrase(c), c.resource.classification ? [" ", tag(c.resource.classification, "plain")] : null, evidence(c.evidence)] },
+      { label: "It could", cell: (c) => [canPhrase(c), unusual(nm(c.resource)), c.resource.classification ? [" ", tag(c.resource.classification, "plain")] : null, evidence(c.evidence)] },
       { label: "Through", cell: (c) => (c.via.length ? c.via.map(nm).join(" then ") : "Directly") },
       { label: "Label", cell: (c) => tag(c.label, c.observed ? "ok" : "plain") },
-      { label: "How firmly known", cell: (c) => [CERTAINTY[c.certainty] || c.certainty, c.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
+      { label: "How firmly known", cell: (c) => [firm(c), c.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
       { label: "Since baseline", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
-    ], card.can_do, "No access is known from connected sources. That is not evidence that it has none.")),
+    ], card.can_do, "No access is known from connected sources. That is not evidence that it has none."))),
 
-    section(q.has_done, `Observed actions · ${count(card.has_done.operations.length, "attributed operation type")}`, false,
+    pane("activity",
+    h("h2", {}, "Activity"),
+    section(q.has_done, `Observed actions · ${count(card.has_done.operations.length, "attributed operation type")}`, true,
       h("p", { class: "muted small" }, card.has_done.note),
       table([
-        { label: "Operation", cell: (o) => [`${cap(words(o.action))} ${nm(o.resource)}`, evidence(o.evidence)] },
+        { label: "Operation", cell: (o) => [`${cap(words(o.action))} `, nmf(o.resource), evidence(o.evidence)] },
         { label: "Times", num: true, cell: (o) => o.count },
         { label: "First", cell: (o) => when(o.window.first) },
         { label: "Last", cell: (o) => when(o.window.last) },
       ], card.has_done.operations, "No successful operation has been attributed to it. That is not evidence that it does not run."),
       card.has_done.attempts.length ? [h("h4", {}, "Attempts that did not succeed"), table([
-        { label: "Attempt", cell: (t) => [`${cap(words(t.action))} ${nm(t.resource)}`, evidence(t.evidence)] },
+        { label: "Attempt", cell: (t) => [`${cap(words(t.action))} `, nmf(t.resource), evidence(t.evidence)] },
         { label: "Denied", num: true, cell: (t) => t.denied }, { label: "Error", num: true, cell: (t) => t.error }, { label: "Unknown", num: true, cell: (t) => t.unknown },
       ], card.has_done.attempts)] : null,
       card.has_done.unattributed.length ? [h("h4", {}, "Not attributed to any one asset"), card.has_done.unattributed.map((r) => h("div", { class: "verdict medium" },
         h("strong", {}, r.subjects.map(nm).join(" → ")), r.summary, ` Could be: ${r.candidates.map((c) => c.display_name || c.key).join(", ")}.`, evidence(r.evidence)))] : null),
 
+    section("Triggers", count(triggers.length, "known trigger"), true, triggers.length
+      ? table([
+        { label: "What starts it", cell: (t) => [nmf(t.resource), evidence(t.evidence)] },
+        { label: "State", cell: (t) => t.state || "Not reported" },
+        { label: "How firmly known", cell: (t) => [firm(t), t.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
+      ], triggers)
+      : h("p", { class: "muted" }, "Nothing is known to start it. That is not evidence that nothing does.")),
+
+    h("h2", {}, "Versions"),
+    extRecord.versionsCard(card, versions, systems)),
+
+    pane("exit",
+    contractCard(card, contract, space),
+    h("h2", {}, "Who does what, and by when"),
+    extRecord.workCard(card, work),
+
     section(q.if_turned_off, `Affected survivors · ${off.survivors.length}`, true,
       off.survivors.length
         ? off.survivors.map((s) => h("div", { class: "verdict medium" },
-          h("strong", {}, s.asset.id && ID.test(s.asset.id) ? h("a", { href: link(`/asset/${s.asset.id}`) }, s.asset.display_name || s.asset.key) : (s.asset.display_name || "A runtime with no register entry")),
+          h("strong", {}, s.asset.id && ID.test(s.asset.id) ? h("a", { href: link(`/asset/${s.asset.id}`) }, flaggedName(s.asset.display_name || s.asset.key)) : flaggedName(s.asset.display_name || "A runtime with no register entry")),
           s.text, ` Shared: ${[s.shares, ...s.also_shares].map(nm).join(", ")}.`))
         : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply."),
       off.preserve.length ? [h("h4", {}, "Keep in place"), h("ul", { class: "unknowns" }, off.preserve.map((p) => h("li", {},
-        h("strong", {}, `${nm(p.resource)} `), tag(p.reason === "shared_resource" ? "Shared" : "Business record", "plain"), ` ${p.text}`)))] : null,
+        h("strong", {}, nmf(p.resource), " "), tag(p.reason === "shared_resource" ? "Shared" : "Business record", "plain"), ` ${p.text}`)))] : null,
       off.data_remaining.length ? [h("h4", {}, "Its own data, to decide about"), h("ul", { class: "unknowns" }, off.data_remaining.map((d) => h("li", {}, `${nm(d.resource)}${d.resource.classification ? ` (${d.resource.classification})` : ""}: ${words(d.observed_state)}`)))] : null),
 
     section("How to turn this off", verdict, true,
@@ -1770,9 +1769,10 @@ async function viewAsset(id) {
       h("h4", {}, "Checks"),
       table([
         { label: "Check", cell: (c) => OBLIGATION[c.obligation] || words(c.obligation) },
-        { label: "State", cell: (c) => tag(...(CHECK[c.status] || [words(c.status), ""])) },
-        { label: "What the evidence says", cell: (c) => [c.text, evidence(c.evidence)] },
-        { label: "Source", cell: (c) => (c.source ? `${c.source} · ${when(c.as_of)}` : "") },
+        // An absence of information is never worded "Confirmed".
+        { label: "State", cell: (c) => (c.nothing_known ? tag("Nothing known", "unknown") : tag(...(CHECK[c.status] || [words(c.status), ""]))) },
+        { label: "What the evidence says", cell: (c) => [c.text, c.nothing_known ? h("div", { class: "muted small" }, "Nothing is listed, which is not the same as switched off.") : null, evidence(c.evidence)] },
+        { label: "How firmly known", cell: (c) => extRecord.chip({ basis: c.known, source: c.source, at: c.as_of }) },
       ], off.exit_checks),
       h("h4", {}, "Steps, for the people who hold the access"),
       h("p", { class: "muted small" }, "A checklist. DeputyGuard performs none of it in this build."),
@@ -1787,10 +1787,35 @@ async function viewAsset(id) {
           ` Ask: ${r.route}.`, r.reference ? [" Reference ", h("span", { class: "mono" }, r.reference), "."] : null)),
         h("p", { class: "muted small" }, limits.says)))),
 
+    pane("evidence",
+    h("h2", {}, "Evidence"),
+    h("h3", {}, "Approval"),
+    extRecord.approvalCard(card),
+    h("h3", {}, "What each statement rests on"),
+    h("div", { class: "card", id: "rests-on" }, table([
+      { label: "Statement", cell: (s) => s.text },
+      { label: "How firmly known", cell: (s) => extRecord.chip(s.known) },
+      { label: "Evidence", cell: (s) => evidence(s.evidence) || h("span", { class: "muted" }, "No supporting record") },
+    ], card.summary, "No statement is made about this system.")),
+    section("Purpose, version and host", "what the register and the sources list", true,
+      h("dl", { class: "kv" },
+        h("dt", {}, "Purpose"), h("dd", {}, a.purpose ? flaggedName(a.purpose) : "Not recorded"),
+        h("dt", {}, "Register"), h("dd", {}, a.declared_lifecycle ? `${REGISTER[a.declared_lifecycle] || words(a.declared_lifecycle)} since ${day(a.lifecycle_since)}` : "Not in the register",
+          ` · risk class ${words(a.risk_class)} · review due ${a.review_due || "not set"}`),
+        h("dt", {}, "Usage evidence"), h("dd", {}, `${a.usage.label}. ${a.usage.safe_decision}.`, a.usage.signals.length ? ` Signals: ${a.usage.signals.map(words).join(", ")}.` : "", evidence(a.usage.evidence))),
+      card.runs_here.length ? card.runs_here.map((r) => [
+        h("h4", {}, nmf(r.deployment.runtime), ` · ${r.deployment.environment === "prod" ? "production" : r.deployment.environment}`),
+        h("dl", { class: "kv" },
+          h("dt", {}, "Version"), h("dd", {}, r.deployment.revision_label || "Not recorded"),
+          h("dt", {}, "Host"), h("dd", {}, h("span", { class: "mono" }, `${r.deployment.runtime.native.type} ${r.deployment.runtime.native.id}`),
+            r.deployment.runtime.referenced_only ? " · never listed by a connected source" : ` · ${words(r.deployment.runtime.observed_state)}${r.deployment.runtime.state ? `, ${r.deployment.runtime.state}` : ""}`),
+          h("dt", {}, "Tied to this asset"), h("dd", {}, `${words(r.deployment.attribution.status)} (${r.deployment.attribution.basis.join(", ") || "no basis"})`)),
+      ]) : h("p", { class: "muted" }, "No runtime is mapped to this asset."))),
+
     pane("history",
-    section("History", `${card.history.length} ${card.history.length === 1 ? "entry" : "entries"}`, true, card.history.length
-      ? h("ul", { class: "timeline" }, card.history.map((e) => h("li", {}, h("time", { datetime: e.at }, when(e.at)), h("div", {}, e.text, evidence(e.evidence)))))
-      : h("p", { class: "muted" }, "No recorded change."))),
+    section("History", `${card.history.length} ${card.history.length === 1 ? "entry" : "entries"}`, true,
+      h("p", { class: "muted small" }, "Each line says where it comes from: a source's report, a member's decision, a step of a case, or a person's entry."),
+      extRecord.historyList(card, card.context.generated_at))),
     about(card.context));
   showPart();
   return page;
@@ -1845,7 +1870,8 @@ function closePreview() {
 }
 
 async function viewOwner(id) {
-  const page = await get(`/v1/owners/${id}/impact`);
+  const [page, space, offboardings, members] = await Promise.all([get(`/v1/owners/${id}/impact`), workspace(),
+    get("/v1/offboardings").then((found) => found.offboardings).catch(() => []), people().then((found) => found.list).catch(() => [])]);
   const p = page.person;
   const lead = page.headline;
   const who = p.worker_type === "contractor" ? "Contractor. " : "";
@@ -1860,6 +1886,8 @@ async function viewOwner(id) {
       h("p", { id: "blocker" }, h("strong", {}, "Blocker:"), " ", lead.blocker),
       h("p", { id: "next-action" }, h("strong", {}, "Next action:"), " ", lead.next_action, " Responsible: ", lead.responsible, "."),
       h("p", { class: "muted small" }, asOf(page.context))),
+    unusual(p.display_name) ? h("p", {}, unusual(p.display_name)) : null,
+    extRecord.ownerBlocks(page, space, offboardings, members),
 
     h("dl", { class: "facts" },
       h("div", {}, h("dt", {}, "Staff ID"), h("dd", { class: "mono" }, p.person_id)),
@@ -1884,7 +1912,7 @@ async function viewOwner(id) {
       return h("div", { class: "card" },
         h("div", { class: "spread" },
           h("div", { class: "grow" },
-            h("h3", {}, h("a", { href: link(`/asset/${item.asset.id}`) }, item.asset.display_name || item.asset.key)),
+            h("h3", {}, h("a", { href: link(`/asset/${item.asset.id}`) }, flaggedName(item.asset.display_name || item.asset.key))),
             h("p", { class: "muted" }, `Role: ${item.roles.map((r) => (ROLE[r] || r).toLowerCase()).join(", ")}. ${item.reason}`)),
           tag(label, kind)),
         item.successor_candidates.length ? h("p", {}, "Already named on it: ", item.successor_candidates.map((c) => `${c.name} (${(ROLE[c.role] || c.role).toLowerCase()}, ${(ROSTER[c.roster_status] || words(c.roster_status)).toLowerCase()})`).join("; "), ".") : null,
@@ -1894,7 +1922,7 @@ async function viewOwner(id) {
 
     page.possible_matches.length ? [h("h2", {}, "Name matches only"),
       h("p", { class: "muted" }, "These assets name someone with this name and give no staff reference. A matching name is a possibility, not ownership."),
-      table([{ label: "Asset", cell: (m) => h("a", { href: link(`/asset/${m.asset.id}`) }, m.asset.display_name || m.asset.key) }, { label: "Role named", cell: (m) => (ROLE[m.role] || words(m.role)) }], page.possible_matches)] : null,
+      table([{ label: "Asset", cell: (m) => h("a", { href: link(`/asset/${m.asset.id}`) }, flaggedName(m.asset.display_name || m.asset.key)) }, { label: "Role named", cell: (m) => (ROLE[m.role] || words(m.role)) }], page.possible_matches)] : null,
 
     page.unattributed_activity.length ? [h("h2", {}, "Activity that belongs to no one asset"), page.unattributed_activity.map((r) => h("div", { class: "verdict medium" },
       h("strong", {}, r.subjects.map(nm).join(" → ")), r.summary, ` Could be: ${r.candidates.map((c) => c.display_name || c.key).join(", ")}.`, evidence(r.evidence)))] : null,
@@ -1903,14 +1931,15 @@ async function viewOwner(id) {
 
 async function viewEvidence(id) {
   const e = await get(`/v1/evidence/${id}`);
-  const party = (x) => (x ? `${x.display_name || (x.native ? x.native.id : x.id) || ""}${x.native ? ` (${x.native.type})` : ` (${x.type})`}` : "None");
+  const party = (x) => (x ? [flaggedName(x.display_name || (x.native ? x.native.id : x.id) || ""), x.native ? ` (${x.native.type})` : ` (${x.type})`] : "None");
   const back = state.previous && state.previous !== location.hash ? state.previous : link("/today");
+  const reference = e.source_reference;
   return h("div", {},
     head("Evidence record", "Metadata only. The source's content is never stored here.", h("a", { href: back }, "Back to where you were")),
     h("div", { class: "card" }, h("dl", { class: "kv" },
-      h("dt", {}, "Record"), h("dd", { class: "mono" }, e.id),
+      h("dt", {}, "Source"), h("dd", {}, flaggedName(e.source.label), ` (${e.source.connector})`),
+      h("dt", {}, "How firmly known"), h("dd", {}, extRecord.chip(e.known) || "Not known"),
       h("dt", {}, "Kind"), h("dd", {}, words(e.kind), e.basis ? ` · ${e.basis}` : ""),
-      h("dt", {}, "Source"), h("dd", {}, `${e.source.label} (${e.source.connector})`),
       h("dt", {}, "Occurred"), h("dd", {}, when(e.occurred_at)),
       h("dt", {}, "Received"), h("dd", {}, when(e.received_at)),
       h("dt", {}, "Subject"), h("dd", {}, party(e.subject)),
@@ -1919,8 +1948,13 @@ async function viewEvidence(id) {
       h("dt", {}, "Details"), h("dd", {}, Object.keys(e.details).length ? Object.entries(e.details).map(([k, v]) => h("div", {}, `${words(k)}: ${Array.isArray(v) ? v.join(", ") : typeof v === "object" && v !== null ? JSON.stringify(v) : v}`)) : "None"),
       h("dt", {}, "Still current"), h("dd", {}, tag(words(e.freshness.status), e.freshness.status === "current" ? "ok" : "medium"), ` source is ${SOURCE[e.freshness.source_status] ? SOURCE[e.freshness.source_status].toLowerCase() : words(e.freshness.source_status)}`, e.superseded_by ? " · a corrected version exists" : "", e.conflict_reported ? " · a conflicting copy was rejected" : ""),
       h("dt", {}, "Never stored"), h("dd", {}, e.redaction.withheld.map(words).join(", ")),
-      h("dt", {}, "Source reference"), h("dd", {}, e.source_reference.status === "available" ? h("span", { class: "mono" }, `${e.source_reference.run_id} / ${e.source_reference.event_id} v${e.source_reference.event_version}`) : `Withheld (needs ${e.source_reference.requires})`),
-      h("dt", {}, "Digest"), h("dd", { class: "mono" }, e.payload_digest))));
+      // The reference is the row's place in the extract. Whoever keeps or audits the records may read it.
+      h("dt", {}, "Source reference"), h("dd", { id: "source-reference" }, reference.status === "available"
+        ? [h("span", { class: "mono" }, `${reference.run_id} / ${reference.event_id} v${reference.event_version}`), h("div", { class: "muted small" }, "The import it arrived in, the row's own identifier and its version.")]
+        : "Not shown to this sign-in. The compliance officer and the internal auditor of a workspace can read it."),
+      h("dt", {}, "Record"), h("dd", { class: "mono" }, e.id),
+      h("dt", {}, "Digest"), h("dd", { class: "mono" }, e.payload_digest))),
+    extRecord.provenanceCard(e));
 }
 
 // --- access requests ---------------------------------------------------------------------------

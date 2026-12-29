@@ -19,4 +19,6 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/offboardings/{offboarding_id}/tasks": ("post",),
     "/v1/offboardings/{offboarding_id}/closure": ("post",),
 }
-BUTTONS: set[str] = set()
+# The parts of a system's record that a sample sign-in can switch between. Each only rearranges the page.
+# "Overview", "Connections" and "History" were there before; "Passport" and "All" are gone.
+BUTTONS: set[str] = {"Activity", "Exit plan", "Evidence", "Everything"}
