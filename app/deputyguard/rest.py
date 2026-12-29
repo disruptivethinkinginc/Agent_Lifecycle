@@ -7,7 +7,11 @@ are parsed strictly: an unknown or repeated name is a 400, not something to igno
 
 The routes that accept a POST write only to the workspace's own records: a new workspace,
 an explicit import, an owner and their answer, a keep decision, a saved group, an access
-request and its review, a retirement contract. None of them reaches another system.
+request and its review, a retirement contract, a person added to or removed from the workspace
+by its IT operator. None of them reaches another system, and none sends an invitation.
+
+Each call to an operation leaves one line in the workspace log (``ext/people.py``): who asked,
+for which operation and how it ended. Never a body, a query value or a token.
 """
 from __future__ import annotations
 
@@ -24,6 +28,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from . import accounts, brand
 from .authz import AuthContext, Identity, authenticate_token, identify_token
 from .csvio import MAX_BODY_BYTES
+from .ext import people
 from .errors import Forbidden, InvalidRequest, NotFound, ServiceError, Unauthenticated
 from .operations import OPERATIONS, Operation, admit, execute
 from .store import Store
@@ -137,7 +142,8 @@ def create_app(store: Store, service) -> FastAPI:
 
         async def write(request: Request):
             ctx = caller(store, request)
-            admit(operation, service, ctx)          # who and which plan, before the body is read
+            with people.logged(operation, service, ctx, request.path_params, refusals_only=True):
+                admit(operation, service, ctx)      # who and which plan, before the body is read
             if query_arguments(request):
                 raise InvalidRequest("Unknown parameter.")
             body = await json_body(request)
@@ -230,6 +236,7 @@ def create_app(store: Store, service) -> FastAPI:
         if query_arguments(request):
             raise InvalidRequest("Unknown parameter.")
         text = service.workspace.inventory_csv(ctx)
+        people.note(service, ctx, "inventory_export", "GET")
         return Response(text, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="inventory.csv"'})
 
@@ -303,11 +310,17 @@ def _add_import_route(app: FastAPI, store: Store, service) -> None:
     async def imports_create(request: Request) -> JSONResponse:
         ctx = caller(store, request)
         if not ctx.allows("inventory.import"):
+            people.note(service, ctx, "imports_create", "POST", "forbidden")
             raise Forbidden()
         if query_arguments(request):
             raise InvalidRequest("Unknown parameter.")
         body = await json_body(request)
-        result = await run_in_threadpool(service.workspace.import_rows, ctx, body)
+        try:
+            result = await run_in_threadpool(service.workspace.import_rows, ctx, body)
+        except ServiceError as error:
+            people.note(service, ctx, "imports_create", "POST", error.code)
+            raise
+        people.note(service, ctx, "imports_create", "POST")
         return JSONResponse(result.model_dump(mode="json"))
 
 

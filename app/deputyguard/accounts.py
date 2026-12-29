@@ -1,10 +1,11 @@
 """Local operator sign-ins, the workspaces they create, memberships and synthetic plan changes.
 
-Everything here runs on the server. Creating a workspace is the one function a request can reach
-(through ``POST /v1/workspaces``). Granting or revoking a membership and changing a plan are
-server-side fixture functions: no REST route and no MCP tool calls them, so nothing a caller sends
-can add a person to a workspace or choose its plan. All of it is recorded in the append-only
-workspace event log.
+Everything here runs on the server. Creating a workspace is reached through ``POST /v1/workspaces``.
+A membership is granted or revoked in two ways: by the local command (``admin.py``), and by the
+workspace's own IT operator from the console (``ext/people.py``), which records the same event and
+is held to the same plan limit. Nobody can add themselves, and nothing a caller sends can choose a
+plan: changing one stays a server-side fixture function. All of it is recorded in the append-only
+workspace event log. Adding a person sends nothing to anybody.
 
 A sign-in is a fixture stand-in for a verified person. It is not an authentication protocol, and
 there is no billing: plans are sample records.

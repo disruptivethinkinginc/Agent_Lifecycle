@@ -63,8 +63,10 @@ def admit(operation: Operation, service, ctx: AuthContext | None) -> None:
 
 def execute(operation: Operation, service, ctx: AuthContext | None, raw: Mapping[str, Any]):
     """Permission, then plan, then inputs, then the service. The same order on every interface."""
-    admit(operation, service, ctx)
-    return operation.call(service, ctx, **bind(operation, raw))
+    from .ext.people import logged       # the workspace log: operation, caller and outcome, never an input's content
+    with logged(operation, service, ctx, raw):
+        admit(operation, service, ctx)
+        return operation.call(service, ctx, **bind(operation, raw))
 
 
 OPERATIONS: tuple[Operation, ...] = (
