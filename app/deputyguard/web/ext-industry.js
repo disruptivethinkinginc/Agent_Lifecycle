@@ -87,7 +87,8 @@ export function install(kit) {
   });
   kit.extend("add.top", async () => {
     const page = await organisation();
-    return page ? [practiceNote(page), page.asked ? askCard(page, "add") : null] : null;
+    return page ? [practiceNote(page), page.asked ? askCard(page, "add") : null,
+      page.sample_files ? h("p", { class: "kind-note", id: "kind-files" }, tag(page.label, "plain"), " ", page.sample_files.says) : null] : null;
   });
 
   // One sentence on a screen where this kind of organisation reads a word differently.

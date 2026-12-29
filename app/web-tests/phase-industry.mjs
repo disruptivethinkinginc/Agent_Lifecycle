@@ -91,6 +91,14 @@ export function phases(t) {
       await d.record("assess-save", 'document.getElementById("assessment-reading")', "the recorded assessment");
       out.after = { reading: await one("#assessment-reading"), recorded: await one("#assessment .recorded-line"),
         disclosures: await d.texts("#assessment-disclosures tbody td") };
+
+      // The operator corrects the answer in Settings, and Add then points at sample files that look like a studio.
+      await d.fresh("#/sources?as=operator", 'document.getElementById("org-kind-change")', "Settings, to correct the kind");
+      await d.set("org-kind-pick", "small_business");
+      await d.record("org-kind-change", '/small business/i.test(document.querySelector("#org-kind-settings p").textContent)', "the corrected kind");
+      out.corrected = await one("#org-kind-settings p");
+      await d.fresh("#/add?as=operator", 'document.getElementById("kind-files")', "Add with the studio's sample files");
+      out.files = await one("#kind-files");
       return d.finish();
     },
   };

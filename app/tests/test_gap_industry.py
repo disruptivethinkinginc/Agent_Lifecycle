@@ -95,6 +95,48 @@ def test_g120_the_small_sample_is_a_studio_of_about_25_people_with_everyday_tool
     assert page["label"] == "Small business or studio" and page["asked"] is False and page["can_change"] is False
 
 
+def test_g120_a_small_business_is_pointed_at_sample_files_that_look_like_a_studio_and_they_import(own):
+    import csv
+    import io
+
+    from conftest import APP
+
+    plan(own, own.ws, "Free")
+    assert organisation(own)["sample_files"] is None                    # nobody has said what this workspace is
+    ok(send(own, "/v1/settings", {"org_kind": "small_business"}))
+    files = organisation(own)["sample_files"]
+    assert files["folder"] == "samples/studio" and files["names"] == ["studio-devices.csv", "studio-staff-roster.csv"]
+    assert "invented" in files["says"] and all(name in files["says"] for name in files["names"])
+    generated = fx.sample_files()
+    folder = APP / "samples" / "studio"
+    assert {p.name for p in folder.iterdir()} == set(generated) == set(files["names"])
+    for name, text in generated.items():
+        assert (folder / name).read_text(encoding="utf-8") == text, name
+    rows = {name: list(csv.DictReader(io.StringIO(text))) for name, text in generated.items()}
+    devices, people = rows["studio-devices.csv"], rows["studio-staff-roster.csv"]
+    # A studio's teams and a small office's tools, and no accounting firm's.
+    teams = {r["Department"] for r in devices} | {r["Department"] for r in people}
+    assert teams == {"Partners", "Design", "Projects", "Interiors", "Studio management"} and not teams & {"Tax", "Audit"}
+    assert {"ChatGPT", "Otter.ai"} <= {r["Application"] for r in devices}
+    assert len({r["Device ID"] for r in devices}) == 25 and len(people) == 25
+    # They go in through the ordinary import, as the files of any operator do, and fit the Free plan whole.
+    day = devices[0]["Report date"] + "T08:00:00Z"
+    ok(send(own, "/v1/imports", {"source": "devices", "format": "device_software", "collected_at": day, "rows": [
+        {"device_id": r["Device ID"], "product": r["Application"], "publisher": r["Publisher"], "version": r["Version"],
+         "team": r["Department"], "device_status": r["Status"]} for r in devices]}))
+    ok(send(own, "/v1/imports", {"source": "roster", "format": "roster", "collected_at": day, "rows": [
+        {"person_id": r["Employee ID"], "name": r["Name"], "status": r["Status"], "team": r["Department"]}
+        for r in people]}))
+    summary = read(own, "/v1/findings")["summary"]
+    assert summary["devices_managed"] == 25 and summary["ai_tools"] >= 3
+    assert len(read(own, "/v1/owners")["owners"]) == 25
+    assert {"ChatGPT desktop app", "Otter.ai"} <= {p["name"] for p in read(own, "/v1/products")["products"]}
+    # Another kind of organisation is pointed at no files of a studio's.
+    ok(send(own, "/v1/settings", {"org_kind": "utility"}))
+    assert organisation(own)["sample_files"] is None
+    assert organisation(own, "studio-it")["sample_files"] is None        # a sample has nothing to import
+
+
 # --- G-118: what kind of organisation is this? -----------------------------------------------------------------
 
 def test_g118_a_new_workspace_is_asked_once_what_it_is_and_nothing_is_chosen_for_it(own):
@@ -413,6 +455,8 @@ def seen():
                                          "event": "breach"}, CCO))
         out["kind"] = phase("kind")
         out["stored"] = {"kind": organisation(world)["kind"], "parts": boundary(world)["parts"],
+                         "answers": [e.payload["value"] for e in world.store.events(world.ws, "setting_set")
+                                     if e.subject == "org_kind"],
                          "events": len(world.store.events(world.ws, "assessment_recorded"))}
         yield out
     finally:
@@ -451,7 +495,12 @@ def test_industry_console_the_question_is_asked_once_with_nothing_chosen_and_the
     assert k["answered"]["line"].startswith("Healthcare provider") and "not switched on" not in k["answered"]["line"]
     assert k["answered"]["sample"] == "#/today?as=clinic-it"
     assert "healthcare provider" in k["settings"]["kind"] and k["settings"]["picked"] == "healthcare"
-    assert seen["stored"]["kind"] == "healthcare"
+    # The answer was corrected once, in Settings: both answers are kept and the later one is what the workspace is.
+    assert seen["stored"]["answers"] == ["healthcare", "small_business"] and seen["stored"]["kind"] == "small_business"
+    assert "small business or studio" in k["corrected"]
+    # A small business is pointed at sample files that look like a studio, on the screen where files are chosen.
+    assert k["files"].startswith("Small business or studio") and "samples/studio" in k["files"]
+    assert "studio-devices.csv" in k["files"] and "invented" in k["files"]
     assert any("Imaging network" in row and "Not assessed, by choice" in row for row in k["stated"])
     assert [p["state"] for p in seen["stored"]["parts"]] == ["out_by_choice"]
     assert k["dead_controls"] == [] and k["console_errors"] == [] and k["requests_elsewhere"] == []

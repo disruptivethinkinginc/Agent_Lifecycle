@@ -23,6 +23,8 @@ refuses to guess.
 """
 from __future__ import annotations
 
+import csv
+import io
 from datetime import datetime
 
 from . import obligations as ob
@@ -225,6 +227,34 @@ SAMPLE_KINDS = {"studio": "small_business", "adviser": "adviser", "clinic": "hea
 
 
 # --- layout and sources -------------------------------------------------------------------------------------------
+
+SAMPLE_FOLDER = "samples/studio"
+
+
+def sample_files() -> dict[str, str]:
+    """Two small exports a studio of about 25 people could produce, for an operator who said "small business".
+
+    They are the studio sample's own computers and people, with the column headings the other sample files use and
+    the day each was exported. Twenty-five computers fit the Free plan. The teams are a studio's and the tools are
+    the everyday ones: a chat assistant, a meeting note taker, a writing aid, an office assistant and a chat app.
+    """
+    spec, day, code = STUDIO, T_EXPORT[:10], STUDIO["device_code"]
+    people = _roster(spec["prefix"], spec["staff"], spec["named"], spec["teams"])
+    team = {n + 1: row[2] for n, row in enumerate(people)}
+    software = (*spec["software"], ("Slack", "Slack Technologies", "4.0", range(14, 26)))
+    devices = [("Device ID", "Application", "Publisher", "Version", "Department", "Status", "Report date")]
+    devices += [(f"{code}-{n:03d}", product, publisher, version, team[n], "reporting", day)
+                for product, publisher, version, numbers in software for n in numbers]
+    roster = [("Employee ID", "Name", "Status", "Department", "Last day", "Report date")]
+    roster += [(ref, name, "active", group, "", day) for ref, name, group in people]
+
+    def text(rows: list[tuple]) -> str:
+        out = io.StringIO()
+        csv.writer(out, lineterminator="\n").writerows(rows)
+        return out.getvalue()
+
+    return {"studio-devices.csv": text(devices), "studio-staff-roster.csv": text(roster)}
+
 
 def _scopes(keys: tuple[str, ...]) -> list[dict]:
     by_key = {scope["key"]: scope for scope in smb_fixture.workspace_scopes()}

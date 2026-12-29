@@ -203,6 +203,7 @@ class OrganisationPage(BaseModel):
     rule_set: dict | None
     profile_differs: bool | None      # None: no compliance profile has been saved
     sample: dict | None
+    sample_files: dict | None          # files to try an import with, where this kind has its own
     practice: dict | None
     can_change: bool
     says: str
@@ -275,6 +276,18 @@ class Service:
                 "sign_ins": [{"key": p.key, "title": ROLE_TITLES.get(p.role or "", p.label or p.key),
                               "person": p.person, "role": p.role} for p in tenant.principals if p.role]}
 
+    @staticmethod
+    def _files(kind: str) -> dict | None:
+        """Where the sample files written for this kind are. Only a small business has its own so far."""
+        if kind != "small_business":
+            return None
+        from .. import industry_fixture
+        return {"folder": industry_fixture.SAMPLE_FOLDER, "names": sorted(industry_fixture.sample_files()),
+                "says": (f"Two sample files that look like a small studio are in the {industry_fixture.SAMPLE_FOLDER} "
+                         "folder of the repository: studio-devices.csv (25 computers with everyday tools on them) "
+                         "and studio-staff-roster.csv (the 25 people who use them). Everything in them is invented. "
+                         "Choose them below to try an import, or choose files of your own.")}
+
     def _rule_set(self, tenant_id: str, kind: str) -> dict | None:
         pack_id = KINDS[kind]["rule_set"]
         if pack_id is None:
@@ -318,6 +331,7 @@ class Service:
             rule_set=self._rule_set(tenant.id, kind) if kind else None,
             profile_differs=None if entity is None or kind is None else KINDS[kind]["entity"] != entity,
             sample=self._sample(kind) if kind and not tenant.synthetic else None,
+            sample_files=self._files(kind) if kind and not tenant.synthetic else None,
             practice=self._practice(tenant.id, kind), can_change=can_change,
             says=("What kind of organisation this workspace belongs to, as the person who set it up said. It picks "
                   "the words used here, the example rule set that is pointed at and the sample to look at. It "
