@@ -977,7 +977,7 @@ def test_dg03c_the_sample_insurer_shows_its_clocks_its_obligations_and_its_appen
 def test_dg03c_console_a_profile_activates_nothing_and_counsel_activates_the_pack(browser):
     seen = browser["dg03c"]
     assert seen["before"] == {"requirements": 0, "compliance_activates": False,
-                              "empty": "No pack is active, so no requirement is in force here."}
+                              "empty": "No rule set is switched on, so no requirement is in force here."}
     assert seen["after_profile"] == 0                        # an insurer in New York, and still nothing in force
     assert "Active" in seen["pack_states"] and seen["requirements"] == 7
     assert seen["soft"] and set(seen["soft"]) == {"No legal due time"}          # guidance and policy carry none

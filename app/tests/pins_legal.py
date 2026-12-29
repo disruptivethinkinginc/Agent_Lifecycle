@@ -19,4 +19,5 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/notifications/route-names": ("post",),
     "/v1/notifications/routes/all": ("get",),
 }
-BUTTONS: set[str] = set()
+# Buttons this package draws on screens a read-only sample can open. Each copies text and records nothing.
+BUTTONS: set[str] = {"Copy message", "Copy notice", "Copy release notice"}

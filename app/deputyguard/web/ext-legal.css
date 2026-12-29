@@ -24,3 +24,9 @@ input[type="datetime-local"] { font: inherit; padding: 6px 8px; border: 1px soli
 .route-ids { color: var(--muted); margin: 0 0 0.3rem; overflow-wrap: anywhere; }
 .route-clash, .route-failing { margin: 0.4rem 0; }
 #route-picture .diagram { margin-bottom: 0.75rem; }
+
+/* Deadlines: every date on one axis; an incident's account and summary */
+#dates-axis .diagram { margin-bottom: 0.75rem; }
+#incident-summary .verdict { margin: 0 0 0.4rem; }
+#profile-changes { margin: 0.25rem 0 0.5rem; }
+.incident-from textarea, #incident-report-form textarea, #account-form textarea, #matter-details textarea { width: 100%; max-width: 44rem; font: inherit; }

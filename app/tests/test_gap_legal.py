@@ -706,7 +706,7 @@ def test_g085_an_exemption_is_counsels_record_with_where_the_basis_is_kept_and_i
 
 # --- in a browser ------------------------------------------------------------------------------------------------
 
-BROWSER_PHASES = ("routes", "matter", "notices")
+BROWSER_PHASES = ("routes", "matter", "notices", "rules", "incident", "sample")
 
 
 def _before_phase(world, phase: str) -> None:
@@ -860,3 +860,82 @@ def test_browser_a_failed_route_is_marked_and_a_notice_says_where_it_went_and_wh
     assert n["attention_after"].startswith("Seen by ")
     # G-089: nothing on Today is tagged "Normal".
     assert "Normal" not in n["priorities"]
+
+
+def test_browser_the_profile_form_says_what_will_change_and_the_page_says_who_can_switch_a_rule_set_on(seen):
+    v = seen["rules"]
+    assert clean(v), (v["dead_controls"], v["console_errors"], v["requests_elsewhere"])
+    # G-045: what saving would change is listed before it is saved, one line per field that differs.
+    assert v["changes_none"] == ["Kind of entity: Not recorded becomes Insurer."]      # the form's first choice, said
+    assert v["changes_first"] == ["Kind of entity: Not recorded becomes Investment adviser.",
+                                  "Time zone: Not recorded becomes America/New_York.",
+                                  "Jurisdictions: none becomes US-NY.",
+                                  "Responsible official: Nobody named becomes Ana Ruiz."]
+    assert v["official_shown"] == "Ana Ruiz" and v["changes_one"] == ["Time zone: America/New_York becomes America/Chicago."]
+    assert "Responsible officialAna Ruiz" in v["profile_after"] and v["keeps"] is True
+    assert v["changes_clear"] == ["Responsible official: Ana Ruiz becomes nobody: the named official is removed."]
+    # G-085: a matching rule set exists and is not on; who can switch it on; a message to send them by hand.
+    assert "exists and is not switched on" in v["next_step"] and "Only counsel can switch one on" in v["next_step"]
+    assert "Counsel here: Priya Raman" in v["next_step"]
+    assert "Only counsel can switch it on" in v["next_message"] and v["next_buttons"] == ["Copy message", "Record this"]
+    assert "You hold the counsel role here." in v["counsel_next"] and v["next_gone"] is True
+    assert all("That decides nothing" in line for line in v["place_match"]) and "Written around: US-NY." in v["place_match"][0]
+    assert "Example rule sets" in v["headings"] and "Which systems a rule set reaches" in v["headings"]
+    assert v["says_pack"] is False                                   # the page no longer says "pack"
+    assert "Checked" in v["checked"] and "by Priya Raman, Counsel" in v["checked"] and "object" not in v["checked"]
+    assert "DeputyGuard checked nothing" in v["checked"] and "not legal advice" in v["checked"]
+    assert v["exemption"].startswith("Treated as exempt by counsel") and "not a legal conclusion" in v["exemption"]
+    assert "stops no clock" in v["exemption"] and "LF-2026-120" in v["exemption"]
+    assert {"POST /v1/obligations/validations", "POST /v1/obligations/exemptions"} <= set(v["writes"])
+
+
+def test_browser_an_incident_has_an_account_a_countdown_a_chronology_and_every_date_sits_on_one_axis(seen):
+    v = seen["incident"]
+    assert clean(v), (v["dead_controls"], v["console_errors"], v["requests_elsewhere"])
+    # G-092, G-094: the security lead records a provider's incident in plain terms, with no rule set and no clock.
+    assert v["plain_next"].startswith("This incident has no rule set, so it has no clocks.")
+    assert "not a statement that nothing is due" in v["plain_next"] and v["plain_clocks"] == "No rule set, so no clock."
+    assert v["plain_account"][1] == "Whose incidentA provider's: Paywell (synthetic vendor)"
+    assert v["plain_account"][2] == "Systems affectedPayroll runner" and v["plain_account"][3] == "Client information involvedYes"
+    assert "not verified" in v["account_says"] and "no finding of fact" in v["account_says"]
+    assert len(v["plain_chronology"]) == 2 and "Incident INC-0001 opened." in v["plain_chronology"][0]
+    # Under a rule set, with a fact: the next date, how long is left, its owner and who would send.
+    assert v["systems_kept"] == "Systems affectedPayroll runner"     # a field left as it was kept its value
+    assert v["next"].startswith("Next legal date: Thu 31 Dec 2026, 07:00, America/Chicago time, in 71 h.")
+    assert "Owner: Cy Okoro." in v["next"] and "sent by Ana Ruiz" in v["next"] and "DeputyGuard sends nothing." in v["next"]
+    # G-093: the fact sits where it happened, before the record of opening; what is due follows the line for now.
+    assert "The provider's awareness." in v["chronology"][0] and "Incident INC-0001 opened." in v["chronology"][1]
+    assert v["chronology"][-1].startswith("13:00 UTCDue. Legal due:") and "Not a legal date." in v["chronology"][-2]
+    assert v["chronology_now"] == ["Now: Mon 28 Dec 2026, 14:00 UTC"]
+    # G-087: the axis, with the internal target hollow, and the same dates in a table beneath. The old strip stays.
+    assert "table beneath lists the same dates" in v["axis_label"] and v["strip"] is True
+    assert [flag.split(":")[0] for flag in v["axis_flags"]] == ["Internal target", "Legal date"]
+    assert v["axis_hollow"] == [v["axis_flags"][0]]
+    assert "Internal target" in v["axis_rows"][0] and "Legal date" in v["axis_rows"][1] and "Cy Okoro" in v["axis_rows"][1]
+    # G-064: only counsel is shown that the incident is linked to a matter.
+    assert "M-0001" in v["counsel_matters"] and "Only counsel sees this." in v["counsel_matters"]
+    assert v["security_sees_matters"] is False and v["compliance_sees_matters"] is False
+    # G-088: IT and the reviewer read the same neutral line, and IT still cannot open the incident.
+    assert v["it_line"] == v["reviewer_line"] and v["it_line"].startswith("Legal dateThu 31 Dec 2026, 07:00")
+    assert "nothing about what it concerns" in v["it_line"] and "Owner: Cy Okoro." in v["it_line"]
+    for secret in ("INC-", "Vendor mailbox", "Paywell", "adviser"):
+        assert secret not in v["it_line"], secret
+    assert v["it_incident_page"] == "Not available"
+    assert "POST /v1/incident-reports" in v["writes"] and "POST /v1/incidents/{id}/account" in v["writes"]
+
+
+def test_browser_the_read_only_sample_shows_every_kind_of_date_and_notices_to_copy_and_records_nothing(seen):
+    v = seen["sample"]
+    assert clean(v), (v["dead_controls"], v["console_errors"], v["requests_elsewhere"])
+    # G-087: legal dates, internal targets, documents asked for and an exception, each named for what it is.
+    assert {"Legal date", "Internal target", "Document asked for", "Exception due"} <= set(v["kinds"])
+    assert any(flag.startswith("Document asked for: EX-17") for flag in v["axis_flags"])
+    assert any(flag.startswith("Exception due: EXC-0001") for flag in v["axis_flags"])
+    assert v["cco_buttons"] == ["Show"]                              # nothing to record in a sample
+    # G-088: the sample's IT sign-in reads the neutral line.
+    assert v["it_line"].startswith("Legal date") and "nothing about what it concerns" in v["it_line"]
+    # G-060: custodians in three different states, and the notice is there to copy. A sample records nothing.
+    assert v["matter_columns"][3:5] == ["Custodians told", "Confirmed from a file"]
+    assert "Not yet sent" in v["bindings"] and "Confirmed from a file" in v["bindings"]
+    assert v["counsel_buttons"] == ["Copy message", "Copy notice"] and v["preserves"] is True
+    assert v["writes"] == []

@@ -4016,7 +4016,7 @@ function planned(items) {
 
 // --- clocks and reports (DG-03C) ---------------------------------------------------------------------------
 
-const PACK_STATE = { available: ["Not activated", "plain"], active: ["Active", "ok"] };
+const PACK_STATE = { available: ["Not switched on", "plain"], active: ["Active", "ok"] };
 const AUTHORITY = { rule: ["Rule", "plain"], conditional_rule: ["Rule, on a condition", "plain"], guidance: ["Guidance", "medium"], policy: ["Internal policy", "medium"] };
 const APPLIES = { applies: "Applies", does_not_apply: "Does not apply", unknown: "Not known" };
 const APPLY_STATE = {
@@ -4042,9 +4042,9 @@ async function regulatoryCard() {
   const active = duties ? duties.packs.filter((p) => p.state === "active") : [];
   return h("div", { class: "card", id: "regulatory" },
     h("h3", {}, "Obligations, deadlines and report previews"),
-    h("p", { class: "muted" }, "Requirements a named approver activated, the clocks that run from facts a person recorded, and previews for a named person to review. The rules are synthetic examples. Nothing here is a legal conclusion and nothing is filed or sent."),
+    h("p", { class: "muted" }, "Requirements of a rule set a named approver switched on, the clocks that run from facts a person recorded, and previews for a named person to review. The rules are synthetic examples. Nothing here is a legal conclusion and nothing is filed or sent."),
     h("dl", { class: "facts" },
-      duties ? h("div", {}, h("dt", {}, "Example packs active"), h("dd", { class: "num" }, active.length)) : null,
+      duties ? h("div", {}, h("dt", {}, "Example rule sets active"), h("dd", { class: "num" }, active.length)) : null,
       clocks ? h("div", {}, h("dt", {}, "Clocks running"), h("dd", { class: "num", id: "clocks-open" }, open.length)) : null,
       clocks && open.length ? h("div", {}, h("dt", {}, "Next legal due time"), h("dd", {}, there(open[0].legal_due_local, open[0].zone))) : null),
     h("p", {},
@@ -4065,11 +4065,36 @@ async function viewObligations() {
   const official = h("select", { id: "profile-official" }, options(people, "Nobody named"));
   // The form opens on what is on record, so that recording one field cannot quietly clear another.
   if (prof.responsible_official && people.some((p) => p.id === prof.responsible_official.id)) official.value = prof.responsible_official.id;
+  // G-045: what saving would change, said before it is saved. A field left as it is keeps its saved value.
+  const changes = h("ul", { class: "unknowns", id: "profile-changes", role: "status", "aria-live": "polite" });
+  const entityWords = (value) => (Array.from(entity.options).find((o) => o.value === value) || { textContent: "Not recorded" }).textContent;
+  const officialWords = (value) => (people.find((x) => x.id === value) || { name: "Nobody named" }).name;
+  const willChange = () => {
+    const rows = [];
+    if (entity.value !== (prof.entity || "")) rows.push(`Kind of entity: ${prof.entity_words || "Not recorded"} becomes ${entityWords(entity.value)}.`);
+    if (zone.value.trim() !== (prof.zone || "")) rows.push(`Time zone: ${prof.zone || "Not recorded"} becomes ${zone.value.trim() || "nothing (this is refused: a zone is needed)"}.`);
+    const now = pieces(places.value).join(", ");
+    if (now !== prof.jurisdictions.join(", ")) rows.push(`Jurisdictions: ${prof.jurisdictions.join(", ") || "none"} becomes ${now || "none: every jurisdiction is removed"}.`);
+    const before = prof.responsible_official ? prof.responsible_official.id : "";
+    if (official.value !== before) rows.push(`Responsible official: ${named(prof.responsible_official)} becomes ${official.value ? officialWords(official.value) : "nobody: the named official is removed"}.`);
+    fill(changes, rows.length ? rows.map((row) => h("li", {}, row)) : h("li", { class: "muted" }, "Nothing will change: every field is as it was saved."));
+  };
+  for (const input of [entity, zone, places, official]) { input.addEventListener("input", willChange); input.addEventListener("change", willChange); }
+  willChange();
+  const next = page.next_step;
+  const asked = next && !next.can_you ? await kit.slot("outbox", { id: next.message.key, to: next.message.to, about: next.message.about, text: next.message.text }) : null;
   const versions = page.packs.flatMap((p) => p.versions.map((v) => [`${p.id}|${v}`, `${p.title} · version ${v}`]));
   const which = choice("pack-version", versions);
   const approver = h("select", { id: "pack-approver" }, options(people, "Choose the legal approver"));
   const owner = h("select", { id: "pack-owner" }, options(people, "Choose the owner"));
   const live = page.packs.filter((p) => p.state === "active");
+  // G-085: counsel's own records on a rule set: that a version was checked, and that a requirement is treated as exempt.
+  const checked = choice("validate-pack", live.map((p) => [`${p.id}|${p.version}`, `${p.title} · version ${p.version}`]));
+  const checkedRef = text("validate-ref", { maxlength: "200", placeholder: "Legal file LF-2026-118" });
+  const exemptable = page.obligations.filter((o) => !o.exemption);
+  const exemptWhich = choice("exempt-which", exemptable.map((o) => [`${o.pack}|${o.key}`, o.title]));
+  const exemptBasis = text("exempt-basis", { maxlength: "200", placeholder: "Legal file LF-2026-120" });
+  const exemptReview = date("exempt-review");
   const systems = [...new Map(page.applicability.map((a) => [a.asset.id, a.asset])).values()];
   const asset = h("select", { id: "apply-asset" }, systems.map((a) => h("option", { value: a.id }, `${a.key || ""} ${a.name || ""}`.trim())));
   const pack = choice("apply-pack", live.map((p) => [p.id, p.title]));
@@ -4093,34 +4118,54 @@ async function viewObligations() {
         h("div", {}, h("dt", {}, "Time zone"), h("dd", {}, prof.zone || "Not recorded")),
         h("div", {}, h("dt", {}, "Jurisdictions"), h("dd", {}, prof.jurisdictions.join(", ") || "None recorded")),
         h("div", {}, h("dt", {}, "Responsible official"), h("dd", {}, named(prof.responsible_official)))),
-      h("p", { class: "muted small" }, "A profile activates nothing. No requirement follows from it until counsel activates a pack."),
+      h("p", { class: "muted small" }, "A profile switches nothing on. No requirement follows from it until counsel switches a rule set on.",
+        prof.saved ? [" ", recordedLine(prof.saved, "Last saved")] : null),
       page.can.profile ? h("details", { class: "evidence", id: "profile-form" },
         h("summary", {}, "Record the profile"),
         field("profile-entity", "Kind of entity", entity), field("profile-zone", "Time zone its deadlines are read in", zone),
         field("profile-places", "Jurisdictions, as short codes", places), field("profile-official", "Responsible official", official),
+        h("h4", {}, "This will change"), changes,
+        h("p", { class: "muted small" }, prof.keeps),
         h("div", { class: "row" }, recorder("profile-save", "Record profile", false, () => ({
           expected_revision: prof.revision, entity: entity.value, zone: zone.value, jurisdictions: pieces(places.value),
-          ...(official.value ? { responsible_official_id: official.value } : {}) }), "/v1/profile"))) : null),
+          // Choosing nobody where an official is saved removes them, and says so above. It is never done by leaving a field out.
+          ...(official.value ? { responsible_official_id: official.value } : prof.responsible_official ? { responsible_official_id: "none" } : {}) }), "/v1/profile"))) : null),
+    next ? h("div", { class: "card", id: "rule-set-next" },
+      h("h3", {}, "A rule set that matches this profile is not switched on"),
+      h("p", { class: "verdict medium" }, next.says),
+      next.can_you ? h("p", {}, "You hold the counsel role here. Switch a version on below, after checking it against the current rule.")
+        : asked ? [h("p", { class: "muted small" }, "You cannot switch it on. This is a message for you to send counsel yourself:"), asked] : null) : null,
     h("div", { class: "card", id: "packs" },
-      h("h3", {}, "Example packs"),
+      h("h3", {}, "Example rule sets"),
       h("p", { class: "muted" }, page.packs[0].says),
       table([
-        { label: "Pack", cell: (p) => [p.title, p.note ? h("div", { class: "muted small" }, p.note) : null] },
-        { label: "Written for", cell: (p) => p.entity_words },
+        { label: "Rule set", cell: (p) => [p.title, p.note ? h("div", { class: "muted small" }, p.note) : null] },
+        { label: "Written for", cell: (p) => [p.entity_words, p.matches_profile ? h("div", { class: "small" }, tag("Matches the profile's kind", "plain")) : null,
+          h("div", { class: "muted small place-match" }, `${p.places.length ? `Written around: ${p.places.join(", ")}. ` : ""}${p.place_match}`)] },
         { label: "State", cell: (p) => [h("span", { class: `tag ${pair(PACK_STATE, p.state)[1]} pack-state` }, pair(PACK_STATE, p.state)[0]), p.review_due ? [" ", tag("Review overdue", "high")] : null] },
         { label: "Version", cell: (p) => [p.version || `Available: ${p.versions.join(", ")}`, p.earlier.length ? h("div", { class: "muted small" }, `Earlier, kept: ${p.earlier.map((e) => `${e.version}, retired ${day(e.retired_at)}`).join("; ")}`) : null] },
         { label: "Legal approver", cell: (p) => (p.approver ? p.approver.name : "") },
         { label: "Owner", cell: (p) => (p.owner ? p.owner.name : "") },
         { label: "Review by", cell: (p) => p.review_by || "" },
+        { label: "Checked by counsel", cell: (p) => [p.validation ? [tag("Checked", "ok"), h("div", { class: "small" }, recordedLine(p.validation.recorded, "Checked"), ` Note kept at: ${p.validation.checked_ref}.`)] : p.state === "active" ? tag("Not checked", "medium") : "",
+          p.validation_says ? h("div", { class: "muted small validation-says" }, p.validation_says) : null] },
       ], page.packs),
       page.can.activate ? h("details", { class: "evidence", id: "activate-form" },
-        h("summary", {}, "Activate a version"),
-        h("p", { class: "muted small" }, "Counsel activates a catalogue version for the kind of entity it was written for, naming a legal approver and an owner. Nothing can edit a requirement, and the earlier version is kept."),
-        field("pack-version", "Pack and version", which), field("pack-approver", "Legal approver", approver), field("pack-owner", "Owner", owner),
-        h("div", { class: "row" }, recorder("pack-activate", "Activate", false, () => {
+        h("summary", {}, "Switch on a version"),
+        h("p", { class: "muted small" }, "Counsel switches on a catalogue version for the kind of entity it was written for, naming a legal approver and an owner. Nothing can edit a requirement, and the earlier version is kept."),
+        field("pack-version", "Rule set and version", which), field("pack-approver", "Legal approver", approver), field("pack-owner", "Owner", owner),
+        h("div", { class: "row" }, recorder("pack-activate", "Switch on", false, () => {
           const [id, version] = which.value.split("|");
           return { pack: id, version, approver_id: approver.value, owner_id: owner.value };
-        }, "/v1/obligations/packs"))) : null),
+        }, "/v1/obligations/packs"))) : null,
+      page.can.validate && live.length ? h("details", { class: "evidence", id: "validate-form" },
+        h("summary", {}, "Record that you checked a version against the current rule"),
+        h("p", { class: "muted small" }, "Your own record that you compared the version in force with the rule as it stands, and where your note is kept. DeputyGuard checks nothing, and this is not legal advice from it."),
+        field("validate-pack", "Rule set and the version in force", checked), field("validate-ref", "Where your note of the check is kept", checkedRef),
+        h("div", { class: "row" }, recorder("pack-validate", "Record the check", false, () => {
+          const [id, version] = checked.value.split("|");
+          return { pack: id, version, checked_ref: checkedRef.value.trim() };
+        }, "/v1/obligations/validations"))) : null),
     h("div", { class: "card", id: "requirements" },
       h("h3", {}, "Requirements in force"),
       table([
@@ -4129,10 +4174,21 @@ async function viewObligations() {
         { label: "Goes to", cell: (o) => o.recipient || "" },
         { label: "Clock", cell: (o) => o.clock || "No legal due time" },
         { label: "Owner", cell: (o) => named(o.owner) },
-        { label: "Note", cell: (o) => h("span", { class: "muted small" }, o.says) },
-      ], page.obligations, "No pack is active, so no requirement is in force here.")),
+        { label: "Note", cell: (o) => [h("span", { class: "muted small" }, o.says),
+          o.exemption ? h("div", { class: "small exemption" }, tag("Treated as exempt by counsel", "medium"), " ", o.exemption.says,
+            page.can.exempt ? h("div", { class: "row" }, recorder(`exempt-withdraw-${o.pack}-${o.key}`, "Withdraw this record", false, () => ({ pack: o.pack, key: o.key, state: "withdrawn" }), "/v1/obligations/exemptions")) : null) : null] },
+      ], page.obligations, "No rule set is switched on, so no requirement is in force here."),
+      page.can.exempt && exemptable.length ? h("details", { class: "evidence", id: "exempt-form" },
+        h("summary", {}, "Record that a requirement is treated as exempt"),
+        h("p", { class: "muted small" }, "Counsel's own record, with where the basis is kept. It is not a legal conclusion and it stops no clock: a running clock is ended only by counsel's decision on that clock."),
+        field("exempt-which", "Requirement", exemptWhich), field("exempt-basis", "Where the basis is kept: a reference, not the reasoning", exemptBasis),
+        field("exempt-review", "Look at it again by (optional)", exemptReview),
+        h("div", { class: "row" }, recorder("exempt-record", "Record the exemption", false, () => {
+          const [pack_, key] = exemptWhich.value.split("|");
+          return { pack: pack_, key, basis_ref: exemptBasis.value.trim(), ...(exemptReview.value ? { review_by: exemptReview.value } : {}) };
+        }, "/v1/obligations/exemptions"))) : null),
     h("div", { class: "card", id: "applicability" },
-      h("h3", {}, "Which systems a pack reaches"),
+      h("h3", {}, "Which systems a rule set reaches"),
       h("p", { class: "muted" }, "Decided by a named person, system by system, for a business activity. Nothing is inferred from where the company is, what it is or what a system is called."),
       table([
         { label: "System", cell: (a) => h("a", { href: link(`/asset/${a.asset.id}`) }, `${a.asset.key || ""} ${a.asset.name || ""}`.trim()) },
@@ -4142,10 +4198,10 @@ async function viewObligations() {
         { label: "By", cell: (a) => [a.decided_by || "", a.decided_for ? h("div", { class: "muted small" }, `For ${a.decided_for.name}`) : null, a.reviewed_by ? h("div", { class: "muted small" }, `Reviewed by ${a.reviewed_by}`) : null] },
         { label: "With", cell: (a) => (a.routed_to ? `${a.routed_to.role}${a.routed_to.name ? `: ${a.routed_to.name}` : ""}` : "") },
         ...(page.can.review ? [{ label: "Review", cell: review }] : []),
-      ], page.applicability, "Applicability is decided once a pack is active."),
+      ], page.applicability, "Applicability is decided once a rule set is switched on."),
       page.can.decide && live.length ? h("details", { class: "evidence", id: "apply-form" },
         h("summary", {}, "Record a decision"),
-        field("apply-asset", "System", asset), field("apply-pack", "Pack", pack), field("apply-decision", "Decision", decision),
+        field("apply-asset", "System", asset), field("apply-pack", "Rule set", pack), field("apply-decision", "Decision", decision),
         field("apply-activity", "Business activity", activity), field("apply-basis", "Basis: the evidence or the reasoning, in one line", basis),
         field("apply-for", "Settling a dispute: in whose name", forWhom),
         h("div", { class: "row" }, recorder("apply-decide", "Record decision", false, () => ({
@@ -4190,9 +4246,82 @@ function clockActions(c, can) {
   return out.length ? out : null;
 }
 
+// G-087: everything with a date on it, as one list: legal dates, this workspace's own targets, documents that
+// were asked for and exceptions. Only the first kind is a legal date, and each row says which kind it is.
+function datedThings(page, asked, cases) {
+  const open = (c) => ["running", "precautionary", "overdue"].includes(c.status);
+  const endOf = (dayText) => `${dayText}T23:59:59Z`;       // a date with no time of day is placed at the end of that day
+  const out = [];
+  for (const c of page.clocks.filter((x) => x.legal_due_utc)) {
+    const what = `${c.obligation.title} · ${c.incident ? c.incident.number : `yearly filing covering ${c.covers_year}`}`;
+    const href = c.incident ? link(`/incident/${c.incident.id}`) : null;
+    const zone = c.zone ? `, ${c.zone.replace(/_/g, " ")} time` : "";
+    const [left, tone] = open(c) ? until(c.legal_due_utc, page.as_of) : ["", ""];
+    out.push({ at: c.legal_due_utc, kind: "Legal date", what, href, owner: named(c.owner), done: !open(c), tone: open(c) ? tone || "plain" : "plain",
+      state: open(c) ? left : pair(CLOCK, c.status)[0], local: c.legal_due_local ? `${localWords(c.legal_due_local, true)}${zone}` : null });
+    if (c.internal_target_utc && open(c)) {
+      const passed = Date.parse(c.internal_target_utc) < Date.parse(page.as_of);
+      out.push({ at: c.internal_target_utc, kind: "Internal target", what, href, owner: named(c.owner), hollow: true, tone: passed ? "high" : "plain",
+        state: passed ? "Passed, and the legal date is still open" : until(c.internal_target_utc, page.as_of)[0],
+        local: c.internal_target_local ? `${localWords(c.internal_target_local, true)}${zone}` : null });
+    }
+  }
+  for (const { e, r } of asked.filter((x) => !["produced", "withdrawn"].includes(x.r.status))) {
+    const [left, tone] = until(endOf(r.due), page.as_of);
+    out.push({ at: endOf(r.due), kind: "Document asked for", what: `${e.ref}: ${r.scope}`, href: link(`/exam/${e.id}`), hollow: true, tone: tone || "plain",
+      owner: r.assignee && r.assignee.name ? r.assignee.name : "Nobody named", state: `${cap(words(r.status))}, due ${left}`, local: `${r.due}, the day only` });
+  }
+  for (const x of cases.filter((c) => c.state !== "closed")) {
+    const accepted = x.state === "risk_accepted" && x.accepted_until;
+    const at = endOf(accepted ? x.accepted_until : x.due);
+    const [left, tone] = until(at, page.as_of);
+    out.push({ at, kind: accepted ? "Accepted risk ends" : "Exception due", what: `${x.number}: ${x.gap_says}`, href: link(`/exam/${x.exam.id}`), hollow: true, tone: tone || "plain",
+      owner: x.owner && x.owner.name ? x.owner.name : "Nobody named", state: left, local: `${accepted ? x.accepted_until : x.due}, the day only` });
+  }
+  return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+function datesAxis(dated, asOf) {
+  const DAY = 86400000;
+  const from = new Date(Date.parse(asOf) - 3 * DAY).toISOString();
+  const to = new Date(Date.parse(asOf) + 28 * DAY).toISOString();
+  const open = dated.filter((x) => !x.done);
+  const inside = open.filter((x) => Date.parse(x.at) >= Date.parse(from) && Date.parse(x.at) <= Date.parse(to));
+  const outside = open.length - inside.length;
+  return h("div", { class: "card", id: "dates-axis" },
+    h("h3", {}, "Every date, on one line"),
+    h("p", { class: "muted small" }, `Three days back and four weeks on from ${when(asOf)}. A filled mark is a legal date. A hollow mark is this workspace's own target, a document that was asked for or an exception: none of those is a legal date. A red mark has passed or is within a day.`,
+      outside ? ` ${count(outside, "open date")} outside these days ${outside === 1 ? "is" : "are"} in the table only.` : ""),
+    h("div", { class: "diagram" }, h("div", { class: "graph-scroll" }, axis({ from, to, now: asOf, label: "Every open date of this workspace on a time axis. The table beneath lists the same dates.",
+      flags: inside.map((x) => ({ at: x.at, label: `${x.kind}: ${x.what}`, tone: x.tone, hollow: Boolean(x.hollow) })) }))),
+    table([
+      { label: "When", cell: (x) => [x.local || when(x.at), x.local ? h("div", { class: "muted small" }, when(x.at)) : null] },
+      { label: "What kind of date", cell: (x) => h("span", { class: `tag ${x.kind === "Legal date" ? "medium" : "plain"} dated-kind` }, x.kind) },
+      { label: "What", cell: (x) => (x.href ? h("a", { href: x.href }, x.what) : x.what) },
+      { label: "Owner", cell: (x) => x.owner },
+      { label: "How long is left", cell: (x) => (x.tone === "high" ? h("span", { class: "tag high dated-state" }, cap(x.state)) : h("span", { class: "dated-state" }, cap(x.state))) },
+    ], dated, "Nothing dated is recorded in this workspace."));
+}
+
 async function viewDeadlines() {
   const before = state.query.get("before");
+  const quiet = (promise) => promise.catch(() => null);
   const [page, cases] = await Promise.all([get("/v1/deadlines", before ? { before } : undefined), get("/v1/incidents")]);
+  const [exams, exceptions, owners, agents] = await Promise.all([quiet(get("/v1/exams")), quiet(get("/v1/exceptions")),
+    cases.can.report ? quiet(get("/v1/owners")) : null, cases.can.report ? quiet(get("/v1/agents", { limit: 200 })) : null]);
+  const asked = exams ? (await Promise.all(exams.exams.slice(0, 5).map((e) => quiet(get(`/v1/exams/${e.id}/requests`)).then((req) => (req ? req.items.map((r) => ({ e, r })) : []))))).flat() : [];
+  const dated = before ? [] : datedThings(page, asked, exceptions ? exceptions.cases : []);
+  // G-092: an incident in plain terms, with or without a rule set. A provider's incident is recorded the same way.
+  const people = owners ? roster(owners) : [];
+  const told = text("report-title", { maxlength: "160" });
+  const what = h("textarea", { id: "report-what", maxlength: "600", rows: "3" });
+  const under = choice("report-pack", [["", "No rule set: a plain record with no clocks"], ...cases.packs.flatMap((p) => [[`${p.id}|`, `${p.title} · not classified yet`], ...p.events.map((e) => [`${p.id}|${e.event}`, `${p.title} · ${e.words}`])])]);
+  const provider = text("report-provider", { maxlength: "120" });
+  const providerAt = h("input", { type: "datetime-local", id: "report-provider-at" });
+  const affected = h("select", { id: "report-systems", multiple: true, size: "4" }, (agents ? agents.agents : []).map((a) => h("option", { value: a.id }, `${a.display_name || a.key} (${a.key})`)));
+  const client = choice("report-client", [["not_known", "Not known yet"], ["yes", "Yes"], ["no", "No"]]);
+  const sender = h("select", { id: "report-sender" }, options(people, "Nobody named yet"));
+  const moment = (input) => { const at = input.value ? new Date(input.value) : null; return at && !Number.isNaN(at.getTime()) ? at.toISOString().replace(/\.\d{3}Z$/, "Z") : null; };
   const until = date("deadlines-before");
   if (before) until.value = before;
   const show = h("button", { type: "button", id: "deadlines-show" }, "Show");
@@ -4206,12 +4335,13 @@ async function viewDeadlines() {
     head("Deadlines", page.says, [h("a", { href: link("/reports") }, "Reports"), " / Deadlines"]),
     page.clocks.length ? [dueStrip(page.clocks, page.as_of, "deadline-strip"),
       h("p", { class: "muted small" }, `Counted from ${when(page.as_of)}, in each date's own time zone. The table below gives the same dates with their rule and source.`)] : null,
+    before ? null : datesAxis(dated, page.as_of),
     h("div", { class: "card", id: "clocks" },
       h("h3", {}, before ? `Open clocks due before ${before}` : "Every clock"),
       h("div", { class: "row" }, h("label", { for: "deadlines-before" }, "Only open clocks due before"), until, show,
         before ? h("a", { href: link("/deadlines") }, "Show every clock") : null),
       table([...clockColumns(true), ...(acting ? [{ label: "Record", cell: (c) => (c.incident ? null : clockActions(c, page.can)) }] : [])],
-        page.clocks, before ? "No open clock is due before that date." : "No clock is recorded. A clock exists once a pack is active and a fact is recorded.")),
+        page.clocks, before ? "No open clock is due before that date." : "No clock is recorded. A clock exists once a rule set is switched on and a fact is recorded.")),
     page.pending.length ? h("div", { class: "card", id: "pending" },
       h("h3", {}, "Waiting for a named person"),
       h("ul", { class: "unknowns" }, page.pending.map((p) => h("li", {}, h("a", { href: link(`/incident/${p.incident.id}`) }, p.incident.number), `: ${p.says}`)))) : null,
@@ -4221,7 +4351,7 @@ async function viewDeadlines() {
       cases.plan_note ? h("p", { class: "muted small" }, cases.plan_note) : null,
       table([
         { label: "Incident", cell: (i) => h("a", { href: link(`/incident/${i.id}`) }, `${i.number} · ${i.title}`) },
-        { label: "Classified as", cell: (i) => i.event_words || "Not classified yet" },
+        { label: "Classified as", cell: (i) => i.event_words || (i.pack ? "Not classified yet" : "No rule set, so no clocks") },
         { label: "Zone", cell: (i) => i.zone },
         { label: "Clocks running", num: true, cell: (i) => i.open_clocks },
         { label: "Next legal due", cell: (i) => there(i.next_due_local, i.zone) },
@@ -4230,17 +4360,53 @@ async function viewDeadlines() {
       cases.can.open ? h("details", { class: "evidence", id: "incident-form" },
         h("summary", {}, "Open an incident"),
         h("p", { class: "muted small" }, "Opening an incident starts no clock. A clock starts from a fact you record next. The title stays in this console."),
-        field("incident-kind", "Pack and classification", kind), field("incident-title", "Working title", title),
+        field("incident-kind", "Rule set and classification", kind), field("incident-title", "Working title", title),
         field("incident-zone", "Time zone, if not the profile's", zone),
         h("div", { class: "row" }, recorder("incident-open", "Open incident", false, () => {
           const [pack, event] = kind.value.split("|");
           return { pack, title: title.value, ...(event ? { event } : {}), ...(zone.value ? { zone: zone.value } : {}) };
-        }, "/v1/incidents", (made) => goTo(`/incident/${made.id}`)))) : null));
+        }, "/v1/incidents", (made) => goTo(`/incident/${made.id}`)))) : null,
+      cases.can.report ? h("details", { class: "evidence", id: "incident-report-form" },
+        h("summary", {}, "Record an incident in plain terms"),
+        h("p", { class: "muted small" }, "What happened, whose incident it is and what it touched. It needs no rule set: without one it is a plain record with no clocks, which is not a statement that nothing is due. What you type is shown as entered by you, not verified. The title and the account stay in DeputyGuard."),
+        field("report-title", "Working title", told), field("report-what", "What happened, in a sentence or two", what),
+        field("report-pack", "Rule set and classification", under),
+        h("div", { class: "row" }, field("report-provider", "The provider whose incident this is, if it is one", provider), field("report-provider-at", "When the provider told you", providerAt)),
+        field("report-systems", "Systems affected (hold Ctrl or Command to choose several)", affected),
+        h("div", { class: "row" }, field("report-client", "Was client information involved", client), field("report-sender", "Who would send any notice", sender)),
+        h("div", { class: "row" }, recorder("incident-report", "Record this incident", false, () => {
+          const [pack, event] = under.value.split("|");
+          const body = { title: told.value, what_happened: what.value.trim(), client_information: client.value, asset_ids: Array.from(affected.selectedOptions).map((o) => o.value) };
+          if (pack) body.pack = pack;
+          if (event) body.event = event;
+          if (provider.value.trim()) body.provider = provider.value.trim();
+          if (moment(providerAt)) body.provider_told_at = moment(providerAt);
+          if (sender.value) body.sender_id = sender.value;
+          return body;
+        }, "/v1/incident-reports", (made) => goTo(`/incident/${made.id}`)))) : null));
 }
 
 async function viewIncident(id) {
   const inc = await get(`/v1/incidents/${id}`);
   const me = state.principal;
+  const quiet = (promise) => promise.catch(() => null);
+  // Counsel alone is told which matters an incident is linked to. For anyone else this read is refused.
+  const reader = await workspace();
+  const [linked, owners, agents] = await Promise.all([reader.principal.permissions.includes("matters.read") ? quiet(get(`/v1/incidents/${id}/matters`)) : null,
+    inc.can.account ? quiet(get("/v1/owners")) : null, inc.can.account ? quiet(get("/v1/agents", { limit: 200 })) : null]);
+  const acc = inc.account;
+  const staff = owners ? roster(owners) : [];
+  const accWhat = h("textarea", { id: "account-what", maxlength: "600", rows: "3" }, acc ? acc.what_happened : "");
+  const accProvider = text("account-provider", { maxlength: "120", value: acc && acc.provider ? acc.provider : "" });
+  const accProviderAt = h("input", { type: "datetime-local", id: "account-provider-at" });
+  const accSystems = h("select", { id: "account-systems", multiple: true, size: "4" }, (agents ? agents.agents : []).map((a) => h("option", { value: a.id, selected: Boolean(acc && acc.systems.some((x) => x.id === a.id)) }, `${a.display_name || a.key} (${a.key})`)));
+  const accClient = choice("account-client", inc.client_information.map((c) => [c.key, c.words]));
+  if (acc) accClient.value = acc.client_information;
+  const accSender = h("select", { id: "account-sender" }, options(staff, "Nobody named yet"));
+  if (acc && acc.sender && staff.some((x) => x.id === acc.sender.id)) accSender.value = acc.sender.id;
+  const accPack = choice("account-pack", [["", "Leave it with no rule set"], ...inc.rule_sets.map((x) => [x.id, x.title])]);
+  const toInstant = (input) => { const at = input.value ? new Date(input.value) : null; return at && !Number.isNaN(at.getTime()) ? at.toISOString().replace(/\.\d{3}Z$/, "Z") : null; };
+  const left = inc.next ? until(inc.next.due_utc, inc.as_of) : null;
   const people = inc.population;
   const newest = inc.calculations[inc.calculations.length - 1];
   const reason = text("record-reason", { maxlength: "300" });
@@ -4271,10 +4437,52 @@ async function viewIncident(id) {
   const act = (bid, label, outcome) => recorder(bid, label, false, () => ({ calculation: newest.number, outcome }), `/v1/incidents/${id}/review`);
   return h("div", {},
     head(`${inc.number} · ${inc.title}`, inc.says, [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link("/deadlines") }, "Deadlines"), ` / ${inc.number}`]),
+    h("div", { class: "card", id: "incident-summary" },
+      inc.next ? h("p", { class: `verdict ${left[1] || "plain"}`, id: "incident-next" },
+        h("strong", {}, inc.next.overdue ? "A legal date has passed: " : "Next legal date: "), `${localWords(inc.next.due_local, true)}, ${inc.next.zone.replace(/_/g, " ")} time, ${left[0]}. ${inc.next.title}. `,
+        `Owner: ${inc.next.owner || "nobody named"}. `, inc.next.sender ? `Any notice would be sent by ${inc.next.sender}. ` : "Nobody is named to send a notice. ", "DeputyGuard sends nothing.")
+        : h("p", { class: "verdict plain", id: "incident-next" }, inc.no_rule_set || "No legal date is running on this incident. That is what the records hold, not a statement that nothing is due."),
+      h("p", { class: "muted small" }, recordedLine(inc.opened, "Opened"), inc.origin ? [" Opened from ", h("a", { id: "incident-origin", href: link(inc.origin.href) }, inc.origin.words), "."] : null)),
+    h("div", { class: "card", id: "incident-account" },
+      h("h3", {}, "What happened"),
+      acc ? [h("dl", { class: "facts" },
+        factPair("What happened", acc.what_happened || "Not recorded", "account-told"),
+        factPair("Whose incident", acc.provider ? `A provider's: ${acc.provider}${acc.provider_told_at ? `, who told you ${when(acc.provider_told_at)}` : ""}` : "This organisation's own, or not said"),
+        factPair("Systems affected", acc.systems.length || acc.systems_outside_view ? [acc.systems.map((x, n) => [n ? ", " : "", h("a", { href: link(`/asset/${x.id}`) }, x.name)]), acc.systems_outside_view ? ` and ${count(acc.systems_outside_view, "system")} outside your view` : ""] : "None named"),
+        factPair("Client information involved", acc.client_information_words),
+        factPair("Who would send any notice", acc.sender ? acc.sender.name : "Nobody named")),
+      h("p", { class: "muted small", id: "account-says" }, acc.says, " ", recordedLine(acc.recorded, "Last saved"))]
+        : h("p", { class: "empty", id: "account-told" }, "No account of what happened is recorded."),
+      inc.can.account ? h("details", { class: "evidence", id: "account-form" },
+        h("summary", {}, acc ? "Change the account" : "Record what happened"),
+        h("p", { class: "muted small" }, "A sentence or two in plain terms. It is your account, shown as entered by you and not verified, and it is no finding of fact. A field you leave as it is keeps what was saved."),
+        field("account-what", "What happened", accWhat),
+        h("div", { class: "row" }, field("account-provider", "The provider whose incident this is, if it is one", accProvider), field("account-provider-at", "When the provider told you (left empty: as saved)", accProviderAt)),
+        field("account-systems", "Systems affected (hold Ctrl or Command to choose several)", accSystems),
+        h("div", { class: "row" }, field("account-client", "Was client information involved", accClient), field("account-sender", "Who would send any notice", accSender)),
+        inc.rule_sets.length ? field("account-pack", "Put it under a rule set that is switched on", accPack) : null,
+        h("div", { class: "row" }, recorder("account-save", "Save the account", false, () => {
+          const body = { client_information: accClient.value, asset_ids: Array.from(accSystems.selectedOptions).map((o) => o.value) };
+          if (accWhat.value.trim()) body.what_happened = accWhat.value.trim();
+          if (accProvider.value.trim()) body.provider = accProvider.value.trim();
+          if (toInstant(accProviderAt)) body.provider_told_at = toInstant(accProviderAt);
+          if (accSender.value) body.sender_id = accSender.value;
+          if (inc.rule_sets.length && accPack.value) body.pack = accPack.value;
+          return body;
+        }, `/v1/incidents/${id}/account`))) : null),
+    linked ? h("div", { class: "card", id: "incident-matters" },
+      h("h3", {}, "Matters linked to this incident"),
+      h("p", { class: "muted small" }, linked.says),
+      linked.matters.length ? h("ul", { class: "plain-list" }, linked.matters.map((m) => h("li", {}, h("a", { href: link(`/matter/${m.id}`) }, `${m.number} · ${m.title}`), ` · ${count(m.holds_in_force, "hold")} in force`)))
+        : h("p", { class: "empty" }, "No matter is linked. A link is made from the matter's own page.")) : null,
+    h("div", { class: "card", id: "incident-chronology" },
+      h("h3", {}, "What happened, in order"),
+      h("p", { class: "muted small" }, "Each fact sits at the time it happened and each record at the time it was made, with who recorded it. What is still due follows the line for now."),
+      chronology(inc.chronology.map((row) => ({ ...row, href: row.href ? link(row.href) : null })), { now: inc.as_of, label: `${inc.number}, in order` })),
     h("div", { class: "card", id: "incident-clocks" },
       h("h3", {}, "Clocks"),
-      h("p", { class: "muted" }, `Classified as: ${inc.event_words || "not classified yet"}. Times are read in ${inc.zone} and given in UTC beside it.`),
-      table([...clockColumns(false), ...(inc.can.decide || inc.can.receipt ? [{ label: "Record", cell: (c) => clockActions(c, inc.can) }] : [])], inc.clocks, "This pack has no clock.")),
+      h("p", { class: "muted" }, inc.pack ? `Classified as: ${inc.event_words || "not classified yet"}. Times are read in ${inc.zone} and given in UTC beside it.` : inc.no_rule_set),
+      table([...clockColumns(false), ...(inc.can.decide || inc.can.receipt ? [{ label: "Record", cell: (c) => clockActions(c, inc.can) }] : [])], inc.clocks, inc.pack ? "This rule set has no clock." : "No rule set, so no clock.")),
     h("div", { class: "card", id: "facts" },
       h("h3", {}, "Facts, each with its own time"),
       table([
@@ -4299,7 +4507,7 @@ async function viewIncident(id) {
       h("h3", {}, "Every calculation, as it was worked out"),
       h("p", { class: "muted" }, "A change is a new calculation. Nothing gets looser until counsel reviews it; anything stricter applies at once."),
       inc.calculations.length ? h("ol", { class: "unknowns" }, inc.calculations.map((c) => h("li", { class: "calculation" },
-        h("strong", {}, `Calculation ${c.number}`), ` · ${when(c.at)} · ${c.by} · pack version ${c.pack_version}. ${c.reason}. `,
+        h("strong", {}, `Calculation ${c.number}`), ` · ${when(c.at)} · ${c.by} · rule set version ${c.pack_version}. ${c.reason}. `,
         c.review ? tag(c.review.outcome === "confirmed" ? `Confirmed by ${c.review.by}` : `Sent back by ${c.review.by}`, c.review.outcome === "confirmed" ? "ok" : "medium") : tag("Not reviewed", "medium"),
         c.in_force ? [" ", tag("In force", "ok")] : null, c.superseded ? [" ", tag("Superseded, kept", "plain")] : null,
         h("div", { class: "muted small" }, c.clocks.filter((k) => k.legal_due_utc).map((k) => `${k.key}: ${when(k.legal_due_utc)}`).join(" · ") || "No clock started in this calculation.")))) : h("p", { class: "empty" }, "Nothing has been worked out yet."),

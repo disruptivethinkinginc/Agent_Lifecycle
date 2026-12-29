@@ -707,7 +707,10 @@ class Obligations:
             workspace=self.ws._workspace(view), as_of=iso(view.now),
             profile={"revision": state["revision"], "entity": state["entity"],
                      "entity_words": ENTITIES.get(state["entity"]), "zone": state["zone"],
-                     "jurisdictions": state["jurisdictions"], "responsible_official": state["responsible_official"]},
+                     "jurisdictions": state["jurisdictions"], "responsible_official": state["responsible_official"],
+                     "saved": self._saved(tenant_id),
+                     "keeps": "A field you leave as it is keeps its saved value. Removing the responsible official "
+                              "is done only by choosing nobody, and is said above before you save."},
             packs=packs, obligations=self._requirements(tenant_id, only), next_step=self._next_step(view, packs, ctx),
             applicability=rows, asset=asset,
             activities=[{"activity": key, "words": words} for key, words in ACTIVITIES.items()],

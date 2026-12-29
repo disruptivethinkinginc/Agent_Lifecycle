@@ -93,6 +93,145 @@ export function phases(t) {
       return d.finish();
     },
 
+    // G-045, G-085: the profile form says what will change before it is saved; the page says a matching rule
+    // set exists and who can switch it on; counsel records a check and an exemption.
+    rules: async () => {
+      const { out, d } = await start("compliance");
+      const changed = (id) => t.js(`(document.getElementById(${JSON.stringify(id)}).dispatchEvent(new Event("change")), true)`);
+      const changes = () => d.texts("#profile-changes li");
+      await d.fresh("#/obligations?as=compliance", 'document.getElementById("profile-save")', "obligations with the profile form");
+      out.changes_none = await changes();
+      await d.set("profile-entity", "adviser");
+      await d.set("profile-zone", "America/New_York");
+      await d.set("profile-places", "US-NY");
+      await d.pick("profile-official", "Ana Ruiz");
+      await changed("profile-official");
+      out.changes_first = await changes();
+      await d.record("profile-save", '(document.getElementById("profile-kind") || {}).textContent === "Investment adviser"', "the recorded profile");
+      out.next_step = await first("#rule-set-next .verdict");
+      out.next_message = await first('#rule-set-next pre[id^="outbox-text-"]');
+      out.next_buttons = await d.texts("#rule-set-next button");
+      out.place_match = await d.texts("#packs .place-match");
+      // One field changed: the list names that field and nothing else, and the official is still there afterwards.
+      out.official_shown = await t.js('document.getElementById("profile-official").selectedOptions[0].textContent');
+      await d.set("profile-zone", "America/Chicago");
+      await changed("profile-zone");
+      out.changes_one = await changes();
+      await d.record("profile-save", 'document.getElementById("profile").textContent.includes("America/Chicago")', "the profile with a new zone");
+      out.profile_after = await first("#profile .facts");
+      out.keeps = (await d.shown()).includes("keeps its saved value");
+      // Removing the official is said out loud before it is done.
+      await d.set("profile-official", "");
+      await changed("profile-official");
+      out.changes_clear = await changes();
+      out.headings = await d.texts("#main h3");
+
+      await d.fresh("#/obligations?as=counsel", 'document.getElementById("pack-activate")', "obligations as counsel");
+      out.counsel_next = await first("#rule-set-next");
+      await t.js(`(() => { const s = document.getElementById("pack-version"); s.value = Array.from(s.options).find((o) => o.value.startsWith("adviser-example|")).value; return true; })()`);
+      await d.pick("pack-approver", "Ana Ruiz");
+      await d.pick("pack-owner", "Cy Okoro");
+      await d.record("pack-activate", 'document.querySelectorAll("#requirements tbody tr").length > 0', "the rule set switched on");
+      out.next_gone = await t.js('!document.getElementById("rule-set-next")');
+      await d.set("validate-ref", "Legal file LF-2026-118");
+      await d.record("pack-validate", 'Array.from(document.querySelectorAll("#packs tbody tr")).some((r) => r.textContent.includes("LF-2026-118"))', "the recorded check");
+      out.checked = (await d.texts("#packs tbody tr")).find((row) => row.includes("LF-2026-118"));
+      const which = await t.js('document.getElementById("exempt-which").options[0].textContent');
+      out.exempt_which = which;
+      await d.set("exempt-basis", "Legal file LF-2026-120");
+      await d.set("exempt-review", "2027-03-31");
+      await d.record("exempt-record", 'document.querySelector("#requirements .exemption")', "the recorded exemption");
+      out.exemption = await first("#requirements .exemption");
+      out.says_pack = /\bpacks?\b/i.test(await d.shown());
+      return d.finish();
+    },
+
+    // G-087, G-092, G-093, G-094: the security lead records an incident in plain terms; the compliance officer
+    // puts it under a rule set and records a fact; the page carries the next date, the account and a chronology;
+    // every open date is on one axis with a table beneath.
+    incident: async () => {
+      const { out, d } = await start("security");
+      await d.fresh("#/deadlines?as=security", 'document.getElementById("incident-report")', "deadlines with the plain incident form");
+      await d.set("report-title", "Vendor mailbox incident (synthetic)");
+      await d.set("report-what", "The payroll vendor told us an outside party read one shared mailbox for two days.");
+      await d.set("report-provider", "Paywell (synthetic vendor)");
+      await d.set("report-client", "yes");
+      await t.js(`(Array.from(document.getElementById("report-systems").options).find((o) => o.textContent.startsWith("${HELD}")).selected = true)`);
+      await d.record("incident-report", 'location.hash.includes("/incident/inc_") && document.getElementById("incident-account")', "the new incident");
+      const incident = (await t.js("location.hash")).match(/inc_[0-9a-f]{20}/)[0];
+      out.plain_next = await first("#incident-next");
+      out.plain_account = await d.texts("#incident-account .facts div");
+      out.account_says = await first("#account-says");
+      out.plain_clocks = await first("#incident-clocks .empty");
+      out.plain_chronology = await d.texts("#incident-chronology .chrono-row");
+      out.security_sees_matters = await t.js('Boolean(document.getElementById("incident-matters"))');
+
+      // The compliance officer puts it under the rule set that is switched on, names a sender and records a fact.
+      await d.fresh(`#/incident/${incident}?as=compliance`, 'document.getElementById("account-save")', "the incident as the compliance officer");
+      await t.js(`(() => { const s = document.getElementById("account-pack"); s.value = "adviser-example"; return true; })()`);
+      await d.pick("account-sender", "Ana Ruiz");
+      await d.record("account-save", 'document.getElementById("record-save")', "the incident under a rule set");
+      out.systems_kept = (await d.texts("#incident-account .facts div")).find((row) => row.startsWith("Systems affected"));
+      await d.set("record-reason", "From the vendor's notice");
+      await d.set("record-fact", "provider_aware");
+      await d.set("record-at", "2026-12-28T07:00");
+      await d.set("record-confirmed", "yes");
+      await d.record("record-save", 'document.querySelector("#incident-clocks .legal-due")', "the running clock");
+      out.next = await first("#incident-next");
+      out.chronology = await d.texts("#incident-chronology .chrono-row");
+      out.chronology_now = await d.texts("#incident-chronology .chrono-now");
+
+      await d.fresh("#/deadlines?as=compliance", 'document.querySelector("#dates-axis svg")', "deadlines with the axis");
+      out.axis_label = await t.js('document.querySelector("#dates-axis svg").getAttribute("aria-label")');
+      out.axis_flags = await t.js('Array.from(document.querySelectorAll("#dates-axis svg .axis-flag title")).map((e) => e.textContent)');
+      out.axis_hollow = await t.js('Array.from(document.querySelectorAll("#dates-axis svg .axis-flag.hollow title")).map((e) => e.textContent)');
+      out.axis_rows = await d.texts("#dates-axis tbody tr");
+      out.strip = await t.js('Boolean(document.getElementById("deadline-strip")) && Boolean(document.getElementById("clocks"))');
+      out.incident_rows = await d.texts("#incidents tbody tr");
+
+      // Counsel links the incident to the matter, and only counsel is shown the link.
+      await d.fresh("#/matters?as=counsel", 'document.querySelector("#main .matter a")', "the matters as counsel");
+      await t.js('(window.__before = document.querySelector("#main > *"), document.querySelector("#main .matter a").click(), true)');
+      await t.until('document.querySelector("#main > *") !== window.__before && document.getElementById("matter-link")', "the matter with an incident to link");
+      await d.scan();
+      await d.record("matter-link", '(document.getElementById("matter-incidents") || { textContent: "" }).textContent.includes("INC-")', "the linked incident");
+      await d.fresh(`#/incident/${incident}?as=counsel`, 'document.getElementById("incident-matters")', "the incident as counsel");
+      out.counsel_matters = await first("#incident-matters");
+      await d.fresh(`#/incident/${incident}?as=compliance`, 'document.getElementById("incident-account")', "the incident as the compliance officer, afterwards");
+      out.compliance_sees_matters = await t.js('Boolean(document.getElementById("incident-matters"))') || (await d.shown()).includes("2026-044");
+
+      // G-088: IT cannot open the incident, and is still told that a legal date exists and when.
+      await d.fresh("#/today?as=operator", 'document.getElementById("legal-date-everyone")', "Today as IT with the legal date");
+      out.it_line = await first("#legal-date-everyone");
+      await d.fresh("#/today?as=reviewer", 'document.getElementById("legal-date-everyone")', "Today as the reviewer with the legal date");
+      out.reviewer_line = await first("#legal-date-everyone");
+      await d.fresh(`#/incident/${incident}?as=operator`, 'document.querySelector("#main h1")', "the incident page as IT");
+      out.it_incident_page = await first("#main h1");
+      return d.finish();
+    },
+
+    // The regulated sample, read only: every kind of date on the axis, the neutral line for its IT sign-in, and
+    // counsel's notices to copy with nothing to record.
+    sample: async () => {
+      const { out, d } = await start("ins-cco");
+      await d.fresh("#/deadlines?as=ins-cco", 'document.querySelector("#dates-axis svg")', "the sample's deadlines with the axis");
+      out.kinds = await d.texts("#dates-axis .dated-kind");
+      out.states = await d.texts("#dates-axis .dated-state");
+      out.axis_flags = await t.js('Array.from(document.querySelectorAll("#dates-axis svg .axis-flag title")).map((e) => e.textContent)');
+      out.cco_buttons = await d.texts("#main button");
+      await d.fresh("#/today?as=ins-it", 'document.getElementById("today-headline")', "the sample's Today as IT");
+      out.it_line = await first("#legal-date-everyone");
+      await d.fresh("#/matters?as=ins-counsel", 'document.querySelector("#main .matter a")', "the sample's matters");
+      out.matter_columns = await d.texts("#main .matter thead th");
+      await t.js('(window.__before = document.querySelector("#main > *"), document.querySelector("#main .matter a").click(), true)');
+      await t.until('document.querySelector("#main > *") !== window.__before && document.querySelector("#main .hold")', "the sample's matter");
+      await d.scan();
+      out.bindings = await d.texts("#main .hold .binding-state");
+      out.counsel_buttons = [...new Set(await d.texts("#main button"))];
+      out.preserves = (await d.shown()).includes("DeputyGuard preserves nothing itself");
+      return d.finish();
+    },
+
     // G-060, G-061, G-064, G-090, G-093: counsel opens a matter, places a wider hold, copies a notice and records
     // that a custodian was told. IT then sees the neutral block and no title.
     matter: async () => {
