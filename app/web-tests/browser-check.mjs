@@ -154,6 +154,8 @@ const OPERATOR_LINK = /[?&]as=operator/;
 // The crawl follows every link inside a screen. Screens that exist once per record are sampled, not exhausted.
 const PER_KIND = { asset: 8, owners: 4, product: 3, evidence: 3, quarantine: 2, destruction: 3, retirement: 3, incident: 2, exam: 2,
   decision: 2, matter: 2, sample: 2, exception: 2, report: 2, requests: 4 };
+// The people package's screens exist once per workspace and are linked from every sample's Settings and Today.
+Object.assign(PER_KIND, { people: 2, log: 2, pilot: 2, leaving: 2, trend: 2, brief: 3 });
 
 async function crawl(from = CRAWL_FROM, perKind = PER_KIND) {
   const report = { visited: 0, kinds: {}, unavailable: [], untitled: [], dead_controls: [], buttons: [] };

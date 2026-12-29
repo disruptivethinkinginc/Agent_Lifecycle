@@ -6,8 +6,11 @@
 // It reaches no network itself, keeps nothing in the browser and renders every imported string as text.
 
 // The paths this package's own records are written through. Each is a record of this workspace and nothing else:
-// a person added or removed, a mark a person leaves for themselves, and a pilot score's counts.
-export const WRITES = [/^\/v1\/people$/, /^\/v1\/people\/[a-z0-9-]{1,40}\/removal$/, /^\/v1\/me\/marks$/, /^\/v1\/pilot\/scores$/];
+// a person added or removed, a mark a person leaves for themselves, and a pilot score's counts. A person is removed
+// by the key of one of this build's local stand-ins, spelled out here, and by nothing else.
+export const WRITES = [/^\/v1\/people$/,
+  /^\/v1\/people\/(operator|operator-2|reviewer|compliance|counsel|auditor|security|owner|board|records|privacy|risk|steward)\/removal$/,
+  /^\/v1\/me\/marks$/, /^\/v1\/pilot\/scores$/];
 
 const FIGURES = [["open_decisions", "Open decisions"], ["high_decisions", "Of them, high consequence"], ["overdue", "Overdue"],
   ["sources_out_of_date", "Sources out of date"], ["unowned", "Systems with no accountable owner"], ["systems", "Systems on the list"]];
