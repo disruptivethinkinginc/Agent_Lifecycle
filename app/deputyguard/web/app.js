@@ -1304,6 +1304,15 @@ async function viewInventory(tab) {
     body);
 }
 
+// What an inventory download holds, said once it is made: how many rows, of what, and as of when. The count is
+// taken from the file itself, and the breakdown is given only when it agrees with it.
+function downloadedSays(text, says) {
+  const rows = Math.max(0, text.trim().split("\n").length - 1);
+  return says && says.rows === rows
+    ? `Downloaded ${count(rows, "row")} as of ${when(says.as_of)}: ${count(says.systems, "system")} and ${count(says.applications, "application")}. A row is one system or one application.`
+    : `Downloaded ${count(rows, "row")}.`;
+}
+
 // The inventory as a file, with what its rows are and as of when said once it is made.
 function inventoryDownload(id = "inventory-download") {
   const status = h("span", { class: "muted small", role: "status", id: `${id}-status` });
@@ -1313,10 +1322,7 @@ function inventoryDownload(id = "inventory-download") {
     try {
       const [text, says] = await Promise.all([call("/v1/reports/inventory.csv", { text: true }), extSetup.downloadSays()]);
       download(text, "text/csv", "deputyguard-inventory.csv");
-      const rows = Math.max(0, text.trim().split("\n").length - 1);
-      status.textContent = says && says.rows === rows
-        ? `Downloaded ${count(rows, "row")} as of ${when(says.as_of)}: ${count(says.systems, "system")} and ${count(says.applications, "application")}. A row is one system or one application.`
-        : `Downloaded ${count(rows, "row")}.`;
+      status.textContent = downloadedSays(text, says);
     } catch (error) {
       status.textContent = `Not downloaded: ${error.message}`;
     }
@@ -4257,9 +4263,9 @@ async function viewReports() {
     button.disabled = true;
     status.textContent = "Preparing.";
     try {
-      const text = await call("/v1/reports/inventory.csv", { text: true });
+      const [text, says] = await Promise.all([call("/v1/reports/inventory.csv", { text: true }), extSetup.downloadSays()]);
       download(text, "text/csv", "inventory.csv");
-      status.textContent = `Downloaded ${count(text.trim().split("\n").length - 1, "row")}.`;
+      status.textContent = downloadedSays(text, says);
     } catch (error) {
       status.textContent = `Could not export: ${error.message}`;
     }

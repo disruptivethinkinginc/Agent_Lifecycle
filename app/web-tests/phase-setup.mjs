@@ -42,7 +42,8 @@ export function phases(t) {
       const d = t.driver(out);
       await t.send("Page.navigate", { url: `${t.base}/#/today?as=acct-tech` });
       await t.until('document.getElementById("today-headline") && document.getElementById("coverage-number")', "Today in the sample");
-      out.today = { coverage: await one("#coverage-headline"), no_source: await one("#no-source-for"), not_included: await has("#not-included") };
+      out.today = { coverage: await one("#coverage-headline"), no_source: await one("#no-source-for"), not_included: await has("#not-included"),
+        sources: await one("#today-source-count"), counts: await one("#today-counts") };
 
       await d.fresh("#/inventory?as=acct-tech", 'document.getElementById("everything-table")', "Inventory, everything");
       out.everything = { tabs: await d.texts(".tabs a"), systems: await one("#systems-count"), sources: await one("#source-count"), explained: await one("#counts-explained"),

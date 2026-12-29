@@ -852,7 +852,9 @@ def test_console_settings_come_in_sections_with_one_count_and_how_data_arrived(c
     st = console["sample"]["settings"]
     assert st["tabs"] == ["Sources", "Connections", "AI-use signals", "Plan", "Data rules", "Imports"]
     assert st["shown"] == ["sources"] and st["rules_shown"] == ["rules"]
-    assert st["count"] == console["sample"]["everything"]["sources"]      # G-038: the same sentence on both screens
+    # G-038: the same sentence about sources on Settings, Inventory and Today.
+    assert st["count"] == console["sample"]["everything"]["sources"] == console["sample"]["today"]["sources"]
+    assert "The three add to 13, which is not the 5 systems" in console["sample"]["today"]["counts"]      # G-037
     assert all("sample workspace" in text for text in st["arrived"][:3]) and st["raw_codes"] is False
     assert any("Not connected" in text for text in st["states"])
     rules = st["rules"]

@@ -460,7 +460,11 @@ function coverageHeadline(page) {
       { label: head.measure === "assessed" ? "Assessed" : "Reviewed", value: head.done, of: head.of, tone: head.done === head.of ? "ok" : "warn", note: `${head.done} of ${head.of} systems` }] })) : null,
     h("details", { id: "no-source-for" }, h("summary", {}, "What no source here covers at all"),
       h("ul", { class: "unknowns" }, c.no_source_for.map((line) => h("li", {}, line))),
-      h("p", { class: "muted small" }, "Nothing here says these are clean, and their size is not known.")));
+      h("p", { class: "muted small" }, "Nothing here says these are clean, and their size is not known.")),
+    // The same sentence about sources as Inventory and Settings give, and how Today's figures sit beside the inventory.
+    h("p", { class: "muted small", id: "today-source-count" }, page.sources.says),
+    h("details", { id: "today-counts" }, h("summary", {}, "How the figures on this page relate to the inventory"),
+      h("p", {}, page.counts.says.systems), h("p", {}, page.counts.says.today), h("p", { class: "muted" }, page.counts.says.deployments)));
 }
 
 function notCovered(id) {
