@@ -12,6 +12,8 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/legal-dates/next": ("get",),
     "/v1/incident-reports": ("post",),
     "/v1/incidents/{incident_id}/account": ("post",),
+    "/v1/obligations/exemptions": ("post",),
+    "/v1/obligations/validations": ("post",),
     "/v1/notifications/audience-routes": ("post",),
     "/v1/notifications/audience-routes/test": ("post",),
     "/v1/notifications/route-names": ("post",),

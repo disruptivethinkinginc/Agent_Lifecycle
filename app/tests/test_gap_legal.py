@@ -628,3 +628,77 @@ def test_g095_everyday_events_raise_a_notice_that_names_the_system_and_is_kept_f
     # Marking one as seen works as for any notice, and it stays everyday.
     seen = ok(send(r, f"/v1/me/attention/{stale[0]['id']}/acknowledge", {}))
     assert only(i for i in seen["items"] if i["id"] == stale[0]["id"])["acknowledged"] is True
+
+
+# --- G-045: saving the profile changes what was changed and nothing else -----------------------------------------
+
+def test_g045_a_field_left_out_of_a_profile_save_keeps_its_saved_value_and_clearing_is_said_out_loud(r):
+    from test_dg03c import NY, CHICAGO, profile
+    first = ok(profile(r, "insurer", NY, responsible_official_id=r.ana))
+    assert first["responsible_official"]["id"] == r.ana and first["jurisdictions"] == ["US-NY"]
+    assert first["saved"]["by"] == CCO and "keeps its saved value" in first["keeps"]
+    # Only the zone is sent. The official and the jurisdictions stay as they were saved.
+    body = {"expected_revision": first["revision"], "entity": "insurer", "zone": CHICAGO}
+    second = ok(send(r, "/v1/profile", body, CCO))
+    assert second["zone"] == CHICAGO and second["responsible_official"]["id"] == r.ana and second["jurisdictions"] == ["US-NY"]
+    # Removing the official is its own statement; an empty list removes the jurisdictions.
+    third = ok(send(r, "/v1/profile", {**body, "expected_revision": second["revision"],
+                                       "responsible_official_id": "none", "jurisdictions": []}, CCO))
+    assert third["responsible_official"] is None and third["jurisdictions"] == []
+    assert err(send(r, "/v1/profile", {**body, "expected_revision": second["revision"]}, CCO)) == (409, "stale_revision")
+
+
+# --- G-085: rule sets: who can switch one on, and what counsel records -------------------------------------------
+
+def test_g085_after_the_kind_of_organisation_is_set_the_page_says_a_matching_rule_set_exists_and_who_can_switch_it_on(r):
+    from test_dg03c import NY, activate, obligations, profile
+    assert obligations(r)["next_step"] is None                       # no profile: nothing to match
+    ok(profile(r, "insurer", NY))
+    page = obligations(r)
+    step = page["next_step"]
+    assert [p["id"] for p in step["rule_sets"]] == ["insurer-example"] and step["who"] == "Counsel"
+    assert "Only counsel can switch one on" in step["says"] and "counsel role is held here by 1 sign-in" in step["says"]
+    assert (step["holders"], step["holders_unnamed"]) == ([], 1)      # the stand-in for counsel gave no name
+    assert step["can_you"] is False and obligations(r, LEGAL)["next_step"]["can_you"] is True
+    assert "not switched on" in step["message"]["text"] and "Hale & Co" in step["message"]["text"]
+    assert all("rule set" in p["says"] and "pack" not in p["says"] and p["title"].startswith("Example rule set") for p in page["packs"])
+    # Jurisdictions are compared and the comparison is shown. It decides nothing.
+    insurer = only(p for p in page["packs"] if p["id"] == "insurer-example")
+    assert insurer["places"] == ["US-NY"] and insurer["matches_profile"] is True
+    assert "US-NY" in insurer["place_match"] and "decides nothing" in insurer["place_match"]
+    assert all(row["state"] == "not_assessed" for row in page["applicability"]) or page["applicability"] == []
+    # Nobody has recorded checking it: it says it is an example no lawyer has reviewed.
+    assert insurer["validation"] is None and "no lawyer has reviewed" in insurer["validation_says"]
+    assert err(send(r, "/v1/obligations/validations", {"pack": "insurer-example", "version": "2026.1", "checked_ref": "x"}, CCO)) == (403, "forbidden")
+    checked = ok(send(r, "/v1/obligations/validations",
+                      {"pack": "insurer-example", "version": "2026.2", "checked_ref": "Legal file LF-2026-118"}, LEGAL))
+    now = only(p for p in checked["packs"] if p["id"] == "insurer-example")
+    assert now["validation"]["checked_ref"] == "Legal file LF-2026-118" and now["validation"]["recorded"]["by"] == LEGAL
+    assert "DeputyGuard checked nothing" in now["validation_says"] and "not legal advice" in now["validation_says"]
+    # Switched on, the prompt goes away.
+    ok(activate(r, "insurer-example", "2026.2"))
+    assert obligations(r)["next_step"] is None
+
+
+def test_g085_an_exemption_is_counsels_record_with_where_the_basis_is_kept_and_it_stops_no_clock(r):
+    from test_dg03c import clock, fact, incident, obligations, ready, record
+    ready(r, "adviser", "adviser-example")
+    r.clock.set("2026-12-28T17:00:00Z")
+    opened = incident(r, "adviser-example", event="unauthorized_access")
+    ok(record(r, opened, "Our own ticket", facts=[fact("provider_aware", "2026-12-28T09:00:00-05:00")]))
+    body = {"pack": "adviser-example", "key": "provider-notice", "basis_ref": "Legal file LF-2026-120", "review_by": "2027-03-31"}
+    assert err(send(r, "/v1/obligations/exemptions", body, CCO)) == (403, "forbidden")
+    assert err(send(r, "/v1/obligations/exemptions", {**body, "key": "no-such"}, LEGAL)) == (404, "not_found")
+    assert err(send(r, "/v1/obligations/exemptions", {**body, "basis_ref": ""}, LEGAL)) == (400, "invalid_request")
+    made = ok(send(r, "/v1/obligations/exemptions", body, LEGAL))
+    row = only(o for o in made["obligations"] if o["key"] == "provider-notice")
+    assert row["exemption"]["basis_ref"] == "Legal file LF-2026-120" and row["exemption"]["review_by"] == "2027-03-31"
+    assert row["exemption"]["recorded"]["by"] == LEGAL and "not a legal conclusion" in row["exemption"]["says"]
+    assert "stops no clock" in row["exemption"]["says"]
+    assert err(send(r, "/v1/obligations/exemptions", body, LEGAL)) == (409, "already_recorded")
+    # The clock that was running is still running: only counsel's decision on that clock ends it.
+    assert clock(read(r, f"/v1/incidents/{opened['id']}", CCO), "provider-notice")["status"] == "running"
+    assert all(o["exemption"] is None for o in obligations(r)["obligations"] if o["key"] != "provider-notice")
+    gone = ok(send(r, "/v1/obligations/exemptions", {"pack": "adviser-example", "key": "provider-notice", "state": "withdrawn"}, LEGAL))
+    assert only(o for o in gone["obligations"] if o["key"] == "provider-notice")["exemption"] is None
+    assert err(send(r, "/v1/obligations/exemptions", {"pack": "adviser-example", "key": "provider-notice", "state": "withdrawn"}, LEGAL)) == (409, "no_exemption")

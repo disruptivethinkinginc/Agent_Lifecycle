@@ -347,6 +347,10 @@ def _clocks(name: str):
     return lambda inventory, ctx, /, **a: getattr(inventory.workspace.clocks, name)(ctx, **a)
 
 
+def _obligations(name: str):
+    return lambda inventory, ctx, /, **a: getattr(inventory.workspace.obligations, name)(ctx, **a)
+
+
 def _notify(name: str):
     return lambda inventory, ctx, /, **a: getattr(inventory.workspace.notify, name)(ctx, **a)
 
@@ -491,6 +495,28 @@ OPERATIONS: tuple[Operation, ...] = (
                 Param("client_information", "yes, no or not_known."),
                 Param("sender_id", "The person who would send any notice.", max_length=64),
                 Param("pack", "An active rule set to put it under, if it has none.", max_length=40))),
+    # -- G-085: rule sets --
+    Operation(
+        name="exemption_record", path="/v1/obligations/exemptions", permission="obligations.approve", method="POST",
+        feature="compliance", title="Record that a requirement is treated as exempt",
+        description="Counsel records that a requirement is treated as exempt, with where the basis is kept and a "
+                    "date to look again, or withdraws that record. A record and nothing more: it stops no clock "
+                    "and is not a legal conclusion.",
+        call=_obligations("exemption_record"),
+        params=(Param("pack", "The rule set.", required=True, max_length=40),
+                Param("key", "The requirement's key.", required=True, max_length=60),
+                Param("basis_ref", "Where the basis is kept: a reference, not the reasoning.", max_length=200),
+                Param("review_by", "A date to look at it again."),
+                Param("state", "recorded (the default) or withdrawn.", max_length=12))),
+    Operation(
+        name="pack_validate", path="/v1/obligations/validations", permission="obligations.approve", method="POST",
+        feature="compliance", title="Record that a version was checked against the current rule",
+        description="Counsel records having checked a version of a rule set against the current rule, and where "
+                    "the note of that check is kept. DeputyGuard checks nothing itself.",
+        call=_obligations("pack_validate"),
+        params=(Param("pack", "The rule set.", required=True, max_length=40),
+                Param("version", "The version checked.", required=True, max_length=20),
+                Param("checked_ref", "Where the note of the check is kept.", required=True, max_length=200))),
     # -- G-096, G-097: routes --
     Operation(
         name="audience_route_save", path="/v1/notifications/audience-routes", permission="routes.manage",

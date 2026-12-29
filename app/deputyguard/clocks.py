@@ -820,7 +820,7 @@ class Clocks:
         if pack not in ob.CATALOGUE:
             raise NotFound()
         if ob.active(self.store, tenant_id, pack) is None:
-            raise CaseRefused("pack_not_active", "That pack has not been activated in this workspace. A clock exists "
+            raise CaseRefused("pack_not_active", "That rule set has not been switched on in this workspace. A clock exists "
                                                  "only under requirements a named approver activated.")
         if event is not None and event not in ob.CATALOGUE[pack]["events"]:
             raise InvalidRequest(f"event must be one of: {', '.join(ob.CATALOGUE[pack]['events'])}, or left out "
