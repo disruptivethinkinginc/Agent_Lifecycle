@@ -51,6 +51,9 @@ const WRITES = [/^\/v1\/workspaces$/, /^\/v1\/imports$/, /^\/v1\/groups$/, /^\/v
   /^\/v1\/retirements$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/revision$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/approval$/,
   /^\/v1\/retirements\/ret_[0-9a-f]{20}\/tasks$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/readings$/,
   /^\/v1\/retirements\/ret_[0-9a-f]{20}\/closure$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/cancellation$/,
+  /^\/v1\/destructions$/, /^\/v1\/destructions\/dst_[0-9a-f]{20}\/approval$/, /^\/v1\/destructions\/dst_[0-9a-f]{20}\/tasks$/,
+  /^\/v1\/destructions\/dst_[0-9a-f]{20}\/receipts$/, /^\/v1\/destructions\/dst_[0-9a-f]{20}\/sign-off$/,
+  /^\/v1\/destructions\/dst_[0-9a-f]{20}\/cancellation$/,
   // The regulated extension (DG-02C): counsel's matters and holds, simulated routes, an acknowledgement,
   // examinations, frozen samples, exception cases, document requests and productions.
   /^\/v1\/matters$/, /^\/v1\/matters\/mtr_[0-9a-f]{20}\/holds$/, /^\/v1\/matters\/mtr_[0-9a-f]{20}\/acknowledgements$/,
@@ -67,7 +70,7 @@ const WRITES = [/^\/v1\/workspaces$/, /^\/v1\/imports$/, /^\/v1\/groups$/, /^\/v
   /^\/v1\/incidents$/, /^\/v1\/incidents\/inc_[0-9a-f]{20}\/record$/, /^\/v1\/incidents\/inc_[0-9a-f]{20}\/review$/,
   /^\/v1\/deadlines\/clk_[0-9a-f]{20}\/decision$/, /^\/v1\/deadlines\/clk_[0-9a-f]{20}\/receipt$/,
   /^\/v1\/reports\/previews$/];
-const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req|qtn|ret|exm|dcn|mtr|hld|exc|smp|erq|ntc|inc|clk|apd|rpt)_[0-9a-f]{20}$/;
+const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req|qtn|ret|exm|dcn|mtr|hld|exc|smp|erq|ntc|inc|clk|apd|rpt|dst)_[0-9a-f]{20}$/;
 const CONSOLE_PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const SCREEN = /^\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?$/;
 const FILE_LIMIT = 5 * 1024 * 1024;
@@ -408,6 +411,22 @@ async function viewToday() {
       h("ul", { class: "queue plain" }, page.quarantines.map((n) => {
         const target = fromConsole(n.console);
         const [label, kind] = pair(CASE_NOTE, n.state);
+        return h("li", { class: kind === "ok" ? "" : kind || "medium" },
+          h("div", { class: "q-body" },
+            h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
+            h("p", { class: "q-detail" }, n.detail),
+            h("div", { class: "row" }, tag(label, kind)),
+            h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
+          target ? h("a", { class: "next quiet q-next", href: target }, "Open the case") : null);
+      })),
+    ] : null,
+
+    page.destructions.length ? [
+      h("h2", { id: "destruction-cases" }, "Destruction cases"),
+      h("p", { class: "muted small" }, "Cases that still need someone. A date passing disposes of nothing and proves nothing: it asks for a current receipt."),
+      h("ul", { class: "queue plain" }, page.destructions.map((n) => {
+        const target = fromConsole(n.console);
+        const [label, kind] = pair(DESTROY_DECISION, n.state);
         return h("li", { class: kind === "ok" ? "" : kind || "medium" },
           h("div", { class: "q-body" },
             h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
@@ -919,6 +938,10 @@ async function viewAsset(id) {
         h("a", { id: "retirement-link", href: fromConsole(card.retirement.console) }, `${card.retirement.number}: ${card.retirement.headline}`))
       : h("p", {}, h("a", { class: "next quiet", id: "preview-retirement", href: link(`/retirement/new/${card.asset.id}`) }, "Preview a retirement"),
         h("span", { class: "muted small" }, " What ending it for good would involve. Looking records nothing.")),
+    card.destruction && fromConsole(card.destruction.console)
+      ? h("div", { class: "verdict medium", id: "destruction-on-asset" }, h("strong", {}, "This asset has a destruction case"),
+        h("a", { id: "destruction-link", href: fromConsole(card.destruction.console) }, `${card.destruction.number}: ${card.destruction.headline}`))
+      : null,
 
     h("h2", {}, "Passport"),
     section("Owner and deputy", null, true, ownerRows(a.owners)),
@@ -1011,8 +1034,9 @@ async function viewAsset(id) {
       h("h4", {}, "Steps, for the people who hold the access"),
       h("p", { class: "muted small" }, "A checklist. DeputyGuard performs none of it in this build."),
       stepList(off.steps),
-      h("h4", {}, "Planned, not in this build"),
-      h("ul", { class: "unknowns" }, card.actions.filter((x) => x.status === "planned").map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason)))),
+      h("h4", {}, "After retirement"),
+      h("ul", { class: "unknowns", id: "destroy-note" }, card.actions.filter((x) => x.action === "destroy").map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason, " ",
+        h("a", { id: "preview-destruction", href: link(`/destruction/new/${card.asset.id}`) }, "Open the destruction preview"))))),
 
     section("Disposal restrictions", limits.blocked ? count(limits.reasons.length, "reason") : "None recorded", limits.blocked,
       h("div", { id: "constraints" },
@@ -1180,7 +1204,7 @@ function requestGate(note) {
 }
 
 async function viewRequests() {
-  const [page, cases, retirements] = await Promise.all([get("/v1/access-requests"), get("/v1/quarantines"), get("/v1/retirements")]);
+  const [page, cases, retirements, destructions] = await Promise.all([get("/v1/access-requests"), get("/v1/quarantines"), get("/v1/retirements"), get("/v1/destructions")]);
   return h("div", {},
     head("Requests", "What was asked for, what a reviewer allowed and what a source lists as in place. The three are kept apart."),
     page.plan_note ? requestGate(page.plan_note) : null,
@@ -1208,6 +1232,12 @@ async function viewRequests() {
     retirementRows(retirements.cases, retirements.can_request
       ? "No retirement case has been drafted in this workspace. Draft one from an asset's passport."
       : "No retirement case has been drafted in this workspace."),
+    h("h2", { id: "destructions" }, "Destruction cases"),
+    h("p", { class: "muted small" }, "Planning the disposal of what a retired automation leaves behind. A case is a manifest, a clearance by someone else, proposed tasks and receipts from each system. ", destructions.simulation),
+    destructionRows(destructions.cases, destructions.can_request
+      ? "No destruction case has been drafted in this workspace. Draft one from a retirement case, once it is verified."
+      : "No destruction case has been drafted in this workspace."),
+    casePlanNote(destructions.plan_note),
     about(page.context));
 }
 
@@ -1541,7 +1571,7 @@ function readingsCard(c, base, kind = READINGS) {
     button.addEventListener("click", async () => {
       status.textContent = "Importing.";
       try {
-        const made = await send(`${base}/readings`, { collected_at: collected.value.trim(), rows });
+        const made = await send(`${base}/${kind.endpoint || "readings"}`, { collected_at: collected.value.trim(), rows });
         const refused = made.rejected.map((r) => `row ${r.row} (${words(r.reason)})`);
         state.caseNote = { id: c.id, text: `${made.status === "replayed" ? "Already imported: nothing new was stored." : `${count(made.accepted, kind.noun)} imported.`}`
           + (refused.length ? ` Not taken: ${list(refused)}.` : "") };
@@ -1552,9 +1582,13 @@ function readingsCard(c, base, kind = READINGS) {
     });
     output.replaceChildren(
       table([
-        { label: "Check", cell: (r) => r.control || "" }, { label: "Source", cell: (r) => r.source || "" }, { label: "Kind", cell: (r) => r.kind || "state" },
-        { label: "Result", cell: (r) => r.result || "" }, { label: "Occurred", cell: (r) => r.occurred_at || "" }, { label: "Covers through", cell: (r) => r.covers_through || "" },
-        { label: "Item", cell: (r) => r.item || "" },
+        ...(kind.target
+          ? [{ label: "Target", cell: (r) => r.item || "" }, { label: "Source", cell: (r) => r.source || "" }, { label: "Kind", cell: (r) => r.kind || "state" },
+            { label: "Result", cell: (r) => r.result || "" }, { label: "Occurred", cell: (r) => r.occurred_at || "" }, { label: "Reference", cell: (r) => r.ref || "" },
+            { label: "Until", cell: (r) => r.until || "" }]
+          : [{ label: "Check", cell: (r) => r.control || "" }, { label: "Source", cell: (r) => r.source || "" }, { label: "Kind", cell: (r) => r.kind || "state" },
+            { label: "Result", cell: (r) => r.result || "" }, { label: "Occurred", cell: (r) => r.occurred_at || "" }, { label: "Covers through", cell: (r) => r.covers_through || "" },
+            { label: "Item", cell: (r) => r.item || "" }]),
         ...kind.lists.map((name) => ({ label: cap(name), num: true, cell: (r) => (r[name] ? r[name].length : "") })),
       ], rows.slice(0, 20)),
       rows.length > 20 ? h("p", { class: "muted small" }, `and ${rows.length - 20} more`) : null,
@@ -1935,6 +1969,280 @@ function retirementRows(cases, emptyText) {
   ], cases, emptyText);
 }
 
+// --- destruction: a manifest, a clearance by someone else, proposed tasks and receipts ---------------------
+
+const DESTROY_DECISION = {
+  draft: ["Draft", "medium"], cleared: ["Cleared to begin", "plain"], disposing: ["Disposal in progress", "medium"],
+  awaiting_recovery_window: ["A copy can still be recovered", "medium"], recheck_due: ["Recheck due", "high"],
+  ready_for_sign_off: ["Waiting for sign-off", "medium"], certified_sample: ["Signed · sample drawn", "ok"],
+  blocked: ["Blocked", "high"], reopened: ["Reopened", "high"], partial_disposal: ["Partial disposal", "high"],
+  cancelled: ["Cancelled", "plain"],
+};
+const DESTROY_ROW = {
+  pending: ["No receipt", "medium"], handed_off: ["Handed off · no receipt", "medium"], disposed: ["Reported gone", "ok"],
+  confirmed: ["Confirmed", "ok"], recoverable: ["Still recoverable", "medium"], recheck_due: ["Recheck due", "high"],
+  unknown: ["Cannot be read", "medium"], contradicted: ["Not as expected", "high"], collateral: ["Others affected", "high"],
+  conflict: ["Conflicts with a hold", "high"], held: ["Under a hold", "medium"], healthy: ["Working", "ok"],
+  failed: ["Failed", "high"], unverified: ["Not read yet", "medium"], preserved: ["Kept", "plain"], excluded: ["Outside the manifest", "plain"],
+};
+const CLEARANCE = {
+  none: ["Not cleared", "medium"], current: ["Cleared to begin", "ok"], stale: ["Clearance out of date", "medium"],
+  expired: ["Clearance lapsed", "medium"], rejected: ["Rejected", "high"],
+};
+const DESTRUCTION_RECEIPTS = {
+  title: "Import receipts", noun: "receipt", file: "Receipts file", endpoint: "receipts", target: true,
+  lede: "A CSV of what each system reported: Item, Source, Result, Occurred at and Reference, with Kind, Until, Evidence, Attested by, Excludes, Items and Attributed where they apply. A receipt counts for a target only from the system named for it, with that system's own reference, read after the manifest was cleared and brought in while it is current.",
+  taken: "When these receipts were taken (ISO 8601, UTC). Not later than now.",
+  columns: {
+    item: ["item", "target", "subject"], source: ["source", "system", "reported by"], kind: ["kind", "type"],
+    result: ["result", "state", "reading"], occurred_at: ["occurred at", "occurred", "as of", "time"],
+    ref: ["reference", "receipt", "receipt reference"], until: ["until", "recoverable until", "recheck on"],
+    attributed: ["attributed", "attributed to it"], evidence: ["evidence", "evidence class"], attested_by: ["attested by"],
+    excludes: ["excludes"], items: ["items", "entries present"],
+  },
+  lists: ["items"],
+};
+const FOUR_LISTS = [["destroy", "Destroy"], ["revoke_or_detach", "Revoke or detach"], ["preserve", "Preserve"], ["cannot_verify", "Cannot verify"]];
+
+function destructionRows(cases, emptyText) {
+  return table([
+    { label: "Case", cell: (c) => h("a", { href: link(`/destruction/${c.id}`) }, c.number) },
+    { label: "Asset", cell: (c) => c.asset.name || "Unnamed" },
+    { label: "Decision", cell: (c) => [tag(...pair(DESTROY_DECISION, c.decision)), c.generation > 1 ? h("div", { class: "muted small" }, `generation ${c.generation}`) : null] },
+    { label: "Where it stands", cell: (c) => c.headline },
+  ], cases, emptyText);
+}
+
+// One entry of a manifest list: what it is, who would report it gone and why it sits in this list.
+function manifestItem(m) {
+  return h("li", {}, h("strong", {}, m.label),
+    m.authority ? h("div", { class: "muted small" }, `reported by ${m.authority}${m.custodian ? ` · held by ${m.custodian}` : ""}${m.expects ? ` · has to read "${m.expects}"` : ""}`) : null,
+    m.entries ? h("div", { class: "muted small" }, `${m.entries.owned} of its own entries among ${m.entries.owned + m.entries.survivors}, compared by identifier`) : null,
+    m.retirement ? h("div", { class: "muted small" }, `on the retirement case: ${m.retirement}`) : null,
+    m.why ? h("div", { class: "muted small" }, m.why) : null);
+}
+
+async function viewDestructionNew(id) {
+  const page = await get(`/v1/assets/${id}/destruction-preview`);
+  const name = page.asset.name || "this asset";
+  const open = page.open_case ? fromConsole(page.open_case.console) : null;
+  const retirement = page.retirement ? fromConsole(page.retirement.console) : null;
+  let form = null;
+  if (page.can_request) {
+    const reason = h("input", { type: "text", id: "case-reason", maxlength: "400", autocomplete: "off" });
+    const key = newKey();
+    form = [h("h2", {}, "Draft a destruction case"),
+      h("div", { class: "card", id: "case-form" },
+        h("p", { class: "muted" }, "A draft records the manifest above and hands nothing off. Someone who did not ask for it clears the exact manifest before any task is recorded for a custodian, and signs at the end."),
+        field("case-reason", "Why what it leaves behind is to be disposed of, in a sentence or two", reason),
+        h("p", { class: "muted small" }, "Describe the reason. Never paste a password, a key or a token: a case that looks like it carries one is refused."),
+        h("div", { class: "row" }, recorder("save-case", "Save draft case", false, () => ({ operation_key: key, asset_id: page.asset.id, reason: reason.value }),
+          "/v1/destructions", (made) => { location.hash = link(`/destruction/${made.id}`); })))];
+  }
+  const lists = { destroy: page.destroy, revoke_or_detach: page.revoke_or_detach, preserve: page.preserve };
+  const empty = { destroy: "Nothing is listed to destroy.", revoke_or_detach: "Nothing is listed to revoke or detach.", preserve: "Nothing is listed to preserve." };
+  return h("div", {},
+    head(`Destruction preview: ${name}`, "What disposing of what it leaves behind would involve, in four lists. Asking records nothing and changes nothing.",
+      ID.test(page.asset.id) ? h("a", { href: link(`/asset/${page.asset.id}`) }, name) : null),
+    h("p", { class: "muted small", id: "simulation" }, page.simulation),
+    open ? h("div", { class: "verdict medium", id: "open-case" }, h("strong", {}, "This asset already has a destruction case"),
+      h("a", { href: open }, `${page.open_case.number}: ${page.open_case.headline}`)) : null,
+    retirement ? h("p", { id: "from-retirement" }, "Planned from retirement case ", h("a", { href: retirement }, page.retirement.number), ".") : null,
+    h("div", { class: `verdict ${page.checkpoint.state === "verified" ? "" : "medium"}`, id: "checkpoint" },
+      h("strong", {}, page.checkpoint.state === "verified" ? "Checkpoint verified" : "Checkpoint not verified"), page.checkpoint.text),
+    page.blockers.length ? h("div", { class: "card", id: "blockers" }, h("h3", {}, "Before a case can be drafted"),
+      h("ul", { class: "unknowns" }, page.blockers.map((b) => h("li", {}, b)))) : null,
+    h("div", { class: "four", id: "preview-panels" },
+      FOUR_LISTS.slice(0, 3).map(([key, title]) => h("div", { class: "card" }, h("h3", {}, title),
+        lists[key].length ? h("ul", { class: "steps" }, lists[key].map(manifestItem)) : h("p", { class: "muted" }, empty[key]))),
+      h("div", { class: "card" }, h("h3", {}, "Cannot verify"),
+        h("ul", { class: "unknowns" }, page.cannot_verify.map((c) => h("li", {}, h("strong", {}, `${c.label}: `), c.why))))),
+    h("p", { class: "muted small" }, "A target counts as gone only on a current receipt from the system named for it. A clearance, a request, a date passing and a person's own word never count. ",
+      h("span", { class: "mono" }, `Manifest ${page.manifest_digest.slice(0, 19)}…`)),
+    h("h2", {}, "Never done from here"),
+    h("ul", { class: "unknowns" }, page.never_done_here.map((n) => h("li", {}, n))),
+    casePlanNote(page.plan_note),
+    form,
+    about(page.context));
+}
+
+async function viewDestruction(id) {
+  const [c, answer] = await Promise.all([get(`/v1/destructions/${id}`), get(`/v1/destructions/${id}/certificate`)]);
+  const base = `/v1/destructions/${c.id}`;
+  const offers = new Set(c.offers);
+  const note = state.caseNote && state.caseNote.id === c.id ? state.caseNote.text : null;
+  state.caseNote = null;
+  const text = (elementId, max) => h("input", { type: "text", id: elementId, maxlength: String(max), autocomplete: "off" });
+  const approval = c.approval;
+  const rows = c.manifest.rows;
+  const targets = rows.filter((m) => m.class === "destroy" || m.class === "revoke_or_detach");
+  const settled = targets.filter((m) => m.state === "disposed" || m.state === "confirmed");
+
+  // One control for each target with no task yet. It records who was asked, and disposes of nothing.
+  const handoff = (m) => {
+    if (!offers.has("hand_off") || m.state !== "pending" || !(m.class === "destroy" || m.class === "revoke_or_detach")) return null;
+    const status = h("span", { class: "muted small", role: "status" });
+    const button = h("button", { type: "button", class: "task-control", id: `record-${m.ref}` }, `Record a task for ${m.custodian}`);
+    const key = newKey();
+    button.addEventListener("click", async () => {
+      status.textContent = "Recording.";
+      try {
+        await send(`${base}/tasks`, { item: m.ref, operation_key: key });
+        render();
+      } catch (error) {
+        status.textContent = `Not recorded: ${error.message}`;
+      }
+    });
+    return h("div", { class: "row" }, button, status);
+  };
+
+  let clear = null;
+  if (offers.has("clear")) {
+    const why = text("approval-note", 300);
+    const decided = (decision) => () => {
+      const payload = { expected_digest: c.manifest.digest, decision };
+      if (why.value.trim()) payload.note = why.value;
+      return payload;
+    };
+    clear = h("div", { id: "clear" },
+      h("p", { class: "muted" }, "Clearing lets a task be recorded for each custodian. It is leave to begin and proves nothing: a target counts as gone only on a receipt from its own system."),
+      field("approval-note", "Why (needed to reject)", why),
+      h("div", { class: "row" }, recorder("clear-manifest", "Clear this manifest to begin", false, decided("approve"), `${base}/approval`),
+        recorder("reject-manifest", "Reject", false, decided("reject"), `${base}/approval`)));
+  } else if (approval.state !== "current" && !["cancelled", "partial_disposal", "certified_sample"].includes(c.decision)) {
+    clear = h("p", { class: "muted", id: "awaiting-clearance" }, c.route === "premium_required"
+      ? "Clearing a manifest is part of the Premium plan. Nothing more is cleared, handed off or signed on this plan."
+      : "Someone who did not ask for this case clears the manifest. Nothing is handed off before that.");
+  }
+  let sign = null;
+  if (offers.has("sign")) {
+    const why = text("sign-note", 300);
+    sign = h("div", { class: "card", id: "sign" }, h("h3", {}, "Your sign-off"),
+      h("p", { class: "muted" }, "An independent sign-off of a manifest whose every target has its receipt. It draws a sample document scoped to this manifest and generation. It disposes of nothing and is not a legal conclusion."),
+      field("sign-note", "What you compared before signing", why),
+      h("div", { class: "row" }, recorder("sign-off", "Sign and draw the sample", true, () => ({ expected_digest: c.manifest.digest, note: why.value }), `${base}/sign-off`)));
+  }
+  let cancel = null;
+  if (offers.has("cancel")) {
+    const why = text("cancel-note", 300);
+    cancel = h("details", { class: "card section", id: "cancel" }, h("summary", {}, "Stop this case", h("span", { class: "hint" }, "Nothing that was disposed of is put back")),
+      h("p", { class: "muted" }, "Before anything is disposed of, stopping cancels the case. Afterwards it is recorded as a partial disposal. While a task is out with no receipt it is refused, until its outcome is known."),
+      field("cancel-note", "Why it is being stopped", why),
+      h("div", { class: "row" }, recorder("cancel-case", "Cancel the case", false, () => ({ expected_revision: c.revision, note: why.value }), `${base}/cancellation`)));
+  }
+  const statusButton = h("button", { type: "button", id: "download-status" }, "Download status (text)");
+  statusButton.addEventListener("click", () => download(c.status_report, "text/plain", `${c.number}-status.txt`));
+  const sampleCard = (sample) => {
+    const save = h("button", { type: "button", class: "sample-download" }, "Download the sample (text)");
+    save.addEventListener("click", () => download(sample.text, "text/plain", `${sample.case}-generation-${sample.generation}-SAMPLE.txt`));
+    const json = h("button", { type: "button", class: "sample-download" }, "Download the sample (JSON)");
+    json.addEventListener("click", () => download(JSON.stringify(sample, null, 2), "application/json", `${sample.case}-generation-${sample.generation}-SAMPLE.json`));
+    return h("div", { class: "card record sample" },
+      h("h4", {}, `${sample.label} · generation ${sample.generation}`, " ", tag(sample.validity === "current" ? "Sample · current" : "Sample · superseded", sample.validity === "current" ? "plain" : "high")),
+      h("p", {}, sample.statement),
+      h("p", { class: "muted small" }, `As of ${when(sample.as_of)} · ${count(sample.targets.length, "target")} · signed by ${sample.signed_by} · manifest ${sample.manifest_digest.slice(0, 19)}… · a sample document, never an actual certificate`),
+      h("details", { class: "evidence" }, h("summary", {}, "Read the sample"), h("pre", { class: "sample-text" }, sample.text)),
+      h("div", { class: "row" }, save, json));
+  };
+  const manifestSection = (cls, title, lede) => {
+    const mine = rows.filter((m) => m.class === cls);
+    if (!mine.length) return null;
+    return [h("h3", {}, `${title} · ${mine.length}`), lede ? h("p", { class: "muted small" }, lede) : null,
+      table([
+        { label: "Ref", cell: (m) => h("span", { class: "mono" }, m.ref || "") },
+        { label: "Item", cell: (m) => [h("strong", {}, m.label), m.method ? h("div", { class: "muted small" }, m.method) : null,
+          m.why ? h("div", { class: "muted small" }, m.why) : null,
+          m.entries ? h("div", { class: "muted small" }, `${m.entries.owned} of its own entries among ${m.entries.owned + m.entries.survivors}`
+            + (m.comparison ? ` · ${m.comparison.removed} removed · ${m.comparison.others_intact} of ${m.entries.survivors} others intact` : "")) : null] },
+        { label: "Reported by", cell: (m) => (m.authority ? [m.authority, m.custodian ? h("div", { class: "muted small" }, `held by ${m.custodian}`) : null] : "") },
+        { label: "State", cell: (m) => [tag(...pair(DESTROY_ROW, m.state)),
+          m.until ? h("div", { class: "muted small" }, `until ${m.until}${m.days_remaining !== null ? ` · ${count(m.days_remaining, "day")} left` : ""}`) : null,
+          m.reason && m.state !== "preserved" && m.state !== "excluded" ? h("div", { class: "muted small" }, m.reason) : null,
+          m.receipt ? h("div", { class: "muted small" }, `${m.receipt.source} ${m.receipt.ref || ""} · observed ${when(m.receipt.observed_at)}`) : null] },
+        { label: "Task", cell: (m) => [m.task === "requested" ? h("div", { class: "muted small" }, "Recorded for its custodian. Nothing was sent.") : null, handoff(m)] },
+      ], mine)];
+  };
+  const recovery = c.recovery.map((x) => `${x.item} · ${x.custodian} · ${x.until ? `until ${x.until} · ${count(x.days_remaining, "day")} remaining` : "no date recorded"} · ${x.recheck === "due" ? "recheck due now" : x.recheck === "undated" ? "ask when it ages out" : `recheck on ${x.until}`}`);
+
+  return h("div", {},
+    head(`${c.number} · ${c.asset.name || "an asset"}`, c.reason, h("a", { href: link("/requests") }, "Requests")),
+    h("div", { class: "row" },
+      h("span", { id: "case-state", class: `tag ${pair(DESTROY_DECISION, c.decision)[1]}` }, pair(DESTROY_DECISION, c.decision)[0]),
+      tag(`Generation ${c.generation}`, "plain"), tag(...pair(CLEARANCE, approval.state)),
+      c.monitoring.active ? null : tag("Monitoring ended", "medium")),
+    h("p", { class: "case-headline", id: "case-headline" }, c.headline),
+    h("p", { id: "case-summary" }, c.summary),
+    h("p", { class: "muted small" }, `As of ${when(c.as_of)} · asked for by ${c.requested_by} on ${day(c.requested_at)} · planned from `,
+      fromConsole(c.retirement.console) ? h("a", { href: fromConsole(c.retirement.console) }, c.retirement.number) : c.retirement.number,
+      c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the passport")] : null),
+    h("p", { class: "muted small", id: "simulation" }, c.simulation),
+    note ? h("div", { class: "verdict", id: "case-note" }, note) : null,
+    c.monitoring.active ? null : h("div", { class: "verdict medium", id: "monitoring" }, h("strong", {}, "Monitoring ended"), c.monitoring.text),
+    c.collateral_impact.map((x) => h("div", { class: "verdict high" }, h("strong", {}, "Another service was affected. Nothing more is handed off."), x.text)),
+    c.decision === "reopened" ? h("div", { class: "verdict high", id: "reopened" }, h("strong", {}, `Generation ${c.generation} opened`),
+      "Nothing from the earlier generation counts for this one. An earlier sample is kept and marked superseded, not replaced. ",
+      c.milestones.length ? c.milestones[c.milestones.length - 1].text : "") : null,
+    c.blocked_by.length ? h("div", { class: "card", id: "blocked-by" }, h("h3", {}, "Waiting on"),
+      h("ul", { class: "unknowns" }, c.blocked_by.map((b) => h("li", {}, b.reason, h("strong", {}, ` ${b.resolver}.`))))) : null,
+
+    h("h2", {}, "Clearance to begin"),
+    h("div", { class: "card", id: "clearance" },
+      h("p", {}, h("span", { class: "mono" }, `${c.manifest.digest.slice(0, 19)}…`), " · ", tag(...pair(CLEARANCE, approval.state)),
+        approval.by ? h("span", { class: "muted small" }, ` ${approval.state === "rejected" ? "by" : "cleared by"} ${approval.by} on ${day(approval.at)}${approval.state === "current" ? ` · lasts until ${day(approval.expires_at)}` : ""}`) : null),
+      approval.note ? h("p", { class: "muted" }, `Reviewer's note: ${approval.note}`) : null,
+      h("p", { class: "muted small" }, `Checkpoint: ${c.checkpoint.text}`),
+      clear),
+
+    h("h2", { id: "manifest-title" }, `The manifest · ${settled.length} of ${targets.length} targets have a receipt`),
+    h("div", { id: "manifest" },
+      manifestSection("destroy", "Destroy", "Each is disposed of by its custodian, in the custodian's own system."),
+      manifestSection("revoke_or_detach", "Revoke or detach", "Only this asset's use ends. What it was bound to stays."),
+      manifestSection("hold", "Under a hold: not disposed of", "A held item is never handed off. It keeps the manifest from being completed until whoever placed the hold lifts it."),
+      manifestSection("preserve", "Preserve", "Kept. A service that shares something with it is read again once everything else is done."),
+      manifestSection("excluded", "Outside the manifest", null),
+      h("h3", {}, "Cannot verify"),
+      h("ul", { class: "unknowns", id: "cannot-verify" }, c.cannot_verify.map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.why)))),
+
+    c.recovery.length ? h("div", { class: "card", id: "recovery" }, h("h3", {}, "Can still be recovered"),
+      h("ul", { class: "unknowns", id: "recovery-list" }, recovery.map((line) => h("li", {}, line))),
+      h("p", { class: "muted small" }, "The date passing disposes of nothing and proves nothing. On that day a recheck is due: its system has to report it gone.")) : null,
+
+    offers.has("receipts") ? readingsCard(c, base, DESTRUCTION_RECEIPTS) : null,
+
+    h("h2", {}, "The sample document"),
+    h("div", { id: "sample" },
+      answer.certificate ? sampleCard(answer.certificate)
+        : h("div", { class: "card", id: "sample-withheld" }, h("h3", {}, "No sample is drawn"),
+          h("ul", { class: "unknowns" }, answer.withheld_because.map((w) => h("li", {}, w)))),
+      answer.earlier.map(sampleCard)),
+    sign,
+
+    c.handoffs.length ? [h("h2", {}, "Tasks recorded"),
+      h("ul", { class: "unknowns", id: "handoffs" }, c.handoffs.map((x) => h("li", {}, h("strong", {}, x.subject), ` · for ${x.to} · ${when(x.at)} · not sent`, h("div", { class: "muted small" }, x.native_action))))] : null,
+    c.notices.length ? [h("h2", {}, "Notices drafted"),
+      h("ul", { class: "unknowns", id: "notices" }, c.notices.map((n) => h("li", {}, h("strong", {}, `${cap(words(n.kind))} for ${n.to || "nobody named"}`), ` · not sent · ${n.text}`)))] : null,
+    c.investigate.length ? [h("h2", {}, "To look into"), h("ul", { class: "unknowns", id: "investigate" }, c.investigate.map((x) => h("li", {}, x)))] : null,
+
+    h("h2", {}, "Receipts"),
+    h("div", { id: "receipts" }, table([
+      { label: "Target", cell: (r) => [r.item ? h("span", { class: "mono" }, r.item) : "", r.label ? ` ${r.label}` : ""] },
+      { label: "Source", cell: (r) => r.source },
+      { label: "Says", cell: (r) => [`${cap(words(r.kind))}: ${r.result}`, r.until ? h("div", { class: "muted small" }, `until ${r.until}`) : null,
+        r.entries !== null ? h("div", { class: "muted small" }, `${r.entries} ${r.entries === 1 ? "entry" : "entries"}`) : null] },
+      { label: "Reference", cell: (r) => h("span", { class: "mono" }, r.ref || "") },
+      { label: "Observed", cell: (r) => when(r.occurred_at) },
+      { label: "Counted", cell: (r) => [tag(r.counted ? "Counted" : "Not counted", r.counted ? "ok" : "plain"), r.why ? h("div", { class: "muted small" }, r.why) : null] },
+    ], c.receipts, "No receipt has been imported.")),
+
+    h("h2", {}, "Never done from here"),
+    h("ul", { class: "unknowns" }, c.never_done_here.map((n) => h("li", {}, n))),
+    cancel,
+    h("h2", {}, "History"),
+    h("ul", { class: "unknowns", id: "history" }, c.history.map((x) => h("li", {}, `${when(x.at)} · ${x.by} · ${x.text}`))),
+    h("div", { class: "row" }, statusButton),
+    about(c.context));
+}
+
 async function viewRetirement(id) {
   const c = await get(`/v1/retirements/${id}`);
   const base = `/v1/retirements/${c.id}`;
@@ -2093,7 +2401,11 @@ async function viewRetirement(id) {
         x.complete ? null : ` · missing: ${list(x.missing)}`)))] : null,
       inQuarantine(c.recorded_in_quarantine),
       h("h4", {}, "Stays where it is"), h("ul", { class: "unknowns" }, c.preserve.map((p) => h("li", {}, p))),
-      h("p", { class: "muted small", id: "no-destruction" }, c.destruction.reasons.join(" "))),
+      h("p", { class: "muted small", id: "no-destruction" }, c.destruction.reasons.join(" ")),
+      c.destruction.case && fromConsole(c.destruction.case.console)
+        ? h("p", { id: "destruction-case" }, "Destruction case: ", h("a", { href: fromConsole(c.destruction.case.console) }, `${c.destruction.case.number}: ${c.destruction.case.headline}`))
+        : c.asset.id && ID.test(c.asset.id) ? h("p", {}, h("a", { class: "next quiet", id: "preview-destruction", href: link(`/destruction/new/${c.asset.id}`) }, "Destruction preview"),
+          h("span", { class: "muted small" }, " Four lists: destroy, revoke or detach, preserve, cannot verify. Looking records nothing.")) : null),
 
     c.records.length ? [h("h2", {}, "Records"),
       h("div", { id: "records" }, c.records.map((r) => h("div", { class: "card record" }, h("h4", {}, `Retirement Evidence Record · generation ${r.generation}`),
@@ -3501,6 +3813,8 @@ const ROUTES = [
   [/^\/quarantine\/(qtn_[0-9a-f]{20})$/, viewQuarantine, "requests"],
   [/^\/retirement\/new\/(agt_[0-9a-f]{20})$/, viewRetirementNew, "requests"],
   [/^\/retirement\/(ret_[0-9a-f]{20})$/, viewRetirement, "requests"],
+  [/^\/destruction\/new\/(agt_[0-9a-f]{20})$/, viewDestructionNew, "requests"],
+  [/^\/destruction\/(dst_[0-9a-f]{20})$/, viewDestruction, "requests"],
   [/^\/groups$/, viewGroups, "groups"],
   [/^\/reports$/, viewReports, "reports"],
   [/^\/exam\/(exm_[0-9a-f]{20})$/, viewExam, "reports"],

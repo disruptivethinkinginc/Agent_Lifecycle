@@ -88,11 +88,12 @@ def test_no_tool_an_assistant_can_reach_decides_releases_files_or_notifies():
     # can reach; it is reviewed by a person, elsewhere, and never by whoever drafted it.
     assert {name for name, op in reachable.items() if op.method != "GET"} == {
         "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft",
-        "evidence_request_draft", "report_preview"}
+        "evidence_request_draft", "report_preview", "destruction_request"}
     for name in reachable:
         for word in ("approve", "decide", "confirm", "close", "hold", "file", "submit", "notify", "send", "destroy",
                      "certif"):
-            assert word not in name, (name, word)
+            # One exception, since DG-06: a read of a destruction case's sample document, under the kit's own name.
+            assert word not in name or (name, reachable[name].method) == ("certificate_get", "GET"), (name, word)
         assert "release" not in name or name.endswith("_draft"), name
     settling = {op.name for op in OPERATIONS if re.search(r"decide|confirm|close|readings|outcome|extend", op.name)}
     assert settling and not settling & set(reachable)

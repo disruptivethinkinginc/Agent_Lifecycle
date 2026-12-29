@@ -18,10 +18,11 @@ from .store import Store
 ROLE_PERMISSIONS = {
     "technician": frozenset({"inventory.read", "inventory.import", "evidence.read", "ownership.assign",
                              "groups.manage", "requests.propose", "changes.route", "contracts.manage",
-                             "quarantine.manage", "retirement.manage", "routes.manage"}),
+                             "quarantine.manage", "retirement.manage", "routes.manage",
+                             "destruction.manage"}),
     "viewer": frozenset({"inventory.read", "evidence.read"}),
     "reviewer": frozenset({"inventory.read", "evidence.read", "requests.decide", "quarantine.review",
-                           "retirement.review"}),
+                           "retirement.review", "destruction.review"}),
     # The regulated extension. IT stays the operator. These four read the same evidence for their own purpose and
     # operate nothing: a compliance officer assembles the record, counsel alone sees a legal matter, an auditor
     # reads without editing, and the security lead works containment.

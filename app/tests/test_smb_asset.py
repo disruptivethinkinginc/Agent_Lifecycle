@@ -145,11 +145,11 @@ def test_history_and_actions_do_not_overstate_this_build(invoice):
     assert list(actions) == ["keep", "transfer", "quarantine", "retire", "destroy"]
     # Keep and transfer are recorded by a member of an operator workspace (DG-03), a quarantine case is opened
     # by one (DG-04) and a retirement case drafted by one (DG-05); a sample sign-in is offered none of them.
-    # Destroy is described and offered to nobody.
+    # A destruction case is drafted by one on Premium (DG-06); a sample sign-in is offered none of them.
     assert all(a["available"] is False and a["reason"] for a in actions.values())
     assert {name: a["status"] for name, a in actions.items()} == {
         "keep": "not_permitted", "transfer": "not_permitted", "quarantine": "not_permitted",
-        "retire": "not_permitted", "destroy": "planned"}
+        "retire": "not_permitted", "destroy": "not_permitted"}
     assert "simulation" in actions["quarantine"]["reason"].lower()
     assert "simulation" in actions["retire"]["reason"].lower() and "changes" in actions["retire"]["reason"]
     assert "Premium" in actions["destroy"]["reason"]

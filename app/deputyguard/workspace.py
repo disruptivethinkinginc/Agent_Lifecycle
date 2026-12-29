@@ -165,6 +165,7 @@ class Today(BaseModel):
     access_requests: list[RequestNote]   # requests waiting for a reviewer, invalidated, or not matching what is in place
     quarantines: list[CaseNote]          # quarantine cases still being worked, the most pressing first
     retirements: list[CaseNote]          # retirement cases that are not signed off, the most pressing first
+    destructions: list[CaseNote]         # destruction cases that still need someone, the most pressing first
     reviews_due: list[ReviewDue]         # assets whose recorded review date has passed
     waiting_for_evidence: list[Waiting]
 
@@ -252,7 +253,7 @@ class AssetAction(BaseModel):
     action: str                      # keep | transfer | quarantine | retire | destroy
     label: str
     available: bool                  # whether this caller can record it here
-    status: str                      # available | not_permitted | planned: described here, not offered as a control
+    status: str                      # available | not_permitted | plan_required: named here, with the reason
     reason: str
 
 
@@ -316,6 +317,7 @@ class AssetCard(BaseModel):
     contract: ContractBrief | None   # the retirement contract's state, for an asset in the register
     quarantine: CaseBrief | None     # the quarantine case open on it, if there is one
     retirement: CaseBrief | None     # its retirement case, if it has one that was not cancelled
+    destruction: CaseBrief | None = None   # its destruction case, if one was drafted and not simply cancelled
     people: list[OwnerChoice]        # who can be proposed: people on the current roster
 
 
@@ -578,11 +580,11 @@ _QUARANTINE = ("Quarantine", "Opens a case that lists what has to stop, who can 
 _RETIRE = ("Retire", "Opens a case with the plan for ending it for good: what is removed, what it leaves behind and "
                      "who else is affected. Someone else approves the plan. A simulation: DeputyGuard changes "
                      "nothing in any other system.")
-_PLANNED = (
-    AssetAction(action="destroy", label="Destroy Agent", available=False, status="planned",
-                reason="A Premium capability in a later build, after verified quarantine and retirement and with "
-                       "a second person's approval. Nothing here deletes anything."),
-)
+_DESTROY = ("Destroy Agent", "Opens a case with the manifest of what would be destroyed, revoked or detached and "
+                             "preserved, and what cannot be verified. It needs a verified retirement first. A "
+                             "second person clears the manifest before anything starts and signs it at the end. A "
+                             "simulation: DeputyGuard disposes of nothing in any other system. Planning one is "
+                             "part of the Premium plan; the preview is on every plan.")
 AWAITING_NOTE = ("Recorded as the proposed owner. The item stays open until their acceptance is recorded. An "
                  "ownership change does not restore or grant any access.")
 LAPSED_NOTE = "The proposed owner has left or is leaving, so this proposal no longer holds. Choose someone else."
@@ -608,7 +610,7 @@ class WorkspaceService:
     def __init__(self, inventory) -> None:
         self.inv = inventory
         self._history = self._groups = self._requests = self._contracts = self._quarantines = None
-        self._retirements = self._compliance = None
+        self._retirements = self._compliance = self._destructions = None
         self._preservation = self._notify = self._examinations = None
         self._obligations = self._clocks = self._reports = None
 
@@ -654,6 +656,13 @@ class WorkspaceService:
             from .retirements import Retirements
             self._retirements = Retirements(self)
         return self._retirements
+
+    @property
+    def destructions(self):
+        if self._destructions is None:
+            from .destructions import Destructions
+            self._destructions = Destructions(self)
+        return self._destructions
 
     @property
     def compliance(self):
@@ -1057,6 +1066,8 @@ class WorkspaceService:
                      awaiting_review=reviewing, access_requests=self.requests.notes(view, an),
                      quarantines=self.quarantines.notes(ctx, view, an),
                      retirements=self.retirements.notes(ctx, view, an),
+                     destructions=(self.destructions.notes(ctx, view, an)
+                                   if self.destructions.has_cases(view.tenant.id) else []),
                      reviews_due=self._reviews_due(view, an), waiting_for_evidence=self._waiting(view))
 
     # -- the asset card --
@@ -1297,12 +1308,14 @@ class WorkspaceService:
                 data_remaining=plan.data_remaining, exit_checks=plan.checks, steps=plan.steps,
                 verification=plan.verification, blocked_by=plan.blocked_by, scope_limits=plan.scope_limits,
                 gates=self._gates(view, plan)),
-            history=history, findings=mine, actions=self._actions(ctx, agent), questions=dict(QUESTIONS),
+            history=history, findings=mine, actions=self._actions(ctx, agent, view.tenant.edition), questions=dict(QUESTIONS),
             assignment=self._assignments(an).get(agent.key) if agent.key else None,
             backup_assignment=self._assignments(an, "backup").get(agent.key) if agent.key else None,
             review=self._review(an, agent.key), contract=self.contracts.brief(view, an, agent),
             quarantine=self.quarantines.brief(view, an, agent) if agent.key else None,
             retirement=self.retirements.brief(view, an, agent) if agent.key else None,
+            destruction=(self.destructions.brief(view, an, agent)
+                         if agent.key and self.destructions.has_cases(view.tenant.id) else None),
             people=self._choices(view, an) if ctx.allows("ownership.assign") else [])
 
     def _choices(self, view: View, an: Analysis) -> list[OwnerChoice]:
@@ -1312,7 +1325,7 @@ class WorkspaceService:
                 for p in sorted(people, key=lambda p: (normalize_name(p.display_name), p.person_id))]
 
     @staticmethod
-    def _actions(ctx: AuthContext, agent: Agent) -> list[AssetAction]:
+    def _actions(ctx: AuthContext, agent: Agent, edition: str) -> list[AssetAction]:
         may = ctx.allows("ownership.assign") and agent.lifecycle == "registered"
         recorded = [AssetAction(action=action, label=label, available=may,
                                 status="available" if may else "not_permitted",
@@ -1328,7 +1341,14 @@ class WorkspaceService:
         retire = AssetAction(action="retire", label=label, available=ends,
                              status="available" if ends else "not_permitted",
                              reason=reason if ends else f"{reason} This sign-in cannot open one.")
-        return [*recorded, quarantine, retire, *_PLANNED]
+        label, reason = _DESTROY
+        premium = entitlements.includes(edition, "destroy")
+        plans = ctx.allows("destruction.manage") and bool(agent.key)
+        destroy = AssetAction(
+            action="destroy", label=label, available=plans and premium,
+            status="available" if plans and premium else "plan_required" if plans else "not_permitted",
+            reason=reason if plans else f"{reason} This sign-in cannot open one.")
+        return [*recorded, quarantine, retire, destroy]             # always last: never the first thing offered
 
     def _recorded_history(self, an: Analysis, agent: Agent) -> list[HistoryEntry]:
         """What members recorded about this asset. Decisions, not evidence: none of them cites a source."""

@@ -548,6 +548,8 @@ def operator_samples() -> dict[str, str]:
     receipts_head = "Check,Source,Kind,Result,Occurred at,Covers through,Until,Custodian,Basis,Collected at"
     at_3, at_4, at_5, at_6 = ("2026-12-28T15:10:00Z", "2026-12-28T16:20:00Z", "2026-12-28T17:40:00Z",
                               "2026-12-28T17:45:00Z")
+    destruction_head = "Item,Source,Kind,Result,Occurred at,Reference,Until,Collected at"
+    gone, later = "2026-12-28T17:50:00Z", "2027-01-16T17:50:00Z"
 
     def access_rows(day: str) -> list[str]:
         return [f"A-1,share-invoices,read,Invoices folder,store,{day}",
@@ -627,6 +629,22 @@ def operator_samples() -> dict[str, str]:
         "workspace-15-retirement-activity.csv": text([
             "Check,Source,Kind,Result,Occurred at,Attributed,Collected at",
             f",Scheduler,succeeded,Ran the invoice match,{at_5},yes,{at_6}"]),
+        # Receipts for the destruction walkthrough, on the same asset after its retirement and before file 15. The
+        # first is what each system reported once the manifest was cleared: every target gone except the backup,
+        # which its archive has isolated and can restore for 19 more days. The second is brought in on that day.
+        "workspace-16-destruction-receipts-1.csv": text([
+            destruction_head,
+            f"Its schedule,Scheduler,state,deleted,{at_5},SCH-2291,,{gone}",
+            f'"Its runtime, definition and versions",Access export,state,removed,{at_5},AX-5512,,{gone}',
+            f"Its use of Finance Automation,Resource owner,state,detached,2026-12-28T17:42:00Z,RO-0147,,{gone}",
+            f"Access to Invoices folder,Access export,state,removed,2026-12-28T17:42:00Z,AX-5513,,{gone}",
+            f"Access to Staff directory,Access export,state,removed,2026-12-28T17:42:00Z,AX-5514,,{gone}",
+            f"Backup copy of its configuration,Backup system,state,isolated,{at_6},BK-8830,2027-01-16,{gone}",
+            f"Timesheet reminder,Timesheet reminder owner,state,healthy,{gone},TR-0031,,{gone}"]),
+        "workspace-17-destruction-receipts-2.csv": text([
+            destruction_head,
+            f"Backup copy of its configuration,Backup system,state,purged,2027-01-16T17:30:00Z,BK-9102,,{later}",
+            f"Timesheet reminder,Timesheet reminder owner,state,healthy,2027-01-16T17:45:00Z,TR-0044,,{later}"]),
     }
 
 

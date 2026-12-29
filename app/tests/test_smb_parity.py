@@ -158,7 +158,12 @@ def test_mcp_stays_read_only_whatever_the_caller_may_do_elsewhere():
     assert all(t.annotations.readOnlyHint is True and t.annotations.destructiveHint is False for t in tools)
     assert not [t.name for t in tools if any(word in t.name for word in (
         "import", "destroy", "destruction", "delete", "approve", "case", "assign", "save", "remove", "create"))]
-    assert all(r.isError is True and r.structuredContent["error"]["code"] == "not_found" for r in results)
+    codes = [r.structuredContent["error"]["code"] for r in results]
+    assert all(r.isError is True for r in results)
+    # Since DG-06 a draft destruction case is a tool on the Premium plan. Here it is refused for the plan before
+    # its inputs are read: a caller's word about the plan counts for nothing. The rest are not tools at all.
+    assert codes[1] == "plan_required" and set(codes[:1] + codes[2:]) == {"not_found"}
+    assert world.store.events(workspace.id, "destruction_requested") == []
     assert world.store.events(workspace.id, "group_saved") == [] and world.store.observations(workspace.id) == []
 
 

@@ -111,7 +111,8 @@ HISTORY = {
 
 def next_number(store, tenant_id: str) -> str:
     """Case numbers run in one sequence across every kind of case in a workspace."""
-    n = sum(1 for e in store.events(tenant_id) if e.kind in ("quarantine_requested", "retirement_requested"))
+    n = sum(1 for e in store.events(tenant_id)
+            if e.kind in ("quarantine_requested", "retirement_requested", "destruction_requested"))
     return f"DG-{FIRST_CASE + n}"
 
 
@@ -251,7 +252,7 @@ class DispositionPreview(BaseModel):
     residuals: list[dict]
     holds: list[dict]
     destruction: dict
-    route: str                       # premium_required | not_in_this_build
+    route: str                       # premium_required | retire_first: destruction is planned after retirement
     next_actions: list[str]
     simulation: str
 
@@ -960,7 +961,8 @@ class Quarantines:
 
     @staticmethod
     def _destruction_reasons(view: View, run: _Run, s, state: str) -> list[str]:
-        reasons = ["Destruction is not part of this build. Nothing here disposes of anything."]
+        reasons = ["A quarantine case disposes of nothing. Destruction is planned on a case of its own, after "
+                   "retirement, and DeputyGuard disposes of nothing there either."]
         if s is None or s["assurance"] != "verified_in_scope":
             reasons.append("The quarantine checks are not all confirmed.")
         for failed in (s["collateral_impact"] if s else []):
@@ -971,8 +973,8 @@ class Quarantines:
         for residual in sorted(run.residuals.values(), key=lambda r: r["item"]):
             until = f" until {residual['next_recheck']}" if residual["next_recheck"] else ""
             reasons.append(f"{residual['item']} is still recoverable{until}; {residual['custodian']} holds it.")
-        reasons.append("The asset has not been retired, and irreversible work needs the exact list approved by an "
-                       "independent reviewer. Neither exists here.")
+        reasons.append("Irreversible work needs a verified retirement and the exact manifest cleared by an "
+                       "independent reviewer. Neither is part of a quarantine case.")
         if not entitlements.includes(view.tenant.edition, "destroy"):
             reasons.append("Destruction planning is a Premium capability. What is known to remain is shown on every "
                            "plan.")
@@ -1102,7 +1104,7 @@ class Quarantines:
             asset=v.asset, operating_state=v.operating_state, assurance=v.assurance, residuals=v.residuals,
             holds=v.holds, destruction={"available": False, "in_plan": premium,
                                         "reasons": self._destruction_reasons(view, run, s, v.state)},
-            route="not_in_this_build" if premium else "premium_required", next_actions=v.next_actions,
+            route="retire_first" if premium else "premium_required", next_actions=v.next_actions,
             simulation=SIMULATION)
 
     # -- a draft, and confirming it --

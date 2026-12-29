@@ -624,8 +624,10 @@ def test_dg06_q16_professional_cannot_start_destruction_on_any_surface_and_keeps
     for path, body in ((p_.replace("{case_id}", NO_DESTRUCTION), {}) for p_ in DESTRUCTION_WRITES):
         if path.endswith(("/receipts", "/cancellation")):
             continue                                                      # reconciling and stopping are never sold
-        assert err(send(world, path, body)) == (403, "plan_required"), path
-        assert err(send(world, path, body, REV))[0] == 403, path
+        # Whoever holds the permission is told about the plan; the other is refused for their role, as always.
+        theirs, other = (REV, OP) if path.endswith(("/approval", "/sign-off")) else (OP, REV)
+        assert err(send(world, path, body, theirs)) == (403, "plan_required"), path
+        assert err(send(world, path, body, other)) == (403, "forbidden"), path
     listed, _ = mcp(world, OP, [])
     assert not set(listed) & set(DESTRUCTION_TOOLS)
     assert read(world, "/v1/destructions")["cases"] == [] and case(world, world.retirement)["records"]
@@ -786,10 +788,9 @@ def test_dg06_reads_write_nothing_and_today_the_passport_and_the_retirement_case
 
 
 def test_dg06_the_premium_sample_stays_blocked_on_the_same_missing_evidence_as_professional(w):  # noqa: F811
-    from deputyguard import smb_fixture as fx
     seen = {}
     for key in ("acct-tech", "premium-tech"):
-        asset = only(a for a in read(w, "/v1/agents", key, limit=200)["agents"] if a["key"] == fx.INVOICE_KEY)
+        asset = only(a for a in read(w, "/v1/agents", key, limit=200)["agents"] if a["key"] == "INV-02")
         seen[key] = read(w, f"/v1/assets/{asset['id']}/destruction-preview", key)
         assert seen[key]["can_request"] is False and seen[key]["open_case"] is None
         assert err(send(w, "/v1/destructions", {"operation_key": "s1", "asset_id": asset["id"], "reason": "x"}, key))[0] == 403
@@ -883,6 +884,16 @@ def test_dg06_the_readme_walkthrough_runs_on_the_sample_files_to_day_19_and_the_
     ok(clear(world, made["id"]))
     assert dcase(world, made["id"])["decision"] == "blocked" and err(sign(world, made["id"])) == (409, "not_certifiable")
     assert certificate(world, made["id"])["issued"] is False
+    # Last, the README's file 15: activity attributed to it reopens the retirement case, and this one with it.
+    collected, rows = from_file("workspace-15-retirement-activity.csv")
+    assert ok(receipts(world, world.retirement, rows, collected=collected))["rejected"] == []
+    assert case(world, world.retirement)["decision"] == "reopened"
+    view = dcase(world, made["id"])
+    assert (view["decision"], view["generation"]) == ("reopened", 2)
+    assert view["headline"] == ("DG-1043 was reopened. We reopened DG-1044; nothing counts until every target is "
+                                "read again.")
+    assert {m["state"] for m in view["manifest"]["rows"] if m["class"] in ("destroy", "revoke_or_detach")} == {"pending"}
+    assert err(clear(world, made["id"])) == (409, "retire_first")
 
 
 def test_dg06_a_case_and_its_history_survive_a_restart(tmp_path, monkeypatch):
@@ -975,11 +986,18 @@ def test_dg06_the_labs_eight_destruction_outcomes_are_reproduced_at_the_products
 def test_dg06_console_a_destruction_is_previewed_cleared_by_someone_else_and_read_from_receipts(browser):
     seen = browser["dg06"]
     assert seen["lists"] == ["Destroy", "Revoke or detach", "Preserve", "Cannot verify"]
-    assert seen["draft"].startswith("Draft ·") and seen["operator_buttons_on_draft"] == ["Cancel the case"]
+    assert seen["checkpoint"] == "Checkpoint verified"
+    # Whoever asked for it can stop it or keep its status. Nothing on a draft clears it or records a task.
+    assert seen["draft"].startswith("Draft ·")
+    assert seen["operator_buttons_on_draft"] == ["Cancel the case", "Download status (text)"]
+    assert seen["reviewer_task_controls"] == 0 and seen["task_controls"] > 0
     assert seen["cleared"] == "Cleared to begin · nothing is disposed of yet"
-    assert seen["after_receipts"].startswith("Blocked ·") or seen["after_receipts"].startswith("Destruction pending ·")
-    assert seen["recovery"] and "19 days" in seen["recovery"][0]
-    assert seen["sample_withheld"] is True and seen["primary_destroy_button"] is False
+    assert seen["after_tasks"].startswith("Disposal in progress · 0 of")            # a task is not a receipt
+    assert seen["after_receipts"] == "Destruction pending · 1 copy can still be recovered · recheck on 2027-01-16"
+    assert only(seen["recovery"]).startswith("Nightly backup · Backup administrator · until 2027-01-16 · 19 days")
+    assert seen["sample_withheld"] is True and any("2027-01-16" in why for why in seen["withheld"])
+    assert seen["operator_sign_offered"] is False and seen["primary_destroy_button"] is False
+    assert seen["today"] and seen["passport"] and seen["requests"]
     assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
     assert set(seen["writes"]) <= set(seen["allowed_writes"])
 

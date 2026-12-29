@@ -17,7 +17,8 @@ reading, and "could not look" is never an absence. No date passing confirms anyt
 contradicts a retirement opens a linked generation and keeps the earlier record.
 
 Every case is kept as events in the workspace's append-only log and replayed each time it is read. Nothing
-here removes, purges or destroys anything, and no certificate exists: that is a later slice.
+here removes, purges or destroys anything, and no certificate exists. Destruction is planned on a case of its
+own (see ``destructions``), which reads this one and never changes it.
 """
 from __future__ import annotations
 
@@ -267,6 +268,7 @@ class _Run:
     milestones: list = field(default_factory=list)
     escalated: set = field(default_factory=set)
     handed_off: bool = False
+    turns: list = field(default_factory=list)   # (event seq, when, why) for each time the case was reopened
 
     def specs(self) -> list[dict]:
         out = [dict(c) for c in self.base["checks"]] + [dict(i["spec"]) for i in self.items]
@@ -849,15 +851,15 @@ class Retirements:
         run = _Run(record=record, edition=edition, base=record.base, owner_ref=record.body["owner_ref"],
                    owner_name=record.body["owner_name"])
         timeline = sorted([*record.events, *(e for e in plans if e.seq > record.seq)], key=lambda e: e.seq)
-        for event in timeline:
+        for event in [*timeline, *([pending] if pending is not None else [])]:
             if event.kind == "plan_set":
                 run.edition = event.payload["edition"]
                 continue
+            generation = run.generation
             self._apply(run, event)
             self._settle(run, event.at)
-        if pending is not None:
-            self._apply(run, pending)
-            self._settle(run, pending.at)
+            if run.generation != generation:
+                run.turns.append((event.seq, event.at, run.reopened["text"]))
         return run
 
     def _load(self, view: View, case_id, pending=None) -> tuple[CaseRecord, _Run, list]:
@@ -1181,17 +1183,24 @@ class Retirements:
         else:
             nexts = ["hand_off", "request_evidence"] + (
                 ["decide_data"] if any(c["path"] == "data" for c in rest) else []) + ["export_status"]
-        reasons = ["Destruction is not part of this build. Nothing here disposes of anything."]
-        if decision not in ("retired_verified_in_scope", "retired_with_obligations", "closed"):
+        reasons = ["A retirement case disposes of nothing. Destruction is planned on a case of its own, from this "
+                   "one, and DeputyGuard disposes of nothing there either."]
+        retired = decision in ("retired_verified_in_scope", "retired_with_obligations", "closed")
+        if not retired:
             reasons.append("The asset is not retired within a checked scope.")
         reasons += [f"{h['item']} is under a hold ({h['basis'] or 'no basis recorded'}). A held item is not disposed of."
                     for h in holds]
         reasons += [f"{o['item']} is still recoverable until {o['review_on']}; {o['custodian']} holds it."
                     for o in facts.obligations if o["kind"] == "recoverable"]
-        reasons.append("Irreversible work needs the exact list approved by an independent reviewer and a quarantine "
-                       "checkpoint. Neither exists here.")
-        if not entitlements.includes(view.tenant.edition, "destroy"):
+        reasons.append("Irreversible work needs the exact manifest cleared by an independent reviewer, a quarantine "
+                       "checkpoint or current evidence, a current receipt for every target and an independent "
+                       "sign-off.")
+        premium = entitlements.includes(view.tenant.edition, "destroy")
+        if not premium:
             reasons.append("Destruction planning is a Premium capability. What is known to remain is shown on every plan.")
+        destructions = self.ws.destructions
+        planned = (destructions.brief(view, an, facts.agent)
+                   if facts.agent is not None and destructions.has_cases(view.tenant.id) else None)
         out = dict(
             context=self.ws._context(view, f"/#/retirement/{record.id}"), id=record.id, number=record.number,
             revision=len(record.events), asset=AssetName(id=facts.agent.id if facts.agent else None, name=asset),
@@ -1214,7 +1223,9 @@ class Retirements:
             activity=run.activity, investigate=list(run.investigate), suppression=suppression, frozen_requests=frozen,
             handoffs=list(run.handoffs), notices=notices, readings=readings, history=history,
             milestones=list(run.milestones), records=[dict(r) for r in run.records], certificate_issued=False,
-            destruction={"available": False, "reasons": reasons},
+            destruction={"available": premium and retired, "reasons": reasons,
+                         "case": planned.model_dump() if planned else None,
+                         "preview": f"/#/destruction/new/{facts.agent.id}" if facts.agent is not None else None},
             verification={"in_plan": entitlements.includes(view.tenant.edition, "verified_retirement"),
                           "note": self._plan_note(view)},
             next_actions=nexts, can={"manage": manage, "review": review}, offers=offers, status_report="",
@@ -1277,7 +1288,7 @@ class Retirements:
         lines += ["", "NEXT: " + " | ".join(NEXT_WORDS.get(a, a.replace("_", " ")) for a in v["next_actions"]),
                   f"Plan {v['plan']['digest'][:19]}… revision {v['plan']['revision']}; approval {approval['state']}"
                   + (f" by {approval['by']}" if approval["by"] else "") + ".",
-                  "Destruction unavailable: " + v["destruction"]["reasons"][0], "", SIMULATION]
+                  "Destruction: " + v["destruction"]["reasons"][0], "", SIMULATION]
         return "\n".join(lines)
 
     # -- reads --

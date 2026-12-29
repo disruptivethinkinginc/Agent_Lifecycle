@@ -31,9 +31,12 @@ FEATURES: dict[str, str] = {
     "verified_retirement": "Professional",  # receipts weighed as independent evidence; the Retirement Evidence Record
     "compliance": "Professional",          # the compliance workspace: examinations, samples and decision traces
     "routes": "Professional",              # company-chosen notification routes; the in-app queue is on every plan
-    "destroy": "Premium",                  # later builds
+    "destroy": "Premium",                  # destruction planning, the manifest, recovery tracking and the sample
 }
 FEATURE_SAYS = {
+    "destroy": "Destruction planning, the manifest, recovery-window tracking and the sample certificate are part "
+               "of the Premium plan. What is known to remain is shown on every plan, and a case that is already "
+               "open stays readable and can still be reconciled or stopped.",
     "groups": "Groups are part of the Essentials plan. Every item a group would show is on Today on every plan.",
     "digest": "The weekly digest is part of the Essentials plan. Today and What changed show the same items "
               "on every plan.",

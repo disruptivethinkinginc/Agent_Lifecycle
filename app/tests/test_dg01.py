@@ -24,11 +24,12 @@ from deputyguard import smb_fixture as fx
 from deputyguard import synthetic as syn
 from deputyguard.errors import NotFound
 from deputyguard.mcp_server import build_server
-from deputyguard.operations import CASE_TOOLS, CLOCK_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS, OPERATIONS
+from deputyguard.operations import (CASE_TOOLS, CLOCK_TOOLS, COMPLIANCE_TOOLS, DESTRUCTION_TOOLS, MCP_TOOLS, OPEN_TOOLS,
+                                    OPERATIONS)
 from deputyguard.rest import create_app
 
-from conftest import (CASE_WRITES, COMPLIANCE_WRITES, NO_CASE, NO_RETIREMENT, RETIREMENT_WRITES, nowhere, only,
-                      seeded_world)
+from conftest import (CASE_WRITES, COMPLIANCE_WRITES, DESTRUCTION_WRITES, NO_CASE, NO_DESTRUCTION, NO_RETIREMENT,
+                      RETIREMENT_WRITES, nowhere, only, seeded_world)
 from smbkit import all_findings, asset_id, card, dump, found, impact, person_id, products, today
 
 APP = Path(__file__).resolve().parents[1]
@@ -367,8 +368,12 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
     # that drafts a document request for the compliance role. A draft asks nobody for anything.
     # DG-03C adds two reads, of the requirements in force and of the deadlines, and one tool that draws a report
     # preview for a named person to review. Nothing an assistant can reach records a fact, reviews, decides or files.
+    # DG-06 adds three reads of a destruction and one tool that records a draft, on the Premium plan only. Nothing
+    # an assistant can reach clears a manifest, records a disposal task, imports a receipt, signs or stops a case.
     assert MCP_TOOLS == ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
-                         "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS, *CLOCK_TOOLS)
+                         "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS, *CLOCK_TOOLS,
+                         *DESTRUCTION_TOOLS)
+    assert DESTRUCTION_TOOLS == ("destruction_preview", "destruction_request", "destruction_status", "certificate_get")
     assert CLOCK_TOOLS == ("obligations_list", "deadlines_list", "report_preview")
     assert COMPLIANCE_TOOLS == (*OPEN_TOOLS, "exams_list", "audit_population", "evidence_gaps", "decision_trace",
                                 "evidence_request_draft")
@@ -378,7 +383,7 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
                           "retirement_preview", "case_status")
     assert [op.name for op in OPERATIONS if op.name in MCP_TOOLS and op.method != "GET"] == [
         "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft",
-        "evidence_request_draft", "report_preview"]
+        "destruction_request", "evidence_request_draft", "report_preview"]
     by_name = {op.name: op for op in OPERATIONS}
     assert by_name["owner_impact"].path == "/v1/owners/{owner_id}/impact"
     assert all(by_name[name].method == "GET" for name in COMPLIANCE_TOOLS if name != "evidence_request_draft")
@@ -389,7 +394,14 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
     # of this workspace: every operation on one is named for the case, and none contains anything itself. A
     # decision is a person's, through REST and a role the requester cannot use: no MCP tool submits, confirms,
     # decides, approves, imports a reading or closes a case.
-    assert not [name for name in by_name if re.search(r"certif|destroy|delete|purge|execute|contain", name)]
+    # Since DG-06 one operation reads a destruction case's sample document. It is a GET, the kit names it, and the
+    # document says on its first line that it is a sample. No operation issues, destroys, deletes or purges.
+    assert not [name for name in by_name if re.search(r"certif|destroy|delete|purge|execute|contain", name)
+                and name != "certificate_get"]
+    assert by_name["certificate_get"].method == "GET" and by_name["certificate_get"].feature is None
+    assert sorted(name for name in by_name if "destruction" in name) == sorted([
+        "destruction_preview", "destructions_list", "destruction_request", "destruction_status", "destruction_decide",
+        "destruction_task", "destruction_receipts", "destruction_sign", "destruction_cancel"])
     assert all(name.startswith(("quarantine_", "quarantines_")) for name in by_name if "quarantine" in name)
     # Since DG-05 a retirement case is a record too. The operations that mention retiring are exactly these, each
     # named for the case and none for the act; over MCP there are two, both reads.
@@ -402,7 +414,7 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
         r"approve|decide|submit|withdraw|route|record|respond|confirm|close|readings|outcome|extend|task|match"
         r"|revise|sign|cancel", name)]
     deciding = {op.permission for op in OPERATIONS if "approve" in op.name or "decide" in op.name}
-    assert deciding == {"requests.decide", "quarantine.review", "retirement.review"}
+    assert deciding == {"requests.decide", "quarantine.review", "retirement.review", "destruction.review"}
 
 
 def test_dg01_08_a_real_stdio_handshake_returns_what_rest_returns(demo, client):
@@ -426,7 +438,8 @@ def test_dg01_08_a_real_stdio_handshake_returns_what_rest_returns(demo, client):
     # It is not a compliance officer either, so the four compliance reads are not offered to it.
     reads = {op.name for op in OPERATIONS if op.method == "GET"
              and op.permission not in ("compliance.read", "incidents.read")}
-    assert [t.name for t in tools] == [name for name in MCP_TOOLS if name in reads]
+    # The destruction reads are offered on the Premium plan only, and this sample is on Professional.
+    assert [t.name for t in tools] == [name for name in MCP_TOOLS if name in reads and name not in DESTRUCTION_TOOLS]
     assert set(OPEN_TOOLS) <= {t.name for t in tools}
     assert {"quarantine_request", "quarantine_recheck", "quarantine_release_draft", "access_propose"}.isdisjoint(
         t.name for t in tools)
@@ -496,8 +509,11 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
                              "/v1/access-requests/{request_id}/submit", "/v1/access-requests/{request_id}/decision",
                              "/v1/access-requests/{request_id}/withdraw", "/v1/findings/{finding_id}/route",
                              "/v1/findings/{finding_id}/approval", *CASE_WRITES, *RETIREMENT_WRITES,
-                             *COMPLIANCE_WRITES])
+                             *COMPLIANCE_WRITES, *DESTRUCTION_WRITES])
+    # Since DG-06 a destruction case is a record too: a draft, a clearance, a task, receipts, a sign-off and a
+    # stop. None of them disposes of anything, and the one path that names a certificate is a read.
     assert not [path for path in writes if re.search(r"certif|destroy|delete|purge|execute|provision", path)]
+    assert [path for path in writes if "destruction" in path] == sorted(DESTRUCTION_WRITES)
     # The only writes that mention retirement are the records of a retirement case. None of them retires anything.
     assert [path for path in writes if "retire" in path] == sorted(RETIREMENT_WRITES)
     inv_02, someone = asset_id(demo, "INV-02", SAMPLE), person_id(demo, fx.LEAVER, SAMPLE)
@@ -513,16 +529,17 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
                            (f"/v1/findings/fnd_{'0' * 20}/route", {}), (f"/v1/findings/fnd_{'0' * 20}/approval", {}),
                            *((path.replace("{case_id}", NO_CASE), {}) for path in CASE_WRITES),
                            *((path.replace("{case_id}", NO_RETIREMENT), {}) for path in RETIREMENT_WRITES),
+                           *((path.replace("{case_id}", NO_DESTRUCTION), {}) for path in DESTRUCTION_WRITES),
                            *((nowhere(path), {}) for path in COMPLIANCE_WRITES)):
             assert client.post(path, headers=auth(principal), json=body).status_code == 403, (principal, path)
 
     c = card(demo, "INV-02", SAMPLE)
     # Nothing is offered to a sample sign-in. A quarantine case is opened by a member of an operator workspace
-    # (DG-04) and a retirement case drafted by one (DG-05). Destroy is not offered to anyone.
+    # (DG-04), a retirement case drafted by one (DG-05) and a destruction case by one on Premium (DG-06).
     assert c["actions"] and all(a["available"] is False for a in c["actions"])
     assert {a["action"]: a["status"] for a in c["actions"]} == {
         "keep": "not_permitted", "transfer": "not_permitted", "quarantine": "not_permitted",
-        "retire": "not_permitted", "destroy": "planned"}
+        "retire": "not_permitted", "destroy": "not_permitted"}
     assert [a["action"] for a in c["actions"]][-1] == "destroy"       # never the first thing offered
     said = " ".join(texts([c, today(demo, SAMPLE), impact(demo, fx.LEAVER, SAMPLE)]))
     web = "\n".join(p.read_text(encoding="utf-8") for p in WEB.iterdir() if p.suffix in (".js", ".html", ".css"))
@@ -551,7 +568,7 @@ def test_dg01_10_every_screen_the_console_links_to_renders_and_offers_no_dead_co
     crawl = seen["crawl"]
     assert crawl["visited"] >= 30 and crawl["left_unvisited"] == 0
     for kind in ("welcome", "today", "inventory", "asset", "owners", "product", "evidence", "groups", "reports", "sources",
-                 "preview"):
+                 "preview", "retirement", "destruction"):
         assert crawl["kinds"].get(kind, 0) >= 1, kind
     assert crawl["unavailable"] == [] and crawl["untitled"] == []
     assert crawl["dead_controls"] == []

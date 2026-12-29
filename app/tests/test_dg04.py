@@ -829,11 +829,11 @@ def test_dg04_reads_write_nothing_and_no_reading_is_taken_on_a_callers_word(q):
     assert check(case(q, case_id), "start")["state"] == "stale"
     ok(readings(q, case_id, [row(view, "start", kind="acknowledgment")]))
     assert check(case(q, case_id), "start")["state"] == "stale"
-    # The asset card and Today point at the case; neither offers Destroy.
+    # The asset card and Today point at the case; neither offers Destroy on this plan.
     card = read(q, f"/v1/assets/{q.a1}")
     assert card["quarantine"]["id"] == case_id and card["quarantine"]["console"] == f"/#/quarantine/{case_id}"
     by_action = {a["action"]: a for a in card["actions"]}
-    assert by_action["quarantine"]["status"] == "available" and by_action["destroy"]["status"] == "planned"
+    assert by_action["quarantine"]["status"] == "available" and by_action["destroy"]["status"] == "plan_required"
     assert [n["id"] for n in today(q)["quarantines"]] == [case_id]
 
 

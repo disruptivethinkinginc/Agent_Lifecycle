@@ -810,13 +810,15 @@ def test_the_model_has_no_way_to_reach_a_network_a_process_or_a_file():
                       "os.system", "open(", "import os", "shutil"):
         assert forbidden not in source, forbidden
     operations = __import__("deputyguard.operations", fromlist=["OPERATIONS"])
+    # Since DG-06 one operation reads a destruction case's sample document, under the kit's own name. It is a GET.
     for name in ("certif", "dispose", "destroy", "purge", "delete"):
-        assert not [op for op in operations.OPERATIONS if name in op.name]
+        assert not [op for op in operations.OPERATIONS if name in op.name
+                    and (op.name, op.method) != ("certificate_get", "GET")]
     # Since DG-03 a reviewer can record a decision on an access request or on new access, since DG-04 on a
-    # release plan and since DG-05 on a retirement plan. Each is a person's decision: it is held by one role, it
-    # is never an MCP tool, and it disposes of nothing.
+    # release plan, since DG-05 on a retirement plan and since DG-06 on a destruction manifest. Each is a person's
+    # decision: it is held by one role, it is never an MCP tool, and it disposes of nothing.
     deciding = [op for op in operations.OPERATIONS if "approve" in op.name or "decide" in op.name]
-    reviewing = {"requests.decide", "quarantine.review", "retirement.review"}
+    reviewing = {"requests.decide", "quarantine.review", "retirement.review", "destruction.review"}
     assert {op.permission for op in deciding} == reviewing
     roles = __import__("deputyguard.authz", fromlist=["ROLE_PERMISSIONS"]).ROLE_PERMISSIONS
     assert [role for role, held in roles.items() if reviewing & held] == ["reviewer"]

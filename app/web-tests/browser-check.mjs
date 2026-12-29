@@ -144,7 +144,7 @@ const CRAWL_FROM = ["#/", "#/today", "#/inventory/assets", "#/inventory/applicat
   "#/groups?as=lab-tech", "#/reports?as=lab-tech"];
 // The sample crawl stays in the sample workspaces. A local operator's screens are driven separately below.
 const OPERATOR_LINK = /[?&]as=operator/;
-const PER_KIND = { asset: 6, owners: 4, product: 3, evidence: 3, quarantine: 2 };
+const PER_KIND = { asset: 6, owners: 4, product: 3, evidence: 3, quarantine: 2, destruction: 3 };
 
 async function crawl(from = CRAWL_FROM, perKind = PER_KIND) {
   const report = { visited: 0, kinds: {}, unavailable: [], untitled: [], dead_controls: [], buttons: [] };
@@ -824,6 +824,124 @@ async function dg05() {
   return out;
 }
 
+// DG-06. The asset retired in DG-05 has one backup that can still be recovered. Its workspace is on Premium for
+// this phase, set on the server's side. A destruction is previewed and drafted, cleared by the reviewer, handed
+// off target by target, and read from a receipts file. The backup is still recoverable, so no sample is drawn.
+async function dg06() {
+  await connect();
+  const out = { dead_controls: [], primary_destroy_button: false };
+  const scan = async () => {
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    out.dead_controls.push(...dead);
+    // Nothing that stands out on any of these screens is called Destroy.
+    const loud = await js('Array.from(document.querySelectorAll("#main button.primary, #main a.next:not(.quiet)")).map((e) => e.textContent.trim())');
+    if (loud.some((label) => /destroy|dispose|delete|purge/i.test(label))) out.primary_destroy_button = true;
+  };
+  const api = (path, who = "operator") => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
+  const set = (id, value) => js(`(document.getElementById(${JSON.stringify(id)}).value = ${JSON.stringify(value)}, true)`);
+  const texts = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).map((e) => e.textContent.trim().replace(/\\s+/g, " "))`);
+  const headline = () => js(textOf("#case-headline"));
+  const fresh = async (hash, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), location.hash = ${JSON.stringify(hash)}, true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+  };
+
+  await send("Page.navigate", { url: `${base}/#/today?as=operator` });
+  await until('document.querySelector("#main h1") && document.getElementById("workspace-plan").textContent.includes("Premium")', "the operator's workspace on Premium");
+  const retired = (await api("/v1/retirements")).cases.find((c) => c.asset.name === "Invoice assistant");
+
+  // The retirement case leads to the preview, quietly. The preview has four lists and records nothing.
+  await fresh(`#/retirement/${retired.id}?as=operator`, 'document.getElementById("preview-destruction")', "the retirement case with its way to a destruction preview");
+  await scan();
+  await click("#preview-destruction");
+  await until('document.getElementById("preview-panels") && document.getElementById("case-form")', "the destruction preview");
+  out.lists = await texts("#preview-panels h3");
+  out.checkpoint = await js(textOf("#checkpoint strong"));
+  await scan();
+
+  // A draft hands nothing off, and whoever asked for it is not offered its clearance or any task.
+  await set("case-reason", "The engagement ended and what it left behind is not kept");
+  await click("#save-case");
+  await until('(document.getElementById("case-state") || {}).textContent === "Draft"', "the draft case");
+  const caseId = (await js("location.hash")).match(/dst_[0-9a-f]{20}/)[0];
+  out.draft = await headline();
+  out.operator_buttons_on_draft = await texts("#main button");
+  await scan();
+
+  // The reviewer clears the exact manifest. That is leave to begin, and the page says so.
+  await fresh(`#/destruction/${caseId}?as=reviewer`, 'document.getElementById("clear-manifest")', "the case as the reviewer");
+  out.reviewer_task_controls = await js('document.querySelectorAll("#main .task-control").length');
+  await scan();
+  await click("#clear-manifest");
+  await until('!document.getElementById("clear-manifest") && (document.getElementById("case-state") || {}).textContent === "Cleared to begin"', "the cleared manifest");
+  out.cleared = await headline();
+  await scan();
+
+  // Back as the operator: one task for each target, recorded for its custodian. Recording one disposes of nothing.
+  await fresh(`#/destruction/${caseId}?as=operator`, 'document.querySelector("#main .task-control")', "the cleared case as the operator");
+  out.task_controls = await js('document.querySelectorAll("#main .task-control").length');
+  await scan();
+  for (let left = out.task_controls; left > 0; left -= 1) {
+    await js('(document.querySelector("#main .task-control").click(), true)');
+    await until(`document.querySelectorAll("#main .task-control").length === ${left - 1}`, "a recorded task");
+  }
+  out.after_tasks = await headline();
+  await scan();
+
+  // The receipts, as a file. Every system reports its own target gone, except the archive: the backup is isolated
+  // and can be restored for 19 more days. The service that shares the account is read last.
+  const opened = await api(`/v1/destructions/${caseId}`);
+  const now = opened.as_of;
+  const until19 = new Date(Date.parse(now) + 19 * 86400000).toISOString().slice(0, 10);
+  const quoted = (value) => (value.includes(",") ? `"${value}"` : value);
+  const lines = [];
+  for (const m of opened.manifest.rows) {
+    if (!m.authority || m.class === "preserve" || m.class === "hold") continue;
+    const backup = m.kind === "backup";
+    lines.push(`${quoted(m.label)},${m.authority},state,${backup ? "isolated" : m.expects},${now},RCP-${m.ref},${backup ? until19 : ""},${now}`);
+  }
+  for (const m of opened.manifest.rows) {
+    if (m.authority && m.class === "preserve") lines.push(`${quoted(m.label)},${m.authority},state,healthy,${now},RCP-${m.ref},,${now}`);
+  }
+  writeFileSync(join(work, "destruction.csv"), `${["Item,Source,Kind,Result,Occurred at,Reference,Until,Collected at", ...lines].join("\n")}\n`, "utf8");
+  await js('(window.__before = document.querySelector("#main > *"), true)');
+  await choose("destruction", "#readings-file");
+  await until('document.getElementById("import-readings")', "the preview of the receipts");
+  await click("#import-readings");
+  await until('document.querySelector("#main > *") !== window.__before && (document.getElementById("case-headline") || {}).textContent.startsWith("Destruction pending")', "the case after its receipts");
+  out.after_receipts = await headline();
+  out.recovery = await texts("#recovery-list li");
+  out.sample_withheld = await js('Boolean(document.getElementById("sample-withheld")) && !document.querySelector("#sample .sample")');
+  out.withheld = await texts("#sample-withheld li");
+  out.operator_sign_offered = await js('Boolean(document.getElementById("sign-off"))');
+  await scan();
+
+  // The case is on Today, on the passport and under Requests.
+  await fresh("#/today?as=operator", 'document.querySelector("#main h1")', "Today with the destruction case");
+  out.today = await js(`Boolean(document.getElementById("destruction-cases")) && document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`);
+  await scan();
+  await fresh(`#/asset/${opened.asset.id}?as=operator`, 'document.querySelector("#main h1")', "the passport with the destruction case");
+  out.passport = await js('Boolean(document.querySelector("#destruction-link[href*=destruction]"))');
+  await scan();
+  await fresh("#/requests?as=operator", 'document.getElementById("destructions")', "Requests with the destruction case");
+  out.requests = await js(`document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`);
+  await scan();
+
+  // A sample sign-in reads the four lists of its own workspace, and nothing on the screen can be pressed.
+  const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
+  await fresh(`#/destruction/new/${invoice}`, 'document.getElementById("preview-panels")', "the destruction preview for a sample sign-in");
+  out.sample_lists = await texts("#preview-panels h3");
+  out.sample_buttons = await texts("#main button");
+  out.sample_blockers = await texts("#blockers li");
+  await scan();
+
+  const inline = (r) => r.url.startsWith("data:") || r.url.startsWith("blob:");
+  out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank" && !inline(r)).map((r) => r.url);
+  out.writes = requests.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.url.slice(base.length).split("?")[0].replace(/[a-z]+_[0-9a-f]{20}/g, "{id}")}`);
+  out.console_errors = consoleErrors;
+  return out;
+}
+
 // The regulated sample, read as each of its four roles. Every one of them only reads.
 const MATTER_TITLE = "Policyholder complaint 2026-118 (synthetic)";
 
@@ -1232,7 +1350,7 @@ async function dg03c() {
 
 let code = 0;
 try {
-  const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c, dg03c };
+  const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c, dg03c, dg06 };
   console.log(JSON.stringify(await (phases[phase] || run)(), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));

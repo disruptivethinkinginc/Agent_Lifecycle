@@ -752,6 +752,126 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("note", "Why it is being cancelled.", required=True, max_length=300),
         )),
     Operation(
+        name="destruction_preview", path="/v1/assets/{asset_id}/destruction-preview", permission="inventory.read",
+        mcp_feature="destroy", title="Preview a destruction",
+        description="Four lists for one asset: what would be destroyed, what would be revoked or detached, what is "
+                    "preserved, and what cannot be verified, with the system that would have to report each target "
+                    "gone, the retirement case it is planned from, the checkpoint and what stands in the way of a "
+                    "draft. A preview on every plan: it records nothing and changes nothing.",
+        call=lambda service, ctx, **a: service.workspace.destructions.preview(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier from agents_list.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="destructions_list", path="/v1/destructions", permission="inventory.read",
+        title="List destruction cases",
+        description="Every destruction case of this workspace, newest first, with its decision. A simulation: "
+                    "DeputyGuard disposes of nothing itself.",
+        call=lambda service, ctx, **a: service.workspace.destructions.cases_list(ctx, **a)),
+    Operation(
+        name="destruction_request", path="/v1/destructions", permission="destruction.manage", method="POST",
+        feature="destroy", mcp_feature="destroy", title="Draft a destruction case",
+        description="Record a draft case for one retired asset with its reason and the manifest as the retirement "
+                    "case shows it now. A draft hands nothing off: someone who did not ask for it clears the exact "
+                    "manifest first. It needs a verified retirement and a verified quarantine case or current "
+                    "evidence; nothing is restarted to repeat a check. The same operation_key with the same body "
+                    "returns the original draft. Never include a credential.",
+        call=lambda service, ctx, **a: service.workspace.destructions.request(ctx, **a),
+        params=(
+            Param("operation_key", "Your own identifier for this draft, so a retry does not create a second one.",
+                  required=True, max_length=64),
+            Param("asset_id", "Asset identifier from agents_list.", required=True, max_length=64),
+            Param("reason", "Why what it leaves behind is to be disposed of, in a sentence or two.", required=True,
+                  max_length=400),
+        )),
+    Operation(
+        name="destruction_status", path="/v1/destructions/{case_id}", permission="inventory.read",
+        mcp_feature="destroy", title="Open a destruction case",
+        description="One destruction case: the decision as computed from its receipts; the manifest row by row "
+                    "with the receipt that shows each target gone or the reason it is open; the clearance; copies "
+                    "that can still be recovered with their custodian and recheck date; holds; other services "
+                    "affected; and every receipt with whether it counted and why not.",
+        call=lambda service, ctx, **a: service.workspace.destructions.status(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="destruction_decide", path="/v1/destructions/{case_id}/approval", permission="destruction.review",
+        method="POST", feature="destroy", title="Clear or reject a destruction manifest",
+        description="A reviewer clears or rejects the exact manifest that was read, by its digest. The person who "
+                    "asked for the case can never decide it. A clearance is leave to begin, never proof that "
+                    "anything was disposed of; it lapses, and stops counting when the manifest changes.",
+        call=lambda service, ctx, **a: service.workspace.destructions.decide(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_digest", "The manifest digest that was read.", required=True, max_length=80),
+            Param("decision", "approve or reject.", required=True, max_length=20),
+            Param("note", "Why. Required to reject.", max_length=300),
+        )),
+    Operation(
+        name="destruction_task", path="/v1/destructions/{case_id}/tasks", permission="destruction.manage",
+        method="POST", feature="destroy", title="Record a disposal task for one target",
+        description="Record that the disposal of one target was handed to its named custodian. Nothing is sent by "
+                    "DeputyGuard and nothing is disposed of by this. It needs a current clearance of the manifest "
+                    "as it stands, and is refused for anything under a hold or that is kept, a retry included.",
+        call=lambda service, ctx, **a: service.workspace.destructions.task(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("item", "The target's reference in the manifest, such as M3.", required=True, max_length=160),
+            Param("operation_key", "Your own identifier for this task, so a repeat is the same task.",
+                  required=True, max_length=64),
+        )),
+    Operation(
+        name="destruction_receipts", path="/v1/destructions/{case_id}/receipts", permission="destruction.manage",
+        method="POST", title="Import receipts for a destruction case",
+        description="Import what the governing systems reported, one row per receipt: a state, a complete or "
+                    "partial inventory of entries, a restored copy, or activity. A receipt counts for a target "
+                    "only from the system named for it, with that system's own reference, read after the work was "
+                    "cleared and brought in while current. A receipt for something outside the manifest is "
+                    "refused. On every plan, so that work already handed off is reconciled.",
+        call=lambda service, ctx, **a: service.workspace.destructions.receipts(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("collected_at", "ISO 8601 timestamp with timezone: when these receipts were taken. Not later than "
+                                  "now.", required=True, max_length=40),
+            Param("rows", "Receipts, each {item, source, kind, result, occurred_at, ref, ...}.", type="list",
+                  required=True, maximum=500),
+        )),
+    Operation(
+        name="destruction_sign", path="/v1/destructions/{case_id}/sign-off", permission="destruction.review",
+        method="POST", feature="destroy", title="Sign a destruction case",
+        description="An independent sign-off of a manifest whose every target has its receipt, with a current "
+                    "clearance. Never the requester's. It draws a sample document scoped to that manifest and "
+                    "generation; it disposes of nothing and is not a legal conclusion.",
+        call=lambda service, ctx, **a: service.workspace.destructions.sign(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_digest", "The manifest digest that was read.", required=True, max_length=80),
+            Param("note", "What was compared before signing.", required=True, max_length=300),
+        )),
+    Operation(
+        name="destruction_cancel", path="/v1/destructions/{case_id}/cancellation",
+        permission="destruction.manage", method="POST", title="Stop a destruction case",
+        description="Stop a case. Before anything was disposed of it is cancelled. Afterwards it is recorded as a "
+                    "partial disposal: nothing that was disposed of is put back. Refused while a task is out with "
+                    "no receipt, until its outcome is known. On every plan.",
+        call=lambda service, ctx, **a: service.workspace.destructions.cancel(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("note", "Why it is being stopped.", required=True, max_length=300),
+        )),
+    Operation(
+        name="certificate_get", path="/v1/destructions/{case_id}/certificate", permission="inventory.read",
+        mcp_feature="destroy", title="Read a case's sample document",
+        description="The current sample document of a destruction case if an independent reviewer has signed this "
+                    "generation, the reasons none is drawn if not, and every superseded one. A read. The document "
+                    "is a sample scoped to one manifest: never an actual certificate and not a legal conclusion.",
+        call=lambda service, ctx, **a: service.workspace.destructions.certificate(ctx, **a),
+        params=(
+            Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
         name="source_coverage", path="/v1/sources/coverage", permission="inventory.read",
         title="Show what each source covers",
         description="Every source of this workspace: what it is permitted to assert, whether it is current, how far "
@@ -1301,7 +1421,12 @@ COMPLIANCE_TOOLS: tuple[str, ...] = (*OPEN_TOOLS, "exams_list", "audit_populatio
 # decides whether to notify, records a receipt, activates a pack or decides applicability, and nothing anywhere
 # submits to an authority.
 CLOCK_TOOLS: tuple[str, ...] = ("obligations_list", "deadlines_list", "report_preview")
+# Destruction: three reads and one draft, on the Premium plan only. No tool clears a manifest, records a disposal
+# task, imports a receipt, signs or stops a case, and nothing anywhere disposes of anything.
+DESTRUCTION_TOOLS: tuple[str, ...] = ("destruction_preview", "destruction_request", "destruction_status",
+                                      "certificate_get")
 MCP_TOOLS: tuple[str, ...] = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
-                              "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS, *CLOCK_TOOLS)
+                              "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS, *CLOCK_TOOLS,
+                              *DESTRUCTION_TOOLS)
 MCP_OPERATIONS: tuple[Operation, ...] = tuple(
     next(op for op in OPERATIONS if op.name == name) for name in MCP_TOOLS)

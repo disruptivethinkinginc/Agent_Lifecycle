@@ -433,6 +433,20 @@ def browser():
                 f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
         else:
             seen["dg05"] = _Failed(final.stderr[-3000:] or final.stdout[-3000:])
+        # DG-06 goes on with the asset DG-05 retired, whose backup can still be recovered. The workspace is put on
+        # Premium for this phase and back on Professional afterwards: nothing a browser can send chooses a plan.
+        # The case stays, as a case does after a downgrade.
+        try:
+            accounts.set_plan(world.store, workspace, "Premium", now=world.clock())
+            destroyed = subprocess.run([*script, "dg06"], capture_output=True, text=True, timeout=300)
+            assert destroyed.returncode == 0, destroyed.stderr[-3000:] or destroyed.stdout[-3000:]
+            seen["dg06"] = json.loads(destroyed.stdout)
+            seen["dg06"]["allowed_writes"] = sorted(
+                f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
+        except Exception as problem:  # noqa: BLE001  (reported by the tests that read this phase)
+            seen["dg06"] = _Failed(f"{type(problem).__name__}: {problem}")
+        finally:
+            accounts.set_plan(world.store, workspace, "Professional", now=world.clock())
         # DG-02C. Counsel and a security lead join the operator's workspace. A second workspace, the other
         # operator's, is given the synthetic insurer's sources, a compliance officer and an auditor. All of it is
         # done here, on the server's side: nothing a browser can send adds a person or starts a collection.

@@ -1,0 +1,8 @@
+Item,Source,Kind,Result,Occurred at,Reference,Until,Collected at
+Its schedule,Scheduler,state,deleted,2026-12-28T17:40:00Z,SCH-2291,,2026-12-28T17:50:00Z
+"Its runtime, definition and versions",Access export,state,removed,2026-12-28T17:40:00Z,AX-5512,,2026-12-28T17:50:00Z
+Its use of Finance Automation,Resource owner,state,detached,2026-12-28T17:42:00Z,RO-0147,,2026-12-28T17:50:00Z
+Access to Invoices folder,Access export,state,removed,2026-12-28T17:42:00Z,AX-5513,,2026-12-28T17:50:00Z
+Access to Staff directory,Access export,state,removed,2026-12-28T17:42:00Z,AX-5514,,2026-12-28T17:50:00Z
+Backup copy of its configuration,Backup system,state,isolated,2026-12-28T17:45:00Z,BK-8830,2027-01-16,2026-12-28T17:50:00Z
+Timesheet reminder,Timesheet reminder owner,state,healthy,2026-12-28T17:50:00Z,TR-0031,,2026-12-28T17:50:00Z

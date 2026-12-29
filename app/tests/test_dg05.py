@@ -881,9 +881,9 @@ def test_dg05_reads_write_nothing_and_the_card_and_today_point_at_the_case(r):
     note = only(n for n in today(r)["retirements"] if n["id"] == case_id)
     assert note["state"] == "retired" and note["next_step"]
     assert read(r, f"/v1/assets/{r.a1}", REV)["retirement"]["id"] == case_id
-    # Destroy stays described and offered to nobody.
+    # Destroy is named with its reason. On this plan it is not offered: planning one is Premium (DG-06).
     destroy = only(a for a in card["actions"] if a["action"] == "destroy")
-    assert destroy["status"] == "planned"
+    assert destroy["status"] == "plan_required" and destroy["available"] is False
 
 
 def test_dg05_a_providers_confirmation_says_what_it_did_and_is_not_a_reading_of_the_result(r):

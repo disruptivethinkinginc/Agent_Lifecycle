@@ -4,8 +4,8 @@
 
 Find the AI your business uses. See what it can do. Turn it off safely when the work is done.
 
-This folder is the DeputyGuard prototype at slice **DG-05**, with the three slices of the regulated
-extension, **DG-01C**, **DG-02C** and **DG-03C**. It has eight parts.
+This folder is the DeputyGuard prototype at slice **DG-06**, with the three slices of the regulated
+extension, **DG-01C**, **DG-02C** and **DG-03C**. It has nine parts.
 
 - **Sample workspaces** (DG-01): read-only, on synthetic fixtures. In five minutes they show a
   generalist why a departing contractor's invoice agent is not safe to destroy, and why disabling
@@ -30,6 +30,12 @@ extension, **DG-01C**, **DG-02C** and **DG-03C**. It has eight parts.
   with who holds it and until when, a hold stops any disposal, and evidence that contradicts a
   retirement opens a new generation and keeps the earlier record. DeputyGuard retires and removes
   nothing itself.
+- **Destruction, as a simulation** (DG-06, Premium sample plan): a preview in four lists (destroy,
+  revoke or detach, preserve, cannot verify), a draft case over an exact manifest, a clearance to
+  begin by someone who did not ask for it, a task recorded for each custodian, receipts imported
+  from the system that governs each target, a recheck when a recovery window ends, an independent
+  sign-off and a **sample** document scoped to one manifest and one generation. A restored copy or
+  new activity reopens the case and supersedes the sample. DeputyGuard disposes of nothing itself.
 - **A regulated sample, read by four roles** (DG-01C): a fictional insurer whose register is
   collected from a paged API fixture and from an approved read-only MCP inventory, then reconciled
   to seventeen distinct systems. A compliance officer asks which of twelve sampled decisions have
@@ -44,7 +50,8 @@ extension, **DG-01C**, **DG-02C** and **DG-03C**. It has eight parts.
   that are never final. Nothing is filed, and no deadline here is legal advice.
 
 It is not a release. It connects to no live system, authenticates nobody, changes nothing outside
-its own local data file, bills nothing, sends nothing to a model and issues no certificate. The
+its own local data file, bills nothing, sends nothing to a model and issues no certificate: the
+one document a destruction case draws is a sample and says so on its first line. The
 product name is provisional.
 
 ## Run it
@@ -331,8 +338,9 @@ drives the same screens on a second asset.
    Retirement Evidence Record is listed under **Records**, and **What remains** names the hold and
    the recoverable backup. It is not signed off as finished while something remains, and nothing
    on the page says erased.
-7. To see a recurrence, start the server again at `DEPUTYGUARD_CLOCK=2026-12-28T18:00:00Z` and
-   import `workspace-15-retirement-activity.csv`: the scheduler reports a run attributed to the
+7. To see a recurrence (leave this step until the end of the destruction walkthrough below, if you
+   mean to do that one: it reopens both cases), start the server again at
+   `DEPUTYGUARD_CLOCK=2026-12-28T18:00:00Z` and import `workspace-15-retirement-activity.csv`: the scheduler reports a run attributed to the
    asset after it was retired. The case reads *Activity returned after retirement. We reopened
    DG-1043 and preserved the earlier record.* It is generation 2, the earlier record is marked
    superseded and kept, and the plan has to be approved again before anything is handed off.
@@ -368,6 +376,113 @@ A receipts file has one row per receipt:
 | Evidence, Attested by, Excludes | `observation` (the default), `confirmation` or `attestation`. An attestation says who attests and what the statement leaves out, and never shows that something was removed. |
 | Item, Items, Owned, Survivors | The name of a declared item; and for entries in a shared store, lists of identifiers separated by semicolons: its own, everyone else's, and what a complete inventory found. |
 | Generation, Operation, Attributed | The incarnation a reading is about, a provider's operation identifier, and `yes` if activity is tied to this asset by a run-specific identifier. |
+
+## Destruction (DG-06)
+
+Destruction disposes of what a retired automation leaves behind: its definition and versions, what
+starts it, its own entries in shared stores, its copies and its backups, and ends its use of the
+accounts and access it had. In this build it is a **simulation**, on the Premium sample plan.
+DeputyGuard disposes of nothing, calls no system and holds no credential. A case is a manifest, a
+clearance of that exact manifest by someone who did not ask for it, a task you record for whoever
+can dispose of each target, receipts you import from the system that governs each target, and a
+second person's sign-off.
+
+Four things are kept apart on purpose:
+
+| | What it is | What it is not |
+|---|---|---|
+| Clearance | Leave to begin, given for one manifest digest, for seven days. | Proof of anything. A cleared case reads *nothing is disposed of yet*. |
+| Task | A record of who was asked to dispose of what. Nothing is sent. | A receipt. |
+| Receipt | What the governing system reported, with its own reference, read after the clearance and brought in within a day. | A person's word, a request, or a date passing. |
+| Sample | A document naming the manifest, generation, methods, receipts, times, approvals, exclusions and what was kept. | A certificate, a legal conclusion, or a statement about anything outside its scope. |
+
+A preview and a case sort everything into four lists:
+
+- **Destroy**: disposed of by its custodian, in the custodian's own system.
+- **Revoke or detach**: only this asset's use ends. A shared account or a business folder stays.
+- **Preserve**: source business records, shared infrastructure, anything under a hold, and what
+  another service still needs. A service that shares something with it is read again at the end.
+- **Cannot verify**: copies nobody declared, other entries in a shared store, and whatever a shared
+  model learned. Deleting an agent says nothing about a shared model's weights, and the case says so.
+
+This continues from the retirement section above, after its step 6 and before its step 7, with the
+server last started at 16:30 by the fixtures' clock, using `workspace-16` and `workspace-17`.
+
+1. Put the workspace on the Premium sample plan, from a terminal:
+
+   ~~~sh
+   uv run --frozen python -m deputyguard.admin plan <workspace-id> Premium
+   ~~~
+
+2. Open the retirement case *DG-1043* and choose **Destruction preview**. The checkpoint reads
+   *verified*, from the quarantine case. Nothing is restarted to repeat a check. *Preserve* starts
+   with the invoice run history, which is under a hold; *Destroy* includes the backup copy, which
+   the retirement case reported recoverable. Looking records nothing.
+3. **Draft a destruction case**: give a reason and **Save draft case**. The case is *DG-1044*. You
+   asked for it, so you are offered no clearance and no task: only a way to stop it and its status
+   to download.
+4. Change the sign-in to **Reviewer**, open the case from Requests and **Clear this manifest to
+   begin**. The case reads *Cleared to begin · nothing is disposed of yet*. Change back to
+   **Operator** and record a task for each target. The count of receipts does not move.
+5. Stop the server and start it again at `DEPUTYGUARD_CLOCK=2026-12-28T18:00:00Z`. Import
+   `workspace-16-destruction-receipts-1.csv`. Each system reports its own target gone, the archive
+   reports the backup isolated and restorable until 16 January, and the other service that uses the
+   shared account reports it is working. The case reads *Blocked · Invoice run history is under a
+   hold and cannot be disposed of*, and **Can still be recovered** shows the backup with **19 days
+   remaining**. Under **The sample document** the page lists why none is drawn.
+6. Start the server again on day 19, `DEPUTYGUARD_CLOCK=2027-01-16T18:00:00Z`. The date passing
+   disposed of nothing and proved nothing: the backup reads *Recheck due*. Import
+   `workspace-17-destruction-receipts-2.csv`, in which the archive reports the copy purged. The
+   backup is now reported gone. The clearance has lapsed in the meantime, so the reviewer clears
+   the manifest again. Signing is still refused: the record under a hold is still there, which is
+   what a hold is for. No sample is drawn.
+7. Now do step 7 of the retirement section: import `workspace-15-retirement-activity.csv` on the
+   retirement case. Activity attributed to the asset reopens *DG-1043*, and *DG-1044* with it, as
+   generation 2. No earlier receipt counts for it, and nothing can be cleared until the asset is
+   verified retired again.
+
+To see a sample drawn, use a case with no hold, as `tests/test_dg06.py` does on a second asset. A
+reviewer who did not ask for the case signs once every
+target has its receipt and every preserved service has been read afterwards. The sample's first
+line is *SAMPLE ONLY*, it can be downloaded as text or JSON, and its validity is *current* until
+something supersedes it.
+
+Things worth trying on a case:
+
+- A receipt with no reference, from a system that does not govern the target, read before the
+  clearance or brought in more than a day late is listed as *Not counted*, with the reason. So is
+  an attestation.
+- A receipt that says a preserved service failed stops the case: *Another service was affected*,
+  and no further task is recorded.
+- A hold placed on a target after clearance stops its task, a retry included. Counsel's hold
+  (DG-02C) stops every task and every clearance for the asset it covers, and says only that
+  preservation is required.
+- `restored` on a signed case, or activity attributed to the asset, opens a new generation. The
+  earlier sample is kept, marked *superseded*, and never edited.
+- **Stop this case** cancels a case before anything is disposed of, records a *partial disposal*
+  afterwards, and is refused while a task is out with no receipt.
+- Put the workspace back on Professional. The case stays readable, with every warning and the
+  earlier sample. Nothing more is drafted, cleared, handed off or signed, receipts can still be
+  imported so that work already handed off is reconciled, and the page says monitoring has ended.
+
+Every plan can read the preview and any case that exists. Only Premium drafts, clears, records
+tasks and signs. No reviewer in the workspace means no clearance and no sign-off, however small the
+workspace is. A reviewer takes none of the plan's places.
+
+A destruction receipts file has one row per receipt:
+
+| Column | Meaning |
+|---|---|
+| Item | The target's name on the manifest, or its reference, such as `M4`. |
+| Source | The system that reported it. It counts only if it is the system named for that target. |
+| Kind | `state` (the default), `inventory`, `unobservable`, `restored`, `succeeded` or `denied`. |
+| Result | What it reported, such as `deleted`, `purged`, `removed`, `detached`, `revoked`, `isolated`, `recoverable` or `healthy`. |
+| Occurred at | When the system observed it, in ISO 8601 with a timezone. It has to be after the clearance. |
+| Reference | The system's own receipt or ticket reference. A receipt without one is not counted. |
+| Until | For a copy that can still be recovered: the day it ages out. A recheck is due that day. |
+| Evidence, Attested by, Excludes | As for retirement. An attestation never shows that something is gone. |
+| Items | For entries in a shared store: the identifiers a complete inventory found, separated by semicolons. |
+| Attributed | `yes` if activity is tied to this asset by a run-specific identifier. |
 
 ## The regulated sample (DG-01C)
 
@@ -486,8 +601,8 @@ Read this first. DeputyGuard **sends nothing**: a route is a stand-in inside thi
 records what would have been delivered and answers as a provider would. It **preserves nothing**
 in any other system: a hold stops disposal hand-offs in this workspace and records what each
 custodian's system reported. It releases nothing, disposes of nothing and files nothing.
-Destruction does not exist in this build, so "pending disposal" is the disposal hand-offs of a
-retirement case. None of this is a control in production, and no output is a legal conclusion.
+"Pending disposal" is the disposal hand-offs of a retirement case and the tasks and clearances of
+a destruction case (DG-06), which is itself a simulation. None of this is a control in production, and no output is a legal conclusion.
 
 | Who | Writes | Never |
 |---|---|---|
@@ -896,8 +1011,8 @@ extension that fall on what is already built (see the last section).
 Q01 to Q20 of the quarantine specification at the product's own surface, the two clocks, release
 and its review, extension and closing, the plan rules, the same case over REST and MCP, a restart,
 isolation between workspaces, and the console. `tests/test_quarantine.py` holds the same twenty
-cases in the decision model, including the parts that turn on destruction, which no surface of this
-build reaches.
+cases in the decision model, including the parts that turn on destruction, which the product reaches
+through its own destruction cases (`tests/test_dg06.py`).
 `tests/test_dg01c.py` holds the DG-01C acceptance tests: both collections into one register, a page
 that does not arrive, a join made only on an explicit identifier, a collector that reads one
 approved resource and never calls a tool, an item outside the contract, a real MCP client over
@@ -919,6 +1034,14 @@ product with their history kept across a restart, the twelve retirement failure 
 on one item, what remains and its review date, sign-off and cancelling, the freeze on new access,
 the plan rules, the same case over REST and MCP, isolation between workspaces, the README
 walkthrough on the sample files, and the console.
+`tests/test_dg06.py` holds the DG-06 acceptance tests: the four-list preview on every plan, that
+retirement and a verified checkpoint come first, a draft cleared by someone else, a workspace with
+no reviewer, clearance that proves nothing, the backup with 19 days remaining and its recheck on
+day 19, what the sample names, story S12 with a shared account, a held record and a recoverable
+copy, counsel's hold, damage to a shared service, a restored copy and returned activity opening a
+new generation, direct calls on Professional, a downgrade, a partial disposal, the four MCP tools,
+isolation, reads that write nothing, a restart, the eight outcomes of the kit's lab reproduced
+through the product, the README walkthrough on the sample files, and the console.
 
 Three kinds of check leave the Python process: a real MCP stdio handshake that calls the read
 tools; the preview module's own tests under Node (`tests/test_web.py`); and one headless run of the
@@ -929,7 +1052,10 @@ DG-02 section from creating a workspace to the second operator seeing none of it
 fixture then puts that workspace on the Professional sample plan and adds the reviewer, on the
 server's side, and a second run drives the DG-03 section. A third run drives the quarantine
 screens, after the fixture has registered two more assets there, and a fourth retires one of them.
-A fifth reads the regulated sample as each of its four roles. A sixth and a seventh drive DG-02C:
+A fifth reads the regulated sample as each of its four roles. Another, with the workspace put on
+the Premium sample plan for its length, previews and drafts a destruction of the retired asset, has
+the reviewer clear it, records the tasks and imports receipts in which one backup is still
+recoverable. A sixth and a seventh drive DG-02C:
 the operator saves and tests two routes, the fixture removes the chat app from one of them, and
 counsel, IT, a compliance officer and an auditor do the rest in two workspaces. An eighth drives
 DG-03C in the second of them, after the fixture has moved counsel there: the profile, counsel's
@@ -981,15 +1107,18 @@ node endpoint-fixtures.mjs
 | Holds, and what remains | Built, on every plan. A hold stops every hand-off for the item and is lifted only by whoever placed it. Something kept, transferred or still recoverable is listed with its custodian and a review date; a date that passes escalates and assumes nothing. |
 | Reopening | Built. Attributed activity after retirement, a restored copy or a contradicting reading opens a new generation, supersedes the earlier record and keeps it. |
 | Independent verification of a retirement | Professional and above: the Retirement Evidence Record, and a reviewer's sign-off when nothing remains. Below that the same receipts are shown as reported and a finished case is a completed checklist. No certificate is issued on any plan. |
-| REST, and twenty-seven MCP tools | Built: six reads, four more that are open on every plan (`source_coverage`, `ai_use_list`, `disposition_constraints`, `my_attention`), four reads and one draft (`evidence_request_draft`) for the compliance role (Professional and above), two more reads (`obligations_list`, `deadlines_list`) and one preview (`report_preview`) for the same roles, `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
+| Destruction, as a simulation (DG-06) | Built, Premium. A four-list preview on every plan; a draft over an exact manifest; a checkpoint from a verified quarantine case or from current readings, never from a restart; clearance and sign-off by someone who did not ask for the case; tasks recorded per target; receipts counted only from the governing system, with its reference, after clearance and while current; a recheck when a recovery window ends; a hold, a changed manifest, a lapsed clearance or damage to a shared service each stop it. DeputyGuard disposes of nothing. |
+| The sample document (DG-06) | Built as a **sample**, as JSON and as printable text. It names the manifest and generation, methods, receipts, observation times, approvals, exclusions, what was kept and its current validity, and it is superseded, never edited, when a copy is restored, activity returns or the retirement underneath is reopened. No PDF. It is never an actual certificate, and it makes no statement about a shared model's weights. |
+| After a downgrade from Premium | Built. Cases, warnings, unresolved items and earlier samples stay readable; nothing new is drafted, cleared, handed off or signed; receipts for work already handed off are still read; the case says monitoring has ended. |
+| REST, and thirty-one MCP tools | Built: six reads, four more that are open on every plan (`source_coverage`, `ai_use_list`, `disposition_constraints`, `my_attention`), four reads and one draft (`evidence_request_draft`) for the compliance role (Professional and above), two more reads (`obligations_list`, `deadlines_list`) and one preview (`report_preview`) for the same roles, `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings, and four destruction tools (Premium): `destruction_preview`, `destruction_status`, `certificate_get`, which returns the sample or the reasons none is drawn, and `destruction_request`, which records a draft and nothing else. No MCP tool clears a manifest, records a disposal task, imports a receipt for one or signs one off. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
 | Collected sources (DG-01C) | Built as a fixture demonstration, for the regulated sample only. A paged API fixture and an approved read-only MCP inventory are read by the server at start. No operator workspace collects anything, and no caller can start a collection. |
 | Compliance workspace reads (DG-01C) | Built: review population, sampled decisions with named gaps, a decision's chain as references, AI use in scripts and jobs, what each source covers, and a neutral disposal restriction. Reads only. |
 | Example rule packs, applicability, incident clocks, report previews (DG-03C) | Built as a fixture demonstration: four synthetic packs that only counsel activates, applicability decided per system by a named person and reviewed by another, incidents whose clocks run from separately recorded facts in their own zone and in UTC, calculations that are kept and loosen only on counsel's review, receipts a person records, and previews that are never final. Nothing is filed and no deadline is legal advice. |
 | Holds, exception cases, frozen samples, document requests (DG-02C) | Built as a fixture demonstration: counsel's matters and holds with four states per custodian, a block on disposal hand-offs on every plan, a neutral view for everyone else, frozen samples with rerun and delta, a case per gap, and a document request list with partial productions. |
 | Notification routes (DG-02C) | Simulated. Routes bound to identifiers, a test before use, fallback, bounded retries, one delivery per event, acknowledgement, and an in-app queue on every plan. Nothing is sent anywhere. |
-| Quarantine decision model (`deputyguard/quarantine.py`) | The rules every quarantine case is replayed through. Its destruction and certificate parts are reached by no surface of this build. Retirement has its own rules in `deputyguard/retirements.py`. |
+| Quarantine decision model (`deputyguard/quarantine.py`) | The rules every quarantine case is replayed through. Retirement has its own rules in `deputyguard/retirements.py` and destruction in `deputyguard/destructions.py`; neither copies the lab's simplified logic. |
 | Containing or retiring anything in another system | Not built. DeputyGuard changes no schedule, account, grant, credential or stored data anywhere. A case records what people did and what systems reported. |
-| Destruction, certificates | Not built. The console lists destroy as planned and offers no control for it. A case says why nothing can be disposed of and names what is known to remain. |
+| Disposing of anything in another system; an actual certificate | Not built, and not planned for this prototype. A destruction case records proposals, what people cleared and what systems reported. Its document is a sample. |
 | Granting, changing or removing access anywhere | Not built, and not planned for this prototype. |
 | Sign-in (including one for owners), billing, sending a notification to any real service, scheduled or background collection, team ownership, live connectors | Not built |
 | The regulated extension beyond its three slices: submitting or sending anything, rules a lawyer has reviewed, an accounting of disclosures, a retention schedule, an exported binder, a trail of what an assistant read, routes per audience | Not built |
@@ -1063,10 +1192,16 @@ Known limits of this slice:
   decide their own request is recorded on the request.
 - What is in place is known only as far as the newest access export reaches. When that export is
   more than eight days old, *Actual* reads *Not known*.
-- Five of the twenty quarantine cases (Q13 to Q16 and Q20) turn on destruction work. The product
-  holds their visible half at this slice: nothing can be disposed of, holds and recoverable copies
-  are named with who holds them, and the Premium boundary is stated. The full rule is held in the
-  decision model's own tests.
+- The quarantine cases that turn on destruction work (Q13 to Q20) are reached through a destruction
+  case. A quarantine case itself still disposes of nothing and says where destruction is planned.
+- A destruction case checks its checkpoint once, when it is drafted. A receipt that has been
+  counted does not age; a clearance does, after seven days. Both figures, and the one day within
+  which a receipt has to be brought in, are fixture policy.
+- Destruction receipts are not passed back to the retirement case. What remains there is settled
+  by importing the same receipt on the retirement case.
+- The sample document exists as JSON and as text. There is no PDF.
+- No notification route is raised for a destruction event. Notices on a case are drafts on the
+  page.
 - Readings arrive only as a file. There is no form for a single reading and no connector.
 - A case does not watch the inventory. If a later access export shows a new path for an asset in
   quarantine, Today raises it as new access (DG-03); the case's own list of checks does not grow.
@@ -1107,7 +1242,7 @@ conclusion. A simulated gate is never described as a production control.
 | Slice | What it would add | Depends on |
 |---|---|---|
 | DG-01C | **Built as a fixture demonstration** (see *The regulated sample* above). An approved read-only MCP inventory collected beside an API fixture and reconciled; an examination sample answered the same way over MCP, REST and the console; restricted detail withheld from operations | DG-01 to DG-03 (built) |
-| DG-02C | **Built as a fixture demonstration** (see *Attention and preservation* above). Preservation holds that block disposal without returning anything to service, separate legal and operations views, exception cases, frozen samples, document requests, simulated notification routes with fallback and replay | DG-04 and DG-05 (built). Disposal is the retirement case's hand-offs until DG-06 exists |
+| DG-02C | **Built as a fixture demonstration** (see *Attention and preservation* above). Preservation holds that block disposal without returning anything to service, separate legal and operations views, exception cases, frozen samples, document requests, simulated notification routes with fallback and replay | DG-04 to DG-06 (built). Disposal is the retirement case's hand-offs and the destruction case's tasks |
 | DG-03C | **Built as a fixture demonstration** (see *Clocks and report previews* above). Synthetic example rule packs that only counsel activates, applicability decided per system, incident clocks with their separate starting facts, sector thresholds on counts, and previews of an evidence appendix and of a deadline record | DG-01C and DG-02C (built) |
 | Pilot readiness | The remaining stories, and sandboxes that are separately authorized | DG-07 |
 
