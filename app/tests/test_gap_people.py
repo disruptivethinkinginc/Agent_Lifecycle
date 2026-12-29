@@ -499,7 +499,8 @@ def test_g007_the_rail_says_who_the_screen_is_read_as_and_viewing_as_lists_this_
 def test_g121_the_switcher_lists_the_workspaces_and_keeps_the_section_in_view(seen):
     sw = seen["sample"]["switcher"]
     assert sw["open"] is True and sw["closed_by_a_press_elsewhere"] is True
-    assert len(sw["samples"]) == 5 and all("read-only" in label for label in sw["samples"])
+    # The five first samples and the four the industry package adds.
+    assert len(sw["samples"]) == 9 and all("read-only" in label for label in sw["samples"])
     assert all(href.startswith("#/inventory?as=") for href in sw["hrefs"])   # the section in view is kept
     assert sw["create"] == "Create a workspace of your own" and sw["board"].startswith("#/workspaces")
     many = seen["own"]["many"]
