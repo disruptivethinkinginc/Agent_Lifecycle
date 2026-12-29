@@ -191,6 +191,7 @@ class Desk(BaseModel):
     week: dict
     greeted: list[str]
     can_mark: bool
+    tiles: list[dict]            # the brief's three figures, as this person may see them: Today opens with them
     says: str
 
 
@@ -706,6 +707,10 @@ class Service:
             if others:
                 oldest = {"title": others[0][1], "days": _days(iso(self.inv.clock()), others[0][0] if others[0][0] != "9999" else None)}
         check = marks.get("weekly_check")
+        try:
+            tiles = self.brief_get(ctx).tiles
+        except Forbidden:
+            tiles = []
 
         def stored(event):
             return base.recorded(tenant.id, event).model_dump() if event is not None else None
@@ -727,7 +732,7 @@ class Service:
                                            "other people have recorded in it.")},
             week={**tally, "says": f"In the last 7 days by this computer's clock: {_plural(tally['decided'], 'decision')} "
                                    f"recorded, {tally['verified']} verified or reviewed, {tally['reopened']} reopened, refused or withdrawn."},
-            greeted=sorted(set(marks["greeted"])), can_mark=ctx.allows("attention.acknowledge"),
+            greeted=sorted(set(marks["greeted"])), can_mark=ctx.allows("attention.acknowledge"), tiles=tiles,
             says="Counts only, read under this workspace's own permissions. Nothing of one workspace appears in another.")
 
     def mark_set(self, ctx: AuthContext, mark: str) -> Desk:
@@ -772,14 +777,15 @@ class Service:
         says = []
         if periods:
             first, last = periods[0], periods[-1]
-            for key, noun in (("open_decisions", "open decision"), ("overdue", "overdue item"),
-                              ("sources_out_of_date", "source out of date"), ("unowned", "system with no accountable owner")):
+            for key, noun, many in (("open_decisions", "open decision", None), ("overdue", "overdue item", None),
+                                    ("sources_out_of_date", "source out of date", "sources out of date"),
+                                    ("unowned", "system with no accountable owner", "systems with no accountable owner")):
                 for label, then in (("the period before", last), ("the first period kept", first)):
                     before = then["figures"].get(key)
                     if before is None or (label == "the first period kept" and first is last):
                         continue
                     delta = now[key] - before
-                    says.append(f"{_plural(now[key], noun)} now: {'no change from' if not delta else f'{abs(delta)} ' + ('more than' if delta > 0 else 'fewer than')} "
+                    says.append(f"{_plural(now[key], noun, many)} now: {'no change from' if not delta else f'{abs(delta)} ' + ('more than' if delta > 0 else 'fewer than')} "
                                 f"{label} ({then['at'][:10]}).")
         else:
             says.append("No earlier period has been kept yet, so there is nothing to compare today with.")

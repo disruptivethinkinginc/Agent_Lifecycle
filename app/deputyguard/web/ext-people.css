@@ -1,1 +1,98 @@
 /* DeputyGuard console: styles of gap package "people". Tokens come from style.css. */
+
+/* --- the rail: who the screen is read as, and which workspace is open ---------------------------- */
+
+.space-toggle { grid-column: 1 / -1; justify-self: start; min-height: 30px; padding: 2px 8px; margin-top: 4px; font-size: 0.87rem; border-color: transparent; background: transparent; color: var(--action); }
+.space-toggle:hover { border-color: var(--action); background: var(--surface); }
+
+.who-button { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 2px 10px; align-items: center; width: 100%; padding: 8px; text-align: left; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); color: var(--ink); font-weight: 400; }
+.who-button:hover { border-color: var(--action); background: var(--surface); }
+.who-initials { width: 34px; height: 34px; border-radius: 50%; background: var(--ink); color: var(--surface); display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 0.85rem; flex: none; }
+.who-initials.small { width: 28px; height: 28px; font-size: 0.75rem; }
+.who-lines { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.who-label { font-size: 0.78rem; font-weight: 700; color: var(--ink-500); letter-spacing: 0.04em; text-transform: uppercase; }
+.who-name { font-weight: 650; overflow-wrap: anywhere; }
+.who-role { font-size: 0.87rem; color: var(--ink-700); }
+
+/* A panel beside its button. On a narrow screen it opens in place, inside the menu. */
+.popover { position: fixed; left: calc(var(--side) + 8px); width: min(380px, calc(100vw - var(--side) - 24px)); max-height: calc(100vh - 24px); overflow-y: auto; padding: 14px 16px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius); box-shadow: var(--e3); color: var(--ink); font-size: 0.93rem; z-index: 20; }
+#switcher { top: 56px; }
+#viewing-as { bottom: 12px; }
+.popover p { margin: 0 0 6px; }
+.pop-head { font-weight: 700; font-size: 1.03rem; }
+.pop-sub { font-size: 0.78rem; font-weight: 700; color: var(--ink-500); letter-spacing: 0.04em; text-transform: uppercase; margin: 12px 0 4px !important; }
+.pop-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.pop-list a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 5px 8px; border-radius: 8px; color: var(--ink); text-decoration: none; }
+.pop-list a:hover { background: var(--sunken); }
+.pop-list a[aria-current="true"] { background: var(--action-bg); }
+.pop-lines { display: flex; flex-direction: column; min-width: 0; flex: 1; line-height: 1.25; }
+.popover input[type="search"] { width: 100%; margin: 4px 0 2px; }
+.popover details > summary { cursor: pointer; font-weight: 600; margin-top: 10px; color: var(--action); }
+.popover .space-switch { display: block; padding-top: 8px; border-top: 1px solid var(--line); margin-top: 8px; }
+@media (max-width: 959px) {
+  .popover { position: static; width: auto; max-height: none; box-shadow: none; margin-top: 6px; }
+  #switcher { grid-column: 1 / -1; }
+}
+
+/* --- the bar above a page: how old the answer is ------------------------------------------------- */
+
+.as-of { margin-left: auto; padding: 3px 10px; border: 1px solid transparent; border-radius: 999px; font-size: 0.87rem; color: var(--ink-700); text-decoration: none; }
+.as-of:hover { border-color: var(--action); color: var(--ink); }
+.as-of.behind { background: var(--safety-bg); color: var(--ink); }
+.crumbs a + .crumb-sep + a { font-weight: 600; }
+
+.notice-plain { background: var(--action-bg); border-left: 4px solid var(--action); border-radius: var(--radius); padding: 10px 14px; margin: 0 0 14px; color: var(--ink); }
+.notice-plain details { margin-top: 6px; }
+.notice-plain summary { cursor: pointer; font-weight: 600; }
+
+/* --- Today: one ranked queue, one card format ---------------------------------------------------- */
+
+.queue.ranked > li.q-note { display: block; padding: 0; border: 0; background: transparent; box-shadow: none; counter-increment: none; }
+.queue.ranked > li.q-note::before { content: none; }
+.queue.ranked > li.q-note .empty { margin: 0; }
+.queue .q-chips { margin: 4px 0 0; }
+.queue .q-due::before, .queue .q-age::before { content: "· "; color: var(--ink-500); }
+.queue .q-more { margin-top: 8px; }
+.queue .q-more > summary { cursor: pointer; font-size: 0.87rem; font-weight: 600; color: var(--action); }
+.queue .q-more > .queue { margin-top: 8px; }
+.tiles { margin-top: 4px; }
+.tile .stat-figure { font-size: 1.6rem; overflow-wrap: anywhere; }
+.stat-of { font-size: 1rem; font-weight: 600; color: var(--ink-700); letter-spacing: 0; }
+.brief-who { font-size: 0.87rem; color: var(--ink-700); }
+
+/* --- the board of workspaces -------------------------------------------------------------------- */
+
+.board-card { color: var(--ink); }
+.board-card:hover { border-color: var(--line); box-shadow: var(--e1); }
+.board-card .swatch { grid-row: auto; }
+.board-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.board-body .space-name { font-weight: 650; color: var(--ink); text-decoration: none; }
+.board-body .space-name:hover { color: var(--action); text-decoration: underline; }
+.board-body .space-open { text-decoration: none; }
+.board-body .space-open:hover { text-decoration: underline; }
+#board-search { width: 100%; max-width: 420px; }
+
+/* --- forms: boxes of one width and height, and a hard-to-undo step that looks like one ------------ */
+
+.field select, .field input[type="text"], .field input[type="date"], .field input[type="search"], .field textarea { width: 100%; min-height: 40px; box-sizing: border-box; }
+button.risky { border-color: var(--danger); }
+#add-person .row, #score-form .row { margin-top: 8px; }
+#add-person select { min-width: min(320px, 100%); }
+#truth { width: 100%; max-width: none; font-family: var(--mono); }
+
+/* --- a table on a narrow screen: one record at a time ------------------------------------------- */
+
+@media (max-width: 720px) {
+  table.stack > thead { position: absolute; left: -9999px; top: auto; width: 1px; height: 1px; overflow: hidden; }
+  table.stack, table.stack > tbody, table.stack > tbody > tr, table.stack > tbody > tr > td, table.stack > tbody > tr > th { display: block; width: auto; }
+  table.stack > tbody > tr { padding: 10px 12px; border-bottom: 1px solid var(--line-strong); }
+  table.stack > tbody > tr > td, table.stack > tbody > tr > th { padding: 3px 0; border: 0; text-align: left; white-space: normal; background: transparent; }
+  table.stack > tbody > tr > td::before { content: attr(data-label); display: block; font-size: 0.78rem; font-weight: 700; color: var(--ink-500); letter-spacing: 0.03em; text-transform: uppercase; }
+  table.stack > tbody > tr > td:empty { display: none; }
+  .as-of { margin-left: 0; padding-left: 0; }
+  .tile .stat-figure { font-size: 1.33rem; }
+}
+
+@media print { .popover, .as-of, .notice-plain { display: none !important; } }
+
+.form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; max-width: 760px; }

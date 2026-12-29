@@ -1216,8 +1216,8 @@ async function dg02c() {
   out.route_states = await js(`(() => { const row = Array.from(document.querySelectorAll("#deliveries tbody tr")).find((r) => r.textContent.includes("Preservation required for ${HELD_ASSET}"));
     return row ? Array.from(row.querySelectorAll(".attempt")).map((e) => e.textContent.trim()) : []; })()`);
   read.push(await d.shown());
-  await d.fresh("#/today?as=operator", 'document.querySelector("#attention .attention-state")', "what is waiting for IT");
-  const mine = `Array.from(document.querySelectorAll("#attention li")).find((r) => r.textContent.includes("Preservation required for ${HELD_ASSET}"))`;
+  await d.fresh("#/today?as=operator", 'document.querySelector("#queue .attention-state")', "what is waiting for IT");
+  const mine = `Array.from(document.querySelectorAll('#queue li[data-key="role"]')).find((r) => r.textContent.includes("Preservation required for ${HELD_ASSET}"))`;
   out.attention_before = await js(`${mine}.querySelector(".attention-state").textContent.trim()`);
   read.push(await d.shown());
   await js(`(${mine}.querySelector("button").click(), true)`);
@@ -1390,8 +1390,8 @@ async function dg03c() {
   out.first = await reading();
   out.method = (await js(cell("#incident-clocks", NOTICE, "td:nth-child(2)"))).includes("72 hours after the determination");
   out.compliance_confirms = await js('Boolean(document.getElementById("calculation-confirm"))');
-  await d.fresh("#/today?as=compliance", 'document.querySelector("#attention li")', "what is waiting for the compliance officer");
-  out.attention = (await d.texts("#attention li")).filter((t) => t.includes("INC-0001"));
+  await d.fresh("#/today?as=compliance", 'document.querySelector(\'#queue li[data-key="role"]\')', "what is waiting for the compliance officer");
+  out.attention = (await d.texts('#queue li[data-key="role"]')).filter((t) => t.includes("INC-0001"));
 
   // Counsel confirms it. Then a later determination time is recorded: looser, so nothing moves yet.
   await d.fresh(`#/incident/${incident}?as=counsel`, 'document.getElementById("calculation-confirm")', "the incident as counsel");

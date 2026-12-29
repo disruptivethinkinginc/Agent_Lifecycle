@@ -34,13 +34,24 @@
         <span class="swatch" id="space-swatch" aria-hidden="true"></span>
         <span class="space-name" id="workspace-name">Loading workspace</span>
         <span class="space-plan" id="workspace-plan"></span>
-        <a class="space-switch" id="space-switch" href="#/workspaces">Switch workspace</a>
+        <button type="button" class="space-toggle" id="space-toggle" aria-expanded="false" aria-controls="switcher">Switch workspace</button>
+        <div class="popover" id="switcher" hidden>
+          <div id="switcher-body"></div>
+          <a class="space-switch" id="space-switch" href="#/workspaces">All your workspaces on one board</a>
+        </div>
       </div>
       <nav class="nav" id="nav" aria-label="Main"></nav>
       <div class="who">
-        <label for="principal">Viewing as</label>
-        <select id="principal"></select>
+        <button type="button" class="who-button" id="principal" value="" aria-expanded="false" aria-controls="viewing-as">
+          <span class="who-initials" id="who-initials" aria-hidden="true"></span>
+          <span class="who-lines">
+            <span class="who-label">Viewing as</span>
+            <span class="who-name" id="who-name">A stand-in</span>
+            <span class="who-role" id="who-role"></span>
+          </span>
+        </button>
         <span class="who-note">A stand-in, not a real sign-in.</span>
+        <div class="popover" id="viewing-as" hidden></div>
       </div>
     </div>
   </header>
@@ -48,6 +59,7 @@
   <div class="page">
     <div class="context" id="context">
       <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
+      <a class="as-of" id="as-of" href="#/sources" hidden></a>
       <details class="sim" id="notice">
         <summary><span class="sim-dot" aria-hidden="true"></span>Simulation · <span id="notice-tag">Sample data</span></summary>
         <div class="sim-body" role="note">

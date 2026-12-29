@@ -2,11 +2,15 @@
 
 Service and REST acceptance tests. Everything is synthetic and local: a sign-in is a stand-in, adding a person
 records a membership and sends nothing, and the workspace log holds operation names and outcomes, never content.
-The console's part is driven in a browser by ``test_gap_people_console.py``.
+The console's part is driven in headless Chrome at the end of this file, by ``web-tests/phase-people.mjs``.
 """
 from __future__ import annotations
 
 import json
+import re
+import subprocess
+import threading
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -19,7 +23,7 @@ from deputyguard.operations import MCP_OPERATIONS, OPERATIONS, execute
 from deputyguard.errors import Forbidden
 from deputyguard.rest import create_app
 
-from conftest import dump_database, seeded_world
+from conftest import APP, CHROME, NODE, dump_database, free_port, seeded_world
 
 CANARY = "CANARY-9f2c-people"
 
@@ -440,3 +444,201 @@ def test_the_package_lists_what_it_adds_and_offers_no_new_tool_to_an_assistant()
     assert people.SAMPLE_READS <= {"log.read"}                               # a sample's person only ever gains a read
     for role in accounts.ROLES:
         assert not (authz.sample_reads(role) - people.SAMPLE_READS)
+
+
+# -- in a browser ---------------------------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def seen():
+    """The console's part of the package, in headless Chrome on loopback over a disposable store."""
+    import uvicorn
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world, port = seeded_world(), free_port()
+    accounts.seed_operators(world.store)
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    script = [NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME]
+    try:
+        found = {}
+        for phase in ("sample", "own"):
+            before = {t: len(world.store.events(t)) for t in world.store.tenant_ids()}
+            run = subprocess.run([*script, f"people:{phase}"], capture_output=True, text=True, timeout=420)
+            assert run.returncode == 0, run.stderr[-3000:] or run.stdout[-3000:]
+            found[phase] = json.loads(run.stdout)
+            found[phase]["stored"] = {t: len(world.store.events(t)) - n for t, n in before.items()}
+        mine = next(t for t in world.store.tenant_ids() if world.store.members(t).get("operator") == "technician")
+        found["members"] = dict(world.store.members(mine))
+        found["kinds"] = [e.kind for e in world.store.events(mine)]
+        yield found
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_g007_the_rail_says_who_the_screen_is_read_as_and_viewing_as_lists_this_workspaces_people(seen):
+    s = seen["sample"]
+    who = s["identity"]
+    assert who["name"].startswith("Jordan Avery") and who["role"] == "IT operator · sample, read-only"
+    assert who["note"] == "A stand-in, not a real sign-in." and who["initials"] == "JA"
+    assert who["value"] == "acct-tech" and who["tag"] == "BUTTON"           # a panel, no longer a list of 22 choices
+    v = s["viewing"]
+    assert v["closed_first"] is True and v["expanded"] == "true" and v["inside"] is True and v["closed_by_escape"] is True
+    assert len(v["people"]) == 1 and "Jordan Avery" in v["people"][0] and "IT operator" in v["people"][0]
+    assert v["lenses"][0] == "One-page brief" and any(x.startswith("Owner brief") for x in v["lenses"])
+    assert v["others"] >= 20                                                # every stand-in is still one press away
+    assert s["phone"]["panel"] == {"open": True, "inside": True, "position": "static"}
+
+
+def test_g121_the_switcher_lists_the_workspaces_and_keeps_the_section_in_view(seen):
+    sw = seen["sample"]["switcher"]
+    assert sw["open"] is True and sw["closed_by_a_press_elsewhere"] is True
+    assert len(sw["samples"]) == 5 and all("read-only" in label for label in sw["samples"])
+    assert all(href.startswith("#/inventory?as=") for href in sw["hrefs"])   # the section in view is kept
+    assert sw["create"] == "Create a workspace of your own" and sw["board"].startswith("#/workspaces")
+    many = seen["own"]["many"]
+    assert sorted(many["switcher"])[0].startswith("Harbor Line Architecture") and len(many["switcher"]) == 2
+
+
+def test_g143_the_bar_says_how_old_the_answer_is_shows_the_whole_path_and_the_tab_names_the_workspace(seen):
+    bar = seen["sample"]["bar"]
+    assert re.fullmatch(r"As of \w{3} \d+ \w{3} \d{4}, \d\d:\d\d UTC · \d+ of \d+ sources up to date", bar["as_of"])
+    assert bar["as_of_href"].startswith("#/sources")
+    assert bar["title"] == "Today · Alder & Finch Accounting (sample workspace) · DeputyGuard"
+    nested = seen["sample"]["nested"]
+    assert nested["crumbs"] == ["Reports", "Deadlines"] and nested["in_page"] is False
+    assert "Tidewater Mutual" in nested["title"]
+
+
+def test_g023_today_is_one_ranked_queue_of_cards_in_one_format(seen):
+    today = seen["sample"]["today"]
+    assert today["sections"] == 0                                           # one list, not a stack of sections
+    assert "a legal due time, then anything a hold touches, then consequence" in today["order"]
+    assert today["mine"] and all(card["mine"] == "true" for card in today["mine"])
+    assert {card["mine"] for card in seen["sample"]["cco"]["all"]} == {"true", "false"}   # Everything shows both
+    for card in today["all"] + seen["sample"]["cco"]["all"]:
+        assert card["kind"] and card["title"], card
+        assert card["who"].startswith(("Waiting on you", "Waiting on: ", "Nobody named")), card
+        assert card["due"] == "No date set" or card["due"].startswith(("Due ", "Legal due ")), card
+        assert card["chips"] <= 2, card
+        assert card["age"] == "" or card["age"] == "Opened today" or re.fullmatch(r"Open for \d+ days?", card["age"]), card
+    assert any(card["age"].startswith("Open for") for card in today["all"])
+    # Ranked: a legal due time comes before everything that has none.
+    legal = [card["due"].startswith("Legal due") for card in seen["sample"]["cco"]["all"]]
+    assert any(legal) and legal == sorted(legal, reverse=True)
+
+
+def test_g139_three_tiles_open_today_and_the_brief(seen):
+    keys = ["not_covered", "needs_decision", "next_legal_date"]
+    assert [key for key, _ in seen["sample"]["today"]["tiles"]] == keys and seen["sample"]["brief"]["tiles"] == keys
+    it = dict(seen["sample"]["today"]["tiles"])
+    assert "waiting for a decision" in it["needs_decision"] and "Decider: Jordan Avery" in it["needs_decision"]
+    assert "Not shown" in it["next_legal_date"]                              # IT is not on the incident team
+    cco = dict(seen["sample"]["cco"]["tiles"])
+    assert "next legal date" in cco["next_legal_date"] and "time" in cco["next_legal_date"]
+
+
+def test_g049_the_brief_in_the_console_says_who_decides_the_dates_what_changed_and_its_limits(seen):
+    brief = seen["sample"]["brief"]
+    assert "Read through the Compliance officer's view" in brief["read_as"]
+    assert brief["decisions"] and all("Decides: " in line for line in brief["decisions"] if not line.startswith("and "))
+    assert brief["dates"] and any("Legal due" in line for line in brief["dates"])
+    assert "7 days to" in brief["changed"] and "have not been assessed" in brief["not_assessed"]
+    assert any("not a certificate, an audit opinion or legal advice" in line for line in brief["limits"])
+    assert brief["trend"]                                                   # compared with earlier periods (G-100)
+    assert brief["names_shown"] is True and brief["copy_marked"] is False
+    copy = seen["sample"]["board_copy"]
+    assert copy["marked"].startswith("Board copy") and copy["names_shown"] is False
+    assert copy["button"] == "Full copy, with names" and "copy=board" in copy["hash"]
+    assert seen["sample"]["reports_links"] == ["Open the one-page brief", "Compare with earlier periods"]
+
+
+def test_g001_people_log_trend_pilot_and_leaving_open_in_a_sample_and_offer_nothing_that_writes(seen):
+    s = seen["sample"]
+    assert "No password here." in s["people"]["rules"] and s["people"]["can_add"] is False
+    assert len(s["people"]["members"]) >= 1 and "People" in s["people"]["nav"]
+    assert [re.sub(r" \(\d+\)$", "", b) for b in s["log"]["filters"]] == ["All", "Reads", "Writes", "Refused", "By an assistant"]
+    assert s["log"]["rows"] >= 1 and s["log"]["refused_pressed"] is True
+    assert s["trend"]["columns"][0] == "Figure" and s["trend"]["columns"][-1] == "Now" and "invented" in s["trend"]["note"]
+    assert s["pilot"]["sheets"][:3] == ["ground-truth.csv", "sessions.csv", "findings-review.csv"]
+    assert s["pilot"]["example"] is True and s["pilot"]["form"] is False and "Not built as a switch" in s["pilot"]["dry_run"]
+    assert s["leaving"]["remains"] >= 3 and s["leaving"]["export_offered"] is False and "sample" in s["leaving"]["no_export"]
+    assert s["settings_links"][0] == "People" and "Leaving DeputyGuard" in s["settings_links"]
+    assert len(s["board"]["cards"]) == 1 and s["board"]["buttons"] == 0
+    assert set(s["stored"].values()) == {0} and s["writes"] == []           # a sample phase stores and sends nothing
+    assert s["dead_controls"] == [] and s["console_errors"] == [] and s["requests_elsewhere"] == []
+
+
+def test_g138_g140_arrow_keys_move_in_a_picture_and_nothing_scrolls_sideways_at_1440_or_360(seen):
+    s = seen["sample"]
+    assert s["arrows"]["nodes"] >= 8 and s["arrows"]["started_on_a_node"] is True and any(s["arrows"]["moved"])
+    assert s["sideways"] == {"wide": [], "narrow": []}
+    # On a phone a table is read one record at a time: each cell is a line that carries its column's name.
+    assert s["phone"]["cell"] == {"display": "block", "label": "When"}
+    assert s["phone"]["core_table"]["display"] == "block" and s["phone"]["core_table"]["label"] and s["phone"]["core_table"]["stacked"]
+
+
+def test_g008_a_change_of_stand_in_is_said_once_and_adding_lists_asks_which_workspace_first(seen):
+    own = seen["own"]
+    assert "switches you to the IT operator stand-in" in own["create_as"]
+    assert own["switched"]["note"].startswith("You are now viewing as the IT operator stand-in")
+    assert own["switched"]["viewing_as"] == "operator" and own["switched"]["name"] == "Dana Whitfield"
+    assert own["switched"]["said_once"] is True and own["second_switched"] is False
+    many = own["many"]
+    assert many["asked_first"] == "Which workspace?" and sorted(many["cards"]) == ["Harbor Line Architecture", "Second Client"]
+    assert many["opens"] == ["#/add", "#/add"]                               # the screen asked for, in the one chosen
+    assert "counts only" in many["says"] and many["weekly_list"] is True
+    assert many["weekly_before"] is True and many["weekly_after"] is True
+
+
+def test_g145_g099_the_first_visit_card_and_the_marks_a_person_leaves_survive_a_reload(seen):
+    own = seen["own"]
+    assert "You run this workspace" in own["hello"]["first"] and "Harbor Line Architecture" in own["hello"]["title"]
+    assert own["hello"]["after_reload"] is False and own["hello"]["again"] is True
+    assert "Mark as looked at" in own["since"]["before"]
+    assert "Since you last looked, " in own["since"]["after_look"]
+    assert "Weekly check marked done" in own["since"]["weekly"] and "by Dana Whitfield, IT operator" in own["since"]["weekly"]
+    assert len(own["trend"]["columns"]) == 3 and own["trend"]["kept_by"] is True      # Figure, the period kept, Now
+    assert {"person_mark", "period_snapshot"} <= set(seen["kinds"])
+
+
+def test_g003_a_person_is_added_and_removed_from_the_console_and_the_plan_is_said_first(seen):
+    people_ = seen["own"]["people"]
+    assert "1 of 1" in people_["places"] and len(people_["before"]) == 1
+    assert {"reviewer", "board", "security", "operator-2"} <= set(people_["who"])
+    assert people_["viewer"]["offered"] is False and "Not possible on this plan" in people_["viewer"]["says"]
+    assert people_["board"]["offered"] is True and people_["board"]["says"].startswith("This will record: ")
+    assert "Nothing is sent to them" in people_["board"]["says"]
+    assert len(people_["after"]) == 4 and len(people_["after_removal"]) == 3
+    assert people_["own_row_has_no_remove"] is True and "no longer works here" in people_["confirm_says"]
+    assert not any("Reviewer" in row and "Local reviewer" in row for row in people_["after_removal"])
+    assert seen["members"] == {"operator": "technician", "board": "board", "operator-2": "reviewer"}
+    assert len(people_["viewing_as"]) == 3                                   # the panel lists this workspace's people
+    assert "People screen" in seen["own"]["not_added"] and "no invitation" in seen["own"]["not_added"].lower()
+
+
+def test_g005_a_board_reader_lands_on_the_brief_without_staff_names_and_can_open_nothing_else(seen):
+    board = seen["own"]["board"]
+    assert board["hash"] == "#/brief" and board["inventory_opens"] == "#/brief"
+    assert board["nav"] == ["Brief", "Trend"] and board["foot"] == ["Brief", "Trend"]
+    assert "You read the one-page brief" in board["hello"] and board["role"] == "Board or committee reader"
+    assert board["copy"].startswith("Board copy") and board["names_shown"] is False and board["switch_offered"] is False
+    assert "Board or committee reader's view" in board["read_as"] and board["trend"] == "Trend"
+
+
+def test_g058_g148_g151_the_log_the_score_and_the_export_are_one_press_away_for_the_it_operator(seen):
+    own = seen["own"]
+    assert [re.sub(r" \(\d+\)$", "", b) for b in own["log"]["filters"]] == ["All", "Reads", "Writes", "Refused", "By an assistant"]
+    assert any("person" in line.lower() for line in own["log"]["writes"])
+    assert own["leaving"]["button"] == "Download the export (JSON)" and len(own["leaving"]["remains"]) >= 3
+    assert re.match(r"0 found, 1 missed, 0 unexpected, \d+ extra\.", own["pilot"]["result"])
+    assert sorted(set(own["writes"])) == ["POST /v1/account/name", "POST /v1/me/marks", "POST /v1/people",
+                                          "POST /v1/people/reviewer/removal", "POST /v1/pilot/scores", "POST /v1/settings",
+                                          "POST /v1/workspaces"]
+    assert own["dead_controls"] == [] and own["console_errors"] == [] and own["requests_elsewhere"] == []
