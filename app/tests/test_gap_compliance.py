@@ -983,7 +983,7 @@ def test_g072_console_the_review_has_sections_a_results_picture_and_a_way_back(c
     assert review["jumps"] == ["Result", "Samples", "Where the decisions come from", "Systems", "Documents", "Handed over"]
     assert review["jump"] == {"same_screen": True, "focus_in": True}
     assert review["funnel"] is True and review["headline"].startswith("9 of 12 sampled decisions")
-    assert review["crumbs"] == "Reports / EX-17"
+    assert review["crumbs"].startswith("Reports") and "EX-17" in review["crumbs"]      # the path, in the bar
     assert trace["back"] == "EX-17" and "/exam/exm_" in trace["back_href"]      # a trace leads back to its review
 
 

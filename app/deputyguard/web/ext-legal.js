@@ -167,8 +167,10 @@ export function install(kit) {
       consequence: "Until a custodian is told, nothing asks them to keep what the hold covers.", since: x.placed_at, href: kit.link(`/matter/${m.id}`), action: "Open the matter" })));
   });
   // The one-page brief: that a legal date exists and when, in the same neutral words everyone is given.
-  kit.contribute("brief", async () => {
+  kit.contribute("brief", async (context) => {
     const next = await kit.get("/v1/legal-dates/next");
-    return next.exists ? [{ part: "date", text: next.overdue ? "A legal date has passed with nothing recorded as done" : "A legal date is running", figure: null, of: null, who: next.owner, due: next.due_utc }] : [];
+    // The board copy gives no staff names, so it says only that somebody is named.
+    const who = context && context.board ? (next.owner ? "A named person (not shown on this copy)" : null) : next.owner;
+    return next.exists ? [{ part: "date", text: next.overdue ? "A legal date has passed with nothing recorded as done" : "A legal date is running", figure: null, of: null, who, due: next.due_utc }] : [];
   });
 }

@@ -937,5 +937,5 @@ def test_browser_the_read_only_sample_shows_every_kind_of_date_and_notices_to_co
     # G-060: custodians in three different states, and the notice is there to copy. A sample records nothing.
     assert v["matter_columns"][3:5] == ["Custodians told", "Confirmed from a file"]
     assert "Not yet sent" in v["bindings"] and "Confirmed from a file" in v["bindings"]
-    assert v["counsel_buttons"] == ["Copy message", "Copy notice"] and v["preserves"] is True
+    assert v["counsel_buttons"] == ["Copy message", "Copy notice", "Print or save as PDF"] and v["preserves"] is True
     assert v["writes"] == []

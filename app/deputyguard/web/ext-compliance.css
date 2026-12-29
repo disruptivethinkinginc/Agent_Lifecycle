@@ -27,7 +27,7 @@
 
 /* A page printed from the browser reads as a document: no controls, nothing cut in two, every part open. */
 @media print {
-  .jumps, .doc-tools, #report-tabs, .doc .crumbs { display: none !important; }
+  .jumps, .doc-tools, #report-tabs, .doc .crumbs, #crumbs { display: none !important; }
   .doc .card { box-shadow: none; break-inside: avoid; }
   .doc .table-wrap { overflow: visible; }
   .doc table { font-size: 0.82rem; }

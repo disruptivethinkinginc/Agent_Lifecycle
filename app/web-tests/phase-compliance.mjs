@@ -49,7 +49,7 @@ export function phases(t) {
       // The review: sections, a results picture, every sample, where its decisions come from.
       await d.fresh(`#/exam/${exam}?as=ins-cco`, 'document.getElementById("sample-count") && document.getElementById("samples")', "the review");
       out.review = {
-        crumbs: await one("#main .crumbs"), jumps: await d.texts("#jumps a"), headline: await one("#sample-count"), funnel: await has("#funnel svg"),
+        crumbs: await one("#crumbs"), jumps: await d.texts("#jumps a"), headline: await one("#sample-count"), funnel: await has("#funnel svg"),
         relied: await one("#relied"), revisions: await d.texts("#samples tbody tr"), assigned: await rowWith("#sample", "UWD-0977"), unassigned: await rowWith("#sample", "Nobody assigned"),
         picture: await has("#population-picture svg"), rule: await one("#population-rule"), outside: await d.texts("#population-outside li"),
         stated: await one("#scope-stated"), stated_outside: await d.texts("#scope-outside-list li"), reconciliation: await one("#reconciliation strong"),
@@ -109,7 +109,7 @@ export function phases(t) {
 
       // Printed, the document stands alone: no menu, no tools, no links to other screens; the foot stays.
       await t.send("Emulation.setEmulatedMedia", { media: "print" });
-      out.report.print = { tools: await display("#doc-tools"), note: await display("#print-note"), side: await display("#side"), crumbs: await display("#main .crumbs"),
+      out.report.print = { tools: await display("#doc-tools"), note: await display("#print-note"), side: await display("#side"), crumbs: await display("#crumbs"),
         linked: await display("#linked"), foot: await display("#report-foot"), facts: await display("#report-facts") };
       await t.send("Emulation.setEmulatedMedia", { media: "" });
 
