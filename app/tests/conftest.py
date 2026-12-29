@@ -106,6 +106,19 @@ DESTRUCTION_WRITES = (
 DESTRUCTION_READS = ("/v1/assets/{asset_id}/destruction-preview", "/v1/destructions", "/v1/destructions/{case_id}",
                      "/v1/destructions/{case_id}/certificate")
 NO_DESTRUCTION = "dst_" + "0" * 20
+# DG-07: connectors. A caller names a key from the fixed catalog, or a case, and nothing else. Connecting, reading
+# and collecting for a case need a plan that includes connectors; disconnecting is on every plan.
+CONNECTOR_WRITES = (
+    "/v1/connectors/{key}/enrollment", "/v1/connectors/{key}/collections", "/v1/connectors/{key}/disconnection",
+    "/v1/quarantines/{case_id}/collection", "/v1/retirements/{case_id}/collection")
+CONNECTOR_READS = ("/v1/connectors", "/v1/telemetry/workload", "/v1/ai-use/signals", "/v1/pilot-checklist")
+CONNECTOR_KEYS = ("registry_api", "mcp_inventory", "scheduler", "access_authority", "endpoint_signals")
+
+
+def no_connector(path: str) -> str:
+    """A connector write addressed to a real catalog key and to a case that does not exist."""
+    return path.replace("{key}", "scheduler").replace(
+        "{case_id}", NO_RETIREMENT if "retirements" in path else NO_CASE)
 
 class FixedClock:
     def __init__(self, iso: str) -> None:
@@ -486,6 +499,42 @@ def browser():
                 f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
         except Exception as problem:  # noqa: BLE001  (reported by the tests that read this phase)
             seen["dg03c"] = _Failed(f"{type(problem).__name__}: {problem}")
+        # DG-07, last, back in the operator's workspace. What each scripted source answers is set here, on the
+        # server's side: nothing a browser can send says what a source holds. The registry's second page never
+        # arrives. Invoice matcher is given its contract and an open quarantine case, over REST, because the
+        # console's own contract and case screens were driven above.
+        try:
+            from deputyguard import connectors
+            scripts = fx.source_scripts()
+            registry = dict(scripts["source-registry.json"])
+            registry["frames"] = [{**registry["frames"][0], "missing": [2]}]
+            for script_ in (registry, scripts["source-endpoint-signals.json"], scripts["source-scheduler.json"],
+                            scripts["source-access-authority.json"]):
+                connectors.load_source(world.store, workspace, script_["connector"], script_, at=world.clock())
+            headers = {"Authorization": f"Bearer {syn.fixture_token('operator')}"}
+
+            def post(path: str, body: dict) -> dict:
+                response = client.post(path, headers=headers, json=body)
+                assert response.status_code == 200, f"{path}: {response.text}"
+                return response.json()
+
+            assets = {a["key"]: a["id"]
+                      for a in client.get("/v1/agents", headers=headers, params={"limit": 50}).json()["agents"]}
+            people = {p["person_id"]: p["id"] for p in client.get("/v1/owners", headers=headers).json()["owners"]}
+            path = f"/v1/assets/{assets['A-1']}/contract"
+            post(path, {"expected_revision": client.get(path, headers=headers).json()["revision"],
+                        "starts": "schedule", "runs_as": "Invoice Matching", "verifier_id": people["P-3"]})
+            made = post("/v1/quarantines", {"operation_key": "dg07-browser", "asset_id": assets["A-1"],
+                                            "mode": "planned", "reason": "Its owner has left and nobody accepted it",
+                                            "decision_owner_id": people["P-1"]})
+            post(f"/v1/quarantines/{made['id']}/confirmation", {"expected_scope_revision": made["scope"]["revision"]})
+            wired = subprocess.run([*script, "dg07"], capture_output=True, text=True, timeout=300)
+            assert wired.returncode == 0, wired.stderr[-3000:] or wired.stdout[-3000:]
+            seen["dg07"] = json.loads(wired.stdout)
+            seen["dg07"]["allowed_writes"] = sorted(
+                f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
+        except Exception as problem:  # noqa: BLE001  (reported by the tests that read this phase)
+            seen["dg07"] = _Failed(f"{type(problem).__name__}: {problem}")
         yield seen
     finally:
         server.should_exit = True

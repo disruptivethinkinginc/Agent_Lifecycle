@@ -16,22 +16,22 @@ import re
 
 import pytest
 
-from deputyguard import accounts
+from deputyguard import accounts, admin
 from deputyguard import connectors as cx
 from deputyguard import signals
+from deputyguard import smb_fixture as fx
 from deputyguard.operations import MCP_TOOLS, OPERATIONS
 
-from conftest import NOW, FixedClock, only
-from test_dg02 import OP, OP2, _demo, asset_id, create, events, mcp, ok, plan, read, send, status, today
+from conftest import APP, CONNECTOR_KEYS, CONNECTOR_WRITES, NOW, FixedClock, no_connector, only
+from test_dg02 import OP, OP2, _demo, asset_id, create, events, mcp, ok, person_id, plan, read, send, status, today
 from test_dg02 import w  # noqa: F401  (the fixture: seeded samples plus the local sign-ins)
 from test_dg03 import REV, err
-from test_dg04 import at, build, case as q_case, check, opened as q_opened, readings as q_readings, row, t
-from test_dg05 import approve, case as r_case, draft as r_draft, receipts as r_receipts
+from test_dg04 import at, build, case as q_case, check, contract, opened as q_opened, readings as q_readings, t
+from test_dg05 import approve, case as r_case, draft as r_draft, from_file, receipts as r_receipts, sample
 
-KEYS = ["registry_api", "mcp_inventory", "scheduler", "access_authority", "endpoint_signals"]
-CONNECTOR_WRITES = ["/v1/connectors/{key}/enrollment", "/v1/connectors/{key}/collections",
-                    "/v1/connectors/{key}/disconnection", "/v1/quarantines/{case_id}/collection",
-                    "/v1/retirements/{case_id}/collection"]
+SAMPLES = APP / "samples"
+
+KEYS = list(CONNECTOR_KEYS)
 MARKER = "do-not-keep-this-sentence"
 
 
@@ -69,6 +69,12 @@ def frame(pages: list[list[dict]], minutes: float = 0, **fault) -> dict:
 
 def system(key: str, name: str, **more) -> dict:
     return {"kind": "system", "key": key, "name": name, "type": "agent", "lifecycle": "active", **more}
+
+
+def kept(world) -> str:
+    """Everything the workspace recorded, except the scripted source itself, which stands in for the outside."""
+    return json.dumps([[ev.kind, ev.subject, ev.payload] for ev in events(world, world.ws)
+                       if ev.kind != "fixture_source_set"])
 
 
 def tasks(world, who: str = OP) -> list[dict]:
@@ -224,8 +230,7 @@ def test_dg07_a_collection_keeps_only_what_the_contract_names_and_refuses_the_re
     run = ok(collect(e, "registry_api"))["run"]
     assert (run["items_received"], run["items_rejected"], run["complete"]) == (4, 3, False)
     assert "item_rejected" in run["reasons"] and set(agents(e)) == {"R-1"}
-    stored = json.dumps([[ev.kind, ev.subject, ev.payload] for ev in events(e, e.ws)])
-    assert MARKER not in stored                                                # a refused item's content is not kept
+    assert MARKER not in kept(e)                                               # a refused item's content is not kept
     assert MARKER not in json.dumps(catalog(e)) and MARKER not in json.dumps(read(e, "/v1/agents"))
     assert only(tasks(e))["reason"] == "item_rejected"
 
@@ -237,9 +242,15 @@ def test_dg07_s08_a_removed_entitlement_and_a_stale_or_repeated_cursor_raise_a_t
     script(e, "registry_api", frame(REGISTRY), frame(REGISTRY, 60, fault="denied"),
            frame(REGISTRY, 120, fault="stale_cursor"), frame(REGISTRY, 180, fault="repeat_cursor"))
     ok(collect(e, "registry_api"))
-    before, good = agents(e), connector(e, "registry_api")["last_complete_at"]
 
-    for minutes, reason, received in ((60, "access_denied", 0), (120, "cursor_stale", 1), (180, "cursor_repeated", 1)):
+    def register() -> dict:
+        """What the register says of each system, apart from which read last mentioned it."""
+        return {k: (a["id"], a["display_name"], a["lifecycle"], a["declared_lifecycle"], a["deployment_counts"])
+                for k, a in agents(e).items()}
+    before, good = register(), connector(e, "registry_api")["last_complete_at"]
+
+    # A repeated cursor hands the first page over twice before it is caught. It is still one page of the listing.
+    for minutes, reason, received in ((60, "access_denied", 0), (120, "cursor_stale", 1), (180, "cursor_repeated", 2)):
         at(e, minutes)
         run = ok(collect(e, "registry_api"))["run"]
         assert run["complete"] is False and reason in run["reasons"], reason
@@ -248,11 +259,9 @@ def test_dg07_s08_a_removed_entitlement_and_a_stale_or_repeated_cursor_raise_a_t
         assert task["reason"] == reason and task["since"]
         assert "deleted" in task["detail"] or "gone" in task["detail"]          # it says what it does not mean
         # Nothing the source listed before is called gone, and the last complete read keeps its own date.
-        assert agents(e) == before
+        assert register() == before and len(before) == 3
         assert connector(e, "registry_api")["last_complete_at"] == good
-        for key in before:
-            view = read(e, f"/v1/agents/{before[key]['id']}")
-            assert view["declared_lifecycle"] == "active", key
+        assert {a["declared_lifecycle"] for a in agents(e).values()} == {"active"}
     assert read(e, "/v1/sources/coverage")["complete"] is False
     assert [ev.kind for ev in events(e, e.ws) if "delet" in ev.kind or "removed" in ev.kind] == []
 
@@ -279,7 +288,7 @@ def test_dg07_s08_a_changed_mcp_listing_raises_a_task_until_it_is_approved_and_n
     assert task["reason"] == "schema_changed" and now["seen"] in task["next_step"]
     # The changed listing dropped M-2. An unapproved listing bounds nothing, so M-2 is not called missing.
     assert set(agents(e)) == {"M-1", "M-2"}
-    assert read(e, f"/v1/agents/{agents(e)['M-2']['id']}")["deployment_counts"]["not_observed"] == 0
+    assert agents(e)["M-2"]["deployment_counts"]["not_observed"] == 0
 
     # Approving somebody else's digest, or one that was never seen, is refused. Approving the one seen clears it.
     assert err(enroll(e, "mcp_inventory", approve_schema="sha256:" + "0" * 64)) == (409, "stale_revision")
@@ -298,8 +307,9 @@ def test_dg07_a_complete_read_that_no_longer_lists_a_system_says_not_observed_an
     at(e, 60)
     assert ok(collect(e, "registry_api"))["run"]["complete"] is True
     assert set(agents(e)) == {"R-1", "R-2"}                                    # still in the register
-    gone = read(e, f"/v1/agents/{agents(e)['R-2']['id']}")
+    gone = agents(e)["R-2"]
     assert gone["declared_lifecycle"] == "active" and gone["deployment_counts"]["not_observed"] == 1
+    assert agents(e)["R-1"]["deployment_counts"] == {"observed": 1, "not_observed": 0, "unknown": 0, "disputed": 0}
     assert "deleted" not in json.dumps(gone).lower()
     assert tasks(e) == []                                                      # a complete read is not a fault
 
@@ -356,7 +366,9 @@ def test_dg07_the_issuers_own_word_is_not_the_access_authority_and_a_contrary_re
                                            "principal": "Finance Automation", "state": "present",
                                            "observed_at": t(130), "covers_through": t(130)}]], 130))
     bad = ok(q_collect(p, case_id))["case"]
-    assert check(bad, "identity")["state"] not in ("verified", "open") and bad["assurance"] != "verified_in_scope"
+    still = check(bad, "identity")
+    assert still["state"] == "open" and still["reason"] == "Resource owner reports present"
+    assert bad["assurance"] != "verified_in_scope" and any("reports present" in b for b in bad["blockers"])
 
     # A read-only adapter never reports a change it did not make, and an item for another asset joins nothing.
     script(p, "access_authority", frame([[
@@ -380,17 +392,24 @@ def test_dg07_the_same_pair_reads_a_retirement_and_collection_needs_an_enrolled_
     paired(p, schedule="removed", access="detached")
     view = r_case(p, made["id"])
     identity = only(c for c in view["checks"] if c["key"] == "identity")
-    ok(r_receipts(p, made["id"], [{"check": identity["ref"], "source": identity["change_source"], "kind": "change",
+    ok(r_receipts(p, made["id"], [{"control": identity["ref"], "source": identity["change_source"], "kind": "change",
                                    "result": "issuance stopped", "occurred_at": t(120 - identity["residual_minutes"] - 5)}]))
     got = ok(send(p, path, {}))
     assert got["accepted"] == 2 and [f["connector"] for f in got["from"]] == ["scheduler", "access_authority"]
     states = {c["key"]: c["state"] for c in got["case"]["checks"]}
-    assert states["start"] == "confirmed" and states["identity"] == "confirmed"
+    assert states["start"] == "verified" and states["identity"] == "verified"
     assert got["case"]["decision"] != "retired"                                # the other checks still need their own
     # Who may ask, and where.
     assert err(send(p, path, {}, REV)) == (403, "forbidden")
     assert err(send(p, path, {"rows": []}))[0] == 400                           # a caller supplies nothing to it
+    # How a reading arrived is the service's to say. A file cannot claim it came from a connector.
+    forged = {"control": identity["ref"], "source": "Resource owner", "result": "detached", "occurred_at": t(120)}
+    assert err(r_receipts(p, made["id"], [{**forged, "via": "connector:access_authority"}]))[0] == 400
+    assert err(send(p, f"/v1/retirements/{made['id']}/readings", {"collected_at": t(120), "rows": [forged],
+                                                                 "via": "connector:access_authority"}))[0] == 400
     other = create(p, OP2, "Elsewhere")
+    assert err(send(p, path, {}, OP2, workspace=other)) == (403, "plan_required")      # the plan is asked first
+    plan(p, other, "Professional")
     assert err(send(p, path, {}, OP2, workspace=other)) == (404, "not_found")
     assert err(send(p, path, {}, "acct-tech")) == (403, "forbidden")
 
@@ -513,7 +532,7 @@ def test_dg07_s10_installed_running_attempted_and_completed_are_separate_facts_w
         signal("EV-1", "inventory", device="dev-01"), signal("EV-2", "launch", device="dev-01"),
         signal("EV-3", "inventory", device="dev-02"),
         # A script that imports an SDK: present and possibly used. A scheduled job with approved telemetry: used.
-        signal("EV-4", "sdk_dependency", catalog="invoice-script", workload="wl-invoices"),
+        signal("EV-4", "sdk_dependency", catalog="invoice-script", workload="wl-invoices", team="Finance operations"),
         signal("EV-5", "response", catalog="nightly-summary", workload="wl-nightly", producer="runtime-telemetry",
                scope="cloud", logical_id="op-1", final=True, success=True, count=212),
         signal("EV-6", "response", catalog="nightly-summary", workload="wl-nightly", producer="runtime-telemetry",
@@ -539,15 +558,20 @@ def test_dg07_s10_installed_running_attempted_and_completed_are_separate_facts_w
     assert rows["release-tools"]["labels"] == ["discovery"] and rows["release-tools"]["completed_generations"] == 0
     assert rows["chat-app"]["labels"] == ["unverified"] and rows["chat-app"]["completed_generations"] == 0
     for r in page["rows"]:
-        assert r["last_observed"] and r["says"]
+        assert r["last_observed"] and r["says"] and r["confirmed_agent"] is False
+    # Potential use, observed use and a confirmed agent are three things. A signal is never the third.
+    assert {c: r["standing"] for c, r in rows.items()} == {
+        "ide-assistant": "potential_use", "invoice-script": "potential_use", "release-tools": "potential_use",
+        "nightly-summary": "observed_use", "chat-app": "not_counted"}
+    assert rows["invoice-script"]["accountable_team"] == "Finance operations" and ide["accountable_team"] is None
+    assert "confirmed agent" in page["statement"]
     # Separate denominators, and no device is called clean because it did not report.
     cover = page["coverage"]
     assert (cover["devices_with_fresh_inventory"], cover["devices_with_fresh_launch_feed"],
             cover["workloads_with_response_telemetry"]) == (2, 1, 1)
     assert cover["managed_devices"] is None and "unknown" in page["statement"]
     assert (page["unverified"], page["rejected"]) == (1, 2)
-    stored = json.dumps([[ev.kind, ev.payload] for ev in events(e, e.ws)])
-    assert MARKER not in stored and MARKER not in json.dumps(page)
+    assert MARKER not in kept(e) and MARKER not in json.dumps(page)
     # Not one of these is an agent, and none is a violation.
     assert agents(e) == {} and today(e)["needs_decision"] == []
 
@@ -621,8 +645,8 @@ def test_dg07_no_mcp_tool_reaches_a_connector_and_the_new_writes_are_this_worksp
     assert read(p, "/v1/agents", OP2, other)["agents"] == []
     # Every sample sign-in is refused every one of the writes.
     for path in CONNECTOR_WRITES:
-        target = path.replace("{key}", "scheduler").replace("{case_id}", "qtn_" + "0" * 20)
-        assert p.client.post(target, json={}, headers={"Authorization": "Bearer local-fixture-acct-tech"}).status_code == 403
+        sample = {"Authorization": "Bearer local-fixture-acct-tech"}
+        assert p.client.post(no_connector(path), json={}, headers=sample).status_code == 403, path
 
 
 def test_dg07_the_pilot_checklist_states_fixture_facts_and_enables_no_named_integration(p):
@@ -674,6 +698,120 @@ def test_dg07_enrollment_the_approved_listing_runs_and_tasks_survive_a_restart(t
     assert ok(collect(second, "registry_api"))["run"]["reasons"] == ["page_missing"]
 
 
+# --- the README walkthrough, on the sample files ------------------------------------------------------------------
+
+def test_dg07_the_scripted_sources_on_disk_are_the_generated_ones():
+    generated = fx.source_scripts()
+    assert {path.name for path in SAMPLES.glob("source-*.json")} == set(generated)
+    for name, body in generated.items():
+        assert json.loads((SAMPLES / name).read_text(encoding="utf-8")) == body, name
+        assert body["spec"] == cx.SOURCE_SPEC and body["connector"] in KEYS
+
+
+def test_dg07_the_readme_walkthrough_reads_a_quarantine_from_the_pair_and_the_local_command_loads_a_source(
+        tmp_path, monkeypatch):
+    world = _demo(tmp_path, monkeypatch)
+    world.clock = world.service.clock = FixedClock(NOW)
+    world.ws = create(world)
+    plan(world, world.ws, "Professional")
+    accounts.grant(world.store, world.ws, REV, "reviewer", actor="fixture", now=world.clock())
+    people = [{"person_id": x["Employee ID"], "name": x["Name"], "status": x["Status"], "team": x["Department"],
+               **({"end_date": x["Last day"]} if x["Last day"] else {})} for x in sample("workspace-4-staff-roster.csv")]
+    assets = [{"asset_key": a["Asset key"], "name": a["Name"], "type": a["Type"], "purpose": a["Purpose"],
+               "status": a["Status"], **({"owner_id": a["Owner ID"], "owner": a["Owner"]} if a["Owner ID"] else {})}
+              for a in sample("workspace-5-asset-register.csv")]
+    grants = [{"asset_key": g["Asset key"], "resource": g["Resource"], "operation": g["Operation"],
+               "resource_name": g["Resource name"], "resource_type": g["Resource type"]}
+              for g in sample("workspace-9-access-week-3.csv")]
+    for source, layout, when, rows in (("roster", "roster", "2026-12-27T00:00:00Z", people),
+                                       ("register", "asset_register", "2026-12-28T12:00:00Z", assets),
+                                       ("access", "access_grants", "2026-12-26T00:00:00Z", grants)):
+        ok(send(world, "/v1/imports", {"source": source, "format": layout, "collected_at": when, "rows": rows}))
+    world.a1, world.ana = asset_id(world, "A-1"), person_id(world, "P-1")
+    contract(world, world.a1, starts="schedule", runs_as="Finance Automation", verifier_id=person_id(world, "P-3"))
+    case_id = q_opened(world, "q1", review_on=None)
+
+    # The local command is the only way a scripted source is set. It connects nothing and reads nothing.
+    for key, name in (("scheduler", "source-scheduler.json"), ("access_authority", "source-access-authority.json")):
+        assert admin.main(["source", world.ws, key, str(SAMPLES / name)]) == 0
+    assert admin.main(["source", world.ws, "scheduler", str(SAMPLES / "workspace-4-staff-roster.csv")]) == 1
+    assert admin.main(["source", world.ws, "no_such", str(SAMPLES / "source-scheduler.json")]) == 1
+    assert admin.main(["source", world.ws, "scheduler", str(SAMPLES / "source-registry.json")]) == 1  # another's script
+    assert events(world, world.ws, "connector_enrolled") == [] and events(world, world.ws, "connector_run") == []
+    for key in ("scheduler", "access_authority"):
+        ok(enroll(world, key))
+
+    # 14:00. The scheduler reports the schedule paused. The resource owner's system still lists the access.
+    first = ok(q_collect(world, case_id))["case"]
+    assert first["headline"] == "Quarantine partial · 1 of 7 confirmed"
+    assert check(first, "identity")["reason"] == "Resource owner reports present"
+    collected, rows = from_file("workspace-10-quarantine-readings-1.csv")
+    assert ok(q_readings(world, case_id, rows, collected=collected))["rejected"] == []
+    assert q_case(world, case_id)["headline"] == "Quarantine partial · 5 of 7 confirmed"
+
+    # 15:10, after a restart. Nothing was confirmed by the time passing. The authority now reports past the bound.
+    at(world, 70)
+    assert q_case(world, case_id)["headline"] == "Quarantine partial · 5 of 7 confirmed"
+    second = ok(q_collect(world, case_id))
+    assert check(second["case"], "identity")["state"] == "verified"
+    assert second["case"]["headline"] == "Quarantine partial · 6 of 7 confirmed"
+    collected, rows = from_file("workspace-11-quarantine-readings-2.csv")
+    assert ok(q_readings(world, case_id, rows, collected=collected))["rejected"] == []
+    done = q_case(world, case_id)
+    assert done["headline"].startswith("Quarantined · verified within scope")
+    assert {r["via"] for r in done["readings"] if r["via"]} == {"connector:scheduler", "connector:access_authority"}
+    items = {i["key"]: i["met"] for i in read(world, "/v1/pilot-checklist")["items"]}
+    assert items["scheduler_and_access_authority"] and not items["named_integration"]
+
+
+def test_dg07_the_readme_walkthrough_reads_three_sources_and_a_day_later_two_tasks_open_and_nothing_is_gone(
+        tmp_path, monkeypatch):
+    world = _demo(tmp_path, monkeypatch)
+    world.clock = world.service.clock = FixedClock(NOW)
+    world.ws = create(world)
+    plan(world, world.ws, "Essentials")
+    for key, name in (("registry_api", "source-registry.json"), ("mcp_inventory", "source-mcp-inventory.json"),
+                      ("endpoint_signals", "source-endpoint-signals.json")):
+        assert admin.main(["source", world.ws, key, str(SAMPLES / name)]) == 0
+        ok(enroll(world, key))
+        assert ok(collect(world, key))["run"]["complete"] is True, key
+    # Five systems: three from the registry, each with a deployment it lists, and two from the approved inventory.
+    first = agents(world)
+    assert sorted(first) == ["ARC-01", "ARC-02", "REG-01", "REG-02", "REG-03"]
+    assert [first[k]["deployment_counts"]["observed"] for k in ("REG-01", "REG-02", "REG-03")] == [1, 1, 1]
+    rows = {r["catalog"]: r for r in read(world, "/v1/ai-use/signals")["rows"]}
+    assert {c: r["standing"] for c, r in rows.items()} == {
+        "chat-app": "not_counted", "ide-assistant": "potential_use", "invoice-script": "potential_use",
+        "nightly-summary": "observed_use", "release-tools": "potential_use"}
+    assert rows["nightly-summary"]["completed_generations"] == 1          # reported twice, counted once
+    work = {r["key"]: r for r in read(world, "/v1/telemetry/workload")["connectors"]}
+    assert [work[k]["items_read"] for k in ("registry_api", "mcp_inventory", "endpoint_signals")] == [3, 2, 8]
+    assert tasks(world) == [] and today(world)["source_tasks"] == []
+
+    # A day later the registry's second page does not arrive, and the inventory's server lists a third tool.
+    at(world, 24 * 60 + 10)
+    assert ok(collect(world, "registry_api"))["run"]["reasons"] == ["page_missing"]
+    changed = ok(collect(world, "mcp_inventory"))["run"]
+    assert changed["reasons"] == ["schema_changed"] and changed["tools_called"] == 0
+    assert [t["reason"] for t in tasks(world)] == ["page_missing", "schema_changed"]
+    assert [t["reason"] for t in today(world)["source_tasks"]] == ["page_missing", "schema_changed"]
+    later = agents(world)
+    assert sorted(later) == sorted(first) and {a["declared_lifecycle"] for a in later.values()} == {"active"}
+    # What the registry listed yesterday is unknown today. It is not gone, and it is not counted as observed.
+    for key in ("REG-01", "REG-02", "REG-03"):
+        assert later[key]["deployment_counts"] == {"observed": 0, "not_observed": 0, "unknown": 1, "disputed": 0}
+    assert connector(world, "registry_api")["last_complete_at"] == t(0)
+    # A person approves the new listing by its digest. The registry's task stays until a read reaches the end.
+    seen = connector(world, "mcp_inventory")["schema"]["seen"]
+    ok(enroll(world, "mcp_inventory", approve_schema=seen))
+    assert ok(collect(world, "mcp_inventory"))["run"]["complete"] is True
+    assert [t["reason"] for t in tasks(world)] == ["page_missing"]
+    items = {i["key"]: i["met"] for i in read(world, "/v1/pilot-checklist")["items"]}
+    assert items == {"connectors_enrolled": True, "complete_reads": True, "no_open_source_task": False,
+                     "scheduler_and_access_authority": False, "independent_reviewer": False,
+                     "named_integration": False}
+
+
 # --- the console ---------------------------------------------------------------------------------------------------
 
 def test_dg07_console_a_source_is_connected_read_and_its_task_shown_and_a_case_collects_its_readings(browser):
@@ -686,6 +824,10 @@ def test_dg07_console_a_source_is_connected_read_and_its_task_shown_and_a_case_c
     assert seen["task_on_sources"] and seen["task_on_today"]
     assert seen["signals_rows"] >= 2 and seen["workload_rows"] >= 2
     assert seen["case_collected"].startswith("Collected") and seen["case_verified_checks"] >= 1
+    # Each reading says how it reached the case, and the service says it, not the row.
+    assert sorted(seen["case_arrivals"]) == ["Read by the connector: Access authority",
+                                             "Read by the connector: Job scheduler"]
+    assert "Potential use" in seen["signal_tags"] and "Observed use" in seen["signal_tags"]
     assert seen["checklist_items"] >= 6
     assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
     assert set(seen["writes"]) <= set(seen["allowed_writes"])

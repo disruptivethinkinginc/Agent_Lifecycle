@@ -4,8 +4,8 @@
 
 Find the AI your business uses. See what it can do. Turn it off safely when the work is done.
 
-This folder is the DeputyGuard prototype at slice **DG-06**, with the three slices of the regulated
-extension, **DG-01C**, **DG-02C** and **DG-03C**. It has nine parts.
+This folder is the DeputyGuard prototype at slice **DG-07**, with the three slices of the regulated
+extension, **DG-01C**, **DG-02C** and **DG-03C**. It has ten parts.
 
 - **Sample workspaces** (DG-01): read-only, on synthetic fixtures. In five minutes they show a
   generalist why a departing contractor's invoice agent is not safe to destroy, and why disabling
@@ -36,6 +36,13 @@ extension, **DG-01C**, **DG-02C** and **DG-03C**. It has nine parts.
   from the system that governs each target, a recheck when a recovery window ends, an independent
   sign-off and a **sample** document scoped to one manifest and one generation. A restored copy or
   new activity reopens the case and supersedes the sample. DeputyGuard disposes of nothing itself.
+- **Connectors and pilot preparation, on scripted sources** (DG-07, Essentials sample plan and
+  above): five read-only adapters from a fixed catalog, each with a metadata contract that refuses
+  anything it does not name. Two read inventory, one reads AI-use signals, and a scheduler and an
+  access authority give a quarantine or a retirement case its own readings, independently of whoever
+  made the change. A read that stops short raises a source task and shows nothing as gone. The
+  work each connector did is counted in units, and a checklist lists what the fixtures have shown.
+  Every source is a script on this computer. No customer system is connected.
 - **A regulated sample, read by four roles** (DG-01C): a fictional insurer whose register is
   collected from a paged API fixture and from an approved read-only MCP inventory, then reconciled
   to seventeen distinct systems. A compliance officer asks which of twelve sampled decisions have
@@ -49,7 +56,7 @@ extension, **DG-01C**, **DG-02C** and **DG-03C**. It has nine parts.
   from facts recorded one by one, each due time given in its own zone and in UTC, and previews
   that are never final. Nothing is filed, and no deadline here is legal advice.
 
-It is not a release. It connects to no live system, authenticates nobody, changes nothing outside
+It is not a release and not a pilot. It connects to no live system, authenticates nobody, changes nothing outside
 its own local data file, bills nothing, sends nothing to a model and issues no certificate: the
 one document a destruction case draws is a sample and says so on its first line. The
 product name is provisional.
@@ -483,6 +490,119 @@ A destruction receipts file has one row per receipt:
 | Evidence, Attested by, Excludes | As for retirement. An attestation never shows that something is gone. |
 | Items | For entries in a shared store: the identifiers a complete inventory found, separated by semicolons. |
 | Attributed | `yes` if activity is tied to this asset by a run-specific identifier. |
+
+## Connectors and pilot preparation (DG-07)
+
+A connector is an adapter from a fixed catalog that reads one source and nothing else. In this build
+every source is a **scripted fixture**: a JSON file on this computer that says what the source
+answers and from when. DeputyGuard reaches no network address, holds no credential and calls no
+tool that a server lists. Nothing here reads by itself: every read is one you ask for.
+
+| Connector | Reads | Able to |
+|---|---|---|
+| Model registry (API) | Systems and the deployments the registry lists, page by page. | Read. |
+| Approved MCP inventory | One approved inventory resource. The server's tool listing is compared with the one on record. No listed tool is called. | Read. |
+| Job scheduler | Whether the schedule that starts an asset is enabled, paused or removed. | Read, and verify a case's trigger check as *Scheduler*. |
+| Access authority | Whether an asset's identity and access are present, contained or detached, and how far that reading reaches. | Read, and verify a case's identity and access checks as *Resource owner*. |
+| Endpoint signal export | Installed, started, attempted and completed signals, with no content. | Read. |
+
+No connector restricts, pauses, releases or disposes of anything, and none is offered as an MCP tool.
+Each has a contract: an item with a field the contract does not name, such as a prompt, a script
+body or a `trusted` flag, is refused whole and nothing of it is kept. Whether a signal is trusted
+comes from who produced it, never from a field on the event.
+
+Connecting, reading and collecting for a case are part of the Essentials sample plan and above.
+Looking at the catalog and disconnecting are on every plan.
+
+### Read three sources, then see one stop short
+
+This uses an operator workspace on the Essentials sample plan or above and the scripted sources in
+`samples/`. What a source answers is set from a terminal and no other way: no request can say what
+a source holds.
+
+~~~sh
+uv run --frozen python -m deputyguard.admin workspaces
+uv run --frozen python -m deputyguard.admin source <workspace-id> registry_api samples/source-registry.json
+uv run --frozen python -m deputyguard.admin source <workspace-id> mcp_inventory samples/source-mcp-inventory.json
+uv run --frozen python -m deputyguard.admin source <workspace-id> endpoint_signals samples/source-endpoint-signals.json
+~~~
+
+1. Open **Settings**. Under **Connectors** there are five cards, each tagged *Read only*, each
+   saying what it reads, what it never collects and how to disconnect it. All read *Not connected*.
+2. **Connect** the model registry. It reads *Connected · never read*: connecting reads nothing.
+   **Read now**. It reads *Complete*, and **Inventory** has three more systems, each with one
+   deployment the registry lists.
+3. Connect and read the approved MCP inventory and the endpoint signal export. Inventory gains two
+   more systems. **AI-use signals** lists five products or workloads. An assistant installed on
+   two devices and started on one is *Potential use*. So is a script that declares an SDK, and a
+   tool list that was read. A nightly job whose one completed response was reported twice is
+   *Observed use* and counts once. An event from a producer nobody approved is *Not counted*. None
+   of them is a confirmed agent, and no device that sent nothing is called clean.
+4. **Connector workload** counts what each connector did: reads, requests, pages, items and bytes.
+   These are units of work. No rate is held anywhere in this build.
+5. Stop the server and start it a day later, by the fixtures' clock:
+
+   ~~~sh
+   DEPUTYGUARD_CLOCK=2026-12-29T14:10:00Z uv run --frozen deputyguard-api
+   ~~~
+
+   Read the registry again. Its second page does not arrive: *Incomplete · a page did not arrive ·
+   last complete 2026-12-28 14:00 UTC*. A **source task** is on the same screen and on **Today**.
+   All five systems are still in the register. The registry's three deployments are counted as
+   *unknown*: not observed today, and not gone.
+6. Read the MCP inventory again. Its server now lists a third tool, so the read is incomplete and a
+   second task asks someone to look at what changed. No tool was called. **Approve the new
+   listing**, read again, and that task closes. The registry's stays until a read reaches the end.
+7. **Pilot preparation** lists six facts about these fixtures and marks each *Shown in fixtures* or
+   *Not shown*. The last, a named customer integration, is never shown: none is enabled in this
+   build, and each would need separate permission first. The list is not a readiness decision.
+8. **Disconnect** a connector. What it read stays with its own dates and is stale from then on.
+   Nothing is treated as deleted and no case is released.
+
+### A scheduler and an access authority read a quarantine case
+
+This is the *Quarantine* walkthrough above with two of its readings arriving from connected sources
+in place of a file. Start with the case open at its step 4, *Quarantine requested · 0 of 7
+confirmed*, on the Professional sample plan with the server's clock at the fixtures' fixed time.
+
+~~~sh
+uv run --frozen python -m deputyguard.admin source <workspace-id> scheduler samples/source-scheduler.json
+uv run --frozen python -m deputyguard.admin source <workspace-id> access_authority samples/source-access-authority.json
+~~~
+
+1. Under **Settings**, connect the job scheduler and the access authority.
+2. Open the case. A **Connected sources** card offers **Collect readings from connected sources**.
+   Press it. The scheduler reports the schedule paused, so the trigger check is confirmed: *1 of 7
+   confirmed*. The access authority still lists the access, so that check stays open with the
+   reason *Resource owner reports present*. A reading that disagrees is kept and shown.
+3. Import `workspace-10-quarantine-readings-1.csv` as in the Quarantine walkthrough: *5 of 7
+   confirmed*. The identity provider's record that it stopped handing out access still arrives by
+   file. A connector reports a state, never that a change was made.
+4. Restart an hour and ten minutes later (`DEPUTYGUARD_CLOCK=2026-12-28T15:10:00Z`) and collect
+   again. The access authority now reports the access contained, past the life of access already
+   handed out: *6 of 7 confirmed*. Its reading counts because it comes from the system that governs
+   the check and not from whoever made the change.
+5. Import `workspace-11-quarantine-readings-2.csv`. The case reads *Quarantined · verified within
+   scope*, and under **Readings** each one says whether it was imported as a file or read by a
+   connector.
+
+The same control is on a retirement case, where the scheduler's and the authority's readings count
+for the checks their systems govern. A file cannot claim to have come from a connector: a row or a
+request that says so is refused.
+
+### What a scripted source looks like
+
+~~~json
+{"spec": "deputyguard.fixture-source/1", "connector": "scheduler",
+ "frames": [{"from": "2026-12-28T14:00:00Z",
+             "pages": [[{"kind": "schedule", "id": "SCH-2291", "asset": "A-1",
+                         "state": "paused", "observed_at": "2026-12-28T14:00:00Z"}]]}]}
+~~~
+
+A frame says what the source answers from a moment on. It can also leave a page out
+(`"missing": [2]`), refuse the read (`"fault": "denied"`), expire or repeat its place in the listing
+(`"stale_cursor"`, `"repeat_cursor"`) and, for an MCP inventory, name the tools its server lists.
+The script stands in for the outside world. It is not something a read kept.
 
 ## The regulated sample (DG-01C)
 
@@ -1043,6 +1163,17 @@ new generation, direct calls on Professional, a downgrade, a partial disposal, t
 isolation, reads that write nothing, a restart, the eight outcomes of the kit's lab reproduced
 through the product, the README walkthrough on the sample files, and the console.
 
+`tests/test_dg07.py` holds the DG-07 acceptance tests: the fixed catalog and what each connector is
+able to do, story S01 (pages, a missing page, stable identities), a contract that refuses an item
+whole, story S08 (a refused read, a stale or repeated cursor and a changed tool listing each raise
+a source task and delete nothing), a system that drops out of a complete read staying in the
+register, a scheduler and an access authority verifying a quarantine and a retirement, the issuer's
+word not counting as the authority's, disconnecting, a downgrade, workload in units, the kit's
+twelve endpoint contract cases through the service, story S10 (installed, started, attempted and
+completed kept apart with their own counts), story S07 (two memberships and a same-named channel),
+that no MCP tool reaches a connector, isolation, the checklist, a restart, both README walkthroughs
+on the sample files, and the console.
+
 Three kinds of check leave the Python process: a real MCP stdio handshake that calls the read
 tools; the preview module's own tests under Node (`tests/test_web.py`); and one headless run of the
 installed Chrome against a loopback server (`web-tests/browser-check.mjs`), shared by the
@@ -1111,7 +1242,11 @@ node endpoint-fixtures.mjs
 | The sample document (DG-06) | Built as a **sample**, as JSON and as printable text. It names the manifest and generation, methods, receipts, observation times, approvals, exclusions, what was kept and its current validity, and it is superseded, never edited, when a copy is restored, activity returns or the retirement underneath is reopened. No PDF. It is never an actual certificate, and it makes no statement about a shared model's weights. |
 | After a downgrade from Premium | Built. Cases, warnings, unresolved items and earlier samples stay readable; nothing new is drafted, cleared, handed off or signed; receipts for work already handed off are still read; the case says monitoring has ended. |
 | REST, and thirty-one MCP tools | Built: six reads, four more that are open on every plan (`source_coverage`, `ai_use_list`, `disposition_constraints`, `my_attention`), four reads and one draft (`evidence_request_draft`) for the compliance role (Professional and above), two more reads (`obligations_list`, `deadlines_list`) and one preview (`report_preview`) for the same roles, `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings, and four destruction tools (Premium): `destruction_preview`, `destruction_status`, `certificate_get`, which returns the sample or the reasons none is drawn, and `destruction_request`, which records a draft and nothing else. No MCP tool clears a manifest, records a disposal task, imports a receipt for one or signs one off. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
-| Collected sources (DG-01C) | Built as a fixture demonstration, for the regulated sample only. A paged API fixture and an approved read-only MCP inventory are read by the server at start. No operator workspace collects anything, and no caller can start a collection. |
+| Collected sources (DG-01C) | Built as a fixture demonstration. In the regulated sample a paged API fixture and an approved read-only MCP inventory are read by the server at start, and no caller can start that. Since DG-07 an operator's workspace reads scripted sources through its connectors (next row). |
+| Connectors (DG-07) | Built on scripted sources, Essentials and above. Five read-only adapters from a fixed catalog, each with a metadata contract; connect, read on request and disconnect; a read that stops short keeps earlier evidence with its date, marks coverage stale and raises a source task; a changed MCP tool listing waits for a person; nothing missing is treated as deleted. No connector restricts, pauses, releases or disposes, none is an MCP tool, and no address, path or tool name comes from a caller. |
+| A scheduler and an access authority on a case (DG-07) | Built on scripted sources. The pair report a state for the trigger check and the identity and access checks of a quarantine or a retirement case, weighed by the case's ordinary rules. An adapter never reports a change, and a file cannot claim to be a connector. |
+| AI-use signals (DG-07) | Built on a scripted export. Installed, configured, started, attempted and completed are kept apart; a completed response counts once per logical call; trust comes from the producer; potential use, observed use and a confirmed agent are three standings and a signal is never the third; four separate counts say what reported. No content is held. |
+| Connector workload and the pilot checklist (DG-07) | Built. Workload is counted in units of work, with no rate and no bill. The checklist is six facts about fixtures and says it is not a readiness decision. |
 | Compliance workspace reads (DG-01C) | Built: review population, sampled decisions with named gaps, a decision's chain as references, AI use in scripts and jobs, what each source covers, and a neutral disposal restriction. Reads only. |
 | Example rule packs, applicability, incident clocks, report previews (DG-03C) | Built as a fixture demonstration: four synthetic packs that only counsel activates, applicability decided per system by a named person and reviewed by another, incidents whose clocks run from separately recorded facts in their own zone and in UTC, calculations that are kept and loosen only on counsel's review, receipts a person records, and previews that are never final. Nothing is filed and no deadline is legal advice. |
 | Holds, exception cases, frozen samples, document requests (DG-02C) | Built as a fixture demonstration: counsel's matters and holds with four states per custodian, a block on disposal hand-offs on every plan, a neutral view for everyone else, frozen samples with rerun and delta, a case per gap, and a document request list with partial productions. |
@@ -1120,7 +1255,7 @@ node endpoint-fixtures.mjs
 | Containing or retiring anything in another system | Not built. DeputyGuard changes no schedule, account, grant, credential or stored data anywhere. A case records what people did and what systems reported. |
 | Disposing of anything in another system; an actual certificate | Not built, and not planned for this prototype. A destruction case records proposals, what people cleared and what systems reported. Its document is a sample. |
 | Granting, changing or removing access anywhere | Not built, and not planned for this prototype. |
-| Sign-in (including one for owners), billing, sending a notification to any real service, scheduled or background collection, team ownership, live connectors | Not built |
+| Sign-in (including one for owners), billing, sending a notification to any real service, scheduled or background collection, team ownership, live connectors, any named vendor or customer integration, a pilot | Not built. A named integration needs separate permission first: a named sandbox, scoped identities, the fields to read and the specific action. |
 | The regulated extension beyond its three slices: submitting or sending anything, rules a lawyer has reviewed, an accounting of disclosures, a retention schedule, an exported binder, a trail of what an assistant read, routes per audience | Not built |
 
 How the plan wording was read, where it left a choice:
@@ -1244,7 +1379,7 @@ conclusion. A simulated gate is never described as a production control.
 | DG-01C | **Built as a fixture demonstration** (see *The regulated sample* above). An approved read-only MCP inventory collected beside an API fixture and reconciled; an examination sample answered the same way over MCP, REST and the console; restricted detail withheld from operations | DG-01 to DG-03 (built) |
 | DG-02C | **Built as a fixture demonstration** (see *Attention and preservation* above). Preservation holds that block disposal without returning anything to service, separate legal and operations views, exception cases, frozen samples, document requests, simulated notification routes with fallback and replay | DG-04 to DG-06 (built). Disposal is the retirement case's hand-offs and the destruction case's tasks |
 | DG-03C | **Built as a fixture demonstration** (see *Clocks and report previews* above). Synthetic example rule packs that only counsel activates, applicability decided per system, incident clocks with their separate starting facts, sector thresholds on counts, and previews of an evidence appendix and of a deadline record | DG-01C and DG-02C (built) |
-| Pilot readiness | The remaining stories, and sandboxes that are separately authorized | DG-07 |
+| Pilot readiness | Not built. The remaining stories, and sandboxes that are separately authorized. DG-07 prepared for it on scripted sources only | DG-07 (built), and separate permission for each named integration |
 
 What already holds in this build, with tests in `tests/test_regulated.py` and the acceptance files:
 

@@ -166,6 +166,7 @@ class Today(BaseModel):
     quarantines: list[CaseNote]          # quarantine cases still being worked, the most pressing first
     retirements: list[CaseNote]          # retirement cases that are not signed off, the most pressing first
     destructions: list[CaseNote]         # destruction cases that still need someone, the most pressing first
+    source_tasks: list[dict] = []        # what a connected source's newest read left for a person to do
     reviews_due: list[ReviewDue]         # assets whose recorded review date has passed
     waiting_for_evidence: list[Waiting]
 
@@ -610,7 +611,7 @@ class WorkspaceService:
     def __init__(self, inventory) -> None:
         self.inv = inventory
         self._history = self._groups = self._requests = self._contracts = self._quarantines = None
-        self._retirements = self._compliance = self._destructions = None
+        self._retirements = self._compliance = self._destructions = self._connectors = None
         self._preservation = self._notify = self._examinations = None
         self._obligations = self._clocks = self._reports = None
 
@@ -663,6 +664,13 @@ class WorkspaceService:
             from .destructions import Destructions
             self._destructions = Destructions(self)
         return self._destructions
+
+    @property
+    def connectors(self):
+        if self._connectors is None:
+            from .connectors import Connectors
+            self._connectors = Connectors(self)
+        return self._connectors
 
     @property
     def compliance(self):
@@ -1068,6 +1076,7 @@ class WorkspaceService:
                      retirements=self.retirements.notes(ctx, view, an),
                      destructions=(self.destructions.notes(ctx, view, an)
                                    if self.destructions.has_cases(view.tenant.id) else []),
+                     source_tasks=[] if view.tenant.synthetic else self.connectors.notes(view.tenant.id),
                      reviews_due=self._reviews_due(view, an), waiting_for_evidence=self._waiting(view))
 
     # -- the asset card --

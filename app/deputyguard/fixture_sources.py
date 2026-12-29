@@ -34,18 +34,32 @@ class SourceUnavailable(Exception):
     """The source did not answer for this page."""
 
 
+class SourceDenied(Exception):
+    """The source refused the read: the permission it was given is no longer there."""
+
+
+class CursorExpired(Exception):
+    """The source no longer honours the cursor it handed out."""
+
+
 class PagedApi:
     """An in-process stand-in for a vendor's paged listing. ``missing`` names pages (from 1) that fail."""
 
-    def __init__(self, pages: list[list[dict]], *, missing: Iterable[int] = (), repeat_cursor: bool = False) -> None:
+    def __init__(self, pages: list[list[dict]], *, missing: Iterable[int] = (), repeat_cursor: bool = False,
+                 denied: bool = False, stale_cursor: bool = False) -> None:
         self.pages = [list(page) for page in pages]
         self.missing = set(missing)
         self.repeat_cursor = repeat_cursor
+        self.denied, self.stale_cursor = denied, stale_cursor
         self.requests: list[str | None] = []
 
     def page(self, cursor: str | None) -> dict:
         self.requests.append(cursor)
+        if self.denied:
+            raise SourceDenied("the read was refused")
         number = 1 if cursor is None else int(cursor.removeprefix("p"))
+        if self.stale_cursor and cursor is not None:
+            raise CursorExpired(f"cursor for page {number}")
         if number in self.missing:
             raise SourceUnavailable(f"page {number}")
         following = number + 1 if number < len(self.pages) else None

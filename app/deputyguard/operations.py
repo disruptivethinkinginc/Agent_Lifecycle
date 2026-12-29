@@ -871,6 +871,83 @@ OPERATIONS: tuple[Operation, ...] = (
         params=(
             Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),
         )),
+    # --- DG-07: read-only connector adapters over scripted sources. None is an MCP tool. ---
+    Operation(
+        name="connectors_list", path="/v1/connectors", permission="inventory.read",
+        title="List the connectors and what each reads",
+        description="The fixed catalog of connector adapters: what each reads and never collects, its metadata "
+                    "contract, how often it should read, what it is able to do (every one reads, two can verify a "
+                    "check, none restricts, pauses, releases or disposes), how to disconnect it, whether this "
+                    "workspace has connected it, what its newest read did and any task that read left. Every "
+                    "source is a scripted fixture on this computer. Shown on every plan.",
+        call=lambda service, ctx, **a: service.workspace.connectors.catalog(ctx, **a)),
+    Operation(
+        name="connector_enroll", path="/v1/connectors/{key}/enrollment", permission="connectors.manage",
+        method="POST", feature="connectors", title="Connect a connector",
+        description="Connect one connector from the catalog to this workspace, or approve the tool listing an MCP "
+                    "inventory last showed. A caller chooses a catalog key and nothing else: no server, address, "
+                    "path or resource can be named. Connecting reads nothing.",
+        call=lambda service, ctx, **a: service.workspace.connectors.enroll(ctx, **a),
+        params=(
+            Param("key", "The connector's key in the catalog.", required=True, in_path=True, max_length=40),
+            Param("approve_schema", "For an MCP inventory whose tool listing changed: the digest it last showed.",
+                  max_length=80),
+        )),
+    Operation(
+        name="connector_collect", path="/v1/connectors/{key}/collections", permission="connectors.manage",
+        method="POST", feature="connectors", title="Ask a connector to read its source",
+        description="Read a connected connector's source from the first page. An inventory connector imports what "
+                    "its contract names through the ordinary import path. A read that does not reach the end is "
+                    "recorded as incomplete and shows nothing as gone. A caller supplies nothing to the read.",
+        call=lambda service, ctx, **a: service.workspace.connectors.collect(ctx, **a),
+        params=(Param("key", "The connector's key in the catalog.", required=True, in_path=True, max_length=40),)),
+    Operation(
+        name="connector_disconnect", path="/v1/connectors/{key}/disconnection", permission="connectors.manage",
+        method="POST", title="Disconnect a connector",
+        description="Stop reading from a connector. What it read stays, with its own dates, and is stale from then "
+                    "on. Nothing is treated as deleted and no case is released. Available on every plan.",
+        call=lambda service, ctx, **a: service.workspace.connectors.disconnect(ctx, **a),
+        params=(Param("key", "The connector's key in the catalog.", required=True, in_path=True, max_length=40),)),
+    Operation(
+        name="quarantine_collect", path="/v1/quarantines/{case_id}/collection", permission="quarantine.manage",
+        method="POST", feature="connectors", title="Collect readings for a quarantine case",
+        description="Ask each connected adapter that can verify for the checks of this case its own system governs, "
+                    "and weigh what it reports by the case's ordinary rules. A scheduler reports what starts the "
+                    "asset; an access authority reports its access, independently of whoever made the change. An "
+                    "adapter reports a state, never a change. A caller supplies no row, source or time.",
+        call=lambda service, ctx, **a: service.workspace.connectors.collect_for(
+            ctx, service.workspace.quarantines, a["case_id"], "quarantine.manage"),
+        params=(Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),)),
+    Operation(
+        name="retirement_collect", path="/v1/retirements/{case_id}/collection", permission="retirement.manage",
+        method="POST", feature="connectors", title="Collect receipts for a retirement case",
+        description="Ask each connected adapter that can verify for the checks of this case its own system governs, "
+                    "and weigh what it reports by the case's ordinary rules. An adapter reports a state, never a "
+                    "change. A caller supplies no row, source or time.",
+        call=lambda service, ctx, **a: service.workspace.connectors.collect_for(
+            ctx, service.workspace.retirements, a["case_id"], "retirement.manage"),
+        params=(Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64),)),
+    Operation(
+        name="workload_telemetry", path="/v1/telemetry/workload", permission="connectors.manage",
+        title="Show connector workload in units of work",
+        description="How much work each connector did: runs, requests, pages, items and bytes read. Counts kept "
+                    "apart for internal analysis. Nothing is billed and no rate is held.",
+        call=lambda service, ctx, **a: service.workspace.connectors.workload(ctx, **a)),
+    Operation(
+        name="ai_signals", path="/v1/ai-use/signals", permission="inventory.read",
+        title="Show AI-use signals by what each one shows",
+        description="Signals from the endpoint signal export, by product or workload: installed, configured, "
+                    "started, attempted and completed kept apart, completed responses counted once per logical "
+                    "call, and separate counts of what reported. A device that sent nothing is unknown.",
+        call=lambda service, ctx, **a: service.workspace.connectors.signals(ctx, **a)),
+    Operation(
+        name="pilot_checklist", path="/v1/pilot-checklist", permission="inventory.read",
+        title="Show the pilot preparation checklist",
+        description="Facts about the fixtures in this workspace: connectors connected, complete reads, open source "
+                    "tasks, whether a scheduler and an access authority have both reported on a case, and whether "
+                    "an independent reviewer exists. Not a readiness decision. No named customer integration is "
+                    "enabled in this build.",
+        call=lambda service, ctx, **a: service.workspace.connectors.checklist(ctx, **a)),
     Operation(
         name="source_coverage", path="/v1/sources/coverage", permission="inventory.read",
         title="Show what each source covers",

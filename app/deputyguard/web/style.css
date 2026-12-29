@@ -298,3 +298,18 @@ input[type="date"] { font: inherit; padding: 5px 8px; border: 1px solid var(--li
 .card.hold h3 .tag, .route h4 .tag { vertical-align: middle; margin-left: 6px; }
 details.evidence .field { margin-top: 8px; }
 textarea { width: 100%; max-width: 40rem; font: inherit; padding: 6px 8px; border: 1px solid var(--line, #c9d3de); border-radius: 6px; }
+
+/* Connectors (DG-07): one card for each adapter in the catalog. */
+.connector-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.connector-grid .card + .card { margin-top: 0; }
+.connector { border-left: 4px solid var(--line); }
+.connector.ok { border-left-color: var(--success); }
+.connector.medium { border-left-color: var(--safety); }
+.connector-title { margin: 0; }
+.connector-state { margin: 6px 0; }
+.connector-facts { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 8px 0; font-size: 0.9rem; }
+.connector-facts dt { color: var(--muted); }
+.connector-facts dd { margin: 0; }
+.checklist { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.checklist li { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 8px 12px; }
+@media (max-width: 900px) { .connector-grid { grid-template-columns: 1fr; } }

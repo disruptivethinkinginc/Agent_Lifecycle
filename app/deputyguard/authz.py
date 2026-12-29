@@ -19,7 +19,7 @@ ROLE_PERMISSIONS = {
     "technician": frozenset({"inventory.read", "inventory.import", "evidence.read", "ownership.assign",
                              "groups.manage", "requests.propose", "changes.route", "contracts.manage",
                              "quarantine.manage", "retirement.manage", "routes.manage",
-                             "destruction.manage"}),
+                             "destruction.manage", "connectors.manage"}),
     "viewer": frozenset({"inventory.read", "evidence.read"}),
     "reviewer": frozenset({"inventory.read", "evidence.read", "requests.decide", "quarantine.review",
                            "retirement.review", "destruction.review"}),

@@ -28,8 +28,8 @@ from deputyguard.operations import (CASE_TOOLS, CLOCK_TOOLS, COMPLIANCE_TOOLS, D
                                     OPERATIONS)
 from deputyguard.rest import create_app
 
-from conftest import (CASE_WRITES, COMPLIANCE_WRITES, DESTRUCTION_WRITES, NO_CASE, NO_DESTRUCTION, NO_RETIREMENT,
-                      RETIREMENT_WRITES, nowhere, only, seeded_world)
+from conftest import (CASE_WRITES, COMPLIANCE_WRITES, CONNECTOR_WRITES, DESTRUCTION_WRITES, NO_CASE,
+                      NO_DESTRUCTION, NO_RETIREMENT, RETIREMENT_WRITES, no_connector, nowhere, only, seeded_world)
 from smbkit import all_findings, asset_id, card, dump, found, impact, person_id, products, today
 
 APP = Path(__file__).resolve().parents[1]
@@ -407,7 +407,15 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
     # named for the case and none for the act; over MCP there are two, both reads.
     assert sorted(name for name in by_name if "retire" in name) == sorted([
         "retirement_preview", "retirements_list", "retirement_request", "retirement_revise", "retirement_decide",
-        "retirement_task", "retirement_readings", "retirement_sign", "retirement_cancel"])
+        "retirement_task", "retirement_readings", "retirement_sign", "retirement_cancel",
+        # DG-07: ask the connected systems that govern a check for their own reading. A read, recorded on the case.
+        "retirement_collect"])
+    # Since DG-07 a connector is connected, read and disconnected, and a case collects from the connected pair.
+    # Every one of them reads. None restricts, pauses, releases or disposes, and none is an MCP tool.
+    wired = sorted(name for name in by_name if "connector" in name or "collect" in name)
+    assert wired == ["connector_collect", "connector_disconnect", "connector_enroll", "connectors_list",
+                     "quarantine_collect", "retirement_collect"]
+    assert not [name for name in wired if name in MCP_TOOLS]
     assert [(name, by_name[name].method) for name in MCP_TOOLS if "retire" in name or name == "case_status"] == [
         ("retirement_preview", "GET"), ("case_status", "GET")]
     assert not [name for name in MCP_TOOLS if re.search(
@@ -509,13 +517,15 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
                              "/v1/access-requests/{request_id}/submit", "/v1/access-requests/{request_id}/decision",
                              "/v1/access-requests/{request_id}/withdraw", "/v1/findings/{finding_id}/route",
                              "/v1/findings/{finding_id}/approval", *CASE_WRITES, *RETIREMENT_WRITES,
-                             *COMPLIANCE_WRITES, *DESTRUCTION_WRITES])
+                             *COMPLIANCE_WRITES, *DESTRUCTION_WRITES, *CONNECTOR_WRITES])
     # Since DG-06 a destruction case is a record too: a draft, a clearance, a task, receipts, a sign-off and a
     # stop. None of them disposes of anything, and the one path that names a certificate is a read.
     assert not [path for path in writes if re.search(r"certif|destroy|delete|purge|execute|provision", path)]
     assert [path for path in writes if "destruction" in path] == sorted(DESTRUCTION_WRITES)
     # The only writes that mention retirement are the records of a retirement case. None of them retires anything.
-    assert [path for path in writes if "retire" in path] == sorted(RETIREMENT_WRITES)
+    # Since DG-07 one more asks the connected sources for their readings on a case. It reads.
+    assert [path for path in writes if "retire" in path] == sorted(
+        [*RETIREMENT_WRITES, "/v1/retirements/{case_id}/collection"])
     inv_02, someone = asset_id(demo, "INV-02", SAMPLE), person_id(demo, fx.LEAVER, SAMPLE)
     for principal in (SAMPLE, PREMIUM, OTHER, EMPTY):
         for path, body in (("/v1/imports", {}), ("/v1/workspaces", {"name": "x"}), ("/v1/groups", {}),
@@ -530,6 +540,7 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
                            *((path.replace("{case_id}", NO_CASE), {}) for path in CASE_WRITES),
                            *((path.replace("{case_id}", NO_RETIREMENT), {}) for path in RETIREMENT_WRITES),
                            *((path.replace("{case_id}", NO_DESTRUCTION), {}) for path in DESTRUCTION_WRITES),
+                           *((no_connector(path), {}) for path in CONNECTOR_WRITES),
                            *((nowhere(path), {}) for path in COMPLIANCE_WRITES)):
             assert client.post(path, headers=auth(principal), json=body).status_code == 403, (principal, path)
 

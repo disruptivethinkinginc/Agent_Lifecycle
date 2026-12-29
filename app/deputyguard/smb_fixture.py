@@ -686,7 +686,72 @@ def sample_files() -> dict[str, str]:
     }
 
 
+def source_scripts() -> dict[str, dict]:
+    """Scripted sources for the connector walkthrough (DG-07): what each fixture source answers, and from when.
+
+    They are loaded into an operator's workspace by a local command, never by a request. Each is a stand-in
+    for a source, written for the README's workspace: the scheduler and the access authority speak about the
+    asset ``A-1``, the registry and the MCP inventory list systems of their own, and the signal export holds
+    a handful of events. None of it describes a real system.
+    """
+    spec = "deputyguard.fixture-source/1"
+
+    def script(connector: str, *frames: dict) -> dict:
+        return {"spec": spec, "connector": connector, "frames": list(frames)}
+
+    def system(key: str, name: str, **more) -> dict:
+        return {"kind": "system", "key": key, "name": name, "type": "agent", "lifecycle": "active", **more}
+
+    def signal(event: str, kind: str, catalog: str, **more) -> dict:
+        return {"kind": "signal", "id": event, "producer": "managed-edr-export", "signal": kind, "catalog": catalog,
+                "bucket": "2026-12-28T09:00:00Z", **more}
+
+    start, later, next_day = "2026-12-28T14:00:00Z", "2026-12-28T15:05:00Z", "2026-12-29T14:00:00Z"
+    registry = [[system("REG-01", "Quote helper", deployment={"id": "REG-D1", "state": "running"}),
+                 system("REG-02", "Claims triage", deployment={"id": "REG-D2", "state": "running"})],
+                [system("REG-03", "Renewal drafter", deployment={"id": "REG-D3", "state": "running"})]]
+    listed = [system("ARC-01", "Release summarizer"), system("ARC-02", "Changelog drafter")]
+    telemetry = dict(producer="runtime-telemetry", scope="cloud", final=True, success=True, count=212,
+                     team="Operations")
+    return {
+        # The schedule that starts the asset is paused from the start of the walkthrough.
+        "source-scheduler.json": script("scheduler", {"from": start, "pages": [[
+            {"kind": "schedule", "id": "SCH-2291", "asset": "A-1", "state": "paused", "observed_at": start}]]}),
+        # The resource owner's own system still lists the access at first. An hour and five minutes later, past
+        # the life of access already handed out, it reports it contained and how far that reaches.
+        "source-access-authority.json": script(
+            "access_authority",
+            {"from": start, "pages": [[{"kind": "access", "id": "AX-5512", "asset": "A-1",
+                                        "principal": "Finance Automation", "state": "present",
+                                        "observed_at": start, "covers_through": start}]]},
+            {"from": later, "pages": [[{"kind": "access", "id": "AX-5512", "asset": "A-1",
+                                        "principal": "Finance Automation", "state": "contained",
+                                        "observed_at": later, "covers_through": later}]]}),
+        # Three systems over two pages. A day later the second page does not arrive.
+        "source-registry.json": script("registry_api", {"from": start, "pages": registry},
+                                       {"from": next_day, "pages": registry, "missing": [2]}),
+        # One approved inventory resource and two advertised tools. A day later the server advertises a third.
+        "source-mcp-inventory.json": script(
+            "mcp_inventory",
+            {"from": start, "pages": [listed], "tools": ["lookup_release", "list_releases"]},
+            {"from": next_day, "pages": [listed], "tools": ["lookup_release", "list_releases", "delete_release"]}),
+        # Installed and started on two devices with no request sent; a script that imports an SDK; a nightly job
+        # whose one completed call is reported twice; a tool listing; and one event from a producer nobody approved.
+        "source-endpoint-signals.json": script("endpoint_signals", {"from": start, "pages": [[
+            signal("EV-001", "inventory", "ide-assistant", device="dev-01"),
+            signal("EV-002", "launch", "ide-assistant", device="dev-01"),
+            signal("EV-003", "inventory", "ide-assistant", device="dev-02"),
+            signal("EV-004", "sdk_dependency", "invoice-script", workload="wl-invoices", team="Finance operations"),
+            signal("EV-005", "response", "nightly-summary", workload="wl-nightly", logical_id="op-1", **telemetry),
+            signal("EV-006", "response", "nightly-summary", workload="wl-nightly", logical_id="op-1", **telemetry),
+            signal("EV-007", "discovery", "release-tools", workload="wl-nightly"),
+            {**signal("EV-008", "response", "chat-app", device="dev-03", logical_id="z", scope="local", final=True,
+                      success=True, count=50), "producer": "unknown-agent"}]]}),
+    }
+
+
 if __name__ == "__main__":   # python -m deputyguard.smb_fixture <directory>: write the sample files
+    import json
     import pathlib
     import sys
 
@@ -694,4 +759,6 @@ if __name__ == "__main__":   # python -m deputyguard.smb_fixture <directory>: wr
     target.mkdir(parents=True, exist_ok=True)
     for name, text in sample_files().items():
         (target / name).write_text(text, encoding="utf-8")
-    print(f"wrote {len(sample_files())} sample files to {target}")
+    for name, body in source_scripts().items():
+        (target / name).write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
+    print(f"wrote {len(sample_files())} sample files and {len(source_scripts())} scripted sources to {target}")

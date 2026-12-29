@@ -38,7 +38,8 @@ from pydantic import AnyUrl, Field, ValidationError
 
 from . import synthetic as syn
 from .domain import DateStr, SafeId, Strict, Text, LongText, Timestamp, Token, canonical_json, iso, sha256
-from .fixture_sources import INVENTORY_SPEC, INVENTORY_URI, SERVER_NAME, SourceUnavailable
+from .fixture_sources import (INVENTORY_SPEC, INVENTORY_URI, SERVER_NAME, CursorExpired, SourceDenied,
+                              SourceUnavailable)
 from .ingest import ImportReport, import_run
 from .redaction import screen
 
@@ -128,6 +129,8 @@ class Collection:
     reasons: list[str] = field(default_factory=list)
     server: dict | None = None
     report: ImportReport | None = None
+    requests: int = 0                 # how many times the source was asked, an answer or not
+    bytes_read: int = 0               # the size of what came back, as canonical JSON. A unit of work, not a price.
 
 
 # --- native references shared by both collectors -----------------------------------------------------------
@@ -209,16 +212,24 @@ def collect_api(store, tenant_id: str, scope_key: str, source, *, run_id: str, a
         if result.pages_received >= MAX_PAGES:
             result.reasons.append("page_limit")
             break
+        result.requests += 1
         try:
             page = source.page(cursor)
         except SourceUnavailable:
             result.reasons.append("page_missing")
+            break
+        except SourceDenied:
+            result.reasons.append("access_denied")     # the permission is gone. Nothing is concluded from that.
+            break
+        except CursorExpired:
+            result.reasons.append("cursor_stale")      # continuity cannot be shown: the next read starts over
             break
         if (not isinstance(page, dict) or not isinstance(page.get("items"), list)
                 or not isinstance(page.get("next"), (str, type(None)))):
             result.reasons.append("page_malformed")
             break
         result.pages_received += 1
+        result.bytes_read += len(canonical_json(page))
         if isinstance(page.get("pages"), int) and not isinstance(page["pages"], bool):
             result.pages_expected = page["pages"]
         for raw in page["items"][:MAX_ITEMS]:
@@ -323,8 +334,12 @@ def _await(make) -> Any:
 
 
 def collect_mcp(store, tenant_id: str, scope_key: str, connect, *, approved: Approved, run_id: str,
-                at: datetime) -> Collection:
-    """Read an approved server's identity, its tool listing and its one approved inventory resource."""
+                at: datetime, approved_digest: str | None = None) -> Collection:
+    """Read an approved server's identity, its tool listing and its one approved inventory resource.
+
+    ``approved_digest`` is the tool listing an administrator approved, if one is on record. A listing that
+    differs makes the run incomplete, so that nothing missing from it can be read as gone.
+    """
     stamp = iso(at)
     try:
         got = _await(lambda: _read(connect, approved))
@@ -340,6 +355,10 @@ def collect_mcp(store, tenant_id: str, scope_key: str, connect, *, approved: App
                                         display_name=name))
     digest = "sha256:" + sha256(canonical_json(sorted([name, schema] for name, schema in got["tools"])))
     bound: set[str] = set()
+    result.requests = got["pages"] + (2 if got["document"] is not None else 0)
+    result.bytes_read = len(got["document"] or "")
+    if approved_digest is not None and got["server"] is not None and digest != approved_digest:
+        result.reasons.append("schema_changed")
 
     items: list = []
     if got["document"] is not None:

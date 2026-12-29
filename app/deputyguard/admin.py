@@ -5,6 +5,7 @@
     python -m deputyguard.admin grant <workspace-id> <sign-in> <technician|viewer|reviewer|compliance|legal|auditor|security>
     python -m deputyguard.admin revoke <workspace-id> <sign-in>
     python -m deputyguard.admin practice <workspace-id>
+    python -m deputyguard.admin source <workspace-id> <connector> <file.json>
 
 A reviewer reads the workspace and decides what someone else asked for. A reviewer takes none of
 the plan's places, so a one-person workspace can have one. These are the only way a plan or a
@@ -15,13 +16,22 @@ records: nothing is charged, and a plan change deletes, hides and rewrites nothi
 ``practice`` loads the synthetic insurer's sources into an empty operator workspace, so that its own
 compliance officer, counsel and auditor can practise the regulated workflows. Every record in them is
 invented. It queries nothing: the two collections read fixtures that live in this package.
+
+``source`` sets what a connector's scripted source answers in one operator workspace, from a JSON file on
+this computer (see ``samples/source-*.json``). It is the only way a scripted source changes: no request can
+say what a source holds, so nothing a caller sends can become a reading. It connects nothing and reads
+nothing by itself.
 """
 from __future__ import annotations
 
 import sys
 from datetime import datetime, timezone
 
+import json
+from pathlib import Path
+
 from . import accounts
+from . import connectors
 from . import regulated_fixture
 from .errors import ServiceError
 from .runtime import clock, data_url
@@ -56,10 +66,18 @@ def main(argv: list[str] | None = None) -> int:
             regulated_fixture.seed_workspace(store, args[1], now)
             print(f"{args[1]} now holds the synthetic insurer's sources. Every record in them is invented, and "
                   "no examination, matter or route was created.")
+        elif len(args) == 4 and args[0] == "source":
+            path = Path(args[3])
+            if not path.is_file() or path.stat().st_size > 1_048_576:
+                raise ValueError("the scripted source must be a JSON file of at most 1 MiB")
+            connectors.load_source(store, args[1], args[2], json.loads(path.read_text(encoding="utf-8")), at=now,
+                                   actor="local_command")
+            print(f"{args[2]} in {args[1]} now answers from {path.name}. Nothing was connected or read: connect "
+                  "it and ask it to read in the console.")
         else:
             print(USAGE, file=sys.stderr)
             return 2
-    except (ValueError, ServiceError) as error:
+    except (ValueError, KeyError, ServiceError) as error:
         print(f"Refused: {error}", file=sys.stderr)
         return 1
     finally:

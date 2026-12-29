@@ -824,7 +824,7 @@ class Quarantines:
                                        "that was put in place stays as it is, and the person named here looks after it.")
         refs = {spec["key"]: spec for spec in specs}
         history = [{"at": iso(e.at), "type": e.kind, "by": e.actor, "text": self._told(e, refs)} for e in record.events]
-        readings = [{**r, "check": refs[r["control"]]["ref"] if r["control"] in refs else None,
+        readings = [{**r, "via": r.get("via"), "check": refs[r["control"]]["ref"] if r["control"] in refs else None,
                      "label": refs[r["control"]]["label"] if r["control"] in refs else None} for r in run.readings]
         manage, review = ctx.allows("quarantine.manage"), ctx.allows("quarantine.review")
         guided = entitlements.includes(view.tenant.edition, "guided_release")
@@ -834,6 +834,8 @@ class Quarantines:
         elif manage and state == "open":
             offers.append("hand_off" if scope["approval"] == "current" else "confirm")
             offers.append("readings")
+            if entitlements.includes(view.tenant.edition, "connectors") and self.ws.connectors.verifying(view.tenant.id):
+                offers.append("collect")             # a connected adapter can read the checks its system governs
             if any(c["state"] not in ("verified", "reported") for c in checks):
                 offers.append("recheck")
             if any(i.id not in run.case.outcomes for i in run.sim.estate.queue):
@@ -1243,6 +1245,11 @@ class Quarantines:
                                                  "for; nothing is sent again until it arrives.")
         return result
 
+    def asset_key(self, view: View, case_id: str) -> str:
+        """The register key of the asset this case is about."""
+        record, _, _ = self._load(view, case_id)
+        return record.body["asset_key"]
+
     def _clean_rows(self, run: _Run, tenant_id: str, collected: datetime, rows: list) -> tuple[list[dict], list[dict]]:
         accepted, rejected = [], []
         stamp = iso(collected)
@@ -1310,8 +1317,13 @@ class Quarantines:
             accepted.append(row)
         return accepted, rejected
 
-    def readings(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list) -> ReadingsResult:
-        """Import what the governing systems reported. Each reading is weighed by the rules, never taken on trust."""
+    def readings(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list,
+                 via: str | None = None) -> ReadingsResult:
+        """Import what the governing systems reported. Each reading is weighed by the rules, never taken on trust.
+
+        ``via`` is set by the service when a connected adapter read the source, and by nothing a caller sends.
+        It says how a reading arrived. It changes nothing about whether the reading counts.
+        """
         view, an = self.ws._open(ctx, "quarantine.manage")
         record, run, plans = self._load(view, case_id)
         if self._state(run) in ("closed", "released"):
@@ -1327,7 +1339,11 @@ class Quarantines:
             raise InvalidRequest("collected_at is in the future. A reading cannot be claimed for a time that has not "
                                  "come.")
         accepted, rejected = self._clean_rows(run, view.tenant.id, collected, rows)
+        if via is not None:
+            accepted = [{**reading, "via": via} for reading in accepted]
         payload = {"collected_at": iso(collected), "rows": accepted, "digest": sha256(canonical_json(accepted))}
+        if via is not None:
+            payload["via"] = via
         replayed = any(e.kind == "quarantine_readings" and e.payload["collected_at"] == payload["collected_at"]
                        and e.payload["digest"] == payload["digest"] for e in record.events)
         if accepted and not replayed:

@@ -54,6 +54,11 @@ const WRITES = [/^\/v1\/workspaces$/, /^\/v1\/imports$/, /^\/v1\/groups$/, /^\/v
   /^\/v1\/destructions$/, /^\/v1\/destructions\/dst_[0-9a-f]{20}\/approval$/, /^\/v1\/destructions\/dst_[0-9a-f]{20}\/tasks$/,
   /^\/v1\/destructions\/dst_[0-9a-f]{20}\/receipts$/, /^\/v1\/destructions\/dst_[0-9a-f]{20}\/sign-off$/,
   /^\/v1\/destructions\/dst_[0-9a-f]{20}\/cancellation$/,
+  // Connectors (DG-07): a key from the fixed catalog and nothing else. A read is asked for; nothing is sent to it.
+  /^\/v1\/connectors\/(registry_api|mcp_inventory|scheduler|access_authority|endpoint_signals)\/enrollment$/,
+  /^\/v1\/connectors\/(registry_api|mcp_inventory|scheduler|access_authority|endpoint_signals)\/collections$/,
+  /^\/v1\/connectors\/(registry_api|mcp_inventory|scheduler|access_authority|endpoint_signals)\/disconnection$/,
+  /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/collection$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/collection$/,
   // The regulated extension (DG-02C): counsel's matters and holds, simulated routes, an acknowledgement,
   // examinations, frozen samples, exception cases, document requests and productions.
   /^\/v1\/matters$/, /^\/v1\/matters\/mtr_[0-9a-f]{20}\/holds$/, /^\/v1\/matters\/mtr_[0-9a-f]{20}\/acknowledgements$/,
@@ -419,6 +424,17 @@ async function viewToday() {
             h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
           target ? h("a", { class: "next quiet q-next", href: target }, "Open the case") : null);
       })),
+    ] : null,
+
+    (page.source_tasks || []).length ? [
+      h("h2", { id: "source-tasks-today" }, "Source tasks"),
+      h("p", { class: "muted small" }, "A connected source did not read to the end. What it read before is kept with its own date, and nothing is treated as gone."),
+      h("ul", { class: "queue plain" }, page.source_tasks.map((t) => h("li", { class: "medium" },
+        h("div", { class: "q-body" },
+          h("div", { class: "q-title" }, h("a", { href: link("/sources") }, t.title)),
+          h("div", { class: "row" }, tag("Source task", "medium"), h("span", { class: "muted small" }, `Since ${when(t.since)} · ${t.who}`)),
+          h("p", { class: "q-step" }, h("strong", {}, "Next: "), t.next_step)),
+        h("a", { class: "next quiet q-next", href: link("/sources") }, "Open sources")))),
     ] : null,
 
     page.destructions.length ? [
@@ -1748,6 +1764,7 @@ async function viewQuarantine(id) {
       offers.has("recheck") ? h("div", { class: "row" }, recorder("ask-readings", "Ask for fresh readings", false, () => ({}), `${base}/rechecks`),
         h("span", { class: "muted small" }, "Lists who to ask for what. Nothing is collected by asking.")) : null) : null,
 
+    offers.has("collect") ? collectCard(c, base, "readings") : null,
     offers.has("readings") ? readingsCard(c, base) : null,
 
     h("h2", {}, "Two clocks"),
@@ -1824,10 +1841,10 @@ async function viewQuarantine(id) {
       c.notices.length ? [h("h4", {}, "Notices this would raise"), h("p", { class: "muted small" }, "Simulated. Nothing is sent to anyone."),
         h("ul", { class: "unknowns" }, c.notices.map((n) => h("li", {}, `${n.to || "Someone"}: ${n.text || words(n.kind || "")}`)))] : null),
 
-    section("Readings", `${c.readings.length} imported`, false,
+    section("Readings", `${c.readings.length} received`, false,
       table([
         { label: "Check", cell: (r) => (r.check ? [h("span", { class: "mono" }, r.check), ` ${r.label}`] : (r.item || "The case")) },
-        { label: "Source", cell: (r) => r.source },
+        { label: "Source", cell: (r) => [r.source, h("div", { class: "muted small arrived" }, arrived(r))] },
         { label: "Reading", cell: (r) => `${r.kind === "state" ? "" : `${words(r.kind)}: `}${r.result}` },
         { label: "Occurred", cell: (r) => when(r.occurred_at) },
         { label: "Counted", cell: (r) => (r.counted ? tag("Weighed", "plain") : [tag("Not counted", "medium"), h("div", { class: "muted small" }, r.why)]) },
@@ -2388,6 +2405,7 @@ async function viewRetirement(id) {
       h("h3", {}, "Still open"),
       h("ul", { class: "unknowns", id: "still-open" }, open.map((k) => h("li", {}, h("strong", {}, k.label), `: ${k.reason || "No current reading."} Ask ${k.authority}.`)))) : null,
 
+    offers.has("collect") ? collectCard(c, base, "receipts") : null,
     offers.has("readings") ? readingsCard(c, base, RECEIPTS) : null,
 
     h("h2", {}, "What remains"),
@@ -2437,10 +2455,10 @@ async function viewRetirement(id) {
       c.notices.length ? [h("h4", {}, "Notices this would raise"), h("p", { class: "muted small" }, "Simulated. Nothing is sent to anyone."),
         h("ul", { class: "unknowns" }, c.notices.map((n) => h("li", {}, `${n.to || "Someone"}: ${n.text}`)))] : null),
 
-    section("Receipts", `${c.readings.length} imported`, false,
+    section("Receipts", `${c.readings.length} received`, false,
       table([
         { label: "Check", cell: (r) => (r.check ? [h("span", { class: "mono" }, r.check), ` ${r.label}`] : (r.item || "The case")) },
-        { label: "Source", cell: (r) => [r.source, r.attested_by ? h("div", { class: "muted small" }, `attested by ${r.attested_by}`) : null] },
+        { label: "Source", cell: (r) => [r.source, r.attested_by ? h("div", { class: "muted small" }, `attested by ${r.attested_by}`) : null, h("div", { class: "muted small arrived" }, arrived(r))] },
         { label: "Receipt", cell: (r) => [`${r.kind === "state" ? "" : `${words(r.kind)}: `}${r.result || ""}${r.entries !== null && r.entries !== undefined ? ` · ${r.entries} entries listed` : ""}`,
           h("div", { class: "muted small" }, EVIDENCE_CLASS[r.evidence] || cap(words(r.evidence || "record")))] },
         { label: "Occurred", cell: (r) => when(r.occurred_at) },
@@ -3334,8 +3352,160 @@ async function viewReports() {
     ]));
 }
 
+// Connectors (DG-07). Why a read stopped short, in a few words, and what each kind of connector is for.
+const RUN_REASON = { page_missing: "a page did not arrive", access_denied: "the source refused the read", cursor_stale: "the source's place in the listing expired",
+  cursor_repeated: "the source handed over the same page twice", schema_changed: "its tool listing changed since it was approved", item_rejected: "an item did not fit the contract",
+  source_unreachable: "the source did not answer", page_malformed: "a page could not be read", page_limit: "the source had more pages than a read takes", no_source: "the source did not answer" };
+const CONNECTOR_KIND = { inventory: "Inventory", verification: "Verifies a check", signals: "AI-use signals" };
+const SIGNAL_LABEL = { present: "Installed or declared", configured: "Configured", running: "Started", potential: "Named in a build", discovery: "Tool list read",
+  attempt: "Request attempted", blocked: "Request blocked", interaction: "Request submitted", tool_attempt: "Tool call attempted", tool_completed: "Tool call completed",
+  generation: "Completed response", unresolved: "Response not countable", unverified: "Unapproved producer", unknown: "Unrecognised event" };
+const SIGNAL_STANDING = { potential_use: ["Potential use", "plain"], observed_use: ["Observed use", "medium"], not_counted: ["Not counted", "plain"] };
+
+function connectorState(k) {
+  if (k.state === "disconnected") return `Disconnected · ${when(k.disconnected_at)}`;
+  if (k.state !== "enrolled") return "Not connected";
+  const run = k.last_run;
+  if (!run) return "Connected · never read";
+  if (!run.complete) {
+    const why = run.reasons.map((r) => RUN_REASON[r] || words(r)).join("; ") || "the read stopped short";
+    return `Incomplete · ${why} · last complete ${k.last_complete_at ? when(k.last_complete_at) : "never"}`;
+  }
+  return `Complete · read to the end ${when(run.at)}${k.due === "due" ? " · due again" : ""}`;
+}
+
+function connectorCard(k) {
+  const can = Object.entries(k.capabilities).filter(([, yes]) => yes).map(([name]) => name);
+  const cannot = Object.entries(k.capabilities).filter(([, yes]) => !yes).map(([name]) => name);
+  const offers = new Set(k.offers);
+  const run = k.last_run;
+  const status = h("span", { class: "muted small", role: "status" });
+  const act = (id, label, path, body, primary) => {
+    const button = h("button", { type: "button", id, class: primary ? "primary" : null }, label);
+    button.addEventListener("click", async () => {
+      status.textContent = "Working.";
+      try {
+        await send(path, body);
+        render();
+      } catch (error) {
+        status.textContent = `Not done: ${error.message}`;
+      }
+    });
+    return button;
+  };
+  const kind = k.state === "enrolled" ? (run && run.complete ? "ok" : run ? "medium" : "plain") : "plain";
+  const changed = k.schema && k.schema.seen && k.schema.approved && k.schema.seen !== k.schema.approved;
+  return h("div", { class: `card connector ${kind}`, id: `connector-${k.key}` },
+    h("div", { class: "row" }, h("h3", { class: "connector-title" }, k.title), tag("Read only", "plain read-only-tag"), tag(CONNECTOR_KIND[k.kind] || words(k.kind), "plain")),
+    h("p", { class: "connector-state", id: `state-${k.key}` }, h("strong", {}, connectorState(k))),
+    h("p", {}, k.purpose),
+    h("dl", { class: "connector-facts" },
+      h("dt", {}, "Reads"), h("dd", {}, k.reads.join(", ")),
+      h("dt", {}, "Never collects"), h("dd", {}, k.never_collects.join(", ")),
+      h("dt", {}, "Able to"), h("dd", {}, `${list(can.map(words))}${k.authority ? `, as ${k.authority}` : ""}. Not able to ${cannot.map(words).join(", ")}.`),
+      h("dt", {}, "Contract"), h("dd", { class: "mono small" }, k.contract),
+      h("dt", {}, "Expected every"), h("dd", {}, `${k.refresh_hours} h, when someone asks it to read. Nothing here reads by itself.`),
+      h("dt", {}, "Where it runs"), h("dd", {}, k.where),
+      run ? [h("dt", {}, "Newest read"), h("dd", {}, `${when(run.at)} · ${run.pages_received} of ${run.pages_expected === null || run.pages_expected === undefined ? "an unknown number of" : run.pages_expected} pages · ${run.items_kept} kept, ${run.items_rejected} refused · ${count(run.requests, "request")}`)] : null,
+      k.enrolled_at ? [h("dt", {}, "Connected"), h("dd", {}, `${when(k.enrolled_at)} by ${k.enrolled_by}`)] : null),
+    k.history ? h("p", { class: "muted small" }, k.history) : null,
+    changed ? h("p", { class: "muted small", id: `schema-${k.key}` }, "The tools this server lists are not the ones that were approved. Nothing is read from it until someone approves the new listing. No listed tool is ever called.") : null,
+    h("details", { class: "evidence" }, h("summary", {}, "How to disconnect"), h("p", { class: "small" }, k.how_to_disconnect)),
+    k.offers.length ? h("div", { class: "row" },
+      offers.has("enroll") ? act(`connect-${k.key}`, k.state === "disconnected" ? "Connect again" : "Connect", `/v1/connectors/${k.key}/enrollment`, {}, true) : null,
+      offers.has("collect") && changed ? act(`approve-${k.key}`, "Approve the new listing", `/v1/connectors/${k.key}/enrollment`, { approve_schema: k.schema.seen }, false) : null,
+      offers.has("collect") ? act(`collect-${k.key}`, "Read now", `/v1/connectors/${k.key}/collections`, {}, true) : null,
+      offers.has("disconnect") ? act(`disconnect-${k.key}`, "Disconnect", `/v1/connectors/${k.key}/disconnection`, {}, false) : null,
+      status) : null);
+}
+
+// How a reading reached the case: read by a connector, or imported as a file. The service says which, never the row.
+const CONNECTOR_NAME = { registry_api: "Model registry (API)", mcp_inventory: "Approved MCP inventory", scheduler: "Job scheduler", access_authority: "Access authority", endpoint_signals: "Endpoint signal export" };
+const arrived = (r) => (r.via && r.via.startsWith("connector:") ? `Read by the connector: ${CONNECTOR_NAME[r.via.slice(10)] || r.via.slice(10)}` : "Imported as a file");
+
+// On a case: ask the connected systems that govern a check for their own reading. Nothing is sent but the request.
+function collectCard(c, base, noun) {
+  const status = h("span", { class: "muted small", role: "status" });
+  const button = h("button", { type: "button", id: "collect-readings" }, "Collect readings from connected sources");
+  button.addEventListener("click", async () => {
+    status.textContent = "Reading.";
+    try {
+      const made = await send(`${base}/collection`, {});
+      const read = made.from.map((f) => `${f.title} (${count(f.rows, "reading")})`);
+      const refused = made.rejected.map((r) => `row ${r.row} (${words(r.reason)})`);
+      state.caseNote = { id: c.id, text: `Collected ${count(made.accepted, "reading")} from ${read.length ? list(read) : "no connected source"}.`
+        + (made.status === "replayed" ? " Nothing new since the last read." : "") + (refused.length ? ` Not taken: ${list(refused)}.` : "")
+        + (made.not_connected.length ? ` Not connected: ${list(made.not_connected.map((n) => n.title))}.` : "") };
+      render();
+    } catch (error) {
+      status.textContent = `Not collected: ${error.message}`;
+    }
+  });
+  return h("div", { class: "card", id: "collect-card" },
+    h("h3", {}, "Connected sources"),
+    h("p", { class: "muted" }, `Asks each connected system that governs a check for what it shows now, and weighs the answer like any other of the ${noun}. A source reports a state, never that a change was made, and a reading that disagrees keeps its check open.`),
+    h("div", { class: "row" }, button, status));
+}
+
+async function connectorSections() {
+  const quiet = (promise) => promise.catch((error) => { if (error.status !== 403 && error.status !== 404) throw error; return null; });
+  const [page, signals, checklist] = await Promise.all([quiet(get("/v1/connectors")), quiet(get("/v1/ai-use/signals")), quiet(get("/v1/pilot-checklist"))]);
+  if (!page) return null;
+  const work = page.can_manage ? await quiet(get("/v1/telemetry/workload")) : null;
+  const cover = signals ? signals.coverage : null;
+  return [
+    h("h2", { id: "connectors" }, "Connectors"),
+    h("p", { class: "muted", id: "connectors-simulation" }, page.simulation),
+    page.plan_note ? h("p", { class: "muted small", id: "connectors-plan-note" }, page.plan_note, " Plans here are sample records. Nothing is charged.") : null,
+    page.tasks.length ? h("div", { class: "card medium", id: "source-tasks-card" },
+      h("h3", {}, "Source tasks"),
+      h("ul", { class: "unknowns", id: "source-tasks" }, page.tasks.map((t) => h("li", {}, h("strong", {}, t.title), `. ${t.detail} `, h("span", {}, h("strong", {}, "Next: "), t.next_step),
+        h("div", { class: "muted small" }, `Since ${when(t.since)} · ${t.who}`))))) : null,
+    h("div", { class: "connector-grid", id: "connector-cards" }, page.connectors.map(connectorCard)),
+    h("p", { class: "muted small", id: "permission-note" }, page.permission_note),
+
+    signals ? [h("h2", { id: "ai-use" }, "AI-use signals"),
+      h("p", { class: "muted" }, signals.statement),
+      h("div", { id: "ai-signals" }, table([
+        { label: "Product or workload", cell: (r) => h("span", { class: "mono" }, r.catalog) },
+        { label: "Standing", cell: (r) => [tag(...(SIGNAL_STANDING[r.standing] || [words(r.standing), "plain"])), h("div", { class: "muted small" }, "Not a confirmed agent")] },
+        { label: "What was seen", cell: (r) => [list(r.labels.map((l) => SIGNAL_LABEL[l] || words(l))), h("div", { class: "muted small" }, r.says)] },
+        { label: "Accountable team", cell: (r) => r.accountable_team || h("span", { class: "muted" }, "Not named by the source") },
+        { label: "Completed calls", num: true, cell: (r) => r.completed_generations },
+        { label: "Devices", num: true, cell: (r) => r.devices },
+        { label: "Workloads", num: true, cell: (r) => r.workloads },
+        { label: "Last observed", cell: (r) => when(r.last_observed) },
+      ], signals.rows, "No signal has been read. That is unknown, not zero: connect the endpoint signal export and ask it to read.")),
+      h("p", { class: "muted small", id: "signal-coverage" },
+        `What reported: ${cover.managed_devices === null ? "managed devices not known (no device inventory imported)" : count(cover.managed_devices, "managed device")}; `
+        + `${cover.devices_with_fresh_inventory} with a fresh inventory; ${cover.devices_with_fresh_launch_feed} with a fresh launch feed; `
+        + `${count(cover.workloads_with_response_telemetry, "workload")} with verified response telemetry. `
+        + `${count(signals.unverified, "event")} from a producer nobody approved, shown and counted for nothing. ${count(signals.rejected, "item")} refused whole.`)] : null,
+
+    work ? [h("h2", { id: "workload-head" }, "Connector workload"),
+      h("p", { class: "muted" }, work.says),
+      h("div", { id: "workload" }, table([
+        { label: "Connector", cell: (r) => r.title },
+        { label: "Reads", num: true, cell: (r) => `${r.complete_runs} of ${r.runs} complete` },
+        { label: "Requests", num: true, cell: (r) => r.requests },
+        { label: "Pages", num: true, cell: (r) => r.pages },
+        { label: "Items read", num: true, cell: (r) => r.items_read },
+        { label: "Kept", num: true, cell: (r) => r.items_kept },
+        { label: "Refused", num: true, cell: (r) => r.items_rejected },
+        { label: "Bytes read", num: true, cell: (r) => r.bytes_read },
+        { label: "Last read", cell: (r) => when(r.last_run_at) },
+      ], work.connectors, "No connector has read anything yet.")),
+      h("p", { class: "muted small" }, `${count(work.events_stored, "record")} in this workspace's own history.`)] : null,
+
+    checklist ? [h("h2", { id: "pilot-head" }, "Pilot preparation"),
+      h("p", { class: "muted" }, checklist.statement),
+      h("ul", { class: "checklist", id: "pilot-checklist" }, checklist.items.map((i) => h("li", { class: i.met ? "ok" : "medium" },
+        tag(i.met ? "Shown in fixtures" : "Not shown", i.met ? "ok" : "medium"), " ", h("strong", {}, i.label), h("div", { class: "muted small" }, i.detail))))] : null,
+  ];
+}
+
 async function viewSources() {
-  const [page, space, imports, covered] = await Promise.all([get("/v1/agents", { limit: 1 }), workspace(), get("/v1/imports"), get("/v1/sources/coverage")]);
+  const [page, space, imports, covered, connectors] = await Promise.all([get("/v1/agents", { limit: 1 }), workspace(), get("/v1/imports"), get("/v1/sources/coverage"), connectorSections()]);
   const collected = covered.sources.filter((s) => s.last_attempt);
   const history = imports.sources.flatMap((s) => s.imports.map((i) => ({ ...i, source: s.source.label })))
     .sort((a, b) => (a.collected_at < b.collected_at ? 1 : -1));
@@ -3368,6 +3538,7 @@ async function viewSources() {
         { label: "Not joined", cell: (s) => (s.unresolved.length ? s.unresolved.map((u) => h("div", {}, h("strong", {}, u.name || u.item), h("div", { class: "muted small" }, u.says))) : "") },
       ], collected),
       collected.some((s) => s.note) ? h("p", { class: "muted", id: "tools-note" }, collected.find((s) => s.note).note) : null] : null,
+    connectors,
     missing.length ? [h("h2", {}, "Expected and not connected"), h("ul", { class: "unknowns" }, missing.map((g) => h("li", {}, `${g.boundary} (owner: ${g.owner}). Nothing is known about it, and no count here includes it.`)))] : null,
     h("h2", {}, "Plan"),
     planCard(space.plan),
@@ -3394,11 +3565,11 @@ async function viewSources() {
       h("a", { class: "next quiet", id: "notifications-link", href: link("/notifications") }, "Notification routes and deliveries")),
     h("h2", {}, "Planned, not in this build"),
     planned([["Sign-in", "the sign-ins here are local stand-ins, not authentication."], ["Billing", "plans are sample records changed with a local command; nothing is charged."],
-      ["Scheduled imports", "every import is one you start yourself."],
+      ["Scheduled imports and reads", "every import and every connector read is one you start yourself."],
       ["A sign-in for owners", "an owner's answer is recorded by a workspace member on their behalf, and the record names that member."],
       ["Granting access", "an approved request grants nothing. Only a source's own listing shows what is in place."],
       ["Notifications outside this build", "routes are simulated: nothing is emailed or posted anywhere. What needs someone is on Today."],
-      ["Live connections", "every source is a file you import or a fixture."]]));
+      ["Live connections", "every source is a file you import or a scripted fixture on this computer. No named customer system is connected, and none can be from here."]]));
 }
 
 function planCard(plan) {

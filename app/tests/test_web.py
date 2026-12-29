@@ -20,7 +20,8 @@ from deputyguard import synthetic as syn
 from deputyguard.catalog import default_catalog
 from deputyguard.rest import create_app
 
-from conftest import (CASE_WRITES, COMPLIANCE_WRITES, DESTRUCTION_WRITES, RETIREMENT_WRITES, World, only, seeded_world,
+from conftest import (CASE_WRITES, COMPLIANCE_WRITES, CONNECTOR_KEYS, CONNECTOR_WRITES, DESTRUCTION_WRITES,
+                      RETIREMENT_WRITES, World, only, seeded_world,
                       writable_lab)
 
 APP = Path(__file__).resolve().parents[1]
@@ -95,6 +96,10 @@ def test_the_console_sends_data_through_one_door_only():
                      *(path.replace("{case_id}", "ret_[0-9a-f]{20}") for path in RETIREMENT_WRITES), "/v1/workspaces",
                      # Destruction cases (DG-06): a draft, a clearance, a task, receipts, a sign-off and a stop.
                      *(path.replace("{case_id}", "dst_[0-9a-f]{20}") for path in DESTRUCTION_WRITES),
+                     # Connectors (DG-07): a key spelled out from the fixed catalog, or a case, and nothing else.
+                     *(path.replace("{key}", f"({'|'.join(CONNECTOR_KEYS)})").replace(
+                         "{case_id}", ("ret" if "retirements" in path else "qtn") + "_[0-9a-f]{20}")
+                       for path in CONNECTOR_WRITES),
                      # The regulated extension (DG-02C): matters and holds, simulated routes, an acknowledgement,
                      # examinations, samples, exception cases, document requests and productions.
                      *(re.sub(r"\{([a-z_]+)\}", lambda m: {"matter_id": "mtr", "notice_id": "ntc", "exam_id": "exm",
@@ -106,7 +111,7 @@ def test_the_console_sends_data_through_one_door_only():
     served = {re.sub(r"\{[a-z_]+\}", "{}", r.path) for r in create_app(world.store, world.service).routes
               if "POST" in getattr(r, "methods", ())}
     assert {re.sub(r"(agt|grp|req|fnd|qtn|ret|mtr|ntc|exm|exc|erq|inc|clk|apd|rpt|dst)_\[0-9a-f\]\{20\}", "{}", p)
-            for p in wrote} == served                                                # no more, no fewer
+            .replace(f"({'|'.join(CONNECTOR_KEYS)})", "{}") for p in wrote} == served                                                # no more, no fewer
     for token in ("sendBeacon", "WebSocket", "XMLHttpRequest", "EventSource", "innerHTML", "outerHTML",
                   "insertAdjacentHTML", "document.write", "eval(", "localStorage"):
         assert token not in source, token

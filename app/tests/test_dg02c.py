@@ -639,8 +639,13 @@ def test_dg02c_the_practice_sources_reach_an_operator_workspace_by_a_local_comma
     assert len(read(second, "/v1/agents", limit=200)["agents"]) >= 17
     assert second.store.events(empty, "exam_opened") == [] and second.store.events(empty, "matter_opened") == []
     assert today(second, OP2)["summary"]["devices_managed"] == 3
-    # No route and no tool starts a collection or loads a fixture.
-    assert not [op.name for op in OPERATIONS if re.search(r"practice|collect|seed|fixture", op.name + op.path)]
+    # No route and no tool loads a fixture. Since DG-07 three operations ask a connected connector to read. Each
+    # takes a key from the fixed catalog or a case and nothing else, and what a source answers is set by a local
+    # command only.
+    assert not [op.name for op in OPERATIONS if re.search(r"practice|seed|fixture", op.name + op.path)]
+    reads = {op.name: [p.name for p in op.params] for op in OPERATIONS if "collect" in op.name + op.path}
+    assert reads == {"connector_collect": ["key"], "quarantine_collect": ["case_id"],
+                     "retirement_collect": ["case_id"]}
     second.store.close()
 
 

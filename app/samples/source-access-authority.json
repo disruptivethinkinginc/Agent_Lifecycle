@@ -1,0 +1,38 @@
+{
+  "spec": "deputyguard.fixture-source/1",
+  "connector": "access_authority",
+  "frames": [
+    {
+      "from": "2026-12-28T14:00:00Z",
+      "pages": [
+        [
+          {
+            "kind": "access",
+            "id": "AX-5512",
+            "asset": "A-1",
+            "principal": "Finance Automation",
+            "state": "present",
+            "observed_at": "2026-12-28T14:00:00Z",
+            "covers_through": "2026-12-28T14:00:00Z"
+          }
+        ]
+      ]
+    },
+    {
+      "from": "2026-12-28T15:05:00Z",
+      "pages": [
+        [
+          {
+            "kind": "access",
+            "id": "AX-5512",
+            "asset": "A-1",
+            "principal": "Finance Automation",
+            "state": "contained",
+            "observed_at": "2026-12-28T15:05:00Z",
+            "covers_through": "2026-12-28T15:05:00Z"
+          }
+        ]
+      ]
+    }
+  ]
+}

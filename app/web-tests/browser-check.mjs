@@ -942,6 +942,95 @@ async function dg06() {
   return out;
 }
 
+// DG-07. Connectors on the Sources screen: one is connected and read, its read stops short and leaves a task; a
+// signal export is read; and a scheduler and an access authority give a quarantine case its readings. The scripted
+// sources and the case were set up on the server's side: nothing a browser sends says what a source holds.
+async function dg07() {
+  await connect();
+  const out = { dead_controls: [] };
+  const scan = async () => {
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    out.dead_controls.push(...dead);
+  };
+  const api = (path, who = "operator") => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
+  const texts = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).map((e) => e.textContent.trim().replace(/\\s+/g, " "))`);
+  const stateOf = (key) => js(`((document.getElementById("state-${key}") || {}).textContent || "").trim()`);
+  const fresh = async (hash, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), location.hash = ${JSON.stringify(hash)}, true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+  };
+  // Press one control on a connector's card and wait for the screen to be drawn again in the state asked for.
+  const press = async (id, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), document.getElementById(${JSON.stringify(id)}).click(), true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+  };
+  const begins = (key, word) => `((document.getElementById("state-${key}") || {}).textContent || "").trim().startsWith(${JSON.stringify(word)})`;
+
+  await send("Page.navigate", { url: `${base}/#/sources?as=operator` });
+  await until('document.getElementById("connector-cards") && document.getElementById("connect-registry_api")', "the connectors on the Sources screen");
+  out.cards = await texts("#connector-cards .connector-title");
+  out.read_only_tags = await js('document.querySelectorAll("#connector-cards .read-only-tag").length');
+  out.before = await stateOf("registry_api");
+  await scan();
+
+  // Connecting reads nothing. Reading stops short when a page does not arrive, and says so.
+  await press("connect-registry_api", 'document.getElementById("collect-registry_api")', "the registry connected");
+  out.after_connect = await stateOf("registry_api");
+  await scan();
+  await press("collect-registry_api", begins("registry_api", "Incomplete"), "the registry's incomplete read");
+  out.after_read = await stateOf("registry_api");
+  out.task_on_sources = await js('Array.from(document.querySelectorAll("#source-tasks li")).some((e) => e.textContent.includes("Model registry"))');
+  await scan();
+
+  // The signal export reads to the end. What it shows is listed by what each signal shows.
+  await press("connect-endpoint_signals", 'document.getElementById("collect-endpoint_signals")', "the signal export connected");
+  await press("collect-endpoint_signals", begins("endpoint_signals", "Complete"), "the signal export read to the end");
+  out.signals_rows = await js('document.querySelectorAll("#ai-signals tbody tr").length');
+  out.signal_tags = await texts("#ai-signals .tag");
+  out.workload_rows = await js('document.querySelectorAll("#workload tbody tr").length');
+  await scan();
+
+  // The pair that can verify a check. Connecting them reads nothing either.
+  for (const key of ["scheduler", "access_authority"]) {
+    await press(`connect-${key}`, `document.getElementById("collect-${key}")`, `${key} connected`);
+  }
+  await scan();
+
+  // The task is on Today, with the way back to the sources.
+  await fresh("#/today?as=operator", 'document.querySelector("#main h1")', "Today with the source task");
+  out.task_on_today = await js('Boolean(document.getElementById("source-tasks-today")) && document.getElementById("main").textContent.includes("Model registry")');
+  await scan();
+
+  // An open quarantine case asks the connected pair for their own readings.
+  const open = (await api("/v1/quarantines")).cases.find((c) => c.asset.name === "Invoice matcher");
+  await fresh(`#/quarantine/${open.id}?as=operator`, 'document.getElementById("collect-readings")', "the case with its collect control");
+  await scan();
+  await press("collect-readings", 'document.getElementById("case-note")', "the case after collecting");
+  out.case_collected = await js(textOf("#case-note"));
+  out.case_headline = await js(textOf("#case-headline"));
+  out.case_arrivals = await texts("#main .arrived");
+  out.case_verified_checks = (await api(`/v1/quarantines/${open.id}`)).checks.filter((k) => k.state === "verified").length;
+  await scan();
+
+  // The checklist is a list of facts about fixtures.
+  await fresh("#/sources?as=operator", 'document.getElementById("pilot-checklist")', "the Sources screen again");
+  out.checklist_items = await js('document.querySelectorAll("#pilot-checklist li").length');
+  out.checklist_shown = await texts("#pilot-checklist .tag");
+  await scan();
+
+  // A sample sign-in reads the catalog and is offered nothing to press on it.
+  await fresh("#/sources", 'document.getElementById("connector-cards")', "the catalog for a sample sign-in");
+  out.sample_cards = await js('document.querySelectorAll("#connector-cards .connector").length');
+  out.sample_buttons = await texts("#connector-cards button, #collect-readings");
+  await scan();
+
+  const inline = (r) => r.url.startsWith("data:") || r.url.startsWith("blob:");
+  out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank" && !inline(r)).map((r) => r.url);
+  out.writes = requests.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.url.slice(base.length).split("?")[0].replace(/[a-z]+_[0-9a-f]{20}/g, "{id}").replace(/\/v1\/connectors\/[a-z_]+\//, "/v1/connectors/{id}/")}`);
+  out.console_errors = consoleErrors;
+  return out;
+}
+
 // The regulated sample, read as each of its four roles. Every one of them only reads.
 const MATTER_TITLE = "Policyholder complaint 2026-118 (synthetic)";
 
@@ -1350,7 +1439,7 @@ async function dg03c() {
 
 let code = 0;
 try {
-  const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c, dg03c, dg06 };
+  const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c, dg03c, dg06, dg07 };
   console.log(JSON.stringify(await (phases[phase] || run)(), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));

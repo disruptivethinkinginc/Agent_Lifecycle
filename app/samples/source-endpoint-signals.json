@@ -1,0 +1,103 @@
+{
+  "spec": "deputyguard.fixture-source/1",
+  "connector": "endpoint_signals",
+  "frames": [
+    {
+      "from": "2026-12-28T14:00:00Z",
+      "pages": [
+        [
+          {
+            "kind": "signal",
+            "id": "EV-001",
+            "producer": "managed-edr-export",
+            "signal": "inventory",
+            "catalog": "ide-assistant",
+            "bucket": "2026-12-28T09:00:00Z",
+            "device": "dev-01"
+          },
+          {
+            "kind": "signal",
+            "id": "EV-002",
+            "producer": "managed-edr-export",
+            "signal": "launch",
+            "catalog": "ide-assistant",
+            "bucket": "2026-12-28T09:00:00Z",
+            "device": "dev-01"
+          },
+          {
+            "kind": "signal",
+            "id": "EV-003",
+            "producer": "managed-edr-export",
+            "signal": "inventory",
+            "catalog": "ide-assistant",
+            "bucket": "2026-12-28T09:00:00Z",
+            "device": "dev-02"
+          },
+          {
+            "kind": "signal",
+            "id": "EV-004",
+            "producer": "managed-edr-export",
+            "signal": "sdk_dependency",
+            "catalog": "invoice-script",
+            "bucket": "2026-12-28T09:00:00Z",
+            "workload": "wl-invoices",
+            "team": "Finance operations"
+          },
+          {
+            "kind": "signal",
+            "id": "EV-005",
+            "producer": "runtime-telemetry",
+            "signal": "response",
+            "catalog": "nightly-summary",
+            "bucket": "2026-12-28T09:00:00Z",
+            "workload": "wl-nightly",
+            "logical_id": "op-1",
+            "scope": "cloud",
+            "final": true,
+            "success": true,
+            "count": 212,
+            "team": "Operations"
+          },
+          {
+            "kind": "signal",
+            "id": "EV-006",
+            "producer": "runtime-telemetry",
+            "signal": "response",
+            "catalog": "nightly-summary",
+            "bucket": "2026-12-28T09:00:00Z",
+            "workload": "wl-nightly",
+            "logical_id": "op-1",
+            "scope": "cloud",
+            "final": true,
+            "success": true,
+            "count": 212,
+            "team": "Operations"
+          },
+          {
+            "kind": "signal",
+            "id": "EV-007",
+            "producer": "managed-edr-export",
+            "signal": "discovery",
+            "catalog": "release-tools",
+            "bucket": "2026-12-28T09:00:00Z",
+            "workload": "wl-nightly"
+          },
+          {
+            "kind": "signal",
+            "id": "EV-008",
+            "producer": "unknown-agent",
+            "signal": "response",
+            "catalog": "chat-app",
+            "bucket": "2026-12-28T09:00:00Z",
+            "device": "dev-03",
+            "logical_id": "z",
+            "scope": "local",
+            "final": true,
+            "success": true,
+            "count": 50
+          }
+        ]
+      ]
+    }
+  ]
+}

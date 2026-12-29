@@ -1,0 +1,93 @@
+{
+  "spec": "deputyguard.fixture-source/1",
+  "connector": "registry_api",
+  "frames": [
+    {
+      "from": "2026-12-28T14:00:00Z",
+      "pages": [
+        [
+          {
+            "kind": "system",
+            "key": "REG-01",
+            "name": "Quote helper",
+            "type": "agent",
+            "lifecycle": "active",
+            "deployment": {
+              "id": "REG-D1",
+              "state": "running"
+            }
+          },
+          {
+            "kind": "system",
+            "key": "REG-02",
+            "name": "Claims triage",
+            "type": "agent",
+            "lifecycle": "active",
+            "deployment": {
+              "id": "REG-D2",
+              "state": "running"
+            }
+          }
+        ],
+        [
+          {
+            "kind": "system",
+            "key": "REG-03",
+            "name": "Renewal drafter",
+            "type": "agent",
+            "lifecycle": "active",
+            "deployment": {
+              "id": "REG-D3",
+              "state": "running"
+            }
+          }
+        ]
+      ]
+    },
+    {
+      "from": "2026-12-29T14:00:00Z",
+      "pages": [
+        [
+          {
+            "kind": "system",
+            "key": "REG-01",
+            "name": "Quote helper",
+            "type": "agent",
+            "lifecycle": "active",
+            "deployment": {
+              "id": "REG-D1",
+              "state": "running"
+            }
+          },
+          {
+            "kind": "system",
+            "key": "REG-02",
+            "name": "Claims triage",
+            "type": "agent",
+            "lifecycle": "active",
+            "deployment": {
+              "id": "REG-D2",
+              "state": "running"
+            }
+          }
+        ],
+        [
+          {
+            "kind": "system",
+            "key": "REG-03",
+            "name": "Renewal drafter",
+            "type": "agent",
+            "lifecycle": "active",
+            "deployment": {
+              "id": "REG-D3",
+              "state": "running"
+            }
+          }
+        ]
+      ],
+      "missing": [
+        2
+      ]
+    }
+  ]
+}

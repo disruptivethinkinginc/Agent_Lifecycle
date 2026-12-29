@@ -1141,7 +1141,7 @@ class Retirements:
         refs = {spec["key"]: spec for spec in specs}
         public = ("id", "source", "kind", "result", "occurred_at", "collected_at", "covers_through", "until", "evidence",
                   "attested_by", "excludes", "basis", "custodian", "generation", "item", "counted", "why", "proves",
-                  "does_not_prove")
+                  "does_not_prove", "via")
         readings = [{**{k: r.get(k) for k in public}, "check": refs[r["control"]]["ref"] if r["control"] in refs else None,
                      "label": refs[r["control"]]["label"] if r["control"] in refs else None,
                      "entries": len(r["items"]) if r.get("items") is not None else None} for r in run.readings]
@@ -1156,6 +1156,8 @@ class Retirements:
             if approval == "current" and decision not in ("closed",) and not facts.collateral:
                 offers.append("hand_off")
             offers.append("readings")
+            if entitlements.includes(view.tenant.edition, "connectors") and self.ws.connectors.verifying(view.tenant.id):
+                offers.append("collect")             # a connected adapter can read the checks its system governs
             if not run.handed_off and decision in ("draft", "incomplete"):
                 offers.append("cancel")
         if review and working and ctx.principal != record.by:
@@ -1645,12 +1647,20 @@ class Retirements:
             accepted.append(row)
         return accepted, rejected
 
-    def readings(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list) -> ReceiptsResult:
-        result = self._readings(ctx, case_id, collected_at, rows)
+    def asset_key(self, view: View, case_id: str) -> str:
+        """The register key of the asset this case is about."""
+        record, _, _ = self._load(view, case_id)
+        return record.body["asset_key"]
+
+    def readings(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list,
+                 via: str | None = None) -> ReceiptsResult:
+        """``via`` says a connected adapter read the source. The service sets it, never a caller."""
+        result = self._readings(ctx, case_id, collected_at, rows, via)
         self.ws.notify.dispatch(ctx.tenant_id)      # a case that was reopened alerts its responder at once
         return result
 
-    def _readings(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list) -> ReceiptsResult:
+    def _readings(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list,
+                  via: str | None = None) -> ReceiptsResult:
         """Import what the governing systems reported. Each receipt is weighed by the rules, never taken on trust."""
         view, an = self.ws._open(ctx, "retirement.manage")
         record, run, plans = self._load(view, case_id)
@@ -1665,7 +1675,11 @@ class Retirements:
             raise InvalidRequest("collected_at is in the future. A reading cannot be claimed for a time that has not "
                                  "come.")
         accepted, rejected = self._clean_rows(run, view.tenant.id, collected, rows)
+        if via is not None:
+            accepted = [{**reading, "via": via} for reading in accepted]
         payload = {"collected_at": iso(collected), "rows": accepted, "digest": sha256(canonical_json(accepted))}
+        if via is not None:
+            payload["via"] = via
         replayed = any(e.kind == "retirement_readings" and e.payload["collected_at"] == payload["collected_at"]
                        and e.payload["digest"] == payload["digest"] for e in record.events)
         if accepted and not replayed:

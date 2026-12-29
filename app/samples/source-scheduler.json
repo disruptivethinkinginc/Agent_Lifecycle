@@ -1,0 +1,20 @@
+{
+  "spec": "deputyguard.fixture-source/1",
+  "connector": "scheduler",
+  "frames": [
+    {
+      "from": "2026-12-28T14:00:00Z",
+      "pages": [
+        [
+          {
+            "kind": "schedule",
+            "id": "SCH-2291",
+            "asset": "A-1",
+            "state": "paused",
+            "observed_at": "2026-12-28T14:00:00Z"
+          }
+        ]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,57 @@
+{
+  "spec": "deputyguard.fixture-source/1",
+  "connector": "mcp_inventory",
+  "frames": [
+    {
+      "from": "2026-12-28T14:00:00Z",
+      "pages": [
+        [
+          {
+            "kind": "system",
+            "key": "ARC-01",
+            "name": "Release summarizer",
+            "type": "agent",
+            "lifecycle": "active"
+          },
+          {
+            "kind": "system",
+            "key": "ARC-02",
+            "name": "Changelog drafter",
+            "type": "agent",
+            "lifecycle": "active"
+          }
+        ]
+      ],
+      "tools": [
+        "lookup_release",
+        "list_releases"
+      ]
+    },
+    {
+      "from": "2026-12-29T14:00:00Z",
+      "pages": [
+        [
+          {
+            "kind": "system",
+            "key": "ARC-01",
+            "name": "Release summarizer",
+            "type": "agent",
+            "lifecycle": "active"
+          },
+          {
+            "kind": "system",
+            "key": "ARC-02",
+            "name": "Changelog drafter",
+            "type": "agent",
+            "lifecycle": "active"
+          }
+        ]
+      ],
+      "tools": [
+        "lookup_release",
+        "list_releases",
+        "delete_release"
+      ]
+    }
+  ]
+}
