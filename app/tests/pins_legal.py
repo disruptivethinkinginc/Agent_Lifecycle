@@ -1,4 +1,17 @@
 """What package ``legal`` adds to the surface older tests pin. See ``pins.py``."""
 
-ROUTES: dict[str, tuple[str, ...]] = {}
+ROUTES: dict[str, tuple[str, ...]] = {
+    "/v1/outbox": ("get", "post"),
+    "/v1/matters/{matter_id}/custodian-steps": ("post",),
+    "/v1/matters/{matter_id}/scoped-holds": ("post",),
+    "/v1/matters/{matter_id}/reports": ("post",),
+    "/v1/matters/{matter_id}/details": ("post",),
+    "/v1/matters/{matter_id}/links": ("post",),
+    "/v1/incidents/{incident_id}/matters": ("get",),
+    "/v1/assets/{asset_id}/matters": ("get",),
+    "/v1/notifications/audience-routes": ("post",),
+    "/v1/notifications/audience-routes/test": ("post",),
+    "/v1/notifications/route-names": ("post",),
+    "/v1/notifications/routes/all": ("get",),
+}
 BUTTONS: set[str] = set()

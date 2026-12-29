@@ -170,8 +170,14 @@ def test_dg02c_l02_requested_acknowledged_confirmed_and_unknown_are_four_states_
     opened = matter(r)
     placed = ok(hold(r, opened["id"], r.a1))
     held = only(placed["holds"])
+    # A new hold has told nobody (gap G-060): each custodian reads "not yet sent" until counsel records telling them.
     assert [(b["source"], b["custodian"], b["state"]) for b in held["bindings"]] == [
-        ("Storage", "Records team", "requested"), ("Search index", "Vendor: Indexa", "requested")]
+        ("Storage", "Records team", "not_sent"), ("Search index", "Vendor: Indexa", "not_sent")]
+    for source in ("Storage", "Search index"):
+        told = ok(send(r, f"/v1/matters/{opened['id']}/custodian-steps",
+                       {"hold_id": held["id"], "source": source, "step": "told", "method": "email"}, LEGAL))
+    held = only(told["holds"])
+    assert [b["state"] for b in held["bindings"]] == ["requested", "requested"]
     assert held["applied"] == {"confirmed": 0, "of": 2} and "preserved" not in held["says"].lower().split("not ")[0]
 
     # A custodian's word is an acknowledgement. It is recorded as that, and never as a confirmation.
@@ -356,7 +362,8 @@ def test_dg02c_s06_one_service_accepts_the_other_fails_the_backup_delivers_and_a
     assert len(events(r, r.ws, "delivery_attempt")) == count
     # Accepted by a provider is not acknowledged by a person, and acknowledged is not done.
     mine = only(i for i in attention(r, OP) if i["event"] == "preservation_restriction")
-    assert (mine["acknowledged"], mine["channel_state"]) == (False, "accepted by slack (backup route)")
+    assert (mine["acknowledged"], mine["channel_state"]) == (
+        False, "Notice delivered to Slack (backup; Teams failed). Simulated: nothing was sent.")      # G-098
     acked = ok(send(r, f"/v1/me/attention/{mine['id']}/acknowledge", {}))
     still = only(i for i in acked["items"] if i["id"] == mine["id"])
     assert still["acknowledged"] is True and constraints(r, r.a1)["blocked"] is True
@@ -375,7 +382,7 @@ def test_dg02c_s06_when_every_route_fails_the_failure_is_visible_and_the_queue_s
     ok(hold(r, opened["id"], r.a1))
     alert = only(n for n in notices(r) if n["event"] == "preservation_restriction" and n["audience"] == "technician")
     assert alert["state"] == "failed" and alert["delivered_by"] == "in_app_only"
-    assert only(i for i in attention(r, OP) if i["id"] == alert["id"])["channel_state"] == "not delivered outside this console"
+    assert only(i for i in attention(r, OP) if i["id"] == alert["id"])["channel_state"].startswith("Not delivered outside DeputyGuard")
     # Retries are bounded, and a failure is never turned into a success by trying again.
     for _ in range(5):
         ok(send(r, "/v1/notifications/dispatch", {}))

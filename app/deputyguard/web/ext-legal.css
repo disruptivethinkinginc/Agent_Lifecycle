@@ -1,1 +1,10 @@
 /* DeputyGuard console: styles of gap package "legal". Tokens come from style.css. */
+
+/* The outbox: text a person copies and sends themselves, and the states they record afterwards */
+.outbox { border: 1px solid #d9e1ea; border-radius: 6px; padding: 0.75rem; margin: 0.5rem 0; background: #fff; }
+.outbox-head { margin: 0 0 0.4rem; }
+.outbox-text { margin: 0 0 0.5rem; padding: 0.6rem; background: #f4f7fa; border: 1px solid #d9e1ea; border-radius: 4px;
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9rem; max-height: 18rem; overflow: auto; }
+.outbox-state { margin: 0.4rem 0; }
+.outbox-steps { margin: 0.25rem 0 0.5rem 1.25rem; padding: 0; display: grid; gap: 0.2rem; }
+.outbox-record { align-items: end; flex-wrap: wrap; }
