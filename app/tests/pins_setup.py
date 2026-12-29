@@ -15,4 +15,4 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/connectors/{key}/schedule": ("post",), "/v1/schedules/run": ("post",),
 }
 # Buttons a read-only sample sign-in is offered: each reads, copies, downloads or rearranges the screen.
-BUTTONS: set[str] = set()
+BUTTONS: set[str] = {"Download a sample file", "Copy the request"}

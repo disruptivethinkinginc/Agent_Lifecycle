@@ -88,25 +88,26 @@ def test_ux_03_several_lists_are_read_in_the_browser_and_the_plan_is_shown_befor
     added = ux["added"]
     assert sorted(added["lists"]) == ["access_grants", "aggregate_apps", "asset_register", "device_software", "roster"]
     assert added["requests_before_import"] == []                           # five files chosen, nothing sent
-    assert "Free plan keeps 1" in added["fit_source"] and "Free plan covers 25" in added["fit_devices"]
+    # A counts-only application summary is kept beside the computer list, so there is no list to choose between.
+    assert added["fit_source"] is None and "Free plan covers 25" in added["fit_devices"]
     assert added["import_offered_before_choice"] is False and added["waiting"]
     after = added["after_choice"]
-    assert after["devices_card"] is False                                   # the list that did not fit was left out
+    assert after["devices_card"] is True                                    # which computers to keep was the one choice
     assert after["button"] == "Import into Harbor Line Architecture" and after["requests_before_import"] == 0
 
 
 def test_ux_04_one_import_then_today_says_what_was_found_and_what_was_left_out(ux):
     found = ux["found"]
-    assert found["screen"] == "#/today" and found["imports_sent"] == 4       # four lists kept, one request each
+    assert found["screen"] == "#/today" and found["imports_sent"] == 5       # five lists kept, one request each
     stored = ux["stored"]["summary"]
     assert f"{stored['ai_tools']} AI tool" in found["headline"] and "Harbor Line Architecture" in found["headline"]
     kept = [r for r in found["results"] if r.startswith("Imported")]
     left = [r for r in found["results"] if r.startswith("Not imported")]
-    assert len(kept) == 4 and len(left) == 1
-    # The list that did not fit is named, with the AI tools it would have shown. It is never dropped silently.
-    assert "Computers and their software" in left[0] and "Free plan keeps 1 inventory list" in left[0]
-    assert "not counted here" in left[0]
-    assert "Free plan keeps 1 inventory list" in found["one_list"] and "Application summary" in found["one_list"]
+    assert len(kept) == 5 and len(left) == 0
+    # The computers that did not fit are counted in the result, in the file's own numbers. Nothing is dropped silently.
+    devices = next(r for r in kept if "Computers and their software" in r)
+    assert "25 computers" in devices and "5 were left out by your choice and are not assessed" in devices
+    assert "Free plan keeps 1 computer list" in found["one_list"] and "not counted against that" in found["one_list"]
     assert found["pictures"] is True and found["shown_again"] is False
     assert [re.sub(r" \(\d+\)$", "", b) for b in found["queue"]] == ["Waiting on you", "Waiting on others", "Everything"]
     assert "You run this workspace" in found["hello"]

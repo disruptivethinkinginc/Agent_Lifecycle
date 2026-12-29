@@ -759,3 +759,183 @@ def test_g107_signals_have_a_retention_rule_a_small_group_rule_and_a_named_team(
     rules = read(e, "/v1/data-rules")["signals"]
     assert (rules["retention_days"], rules["min_group"]) == (30, 3)
     assert status(e, "/v1/ai-use/signals", "acct-tech")[0] == 200
+
+
+# -- in a browser -------------------------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def console():
+    """The package's screens driven in headless Chrome on loopback: a sample, a new workspace on Free, then the
+    same workspace on a plan with connections, whose scripted sources are set here on the server's side."""
+    import threading
+    import time
+
+    import uvicorn
+
+    from conftest import APP, CHROME, free_port, seeded_world
+    from deputyguard import connectors as cx
+    from deputyguard.rest import create_app
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world, port = seeded_world(), free_port()
+    accounts.seed_operators(world.store)
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+
+    def phase(name: str) -> dict:
+        run = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME,
+                              f"setup:{name}"], capture_output=True, text=True, timeout=400)
+        assert run.returncode == 0, run.stderr[-3000:] or run.stdout[-3000:]
+        return json.loads(run.stdout)
+
+    try:
+        seen = {"sample": phase("sample"), "operator": phase("operator")}
+        ws = next(x for x in world.store.tenant_ids() if "operator" in world.store.members(x))
+        seen["events"] = [e.kind for e in world.store.events(ws)]
+        accounts.set_plan(world.store, ws, "Essentials", now=world.clock())
+        for key, pages in (("registry_api", REGISTRY), ("endpoint_signals", [[
+                signal("EV-1", "inventory", device="dev-01"), signal("EV-2", "inventory", device="dev-02"),
+                signal("EV-4", "sdk_dependency", catalog="invoice-script", workload="wl-invoices",
+                       team="Finance operations")]])):
+            cx.load_source(world.store, ws, key, {"spec": cx.SOURCE_SPEC, "connector": key,
+                                                  "frames": [frame(pages)]}, at=world.clock())
+        seen["paid"] = phase("paid")
+        yield seen
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def clean(seen: dict) -> bool:
+    return seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
+
+
+def test_console_the_inventory_opens_on_everything_with_counts_that_reconcile(console):
+    s = console["sample"]
+    assert clean(s), (s["dead_controls"], s["console_errors"])
+    e = s["everything"]
+    assert e["tabs"][0] == "Everything" and e["rows"] == 5 + 8          # five systems and eight AI apps, one list
+    assert e["systems"].startswith("5 systems are in this workspace")
+    assert "11 sources are expected" in e["sources"] and "Endpoint task inventory" in e["sources"]
+    assert "8 apps are not systems" in e["explained"] and "14 rows" in e["explained"]
+    assert {"What it is for", "Owner", "Runs as", "Can reach", "AI", "Reviewed", "On your list"} <= set(e["columns"])
+    assert e["reviewed"] is True and e["pick_boxes"] == 0               # a sample is offered nothing to tick
+    assert re.fullmatch(r"\d+ of 13 shown", e["outside"]) and e["apps"] == "8 of 13 shown"
+    # G-057: the download says what its rows are and as of when.
+    assert e["download"].startswith("Downloaded 14 rows as of ") and "5 systems and 9 applications" in e["download"]
+    assert "14 rows" in s["reports"] and "As of" in s["reports"]
+    assert s["map"]["narrowed"].endswith("not out of the inventory.") and len(s["map"]["choices"]) == 4
+    assert "since each one's first import: 7 changes" in s["changes"]    # G-039: the page says what its count holds
+
+
+def test_console_every_system_is_ai_or_not_and_coverage_is_one_number(console):
+    s = console["sample"]
+    ai = s["ai"]
+    assert ai["rows"] == 17 and ai["bar"] is True and ai["form"] is False   # a sample cannot record an answer
+    assert ai["says"].startswith("17 systems = ") and "no answer recorded" in ai["people"]
+    assert ai["heads"][:2] == ["System", "What a source saw"]              # plain words, not workload and signs
+    assert re.match(r"\d+ of \d+ systems? ha(s|ve) been (reviewed|assessed)", s["today"]["coverage"])
+    assert "Personal and unmanaged computers" in s["today"]["no_source"] and s["today"]["not_included"] is False
+    assert "Owner" in s["applications"]["columns"] and "Since the first import" in s["applications"]["columns"]
+    assert "main user" in s["people"]["who_uses"].lower()
+
+
+def test_console_settings_come_in_sections_with_one_count_and_how_data_arrived(console):
+    st = console["sample"]["settings"]
+    assert st["tabs"] == ["Sources", "Connections", "AI-use signals", "Plan", "Data rules", "Imports"]
+    assert st["shown"] == ["sources"] and st["rules_shown"] == ["rules"]
+    assert st["count"] == console["sample"]["everything"]["sources"]      # G-038: the same sentence on both screens
+    assert all("sample workspace" in text for text in st["arrived"][:3]) and st["raw_codes"] is False
+    assert any("Not connected" in text for text in st["states"])
+    rules = st["rules"]
+    assert rules["file_only"].startswith("Off.") and "stay in the browser" in rules["fields"]
+    assert "No retention rule is set" in rules["signals"] and rules["controls"] == 0
+
+
+def test_console_plans_are_compared_by_features_and_limits_and_carry_no_price(console):
+    plans = console["sample"]["plans"]
+    assert plans["heads"][0] == "Limit" and any("Free" in h for h in plans["heads"])
+    free, wide = next(i for i, h in enumerate(plans["heads"]) if h.startswith("Free")), len(plans["heads"])
+    # The Free figures, as the kit fixes them: 25 computers, 5 systems, 1 computer list, 1 person running it.
+    assert [plans["limits"][row * wide + free] for row in range(4)] == ["25", "5", "1", "1"]
+    assert "No limit" in plans["limits"]
+    assert plans["features"] >= 8 and "Nothing is priced" in plans["note"]
+    assert not re.search(r"[$€£]|per month|per seat|trial starts|buy now|upgrade now", plans["text"], re.I)
+    g = console["sample"]["guides"]
+    assert g["lists"] == 8 and "Microsoft 365 admin centre" in g["roster"] and "not checked" in g["roster"]
+    assert g["ask"] and g["sample"] and g["copy"]
+    groups = console["sample"]["groups"]
+    assert "worked out again" in groups["says"] and groups["heads"][:2] == ["Built-in groups", "Your groups"]
+    assert groups["opened_empty"] == 0                                    # an empty group is one line, not a row
+
+
+def test_console_lists_with_no_staff_numbers_or_keys_go_in_and_what_was_left_out_stays_said(console):
+    o = console["operator"]
+    assert clean(o), (o["dead_controls"], o["console_errors"])
+    a = o["added"]
+    assert sorted(a["lists"]) == ["aggregate_apps", "device_software", "roster"]    # the fourth file was not recognised
+    assert "identified by name" in a["by_name"] and a["one_list_choice"] is False   # G-018: nothing to choose between
+    assert a["fit"].startswith("30 computers") and a["compare"] is True and a["import_offered"] is False
+    assert "not counted" in a["plan"] and "The system that grants the access" in a["guide"] and "not checked" in a["guide"]
+    assert a["asked"][0] == "It is a…" and any("Name" in label for label in a["asked"][1:])
+    assert "identified by its name" in a["said"]["by_name"] and "2 owners matched" in a["said"]["owners"]
+    assert a["said"]["unknown_left"] is False
+    assert a["pick"][0].startswith("Front desk laptop, used by Ana Ruiz") and "D-001" in a["pick"][0]
+    assert a["sent_before_import"] == 0
+    f = o["found"]
+    assert f["imports_sent"] == 4 and all(r.startswith("Imported") for r in f["results"])
+    devices = next(r for r in f["results"] if "Computers and their software" in r)
+    assert "25 computers" in devices and "names 30 computers; 5 were left out" in devices and "record" not in devices
+    assert "5 computers of the 30" in f["not_included"] and "Claude" in f["not_included"]
+    assert f["still_said"] == f["not_included"]                           # a standing record, not said once
+    assert "1 computer list" in f["one_list"] and "not counted against that" in f["one_list"]
+    assert {"import_by", "device_labels", "import_left_out"} <= set(console["events"])
+
+
+def test_console_owners_answers_marks_and_typed_entries_carry_a_name(console):
+    o = console["operator"]
+    inv = o["inventory"]
+    assert inv["owner"] in ("Ana Ruiz", "Bo Lind", "Cy Okoro") and any(inv["owner"] in cell for cell in inv["app_owners"])
+    assert "Owner" in inv["application_columns"]
+    assert "Owner:" in o["product"]["owner"] and any("Front desk laptop" in c or "Studio Mac" in c for c in o["product"]["computers"])
+    assert any(row.startswith("Ana Ruiz") and "Front desk laptop" in row for row in o["who_uses"])
+    assert any("Not AI because It only moves files on a timer" in cell and "Not verified" in cell for cell in o["ai"]["answers"])
+    assert "1 as not AI" in o["ai"]["people"]
+    assert "Sensitive" in o["mark"] and "Holds client payment details" in o["mark"] and "Marked" in o["mark"]
+    t_ = o["typed"]
+    assert "Meeting notes bot is on your list, typed in by" in t_["tool"] and "what a person entered" in t_["tool"]
+    assert "Sam Okafor was added" in t_["person"] and "2027-01-15" in t_["leaving"]
+    assert {"typed_entry", "product_owner_set", "ai_decision", "asset_mark"} <= set(console["events"])
+
+
+def test_console_files_only_signal_rules_and_the_one_file_page(console):
+    o = console["operator"]
+    r = o["rules"]
+    assert r["before"].startswith("Off.") and "Every connection is refused" in r["on"] and "Turned on" in r["by"]
+    assert "Turned off" in r["off"] and "older than 30 days" in r["signals"] and "fewer than 3" in r["signals"]
+    assert "A simulation" in r["connections"]["schedules"] and r["connections"]["buttons"] == 0
+    assert "names 30 computers and the Free plan covers 25" in o["one_file"]["over_limit"]
+    assert o["one_file"]["samples_folder"] is False and o["one_file"]["guide"] is True
+    assert o["groups_gate"] == {"compare": True, "controls": 0}
+    assert {"POST /v1/typed/tools", "POST /v1/typed/people", "POST /v1/typed/people/{id}/leaving", "POST /v1/products/owners",
+            "POST /v1/assets/{id}/ai-decision", "POST /v1/assets/{id}/marks"} <= set(o["writes"])
+
+
+def test_console_a_read_schedule_runs_when_asked_and_a_person_can_name_a_team(console):
+    p = console["paid"]
+    assert clean(p), (p["dead_controls"], p["console_errors"])
+    assert any("Not connected" in row for row in p["before"])
+    assert any(row.startswith("Model registry") and "6 hours" in row and "Due now" in row for row in p["scheduled"])
+    assert "1 connection was read: 1 finished" in p["ran"]["said"] and "Nothing in this build runs by itself" in p["ran"]["simulation"]
+    assert any(row.startswith("Model registry") and "Not due yet" in row for row in p["ran"]["rows"])
+    sig = p["signals"]
+    assert "fewer than 3" in " ".join(sig["computers"]) and "30 days" in sig["note"] and sig["form"] is True
+    assert any("Studio operations" in cell and "not by the source" in cell for cell in sig["teams"])
+    assert any("Read through the connection" in cell for cell in p["arrived"])
+    assert any("Imported from a file" in cell for cell in p["arrived"]) and any("Typed in by a person" in cell for cell in p["arrived"])

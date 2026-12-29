@@ -1476,14 +1476,15 @@ async function ux() {
   const { root } = await send("DOM.getDocument", { depth: 1 });
   const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "#add-files" });
   await send("DOM.setFileInputFiles", { nodeId, files: ["week1", "apps", "roster", "register", "access1"].map((name) => join(work, `${name}.csv`)) });
-  await until('document.getElementById("fit-source") && document.querySelectorAll("#add-lists > li [id^=remove-]").length === 5', "the five lists recognised");
+  await until('document.getElementById("fit-devices") && document.querySelectorAll("#add-lists > li [id^=remove-]").length === 5', "the five lists recognised");
   await sleep(200);
   out.added = { lists: await js('Array.from(document.querySelectorAll("#add-lists > li [id^=remove-]")).map((e) => e.id.slice(7))'), summary: await one("#add-summary"),
     fit_source: await one("#fit-source"), fit_devices: await one("#fit-devices"), import_offered_before_choice: await has("#import-all"),
     waiting: await one("#add-waiting"),
     requests_before_import: requests.slice(mark).filter((r) => !r.url.startsWith("data:") && !r.url.startsWith("blob:")).map((r) => `${r.method} ${r.url.slice(base.length)}`) };
   await d.scan();
-  await js('(document.getElementById("keep-source-aggregate_apps").click(), true)');
+  // A counts-only application summary sits beside the computer list, so the only choice is which computers to keep.
+  await js('(document.getElementById("keep-devices-most").click(), true)');
   await until('document.getElementById("import-all")', "the import offered once the plan fits");
   out.added.after_choice = { summary: await one("#add-summary"), devices_card: await has("#fit-devices"), button: await one("#import-all"),
     requests_before_import: requests.slice(mark).filter((r) => r.method !== "GET").length };
