@@ -20,4 +20,5 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/notifications/routes/all": ("get",),
 }
 # Buttons this package draws on screens a read-only sample can open. Each copies text and records nothing.
-BUTTONS: set[str] = {"Copy message", "Copy notice", "Copy release notice"}
+# ("Copy release notice" is drawn only on a released hold, and no sample holds one.)
+BUTTONS: set[str] = {"Copy message", "Copy notice"}
