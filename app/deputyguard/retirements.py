@@ -68,11 +68,51 @@ WORDS = {
     "transferred": {"transferred", "handed over"},
     "recoverable": {"recoverable", "soft-deleted", "soft deleted"},
 }
+GONE = {"removed", "deleted", "absent", "gone"}
 DECIDE = ("Decide with whoever is responsible for {name} what happens to it: it is kept under a named policy or "
           "hold, its custody is transferred, or it goes through your own disposal process. DeputyGuard removes "
           "nothing, and a held item is never disposed of.")
 # What a member can declare that an asset leaves behind, and the check each one becomes.
+# More kinds, each from the kit's resource matrix, each with the check it becomes: (path, state its own system has
+# to report, evidence policy, label, what its administrator is asked to do). Prototype depth: the check is read
+# from what a member imports, and nothing is discovered or changed.
+MORE_THINGS = {
+    "chat_interface": ("execution", "removed", "machine", "Chat interface {name} removed",
+                       "Remove {name} where people reach it, so that nobody can start a conversation with it. "
+                       "Hiding it is not removing it."),
+    "bot": ("execution", "removed", "machine", "Bot {name} removed",
+            "Remove the bot {name} from the workspace it is installed in. Its past messages are records and stay."),
+    "gateway_route": ("execution", "removed", "machine", "Gateway route {name} removed",
+                      "Remove only the route {name} at the gateway. Every other route stays."),
+    "webhook": ("execution", "removed", "machine", "Webhook {name} removed",
+                "Remove the webhook {name} at the system that calls it, so that nothing starts it from outside."),
+    "function": ("execution", "removed", "machine", "Function {name} removed",
+                 "Remove the function {name} and its versions. A disabled function is not a removed one."),
+    "pipeline": ("execution", "removed", "machine", "Pipeline {name} removed",
+                 "Remove the pipeline {name} and its triggers. A paused pipeline is not a removed one."),
+    "scheduled_task": ("execution", "removed", "machine", "Scheduled task {name} removed",
+                       "Remove the scheduled task {name} on the machine that runs it. Never wipe the machine."),
+    "notebook": ("execution", "removed", "machine", "Notebook {name} removed",
+                 "Remove the notebook {name} and its schedule. Its output is declared as an item of its own."),
+    "model_deployment": ("execution", "removed", "machine", "Model deployment {name} removed",
+                         "Remove only the deployment {name}. The shared model behind it stays, and nothing here "
+                         "claims anything about what that model learned."),
+    "tool_binding": ("access", "detached", "machine", "Its use of the tool {name} removed",
+                     "Remove only this system's binding to {name}. The tool stays for everyone else."),
+    "app_registration": ("access", "removed", "machine", "App registration {name} removed",
+                         "Remove the app registration {name} at the identity provider, with its consent grants."),
+    "permission_template": ("access", "removed", "machine", "Permission template {name} removed",
+                            "Remove the template {name}, so that nothing is granted from it again. What it "
+                            "already granted is declared and removed as items of their own."),
+    "role_assignment": ("access", "removed", "machine", "Role assignment {name} removed",
+                        "Remove only this system's assignment to {name}. The role stays."),
+    "group_membership": ("access", "removed", "machine", "Its membership of {name} removed",
+                         "Remove only this system from the group {name}. The group and its other members stay."),
+    "federation": ("access", "removed", "machine", "Federated sign-in {name} removed",
+                   "Remove the trust that lets {name} sign in as this system. Never copy or record a secret."),
+}
 THINGS = {
+    **MORE_THINGS,
     "credential": ("access", "revoked", "machine", "Credential reference {name} revoked",
                    "Revoke {name} at its issuer. Never copy or record its value. A version that can still be "
                    "recovered is declared as an item of its own, so that it is decided."),
@@ -82,7 +122,36 @@ THINGS = {
                 "Remove only the entries listed as its own from {name}, then compare what is left entry by entry. "
                 "Everything else in it stays."),
 }
-DATA_THINGS = ("memory", "transcripts", "export", "backup", "other")
+# Kinds that are something it leaves behind: each is decided (kept, held, handed over or put through your own
+# disposal process), never assumed gone.
+MORE_DATA_THINGS = ("object_store", "database", "cache", "vector_namespace", "training_data", "adapter", "package",
+                    "instructions")
+DATA_THINGS = ("memory", "transcripts", "export", "backup", "other", *MORE_DATA_THINGS)
+# What each kind is called on a screen. A kind that is not here is shown by its own word.
+KIND_WORDS = {
+    "credential": "Credential reference", "local_copy": "Local copy", "entries": "Its entries in something shared",
+    "memory": "Memory", "transcripts": "Transcripts", "export": "Export", "backup": "Backup", "other": "Something else",
+    "chat_interface": "Chat interface", "bot": "Bot", "gateway_route": "Gateway route", "webhook": "Webhook",
+    "function": "Function", "pipeline": "Pipeline", "scheduled_task": "Scheduled task", "notebook": "Notebook",
+    "model_deployment": "Model deployment", "tool_binding": "Tool binding", "app_registration": "App registration",
+    "permission_template": "Permission template", "role_assignment": "Role assignment",
+    "group_membership": "Group membership", "federation": "Federated sign-in", "object_store": "Object store",
+    "database": "Database", "cache": "Cache", "vector_namespace": "Vector namespace",
+    "training_data": "Training or evaluation data", "adapter": "Adapter or tuned copy", "package": "Package or image",
+    "instructions": "Instructions and prompts",
+}
+# Kinds named in the kit's resource matrix that this build does not add, and why.
+KINDS_NOT_ADDED = (
+    ("Whole accounts, subscriptions, tenants and resource groups",
+     "Shared by design. Only this system's own use of one is ever removed, so there is no check for the whole thing."),
+    ("Encryption keys and their versions",
+     "A key that is destroyed cannot be put back, and destroying one can make other records unreadable. It needs a "
+     "review of its own that this build does not have. A key is listed as a credential reference and revoked."),
+    ("Devices and endpoints", "A device is never wiped from here. A launch path on one is declared as a local copy."),
+    ("Logs, traces and telemetry held by a monitoring system",
+     "They are records. They stay, and what happens to them is decided under a retention rule."),
+    ("What a shared model learned", "No provider evidence about that is held and no claim about it is made."),
+)
 NEVER_DONE_HERE = [
     "Turning off or deleting a shared account. Only this asset's own use of it is removed.",
     "Deleting business records or anything in a shared resource that belongs to others.",
@@ -152,6 +221,7 @@ class RetirementPreview(BaseModel):
     can_request: bool
     plan_note: str | None
     changes_nothing: bool
+    plan_sentence: str = ""
     simulation: str
 
 
@@ -204,6 +274,9 @@ class RetirementView(BaseModel):
     can: dict[str, bool]
     offers: list[str]
     status_report: str
+    plan_sentence: str                   # the one thing a case says about the subscription
+    people: dict                         # who asked, who decides, who approved, who signed: by name
+    chronology: list[dict]               # in order of when each thing happened, with when it was stored
     simulation: str
 
 
@@ -328,7 +401,55 @@ def _canon(spec: dict, word: str) -> str:
     said = word.casefold()
     if spec["desired"] == "settled" or spec["manifest"]:
         return next((c for c in ("removed", "held", "transferred", "recoverable") if said in WORDS[c]), word)
+    if spec["kind"] in MORE_THINGS and spec["desired"] == "removed":
+        # Paused, disabled or hidden is not removed. Only the system's own word for gone counts.
+        return "removed" if said in GONE else word
     return next((c for c in (spec["desired"], "failed") if said in WORDS.get(c, {c})), word)
+
+
+def one_date(reports: list[dict]) -> dict | None:
+    """One recoverable-until date for a copy, with its source beside it.
+
+    Each report is ``{date, source, where}``: the date a system gave, the system, and the case it was reported
+    on. Where two reports name different dates both are shown, as a disagreement, and the later date governs: a
+    copy is treated as recoverable for as long as anything on record says it may be. No report, no date."""
+    seen: dict[tuple, dict] = {}
+    for r in reports:
+        if r.get("date") and r.get("source"):
+            seen[(r["source"].casefold(), r.get("where"))] = {"date": r["date"], "source": r["source"],
+                                                              "where": r.get("where")}
+    sources = sorted(seen.values(), key=lambda r: (r["date"], r["where"] or "", r["source"]))
+    if not sources:
+        return None
+    governs = sources[-1]
+    disagree = len({r["date"] for r in sources}) > 1
+
+    def told(r: dict) -> str:
+        return f"{r['source']} gave {r['date']}" + (f" on {r['where']}" if r["where"] else "")
+
+    if disagree:
+        says = (f"{_count(len(sources), 'report', 'reports')} on record and they disagree: "
+                f"{_names([told(r) for r in sources])}. The later date, {governs['date']}, governs until "
+                f"{governs['source']} reports again.")
+    else:
+        where = _names(sorted({r["where"] for r in sources if r["where"]}))
+        says = (f"Recoverable until {governs['date']}. Source: "
+                f"{_names(sorted({r['source'] for r in sources}))}" + (f", reported on {where}." if where else "."))
+    return {"date": governs["date"], "source": governs["source"], "where": governs["where"], "sources": sources,
+            "disagree": disagree, "says": says}
+
+
+def plan_sentence(edition: str) -> str:
+    """The one sentence a case says about the workspace's subscription, from the plan table and nothing else."""
+    checked, disposal = entitlements.FEATURES["verified_retirement"], entitlements.FEATURES["destroy"]
+    if entitlements.includes(edition, "destroy"):
+        has = "It includes checked retirement and disposal cases."
+    elif entitlements.includes(edition, "verified_retirement"):
+        has = f"It includes checked retirement. Disposal cases start on the {disposal} plan."
+    else:
+        has = f"Checked retirement starts on the {checked} plan and disposal cases on the {disposal} plan."
+    return (f"This workspace is on the {edition} plan. {has} What remains, holds and warnings are shown on every "
+            "plan.")
 
 
 def _count(n: int, one: str, many: str) -> str:
@@ -416,7 +537,7 @@ class Retirements:
             recorded_in_quarantine=self.ws.quarantines.kept(view, an, agent) if agent.key else [],
             open_case=self.brief(view, an, agent) if agent.key else None,
             can_request=ctx.allows("retirement.manage") and bool(agent.key), plan_note=self._plan_note(view),
-            changes_nothing=True, simulation=SIMULATION)
+            changes_nothing=True, plan_sentence=plan_sentence(view.tenant.edition), simulation=SIMULATION)
 
     # -- the log, and one case replayed from it --
 
@@ -466,7 +587,8 @@ class Retirements:
                 run.owner_ref, run.owner_name = p["owner_ref"], p["owner_name"]
         elif kind == "retirement_decided":
             run.approval = {"decision": p["decision"], "digest": p["digest"], "by": event.actor, "at": at,
-                            "generation": run.generation, "note": p.get("note")}
+                            "generation": run.generation, "note": p.get("note"),
+                            "name": getattr(event, "actor_name", None)}
         elif kind == "retirement_task":
             spec = run.spec(p["control"])
             if spec is None:
@@ -492,8 +614,11 @@ class Retirements:
                 run.tasks[key] = "applied"
         elif kind == "retirement_readings":
             collected = parse_timestamp(p["collected_at"])
+            first = len(run.readings)
             for row in p["rows"]:
                 self._ingest(run, row, collected, at)
+            for entry in run.readings[first:]:      # who brought it in, and when that was stored
+                entry.update(by=event.actor, by_name=getattr(event, "actor_name", None), recorded_at=_stamp(at))
         elif kind == "retirement_signed":
             run.signed = {"by": event.actor, "at": _stamp(at), "note": p["note"], "generation": run.generation}
             for record in run.records:
@@ -1145,7 +1270,46 @@ class Retirements:
         readings = [{**{k: r.get(k) for k in public}, "check": refs[r["control"]]["ref"] if r["control"] in refs else None,
                      "label": refs[r["control"]]["label"] if r["control"] in refs else None,
                      "entries": len(r["items"]) if r.get("items") is not None else None} for r in run.readings]
-        history = [{"at": iso(e.at), "type": e.kind, "by": e.actor, "text": self._told(e, refs)} for e in record.events]
+        names = {e.actor: e.actor_name for e in record.events if getattr(e, "actor_name", None)}
+        base = self.ws.ext("base")
+
+        def says(key: str | None) -> str | None:
+            return base.who(view.tenant.id, key, names.get(key)) if key else None
+
+        history = []
+        for e in record.events:
+            made = base.recorded(view.tenant.id, e)
+            history.append({"at": iso(e.at), "type": e.kind, "by": e.actor, "by_says": made.by_says,
+                            "recorded_at": made.recorded_at, "text": self._told(e, refs),
+                            "rows": ([self._row_says(row, refs) for row in e.payload["rows"]]
+                                     if e.kind == "retirement_readings" else [])})
+        for c in checks:
+            # Every time this check was read: what its system said, when, and who brought the report in.
+            c["history"] = [{"observed_at": r["occurred_at"], "taken_at": r["collected_at"],
+                             "recorded_at": r.get("recorded_at"), "source": r["source"], "kind": r["kind"],
+                             "result": r["result"], "accepted": r["counted"], "why_not": r["why"],
+                             "brought_in_by": says(r.get("by")), "via": r.get("via")}
+                            for r in run.readings if r["control"] == c["key"] and r["kind"] in ON_A_CHECK]
+            c["decided"] = self._decided(run, refs[c["key"]], states[c["key"]])
+        dated = self.ws.destructions.until_reports(view, record.id)
+        obligations = []
+        for o in facts.obligations:
+            o = dict(o)
+            key = next(spec["key"] for spec in specs if spec["ref"] == o["check"])
+            if o["kind"] == "recoverable":
+                residual = run.residuals[key]
+                o["recoverable_until"] = one_date([{"date": residual["review_on"], "source": residual["placed_by"],
+                                                    "where": record.number}, *dated.get(key, [])])
+            else:
+                o["recoverable_until"] = None
+            o["rule_says"] = self.ws.ext("disposal").rule_says(view.tenant.id, o["basis"])
+            obligations.append(o)
+        approved = dict(facts.approval, by_says=says(facts.approval["by"]))
+        people = {"asked": says(record.by), "decides": owner["name"], "approved": approved["by_says"],
+                  "signed": says(run.signed["by"]) if run.signed else None,
+                  "says": "The person who decides answers for the system. The reviewer approves the plan and is "
+                          "never the person who asked."}
+        chronology = self._chronology(record, run, refs, history, obligations, says)
         manage, review = ctx.allows("retirement.manage"), ctx.allows("retirement.review")
         approval = facts.approval["state"]
         offers: list[str] = []
@@ -1192,14 +1356,12 @@ class Retirements:
             reasons.append("The asset is not retired within a checked scope.")
         reasons += [f"{h['item']} is under a hold ({h['basis'] or 'no basis recorded'}). A held item is not disposed of."
                     for h in holds]
-        reasons += [f"{o['item']} is still recoverable until {o['review_on']}; {o['custodian']} holds it."
-                    for o in facts.obligations if o["kind"] == "recoverable"]
+        reasons += [f"{o['item']} is still recoverable until {o['recoverable_until']['date']}; {o['custodian']} "
+                    "holds it." for o in obligations if o["kind"] == "recoverable"]
         reasons.append("Irreversible work needs the exact manifest cleared by an independent reviewer, a quarantine "
                        "checkpoint or current evidence, a current receipt for every target and an independent "
                        "sign-off.")
-        premium = entitlements.includes(view.tenant.edition, "destroy")
-        if not premium:
-            reasons.append("Destruction planning is a Premium capability. What is known to remain is shown on every plan.")
+        premium = entitlements.includes(view.tenant.edition, "destroy")     # said once, in plan_sentence
         destructions = self.ws.destructions
         planned = (destructions.brief(view, an, facts.agent)
                    if facts.agent is not None and destructions.has_cases(view.tenant.id) else None)
@@ -1214,8 +1376,8 @@ class Retirements:
             verdicts=self._verdicts(run, specs, states),
             plan={"revision": run.revision, "digest": plan_digest(run.base, run.items),
                   "current_digest": facts.current_digest, "changed": facts.changed, "changes": facts.changes,
-                  "policy": POLICY, "approval": facts.approval},
-            checks=checks, blocked_by=blocked, obligations=facts.obligations, holds=holds,
+                  "policy": POLICY, "approval": approved},
+            checks=checks, blocked_by=blocked, obligations=obligations, holds=holds,
             recorded_in_quarantine=self._undeclared(view, an, facts.agent, run) if decision != "cancelled" else [],
             other_services_affected=run.base["affected"],
             survivors=[{"name": s["survivor"], "status": "healthy" if states[s["key"]]["state"] == "verified" else
@@ -1231,9 +1393,75 @@ class Retirements:
             verification={"in_plan": entitlements.includes(view.tenant.edition, "verified_retirement"),
                           "note": self._plan_note(view)},
             next_actions=nexts, can={"manage": manage, "review": review}, offers=offers, status_report="",
+            plan_sentence=plan_sentence(view.tenant.edition), people=people, chronology=chronology,
             simulation=SIMULATION)
         out["status_report"] = self._report(out, independent)
         return RetirementView(**out)
+
+    @staticmethod
+    def _decided(run: _Run, spec: dict, state: dict) -> str | None:
+        """What was decided about something it leaves behind, in a sentence. Never the bare word confirmed."""
+        if spec["path"] != "data" or spec["desired"] != "settled":
+            return None
+        key, said = spec["key"], state["disposition"]
+        if state["state"] != "verified":
+            return "Not decided yet."
+        if said == "retained_under_hold":
+            hold = run.holds[key][0]
+            return (f"Decided: kept under a hold ({hold['basis'] or 'no basis recorded'}). "
+                    f"{hold['custodian'] or hold['placed_by']} holds it. It is not disposed of.")
+        if said == "recoverable":
+            kept = run.residuals[key]
+            return (f"Decided: left with {kept['custodian']}, who can still recover it until {kept['review_on']}. "
+                    "It is not disposed of.")
+        if said == "transferred":
+            return f"Decided: custody handed to {run.transfers[key]['custodian']}. It is theirs to keep or dispose of."
+        return f"Decided: removed. {spec['authority']} reported it gone."
+
+    @staticmethod
+    def _row_says(row: dict, refs: dict) -> str:
+        """One imported row in a sentence: which check, which system, what it said."""
+        spec = refs.get(row.get("control"))
+        name = f"{spec['ref']} {spec['label']}" if spec else (row.get("item") or "The case")
+        kind, source, result = row["kind"], row["source"], row.get("result")
+        if kind == "item":
+            return (f"Declared: {row['item']} ({KIND_WORDS.get(result, result).lower()}), said to be governed by "
+                    f"{source}.")
+        if kind == "inventory":
+            return f"{name}: {source} gave a {result} list of {len(row.get('items') or [])} entries."
+        if kind == "unobservable":
+            return f"{name}: {source} could not be read ({result})."
+        if kind == "acknowledgment":
+            return f"{name}: {source} acknowledged the request. That is not a report of the result."
+        if kind == "hold":
+            return f"{name}: {source} placed a hold" + (f" ({row['basis']})" if row.get("basis") else "") + "."
+        if kind == "hold_released":
+            return f"{name}: {source} lifted its hold."
+        if kind == "residual":
+            return (f"{name}: {source} says it can still be recovered"
+                    + (f" until {row['until']}" if row.get("until") else "")
+                    + (f"; {row['custodian']} holds it" if row.get("custodian") else "") + ".")
+        if kind == "transfer":
+            return f"{name}: {source} says custody went to {row.get('custodian') or 'nobody named'}."
+        if kind == "restored":
+            return f"{name}: {source} reports a copy restored."
+        if kind in ("succeeded", "denied"):
+            return f"{source} reported activity: {result}."
+        return f"{name}: checked, and it was {result}. Reported by {source}."
+
+    def _chronology(self, record: CaseRecord, run: _Run, refs: dict, history: list, obligations: list, says) -> list:
+        """The case in order of when each thing happened, with when it was stored kept beside it."""
+        kinds = {"retirement_requested": "fact", "retirement_revised": "fact", "retirement_decided": "decision",
+                 "retirement_task": "handoff", "retirement_signed": "decision", "retirement_cancelled": "decision"}
+        rows = [{"at": h["at"], "kind": kinds[h["type"]], "text": h["text"], "who": h["by_says"], "source": None,
+                 "recorded_at": h["recorded_at"]} for h in history if h["type"] in kinds]
+        rows += [{"at": r["occurred_at"], "kind": "evidence", "text": self._row_says(r, refs),
+                  "who": says(r.get("by")), "source": r["source"], "recorded_at": r.get("recorded_at")}
+                 for r in run.readings]
+        rows += [{"at": f"{o['review_on']}T00:00:00Z", "kind": "due", "who": None, "source": None, "recorded_at": None,
+                  "text": f"Review of {o['item']} is due. {o['custodian']} holds it."}
+                 for o in obligations if o["review_on"]]
+        return sorted(rows, key=lambda r: r["at"])
 
     def _undeclared(self, view: View, an, agent: Agent | None, run: _Run) -> list[dict]:
         """What its quarantine case keeps that nobody has declared on this case yet, matched by name."""

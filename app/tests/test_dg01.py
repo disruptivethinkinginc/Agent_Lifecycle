@@ -401,7 +401,10 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
     assert by_name["certificate_get"].method == "GET" and by_name["certificate_get"].feature is None
     assert sorted(name for name in by_name if "destruction" in name) == sorted([
         "destruction_preview", "destructions_list", "destruction_request", "destruction_status", "destruction_decide",
-        "destruction_task", "destruction_receipts", "destruction_sign", "destruction_cancel"])
+        "destruction_task", "destruction_receipts", "destruction_sign", "destruction_cancel",
+        # Gap package "disposal": a clearance for part of a list or its withdrawal, reports collected from connected
+        # systems, and two reads that make a page and a file. Each is named for the case. None disposes of anything.
+        "destruction_clearance", "destruction_collect", "destruction_list_export", "destruction_document"])
     assert all(name.startswith(("quarantine_", "quarantines_")) for name in by_name if "quarantine" in name)
     # Since DG-05 a retirement case is a record too. The operations that mention retiring are exactly these, each
     # named for the case and none for the act; over MCP there are two, both reads.
@@ -409,12 +412,16 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
         "retirement_preview", "retirements_list", "retirement_request", "retirement_revise", "retirement_decide",
         "retirement_task", "retirement_readings", "retirement_sign", "retirement_cancel",
         # DG-07: ask the connected systems that govern a check for their own reading. A read, recorded on the case.
-        "retirement_collect"])
+        "retirement_collect",
+        # Gap package "disposal": the record as a page to print, a recovery plan with its review and the drills
+        # somebody typed in, and what replaced the system. Nothing here restores or retires anything.
+        "retirement_document", "retirement_recovery", "retirement_recovery_plan", "retirement_recovery_review",
+        "retirement_recovery_drill", "retirement_replacement"])
     # Since DG-07 a connector is connected, read and disconnected, and a case collects from the connected pair.
     # Every one of them reads. None restricts, pauses, releases or disposes, and none is an MCP tool.
     wired = sorted(name for name in by_name if "connector" in name or "collect" in name)
     assert wired == ["connector_collect", "connector_disconnect", "connector_enroll", "connectors_list",
-                     "quarantine_collect", "retirement_collect"]
+                     "destruction_collect", "quarantine_collect", "retirement_collect"]   # the first: gap G-104
     assert not [name for name in wired if name in MCP_TOOLS]
     assert [(name, by_name[name].method) for name in MCP_TOOLS if "retire" in name or name == "case_status"] == [
         ("retirement_preview", "GET"), ("case_status", "GET")]
@@ -523,11 +530,16 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
     # Since DG-06 a destruction case is a record too: a draft, a clearance, a task, receipts, a sign-off and a
     # stop. None of them disposes of anything, and the one path that names a certificate is a read.
     assert not [path for path in writes if re.search(r"certif|destroy|delete|purge|execute|provision", path)]
-    assert [path for path in writes if "destruction" in path] == sorted(DESTRUCTION_WRITES)
+    # Gap package "disposal" adds a clearance for part of a list and a read of connected systems for a case.
+    added = __import__("pins").writes()
+    assert [path for path in writes if "destruction" in path] == sorted(
+        [*DESTRUCTION_WRITES, *(path for path in added if "destruction" in path)])
     # The only writes that mention retirement are the records of a retirement case. None of them retires anything.
     # Since DG-07 one more asks the connected sources for their readings on a case. It reads.
     assert [path for path in writes if "retire" in path] == sorted(
-        [*RETIREMENT_WRITES, "/v1/retirements/{case_id}/collection"])
+        [*RETIREMENT_WRITES, "/v1/retirements/{case_id}/collection",
+         # The same package: a recovery plan, its review, a restore drill somebody typed in, and what replaced it.
+         *(path for path in added if "retire" in path)])
     inv_02, someone = asset_id(demo, "INV-02", SAMPLE), person_id(demo, fx.LEAVER, SAMPLE)
     for principal in (SAMPLE, PREMIUM, OTHER, EMPTY):
         for path, body in (("/v1/imports", {}), ("/v1/workspaces", {"name": "x"}), ("/v1/groups", {}),

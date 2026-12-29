@@ -790,7 +790,8 @@ async function dg05() {
   // The rest: each resource reports past the lifetime of access already handed out, the other service is
   // working, and the backup is still recoverable, with who holds it and when it is looked at again.
   const stopped = new Date(Date.parse(now) - (Math.max(...waiting.map((check) => check.residual_minutes)) + 5) * 60000).toISOString().replace(".000Z", "Z");
-  const review = new Date(Date.parse(now) + 30 * 86400000).toISOString().slice(0, 10);
+  // The backup is recoverable for 19 days, the same date its own system reports on the disposal case.
+  const review = new Date(Date.parse(now) + 19 * 86400000).toISOString().slice(0, 10);
   const rest = [];
   for (const check of waiting) {
     rest.push(`${check.ref},${check.change_source},change,issuance stopped,${stopped},,,,,${now}`);
