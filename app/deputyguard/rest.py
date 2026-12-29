@@ -192,6 +192,34 @@ def create_app(store: Store, service) -> FastAPI:
         return JSONResponse({"workspace": {"id": tenant.id, "label": tenant.label, "edition": tenant.edition,
                                            "synthetic": tenant.synthetic}, "role": "technician"}, status_code=201)
 
+    @app.get("/v1/stand-ins", name="stand_ins", summary="List the stand-in sign-ins of this build",
+             description="The sign-ins this local build offers: the local stand-ins and each sample workspace's "
+                         "invented people. Choosing one is not authentication, so the list needs none. It names "
+                         "no workspace an operator made and nothing a workspace holds.")
+    def stand_ins(request: Request) -> JSONResponse:
+        if query_arguments(request):
+            raise InvalidRequest("Unknown parameter.")
+        return JSONResponse({"stand_ins": _stand_ins(store),
+                             "note": "Stand-ins of a local prototype. Not accounts, and not authentication."})
+
+    @app.post("/v1/account/name", name="account_name", summary="Say what you are called",
+              description="Keep the name a local sign-in gives for itself, so that what they record can show it. "
+                          "It is what the person typed, not a verified identity. A sample sign-in cannot.",
+              openapi_extra={"requestBody": {"required": True, "content": {"application/json": {"schema": {
+                  "type": "object", "additionalProperties": False, "required": ["name"],
+                  "properties": {"name": {"type": "string", "maxLength": accounts.NAME_LIMIT}}}}}}})
+    async def account_name(request: Request) -> JSONResponse:
+        who = identity(store, request)
+        if who.kind != "operator":
+            raise Forbidden()
+        if query_arguments(request):
+            raise InvalidRequest("Unknown parameter.")
+        body = await json_body(request)
+        if not isinstance(body, dict) or set(body) != {"name"}:
+            raise InvalidRequest("Give a name and nothing else.")
+        await run_in_threadpool(accounts.name_person, store, who.key, body["name"])
+        return JSONResponse(_account(store, identity(store, request)))
+
     @app.get("/v1/reports/inventory.csv", name="inventory_export", summary="Export the inventory",
              description="Assets and applications as CSV, stating the same facts as the API. Cells that a "
                          "spreadsheet could read as a formula are written as text.",
@@ -216,6 +244,24 @@ def create_app(store: Store, service) -> FastAPI:
     return app
 
 
+def _stand_ins(store: Store) -> list[dict]:
+    from .authz import ROLE_TITLES
+
+    found = [{"key": key, "kind": "operator", "group": "Local stand-ins", "label": label, "person": None, "role": None,
+              "workspace": None} for key, label in accounts.OPERATORS if store.account_by_key(key) is not None]
+    for tenant_id in store.tenant_ids():
+        tenant = store.tenant(tenant_id)
+        if tenant is None or not tenant.synthetic:
+            continue                               # a workspace somebody made is never listed here
+        for principal in tenant.principals:
+            if not principal.role:
+                continue                           # a fixture of the evidence tests, not a person of a sample
+            found.append({"key": principal.key, "kind": "sample", "group": f"Sample: {tenant.label}",
+                          "label": ROLE_TITLES.get(principal.role or "", principal.label or principal.key),
+                          "person": principal.person, "role": principal.role, "workspace": tenant.label})
+    return found
+
+
 def _account(store: Store, who: Identity) -> dict:
     if who.kind == "sample":
         tenant, _ = store.principal_by_key(who.key)
@@ -226,7 +272,8 @@ def _account(store: Store, who: Identity) -> dict:
                          for t, role in ((store.tenant(tid), role) for tid, role in held.items()) if t is not None),
                         key=lambda w: (w["label"].casefold(), w["id"]))
     can_create = who.kind == "operator" and not workspaces
-    return {"account": {"key": who.key, "label": who.label, "kind": who.kind}, "workspaces": workspaces,
+    return {"account": {"key": who.key, "label": who.label, "kind": who.kind, "name": who.name},
+            "workspaces": workspaces,
             "can_create_workspace": can_create,
             "note": ("Create a workspace to save an import." if can_create else
                      "Sample sign-ins use the sample workspaces and cannot create one." if who.kind == "sample" else

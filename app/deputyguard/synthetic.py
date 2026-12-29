@@ -136,17 +136,18 @@ def fixture_token(principal_key: str) -> str:
     return f"local-fixture-{principal_key}"
 
 
-def principal(key: str, permissions, environments=("*",), label: str | None = None) -> dict:
+def principal(key: str, permissions, environments=("*",), label: str | None = None, person: str | None = None,
+              role: str | None = None) -> dict:
     return _clean({"key": key, "label": label, "token": fixture_token(key), "permissions": list(permissions),
-                   "environments": list(environments)})
+                   "environments": list(environments), "person": person, "role": role})
 
 
 def tenant(tenant_id: str, *, environments, scopes, principals=(), boundaries=(), label: str | None = None,
-           policy: dict | None = None, edition: str | None = None) -> dict:
+           policy: dict | None = None, edition: str | None = None, people=()) -> dict:
     return _clean({
         "id": tenant_id, "label": label or f"Synthetic tenant {tenant_id}", "synthetic": True,
         "environments": list(environments), "scopes": list(scopes), "principals": list(principals),
-        "boundaries": list(boundaries), "policy": policy, "edition": edition,
+        "boundaries": list(boundaries), "policy": policy, "edition": edition, "people": list(people) or None,
     })
 
 

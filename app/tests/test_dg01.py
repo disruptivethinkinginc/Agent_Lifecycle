@@ -517,7 +517,9 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
                              "/v1/access-requests/{request_id}/submit", "/v1/access-requests/{request_id}/decision",
                              "/v1/access-requests/{request_id}/withdraw", "/v1/findings/{finding_id}/route",
                              "/v1/findings/{finding_id}/approval", *CASE_WRITES, *RETIREMENT_WRITES,
-                             *COMPLIANCE_WRITES, *DESTRUCTION_WRITES, *CONNECTOR_WRITES])
+                             *COMPLIANCE_WRITES, *DESTRUCTION_WRITES, *CONNECTOR_WRITES,
+                             # What the gap packages add, each listed by the package that owns it.
+                             *__import__("pins").writes()])
     # Since DG-06 a destruction case is a record too: a draft, a clearance, a task, receipts, a sign-off and a
     # stop. None of them disposes of anything, and the one path that names a certificate is a read.
     assert not [path for path in writes if re.search(r"certif|destroy|delete|purge|execute|provision", path)]
@@ -586,10 +588,12 @@ def test_dg01_10_every_screen_the_console_links_to_renders_and_offers_no_dead_co
     # Every button a sample sign-in is offered reads, compares, downloads, prints or rearranges the screen. None changes
     # or proposes anything in a sample. "Create workspace" is the Start screen's: it makes a workspace of the visitor's
     # own as the local operator, and the request log below shows that no sample received a write.
+    import pins
     assert set(crawl["buttons"]) == {"Clear preview", "Close preview", "Compare imports", "Download digest (text)",
                                      "Download inventory (CSV)", "Create workspace", "Got it", "Waiting on you",
                                      "Waiting on others", "Everything", "For you to read", "Map", "Table",
-                                     "Print or save as PDF", "Show", "Overview", "Connections", "Passport", "History", "All"}
+                                     "Print or save as PDF", "Show", "Overview", "Connections", "Passport", "History",
+                                     "All"} | pins.buttons()
     assert seen["writes_in_sample"] == [] and seen["requests_elsewhere"] == [] and seen["console_errors"] == []
 
 

@@ -91,7 +91,8 @@ async function connect() {
       const r = message.params.request;
       requests.push({ url: r.url, method: r.method, body: r.postData || "", headers: JSON.stringify(r.headers) });
     } else if (message.method === "Runtime.exceptionThrown") {
-      consoleErrors.push(message.params.exceptionDetails.text || "exception");
+      const thrown = message.params.exceptionDetails;
+      consoleErrors.push([thrown.text || "exception", thrown.exception && thrown.exception.description, thrown.url, thrown.lineNumber].filter((part) => part !== undefined && part !== null && part !== "").join(" | "));
     } else if (message.method === "Runtime.consoleAPICalled" && message.params.type === "error") {
       consoleErrors.push(message.params.args.map((a) => a.value || a.description || "").join(" "));
     }
@@ -99,6 +100,9 @@ async function connect() {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" }, null);
   ({ sessionId: session } = await send("Target.attachToTarget", { targetId, flatten: true }, null));
   await Promise.all([send("Page.enable"), send("Network.enable"), send("Runtime.enable"), send("DOM.enable")]);
+  // Times are worded in the workspace's zone or, failing that, the browser's. The check pins the browser's, so
+  // that what it reads does not depend on where it is run.
+  await send("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
 }
 
 async function js(expression) {
@@ -1585,6 +1589,14 @@ async function uxMany() {
 let code = 0;
 try {
   const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c, dg03c, dg06, dg07, ux, "ux-many": uxMany };
+  // A gap package keeps its own phases in phase-<package>.mjs, which exports phases(tools). A phase is named
+  // "<package>:<phase>" on the command line and is given the same tools the phases above use.
+  const [packageName, packagePhase] = phase.includes(":") ? phase.split(":") : [null, null];
+  if (packageName && /^[a-z]+$/.test(packageName)) {
+    const added = (await import(`./phase-${packageName}.mjs`)).phases({ base, js, until, go, choose, key, click, textOf, rect, send, sleep, sample, files, driver, crawl, requests, consoleErrors, importFile, work });
+    if (!added[packagePhase]) throw new Error(`no phase ${phase}`);
+    phases[phase] = added[packagePhase];
+  }
   console.log(JSON.stringify(await (phases[phase] || run)(), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));

@@ -8,7 +8,19 @@
 // request is a draft, an approval is a record, and only a source's own listing says what is in place.
 
 import { buildImportRequest, detectFormat, mapRows, matchProduct, parseCsv, sourceTime, summarize } from "./preview.js";
-import { bars, flow, icon, mindmap, sample, useNamespace } from "./viz.js";
+import { axis, bars, flow, icon, mindmap, sample, useNamespace } from "./viz.js";
+// The gap packages. Each module adds screens, blocks on existing screens and the writes its own records need.
+import * as extBase from "./ext-base.js";
+import * as extSetup from "./ext-setup.js";
+import * as extRecord from "./ext-record.js";
+import * as extCases from "./ext-cases.js";
+import * as extDisposal from "./ext-disposal.js";
+import * as extCompliance from "./ext-compliance.js";
+import * as extLegal from "./ext-legal.js";
+import * as extPeople from "./ext-people.js";
+import * as extIndustry from "./ext-industry.js";
+
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -19,7 +31,8 @@ const DEFAULT_PRINCIPAL = "acct-tech";
 const OPERATOR = "operator";
 const REVIEWER = "reviewer";
 // Sign-ins that are added to a workspace and never create one, with the role each is given.
-const ADDED = { [REVIEWER]: "reviewer", compliance: "compliance", counsel: "legal", auditor: "auditor", security: "security" };
+const ADDED = { [REVIEWER]: "reviewer", compliance: "compliance", counsel: "legal", auditor: "auditor", security: "security",
+  owner: "owner", board: "board", records: "records", privacy: "privacy", risk: "risk", steward: "steward" };
 // Each stand-in says whose view it is. They are grouped by what they open: a workspace of your own, a
 // person added to one, or a read-only sample.
 const PRINCIPALS = [
@@ -30,12 +43,19 @@ const PRINCIPALS = [
   { key: "compliance", group: "People added to a workspace", label: "Compliance officer · assembles the record" },
   { key: "counsel", group: "People added to a workspace", label: "Counsel · matters and holds" },
   { key: "auditor", group: "People added to a workspace", label: "Internal audit · reads and samples" },
+  { key: "owner", group: "People added to a workspace", label: "Business owner · answers for their systems" },
+  { key: "board", group: "People added to a workspace", label: "Board or committee reader · the brief" },
+  { key: "records", group: "People added to a workspace", label: "Records manager · retention and disposal" },
+  { key: "privacy", group: "People added to a workspace", label: "Privacy officer · records and incidents" },
+  { key: "risk", group: "People added to a workspace", label: "Risk owner · accepts or refuses a risk" },
+  { key: "steward", group: "People added to a workspace", label: "Data steward · the retention record" },
   { key: "acct-tech", group: "Sample: accounting firm, read-only", label: "IT operator · Professional plan" },
   { key: "premium-tech", group: "Sample: accounting firm, read-only", label: "IT operator · Premium plan" },
   { key: "ins-it", group: "Sample: insurer, read-only", label: "IT operator" },
   { key: "ins-cco", group: "Sample: insurer, read-only", label: "Compliance officer" },
   { key: "ins-counsel", group: "Sample: insurer, read-only", label: "Counsel" },
   { key: "ins-audit", group: "Sample: insurer, read-only", label: "Internal audit" },
+  { key: "ins-sec", group: "Sample: insurer, read-only", label: "Security lead" },
   { key: "north-tech", group: "Other samples, read-only", label: "A separate organization · Essentials plan" },
   { key: "lab-tech", group: "Other samples, read-only", label: "An empty workspace · Free plan" },
 ];
@@ -89,11 +109,13 @@ const state = {
   principal: DEFAULT_PRINCIPAL, ticket: 0, statics: null, preview: null, lastPath: null,
   current: null, previous: null, clicked: null, opener: null, focus: null, workspaces: {}, query: new URLSearchParams(),
   space: null, accounts: {}, lens: null, greeted: {}, recordTab: {}, queue: "mine", adding: null, found: null,
+  people: {}, settings: {}, zone: null,
 };
 // A workspace identifier as the server makes them. Anything else in the address is ignored.
 const WORKSPACE_ID = /^ws-[0-9a-f]{16}$/;
 // Sign-ins that work in a workspace kept on this computer, as opposed to the read-only samples.
-const LOCAL_SIGN_INS = new Set(["operator", "operator-2", "reviewer", "compliance", "counsel", "auditor", "security"]);
+const LOCAL_SIGN_INS = new Set(["operator", "operator-2", "reviewer", "compliance", "counsel", "auditor", "security",
+  "owner", "board", "records", "privacy", "risk", "steward"]);
 const cacheKey = () => `${state.principal}|${state.space || ""}`;
 
 // --- requests ----------------------------------------------------------------------------------
@@ -129,10 +151,19 @@ async function call(path, { text = false, signed = true, body = null, space = st
 
 // A write: only to a path in WRITES, and only with a body this page built.
 function send(path, body) {
-  if (!WRITES.some((pattern) => pattern.test(path))) throw new Error("This console does not write there.");
+  if (!WRITES.some((pattern) => pattern.test(path)) && !PACKAGES.some((m) => m.WRITES.some((pattern) => pattern.test(path)))) throw new Error("This console does not write there.");
   delete state.workspaces[cacheKey()];             // what the workspace holds and offers may have changed
   delete state.accounts[state.principal];
+  delete state.people[cacheKey()];
+  delete state.settings[cacheKey()];
   return call(path, { body });
+}
+
+// Store the zone for a workspace that was just made and is not yet the one in view.
+function zoneSave(space, zone) {
+  const before = state.space;
+  state.space = space;
+  try { return send("/v1/settings", { time_zone: zone }); } finally { state.space = before; }
 }
 
 function download(text, type, name) {
@@ -167,9 +198,11 @@ async function workspace() {
 // Which role's work a screen opens with. It arranges the page and grants nothing: what a sign-in may read or
 // record is decided by the server, whatever this says. A sample sign-in's role is in its name; a person added
 // to a workspace has the role they were given there.
-const SAMPLE_LENS = { "ins-cco": "compliance", "ins-counsel": "legal", "ins-audit": "auditor" };
+const SAMPLE_LENS = { "ins-cco": "compliance", "ins-counsel": "legal", "ins-audit": "auditor", "ins-sec": "security" };
 async function lens(space) {
   if (SAMPLE_LENS[state.principal]) return SAMPLE_LENS[state.principal];
+  const standIn = PRINCIPALS.find((p) => p.key === state.principal);
+  if (standIn && standIn.role && !LOCAL_SIGN_INS.has(state.principal)) return standIn.role;
   const who = await account().catch(() => null);
   const mine = who ? who.workspaces.find((w) => w.id === space.workspace.id) : null;
   return mine && mine.role !== "sample" ? mine.role : "technician";
@@ -200,7 +233,18 @@ function h(tag, attrs, ...children) {
   return el;
 }
 
-const when = (iso) => (iso ? iso.replace("T", " ").replace(/:\d\d(?:\.\d+)?Z$/, " UTC") : "not known");
+// A moment in words, in the zone the workspace chose or, failing that, this computer's. The zone is always named.
+const zoneOf = () => state.zone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+const zoneWords = (zone) => (/^(?:Etc\/)?UTC$/.test(zone) ? "UTC" : `${zone.split("/").pop().replace(/_/g, " ")} time`);
+function timeWords(iso, { seconds = false } = {}) {
+  const at = new Date(iso);
+  if (!iso || Number.isNaN(at.getTime())) return "not known";
+  const zone = zoneOf();
+  const part = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short",
+    year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(at).map((x) => [x.type, x.value]));
+  return `${part.weekday} ${part.day} ${part.month} ${part.year}, ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ""} ${zoneWords(zone)}`;
+}
+const when = (iso) => (iso ? timeWords(iso) : "not known");
 const day = (iso) => (iso ? iso.slice(0, 10) : "");
 const words = (code) => String(code === null || code === undefined ? "" : code).replace(/_/g, " ");
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
@@ -312,13 +356,21 @@ const SAMPLE_VIEWS = [["IT", "acct-tech", "/today"], ["Compliance", "ins-cco", "
   ["Internal audit", "ins-audit", "/today"], ["A one-page brief", "ins-cco", "/brief"]];
 function createForm(after) {
   const input = h("input", { type: "text", id: "new-workspace-name", maxlength: "80", autocomplete: "off", placeholder: "Your business or team" });
+  const person = h("input", { type: "text", id: "your-name", maxlength: "80", autocomplete: "off", placeholder: "First and last name" });
   const status = h("p", { class: "muted small", role: "status" });
   const button = h("button", { type: "button", class: "primary", id: "create-workspace" }, "Create workspace");
   const create = async () => {
     status.textContent = "Creating.";
     try {
-      if (state.principal !== OPERATOR && !(state.principal in ADDED) && state.principal !== "operator-2") { state.principal = OPERATOR; state.space = null; }
-      await send("/v1/workspaces", { name: input.value });
+      // Making a workspace from a sample view changes who is acting: say so before anything is stored.
+      const switched = state.principal !== OPERATOR && !(state.principal in ADDED) && state.principal !== "operator-2";
+      if (switched) { state.principal = OPERATOR; state.space = null; }
+      // A name is kept first, so that the very first entry of the new workspace can carry it.
+      if (person.value.trim()) await send("/v1/account/name", { name: person.value });
+      const made = await send("/v1/workspaces", { name: input.value });
+      // Times are shown in the zone of the computer that made the workspace, until somebody chooses another.
+      const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      if (zone && made.workspace) await zoneSave(made.workspace.id, zone).catch(() => null);
       state.adding = null;
       const target = link(after);
       if (location.hash === target) render(); else location.hash = target;
@@ -327,9 +379,14 @@ function createForm(after) {
     }
   };
   button.addEventListener("click", create);
-  input.addEventListener("keydown", (event) => { if (event.key === "Enter") create(); });
+  for (const box of [input, person]) box.addEventListener("keydown", (event) => { if (event.key === "Enter") create(); });
+  const viewing = state.principal !== OPERATOR && !(state.principal in ADDED) && state.principal !== "operator-2";
   return h("div", { class: "start-form" },
-    h("label", { for: "new-workspace-name" }, "Name your workspace"), input, button, status,
+    h("label", { for: "new-workspace-name" }, "Name your workspace"), input,
+    h("label", { for: "your-name" }, "Your name"), person,
+    h("p", { class: "muted small", id: "your-name-help" }, "Shown on what you record. Leave it empty and a record will say \"the IT operator role, no person recorded\"."),
+    viewing ? h("p", { class: "muted small", id: "create-as" }, "You are looking at a sample. Creating a workspace switches you to the IT operator stand-in of this computer: the sample is left as it is.") : null,
+    button, status,
     h("p", { class: "terms" }, "The Free plan covers 25 computers, 5 automations or agents, 1 inventory list and 1 person, with no end date. No password and no card: this build has no real sign-in, and the workspace is kept in a file on this computer."));
 }
 
@@ -5081,41 +5138,41 @@ const sameAsset = (id) => id;
 const assetOfCase = (kind) => (id) => get(`/v1/${kind}/${id}`).then((c) => c.asset.id);
 
 const ROUTES = [
-  [/^\/$/, viewWelcome, ""],
-  [/^\/today$/, viewToday, "today"],
-  [/^\/workspaces$/, viewChoose, "today"],
-  [/^\/brief$/, viewBrief, "today"],
-  [/^\/inventory(?:\/([a-z]+))?$/, viewInventory, "inventory"],
-  [/^\/asset\/(agt_[0-9a-f]{20})$/, viewAsset, "inventory"],
-  [/^\/product\/(prd_[0-9a-f]{20})$/, viewProduct, "inventory"],
-  [OWNER_ROUTE, viewOwner, "inventory"],
-  [/^\/evidence\/(ev_[0-9a-f]{20})$/, viewEvidence, "inventory"],
-  [/^\/requests$/, viewRequests, "requests"],
-  [/^\/requests\/new$/, viewRequestNew, "requests"],
-  [/^\/requests\/(req_[0-9a-f]{20})$/, viewRequest, "requests"],
-  [/^\/quarantine\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewQuarantineNew, sameAsset), "requests"],
-  [/^\/quarantine\/(qtn_[0-9a-f]{20})$/, withHolds(viewQuarantine, assetOfCase("quarantines")), "requests"],
-  [/^\/retirement\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewRetirementNew, sameAsset), "requests"],
-  [/^\/retirement\/(ret_[0-9a-f]{20})$/, withHolds(viewRetirement, assetOfCase("retirements")), "requests"],
-  [/^\/destruction\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewDestructionNew, sameAsset), "requests"],
-  [/^\/destruction\/(dst_[0-9a-f]{20})$/, withHolds(viewDestruction, assetOfCase("destructions")), "requests"],
-  [/^\/groups$/, viewGroups, "groups"],
-  [/^\/reports$/, viewReports, "reports"],
-  [/^\/exam\/(exm_[0-9a-f]{20})$/, viewExam, "reports"],
-  [/^\/decision\/(dcn_[0-9a-f]{20})$/, viewDecision, "reports"],
-  [/^\/matters$/, viewMatters, "reports"],
-  [/^\/matter\/(mtr_[0-9a-f]{20})$/, viewMatter, "reports"],
-  [/^\/sample\/(smp_[0-9a-f]{20})$/, viewSample, "reports"],
-  [/^\/exception\/(exc_[0-9a-f]{20})$/, viewException, "reports"],
-  [/^\/obligations$/, viewObligations, "reports"],
-  [/^\/deadlines$/, viewDeadlines, "reports"],
-  [/^\/incident\/(inc_[0-9a-f]{20})$/, viewIncident, "reports"],
-  [/^\/previews$/, viewPreviews, "reports"],
-  [/^\/report\/(rpt_[0-9a-f]{20})$/, viewReport, "reports"],
-  [/^\/notifications$/, viewNotifications, "settings"],
-  [/^\/sources$/, viewSources, "settings"],
-  [/^\/preview$/, viewPreview, "preview"],
-  [/^\/add$/, viewAdd, "preview"],
+  [/^\/$/, viewWelcome, "", "welcome"],
+  [/^\/today$/, viewToday, "today", "today"],
+  [/^\/workspaces$/, viewChoose, "today", "choose"],
+  [/^\/brief$/, viewBrief, "today", "brief"],
+  [/^\/inventory(?:\/([a-z]+))?$/, viewInventory, "inventory", "inventory"],
+  [/^\/asset\/(agt_[0-9a-f]{20})$/, viewAsset, "inventory", "asset"],
+  [/^\/product\/(prd_[0-9a-f]{20})$/, viewProduct, "inventory", "product"],
+  [OWNER_ROUTE, viewOwner, "inventory", "owner"],
+  [/^\/evidence\/(ev_[0-9a-f]{20})$/, viewEvidence, "inventory", "evidence"],
+  [/^\/requests$/, viewRequests, "requests", "requests"],
+  [/^\/requests\/new$/, viewRequestNew, "requests", "request-new"],
+  [/^\/requests\/(req_[0-9a-f]{20})$/, viewRequest, "requests", "request"],
+  [/^\/quarantine\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewQuarantineNew, sameAsset), "requests", "quarantine-new"],
+  [/^\/quarantine\/(qtn_[0-9a-f]{20})$/, withHolds(viewQuarantine, assetOfCase("quarantines")), "requests", "quarantine"],
+  [/^\/retirement\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewRetirementNew, sameAsset), "requests", "retirement-new"],
+  [/^\/retirement\/(ret_[0-9a-f]{20})$/, withHolds(viewRetirement, assetOfCase("retirements")), "requests", "retirement"],
+  [/^\/destruction\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewDestructionNew, sameAsset), "requests", "destruction-new"],
+  [/^\/destruction\/(dst_[0-9a-f]{20})$/, withHolds(viewDestruction, assetOfCase("destructions")), "requests", "destruction"],
+  [/^\/groups$/, viewGroups, "groups", "groups"],
+  [/^\/reports$/, viewReports, "reports", "reports"],
+  [/^\/exam\/(exm_[0-9a-f]{20})$/, viewExam, "reports", "exam"],
+  [/^\/decision\/(dcn_[0-9a-f]{20})$/, viewDecision, "reports", "decision"],
+  [/^\/matters$/, viewMatters, "reports", "matters"],
+  [/^\/matter\/(mtr_[0-9a-f]{20})$/, viewMatter, "reports", "matter"],
+  [/^\/sample\/(smp_[0-9a-f]{20})$/, viewSample, "reports", "sample"],
+  [/^\/exception\/(exc_[0-9a-f]{20})$/, viewException, "reports", "exception"],
+  [/^\/obligations$/, viewObligations, "reports", "obligations"],
+  [/^\/deadlines$/, viewDeadlines, "reports", "deadlines"],
+  [/^\/incident\/(inc_[0-9a-f]{20})$/, viewIncident, "reports", "incident"],
+  [/^\/previews$/, viewPreviews, "reports", "previews"],
+  [/^\/report\/(rpt_[0-9a-f]{20})$/, viewReport, "reports", "report"],
+  [/^\/notifications$/, viewNotifications, "settings", "notifications"],
+  [/^\/sources$/, viewSources, "settings", "sources"],
+  [/^\/preview$/, viewPreview, "preview", "preview"],
+  [/^\/add$/, viewAdd, "preview", "add"],
 ];
 const ROLE_WORDS = { technician: "IT operator", reviewer: "reviewer", compliance: "compliance officer", legal: "counsel", auditor: "internal auditor", security: "security lead", sample: "sample reader" };
 const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventory"], ["requests", "Requests", "/requests"], ["reports", "Reports", "/reports"],
@@ -5215,10 +5272,11 @@ async function render() {
     // works in several is asked which, and is never dropped into one by a guess.
     space = await workspace().catch((error) => { none = error.code === "no_workspace"; several = error.code === "workspace_required"; return null; });
     state.lens = space ? await lens(space) : null;
+    state.zone = space ? await settings().then((page) => page.settings.time_zone || null).catch(() => null) : null;
     // A reviewer is added to someone else's workspace by a local command. They are never sent to create one.
     node = several && area !== "" && area !== "preview" ? await viewChoose()
       : none && area !== "" && area !== "preview" ? await (state.principal in ADDED ? viewNotAdded() : viewCreate())
-      : await route[1](...route[0].exec(path).slice(1));
+      : await decorate(route, await route[1](...route[0].exec(path).slice(1)), route[0].exec(path).slice(1), space);
   } catch (error) {
     node = failure(error);
   }
@@ -5251,12 +5309,180 @@ async function render() {
   state.lastPath = path;
 }
 
+
+// --- what a package builds with ------------------------------------------------------------------
+//
+// A package module (ext-<name>.js) exports WRITES, the paths its own records are written through, and
+// install(kit). In install it may add screens (kit.routes.push([pattern, view, area, place])), put a block on
+// an existing screen (kit.extend(place, fn)), or offer something by name for another package's screen to use
+// (kit.provide(name, fn)). A place is a screen's name with ".top" (under its title) or ".end": the names are
+// the last item of each entry in ROUTES. A block is given { place, id, args, node, space, role } and returns a
+// node, a list of nodes or nothing. A package never reaches the network itself: it reads with kit.get and
+// writes with kit.send, which only opens for a path in some WRITES list.
+
+const slots = {};
+const blocksAt = {};
+const offered = {};
+
+// A name is data and is always shown as text. One that holds markup characters is also flagged, so that a
+// reader knows it was seen and is inert, not something to raise a ticket about.
+const UNUSUAL = /[<>{}`]|&[a-z#0-9]+;|javascript:/i;
+function flaggedName(text) {
+  const value = String(text === null || text === undefined ? "" : text);
+  return UNUSUAL.test(value) ? [value, " ", h("span", { class: "tag plain unusual-name", title: "Shown exactly as the source wrote it. It is text here and cannot run." }, "Unusual characters in this name")] : value;
+}
+
+async function settings() {
+  const key = cacheKey();
+  if (!state.settings[key]) state.settings[key] = await get("/v1/settings");
+  return state.settings[key];
+}
+
+// The people of the open workspace, and how a sentence names each of them.
+async function people() {
+  const key = cacheKey();
+  if (!state.people[key]) {
+    const page = await get("/v1/members").catch(() => ({ people: [] }));
+    const byKey = new Map(page.people.map((person) => [person.key, person]));
+    state.people[key] = {
+      list: page.people, note: page.note || "",
+      get: (who) => byKey.get(who) || null,
+      // "Dana Whitfield, IT operator", or what is known in its place. A name kept with the entry wins.
+      says: (who, nameThen) => {
+        const person = byKey.get(who);
+        if (nameThen && person && person.title) return `${nameThen}, ${person.title}`;
+        if (person) return person.says;
+        return nameThen || ({ system: "DeputyGuard itself", fixture: "the sample's own set-up", collector: "a scripted collector" })[who] || "a sign-in that is no longer a member";
+      },
+    };
+  }
+  return state.people[key];
+}
+
+// "Recorded Mon 28 Dec 2026, 14:00:07 UTC by Dana Whitfield, IT operator", from a { by, by_says, at, recorded_at }.
+function recordedLine(entry, verb = "Recorded") {
+  if (!entry) return null;
+  const stored = entry.recorded_at ? timeWords(entry.recorded_at, { seconds: true }) : `${when(entry.at)} (the time this computer stored it was not kept then)`;
+  return h("span", { class: "recorded-line" }, `${verb} ${stored} by ${entry.by_says || entry.by}.`);
+}
+
+// What happened, in order: day headers, then one row per entry with its time, a marker for its kind, a sentence,
+// who recorded it and where it came from. Entries after `now` are drawn as still to come.
+//   rows: [{ at, kind, text, who, source, recorded_at, href }]   kind: fact | decision | handoff | evidence | due
+const KIND_WORDS = { fact: "Fact", decision: "Decision", handoff: "Hand-off", evidence: "Evidence", due: "Due" };
+function chronology(rows, { now = null, label = "What happened, in order", empty = "Nothing is recorded yet." } = {}) {
+  const sorted = rows.filter((row) => row && row.at).slice().sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+  if (!sorted.length) return h("p", { class: "muted" }, empty);
+  const rowsList = h("ol", { class: "chrono", "aria-label": label });
+  let lastDay = "";
+  let ruled = false;
+  for (const row of sorted) {
+    const said = timeWords(row.at);
+    const [dayWords, clock] = [said.slice(0, said.indexOf(",")), said.slice(said.indexOf(",") + 2)];
+    const later = Boolean(now) && Date.parse(row.at) > Date.parse(now);
+    if (later && !ruled) { rowsList.append(h("li", { class: "chrono-now" }, `Now: ${timeWords(now)}`)); ruled = true; }
+    if (dayWords !== lastDay) { rowsList.append(h("li", { class: "chrono-day" }, dayWords)); lastDay = dayWords; }
+    const differs = row.recorded_at && Math.abs(Date.parse(row.recorded_at) - Date.parse(row.at)) > 60000;
+    const meta = [row.who ? `By ${row.who}` : null, row.source ? `Source: ${row.source}` : null,
+      differs ? `Recorded ${timeWords(row.recorded_at, { seconds: true })}` : null].filter(Boolean).join(" · ");
+    rowsList.append(h("li", { class: `chrono-row kind-${row.kind in KIND_WORDS ? row.kind : "fact"}${later ? " later" : ""}` },
+      h("span", { class: "chrono-time" }, clock),
+      h("span", { class: "chrono-mark", "aria-hidden": "true" }),
+      h("span", { class: "chrono-body" },
+        h("span", { class: "chrono-kind" }, `${KIND_WORDS[row.kind] || KIND_WORDS.fact}. `),
+        row.href ? h("a", { href: row.href }, row.text) : row.text,
+        meta ? h("span", { class: "chrono-meta" }, meta) : null)));
+  }
+  if (now && !ruled) rowsList.append(h("li", { class: "chrono-now" }, `Now: ${timeWords(now)}`));
+  return rowsList;
+}
+
+// One segment per check, grouped under a heading, each saying its state in words as well as by tone.
+//   groups: [{ title, checks: [{ label, state, tone }] }]   tone: ok | medium | high | plain | unknown
+function checkStrip(groups, label = "Checks") {
+  return h("div", { class: "check-strip", role: "group", "aria-label": label }, groups.filter((g) => g.checks.length).map((group) =>
+    h("div", { class: "check-group" },
+      h("span", { class: "check-group-title" }, `${group.title} · ${group.checks.filter((c) => c.tone === "ok").length} of ${group.checks.length}`),
+      h("span", { class: "check-segments" }, group.checks.map((check) =>
+        h("span", { class: `check-seg tone-${check.tone || "plain"}`, title: `${check.label}: ${check.state}` },
+          h("span", { class: "sr-only" }, `${check.label}: ${check.state}. `)))))));
+}
+
+// A button that copies text for the person to send themselves. Nothing leaves this page by itself.
+function copyButton(id, label, text) {
+  const status = h("span", { class: "muted small", role: "status" });
+  const button = h("button", { type: "button", id, class: "quiet-button" }, label);
+  button.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(typeof text === "function" ? text() : text);
+      status.textContent = "Copied. Nothing was sent: paste it where you send messages.";
+    } catch {
+      status.textContent = "This browser would not copy. Select the text and copy it yourself.";
+    }
+  });
+  return [button, status];
+}
+
+// A button that prints the page in view. The shell hides itself in print.
+function printButton(id, label = "Print or save as PDF") {
+  return h("button", { type: "button", id, class: "quiet-button", click: () => print() }, label);
+}
+
+async function decorate(route, node, args, space) {
+  const place = route[3];
+  if (!place || !node || !node.querySelector) return node;
+  const context = { place, id: args[0] || null, args, node, space, role: state.lens };
+  const made = async (where) => {
+    const out = [];
+    for (const build of blocksAt[`${place}.${where}`] || []) {
+      // A block that fails is left out. The screen it sits on is still shown.
+      const block = await Promise.resolve().then(() => build(context)).catch(() => null);
+      out.push(...[block].flat(Infinity).filter((b) => b instanceof Node));
+    }
+    return out;
+  };
+  const top = await made("top");
+  const anchor = node.querySelector(":scope > .lede") || node.querySelector(":scope > h1");
+  if (top.length && anchor) anchor.after(...top); else if (top.length) node.prepend(...top);
+  node.append(...await made("end"));
+  return node;
+}
+
+const kit = {
+  // building and reading
+  h, get, send, link, state, table, head, tag, field, options, recorder, evidence, fill, section, risky, download,
+  when, day, words, cap, count, list, nm, timeWords, localWords, until, zoneOf, zoneWords, ID,
+  render: () => render(), workspace, account, settings, people, recordedLine, chronology, checkStrip, copyButton, printButton,
+  role: () => state.lens, principal: () => state.principal,
+  viz: { axis, bars, flow, icon, mindmap, sample },
+  // adding to the console
+  routes: ROUTES, shortcuts: SHORTCUTS, nav: NAV, tabs: TABS,
+  named: flaggedName,
+  extend(place, build) { (blocksAt[place] = blocksAt[place] || []).push(build); },
+  // Plain items one package hands another under a name: rows for Today's queue, words for the glossary.
+  contribute(name, build) { (offered[name] = offered[name] || []).push(build); },
+  async collect(name, context) {
+    const found = [];
+    for (const build of offered[name] || []) found.push(...[await Promise.resolve().then(() => build(context)).catch(() => [])].flat());
+    return found.filter((item) => item !== null && item !== undefined);
+  },
+  provide(name, fn) { slots[name] = fn; },
+  has: (name) => name in slots,
+  // What another package offers under a name, or nothing if no package offers it.
+  slot: (name, ...args) => (slots[name] ? Promise.resolve().then(() => slots[name](...args)).catch(() => null) : Promise.resolve(null)),
+};
+for (const module of PACKAGES) module.install(kit);
+
 function start() {
   // The diagram module draws in the namespace of an SVG element this page already holds.
   useNamespace(document.querySelector(".foot-mark").namespaceURI);
   const select = document.getElementById("principal");
-  const groups = [...new Set(PRINCIPALS.map((p) => p.group))];
-  select.replaceChildren(...groups.map((g) => h("optgroup", { label: g }, PRINCIPALS.filter((p) => p.group === g).map((p) => h("option", { value: p.key }, p.label)))));
+  const listStandIns = () => {
+    const groups = [...new Set(PRINCIPALS.map((p) => p.group))];
+    select.replaceChildren(...groups.map((g) => h("optgroup", { label: g }, PRINCIPALS.filter((p) => p.group === g).map((p) => h("option", { value: p.key }, p.label)))));
+    select.value = state.principal;
+  };
+  listStandIns();
   // On a narrow screen the rail is a drawer under the Menu button. It closes when a destination is chosen.
   const side = document.getElementById("side");
   const menu = document.getElementById("menu-button");
@@ -5287,7 +5513,18 @@ function start() {
     if (event.key === "Escape" && OWNER_ROUTE.test(pathOf(location.hash))) { event.preventDefault(); closePreview(); }
   });
   addEventListener("hashchange", render);
-  render();
+  // The server says which stand-ins this build has. One this page does not already describe is added to the
+  // list as the server describes it, so that a new sample can be opened without a change here.
+  call("/v1/stand-ins", { signed: false }).then((page) => {
+    for (const found of page.stand_ins) {
+      const known = PRINCIPALS.find((p) => p.key === found.key);
+      if (known) { known.person = found.person; known.role = found.role; continue; }
+      PRINCIPALS.push({ key: found.key, group: found.kind === "sample" ? `${found.group}, read-only` : "People added to a workspace",
+        label: found.person ? `${found.label} · ${found.person}` : found.label, person: found.person, role: found.role });
+      if (found.kind === "operator") LOCAL_SIGN_INS.add(found.key);
+    }
+    listStandIns();
+  }).catch(() => null).finally(render);
 }
 
 start();

@@ -995,7 +995,7 @@ def test_dg03c_console_a_clock_runs_from_a_fact_loosens_only_on_review_and_a_pre
     assert seen["opened"] == "Not started"                   # opening an incident starts no clock
     first = seen["first"]
     assert (first["state"], first["due"]) == ("Running", "2026-12-30 09:30 (America/New_York)")
-    assert first["utc"] == "2026-12-30 14:30 UTC" and first["awaiting"] is True and seen["method"] is True
+    assert first["utc"] == "Wed 30 Dec 2026, 14:30 UTC" and first["awaiting"] is True and seen["method"] is True
     assert seen["compliance_confirms"] is False and seen["counsel_records"] is False
     assert len(seen["attention"]) == 1 and "legal due 09:30 EST (14:30 UTC)" in seen["attention"][0]
     assert seen["confirmed"]["awaiting"] is False

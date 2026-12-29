@@ -107,11 +107,23 @@ def test_the_console_sends_data_through_one_door_only():
                                                           "incident_id": "inc", "clock_id": "clk",
                                                           "applicability_id": "apd", "report_id": "rpt"}[m.group(1)]
                               + "_[0-9a-f]{20}", path) for path in COMPLIANCE_WRITES)])
+    # What a gap package writes is listed in its own module, through the same door. Together with the core list
+    # they are exactly the routes the server accepts a POST on: no more, no fewer.
+    added = []
+    for module in sorted(WEB.glob("ext-*.js")):
+        listed = re.search(r"export const WRITES = \[(.*?)\];", module.read_text(encoding="utf-8"), re.S).group(1)
+        added += [re.sub(r"\\/", "/", p) for p in re.findall(r"/\^(.*?)\$/", listed)]
+    assert len(set(added)) == len(added) and not set(added) & set(wrote)
+
+    def shape(pattern: str) -> str:
+        pattern = re.sub(r"[a-z]+_\[0-9a-f\]\{20\}", "{}", pattern)
+        return re.sub(r"\([a-z0-9_|-]+\)", "{}", pattern)
+
     world = World()
     served = {re.sub(r"\{[a-z_]+\}", "{}", r.path) for r in create_app(world.store, world.service).routes
               if "POST" in getattr(r, "methods", ())}
-    assert {re.sub(r"(agt|grp|req|fnd|qtn|ret|mtr|ntc|exm|exc|erq|inc|clk|apd|rpt|dst)_\[0-9a-f\]\{20\}", "{}", p)
-            .replace(f"({'|'.join(CONNECTOR_KEYS)})", "{}") for p in wrote} == served                                                # no more, no fewer
+    assert {shape(p) for p in [*wrote, *added]} == served                                 # no more, no fewer
+    assert "PACKAGES.some((m) => m.WRITES.some((pattern) => pattern.test(path)))" in source
     for token in ("sendBeacon", "WebSocket", "XMLHttpRequest", "EventSource", "innerHTML", "outerHTML",
                   "insertAdjacentHTML", "document.write", "eval(", "localStorage"):
         assert token not in source, token

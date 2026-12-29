@@ -821,7 +821,8 @@ def test_the_model_has_no_way_to_reach_a_network_a_process_or_a_file():
     reviewing = {"requests.decide", "quarantine.review", "retirement.review", "destruction.review"}
     assert {op.permission for op in deciding} == reviewing
     roles = __import__("deputyguard.authz", fromlist=["ROLE_PERMISSIONS"]).ROLE_PERMISSIONS
-    assert [role for role, held in roles.items() if reviewing & held] == ["reviewer"]
+    # A records manager clears disposal of what somebody else asked for, as a reviewer does. Nobody else decides.
+    assert [role for role, held in roles.items() if reviewing & held] == ["reviewer", "records"]
     assert not {op.name for op in deciding} & set(operations.MCP_TOOLS)
 
 

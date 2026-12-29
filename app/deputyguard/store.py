@@ -20,7 +20,7 @@ import json
 import threading
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Iterator
 
 import sqlalchemy as sa
@@ -112,6 +112,7 @@ accounts = sa.Table(
     sa.Column("account_key", sa.String, primary_key=True),
     sa.Column("label", sa.String, nullable=False),
     sa.Column("token_sha256", sa.String, nullable=False, unique=True),   # a digest; the token is never stored
+    sa.Column("person_name", sa.String),                                 # what the person typed about themselves
 )
 
 workspace_events = sa.Table(
@@ -122,7 +123,9 @@ workspace_events = sa.Table(
     sa.Column("subject", sa.String),
     sa.Column("payload", sa.Text, nullable=False),
     sa.Column("actor", sa.String, nullable=False),
-    sa.Column("at", sa.String, nullable=False),
+    sa.Column("at", sa.String, nullable=False),                 # the clock the workspace read its evidence against
+    sa.Column("recorded_at", sa.String),                        # when this computer stored the entry, UTC
+    sa.Column("actor_name", sa.String),                         # the actor's name as it was then, if one was known
 )
 
 meta = sa.Table(
@@ -131,7 +134,9 @@ meta = sa.Table(
     sa.Column("value", sa.String, nullable=False),
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+# Columns a later version added to a table an older data file already has. Added in place; no row is rewritten.
+ADDED_COLUMNS = (("accounts", "person_name"), ("workspace_events", "recorded_at"), ("workspace_events", "actor_name"))
 APPEND_ONLY = ("observations", "collector_runs", "run_items", "quarantine", "workspace_events")
 
 
@@ -189,6 +194,8 @@ class StoredEvent:
     payload: dict
     actor: str
     at: datetime
+    recorded_at: datetime | None = None     # None for an entry stored before this was kept
+    actor_name: str | None = None
 
 
 @dataclass(frozen=True)
@@ -197,6 +204,7 @@ class Account:
 
     key: str
     label: str
+    name: str | None = None                 # the person's own name, if they gave one. Not a verified identity.
 
 
 def _token_digest(token: str) -> str:
@@ -268,11 +276,25 @@ class Store:
             self.engine = sa.create_engine(url)
         self._lock = threading.RLock()
         self._tenants: dict[str, TenantConfig] = {}
+        # When an entry is stored, as opposed to the moment the workspace's evidence is read against. A test may
+        # replace it; nothing a caller sends can.
+        self.wall = lambda: datetime.now(timezone.utc)
+        self.names = None                   # set by SplitStore: where to ask for an actor's name
         metadata.create_all(self.engine)
+        self._add_columns()
         self._check_schema()
         if self.engine.dialect.name == "sqlite":
             self._install_append_only_triggers()
         self._load_tenants()
+
+    def _add_columns(self) -> None:
+        """Bring an older data file up to this version's tables. Columns are added; nothing is rewritten."""
+        with self.engine.begin() as conn:
+            for table, column in ADDED_COLUMNS:
+                held = {row[1] for row in conn.exec_driver_sql(f"PRAGMA table_info({table})")} \
+                    if self.engine.dialect.name == "sqlite" else {column}
+                if column not in held:
+                    conn.exec_driver_sql(f"ALTER TABLE {table} ADD COLUMN {column} VARCHAR")
 
     def _check_schema(self) -> None:
         with self.engine.begin() as conn:
@@ -351,9 +373,17 @@ class Store:
 
     def put_account(self, key: str, label: str, token: str) -> Account:
         with self._lock, self.engine.begin() as conn:
+            name = conn.execute(sa.select(accounts.c.person_name).where(accounts.c.account_key == key)).scalar()
             conn.execute(accounts.delete().where(accounts.c.account_key == key))
-            conn.execute(accounts.insert().values(account_key=key, label=label, token_sha256=_token_digest(token)))
-        return Account(key, label)
+            conn.execute(accounts.insert().values(account_key=key, label=label, token_sha256=_token_digest(token),
+                                                  person_name=name))     # seeding again keeps a name already given
+        return Account(key, label, name)
+
+    def name_account(self, key: str, name: str | None) -> Account | None:
+        """Keep what a person calls themselves. It says nothing about who they are: a sign-in is still a stand-in."""
+        with self._lock, self.engine.begin() as conn:
+            conn.execute(accounts.update().where(accounts.c.account_key == key).values(person_name=name))
+        return self.account_by_key(key)
 
     def account_by_key(self, key: str) -> Account | None:
         return self._account(accounts.c.account_key == key)
@@ -364,16 +394,30 @@ class Store:
     def _account(self, condition) -> Account | None:
         with self._lock, self.engine.connect() as conn:
             row = conn.execute(sa.select(accounts).where(condition)).mappings().first()
-        return Account(row["account_key"], row["label"]) if row else None
+        return Account(row["account_key"], row["label"], row["person_name"]) if row else None
+
+    def actor_name(self, tenant_id: str, actor: str) -> str | None:
+        """The name behind an actor key, if this store knows one: a local sign-in, or a sample's invented person."""
+        account = self.account_by_key(actor)
+        if account is not None:
+            return account.name
+        tenant = self._tenants.get(tenant_id)
+        if tenant is None:
+            return None
+        for known in (*tenant.principals, *tenant.people):
+            if known.key == actor:
+                return getattr(known, "person", None) or getattr(known, "name", None)
+        return None
 
     # --- the workspace event log ------------------------------------------------------------
 
     def append_event(self, tenant_id: str, kind: str, *, actor: str, at: datetime, subject: str | None = None,
                      payload: dict | None = None) -> None:
+        name = (self.names or self.actor_name)(tenant_id, actor)
         with self._lock, self.engine.begin() as conn:
             conn.execute(workspace_events.insert().values(
                 tenant_id=tenant_id, kind=kind, subject=subject, payload=canonical_json(payload or {}),
-                actor=actor, at=iso(at)))
+                actor=actor, at=iso(at), recorded_at=iso(self.wall()), actor_name=name))
 
     def events(self, tenant_id: str, kind: str | None = None) -> list[StoredEvent]:
         query = sa.select(workspace_events).where(workspace_events.c.tenant_id == tenant_id)
@@ -382,7 +426,8 @@ class Store:
         with self._lock, self.engine.connect() as conn:
             rows = conn.execute(query.order_by(workspace_events.c.seq)).mappings().all()
         return [StoredEvent(seq=r["seq"], kind=r["kind"], subject=r["subject"], payload=json.loads(r["payload"]),
-                            actor=r["actor"], at=parse_timestamp(r["at"])) for r in rows]
+                            actor=r["actor"], at=parse_timestamp(r["at"]), recorded_at=_when(r["recorded_at"]),
+                            actor_name=r["actor_name"]) for r in rows]
 
     def members(self, tenant_id: str) -> dict[str, str]:
         """Sign-ins with a current membership of this workspace, and the role each holds."""
@@ -474,6 +519,22 @@ class SplitStore:
 
     def __init__(self, samples: Store, workspaces: Store) -> None:
         self.samples, self.workspaces = samples, workspaces
+        # A local sign-in is kept in the file, whichever store the workspace it acts in belongs to.
+        samples.names = workspaces.names = self.actor_name
+
+    def actor_name(self, tenant_id: str, actor: str) -> str | None:
+        return self.workspaces.actor_name(tenant_id, actor) or self.samples.actor_name(tenant_id, actor)
+
+    def name_account(self, key: str, name: str | None) -> Account | None:
+        return self.workspaces.name_account(key, name)
+
+    @property
+    def wall(self):
+        return self.workspaces.wall
+
+    @wall.setter
+    def wall(self, clock) -> None:
+        self.samples.wall = self.workspaces.wall = clock
 
     def _owner(self, tenant_id: str) -> Store:
         return self.samples if tenant_id in self.samples._tenants else self.workspaces

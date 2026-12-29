@@ -802,7 +802,9 @@ def test_dg03_12_reads_write_nothing_and_no_route_acts_on_another_system(owned):
         "/v1/access-requests/{request_id}/withdraw", "/v1/assets/{asset_id}/contract", "/v1/assets/{asset_id}/keep",
         "/v1/assets/{asset_id}/owner", "/v1/assets/{asset_id}/owner/response", "/v1/findings/{finding_id}/approval",
         "/v1/findings/{finding_id}/route", "/v1/groups", "/v1/groups/{group_id}/remove", *CASE_WRITES,
-        *RETIREMENT_WRITES, *COMPLIANCE_WRITES, *DESTRUCTION_WRITES, *CONNECTOR_WRITES])
+        *RETIREMENT_WRITES, *COMPLIANCE_WRITES, *DESTRUCTION_WRITES, *CONNECTOR_WRITES,
+        # What the gap packages add, each listed by the package that owns it.
+        *__import__("pins").operation_writes()])
     # A quarantine case (DG-04) is a record here. No operation provisions, revokes, contains or removes anything.
     names = " ".join(op.name for op in OPERATIONS)
     assert not re.search(r"provision|execute|revoke|grant_|contain|retire_|destroy|delete|send_", names)

@@ -63,9 +63,9 @@ def workspace_scopes(*extra: dict) -> list[dict]:
 
 
 def workspace(tenant_id: str, label: str, *, principals, extra_scopes=(), boundaries=(),
-              edition: str | None = None) -> dict:
+              edition: str | None = None, people=()) -> dict:
     return syn.tenant(tenant_id, label=label, environments=[ENV], scopes=workspace_scopes(*extra_scopes),
-                      principals=principals, boundaries=boundaries, edition=edition)
+                      principals=principals, boundaries=boundaries, edition=edition, people=people)
 
 
 # --- native references ---------------------------------------------------------------------------
@@ -446,7 +446,10 @@ SAMPLE_LABEL = "Alder & Finch Accounting (sample workspace)"
 def _firm(tenant_id: str, label: str, principal: str, who: str, edition: str) -> dict:
     return workspace(
         tenant_id, label, edition=edition,
-        principals=[syn.principal(principal, ["inventory.read", "evidence.read"], label=who)],
+        principals=[syn.principal(principal, ["inventory.read", "evidence.read"], label=who,
+                                  person="Jordan Avery (sample person)", role="technician")],
+        # The seeded records of this sample were made by "it-lead": the same invented person.
+        people=[{"key": "it-lead", "name": "Jordan Avery (sample person)", "role": "technician"}],
         extra_scopes=[
             syn.scope("endpoints", "export.endpoint_tasks", "rmm", ENV, ["inventory", "relations"],
                       freshness_seconds=8 * DAY, label="Endpoint task inventory", owner="IT",
@@ -498,12 +501,14 @@ def tenants() -> list[dict]:
                     "IT generalist (same evidence, Premium plan)", "Premium")
     north = workspace(
         "north", "Northfield Bookkeeping (separate sample organization)", edition="Essentials",
-        principals=[syn.principal("north-tech", ["inventory.read"], label="Office manager (separate organization)")])
+        principals=[syn.principal("north-tech", ["inventory.read"], label="Office manager (separate organization)",
+                                  person="Casey Lindholm (sample person)", role="technician")])
     lab = workspace(
         "lab", "Empty workspace (Free plan)", edition="Free",
         # Every sample workspace is read-only: no sample sign-in holds a permission that writes.
         principals=[syn.principal("lab-tech", ["inventory.read", "evidence.read"],
-                                  label="IT generalist (empty workspace)")])
+                                  label="IT generalist (empty workspace)", person="Taylor Brook (sample person)",
+                                  role="technician")])
     return [acct, premium, north, lab]
 
 

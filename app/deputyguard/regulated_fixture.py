@@ -56,10 +56,20 @@ T_RETIRED = "2026-09-30T17:00:00Z"
 TEAMS_ROUTE = ("5d1f0c8e-2b7a-4c11-9e36-a40b7c2d9f10", "19:underwriting-ops@thread.v2")
 SLACK_ROUTE = ("T04TIDEWTR1", "C07ITDUTY01")
 
-ROLES = (("it", "IT generalist (regulated sample, read only)", ()),
-         ("cco", "Compliance officer (regulated sample, read only)", ("compliance.read", "incidents.read")),
-         ("counsel", "Counsel (regulated sample, read only)", ("compliance.read", "matters.read", "incidents.read")),
-         ("audit", "Internal auditor (regulated sample, read only)", ("compliance.read", "incidents.read")))
+# Key, label, extra permissions, the invented person and the membership role the sign-in stands for. The security
+# lead reads what a security lead may read and, like every sample sign-in, records nothing.
+ROLES = (("it", "IT generalist (regulated sample, read only)", (), "Robin Tate (sample person)", "technician"),
+         ("cco", "Compliance officer (regulated sample, read only)", ("compliance.read", "incidents.read"),
+          "Priya Nair (sample person)", "compliance"),
+         ("counsel", "Counsel (regulated sample, read only)", ("compliance.read", "matters.read", "incidents.read"),
+          "Elena Marsh (sample person)", "legal"),
+         ("audit", "Internal auditor (regulated sample, read only)", ("compliance.read", "incidents.read"),
+          "Noah Brandt (sample person)", "auditor"),
+         ("sec", "Security lead (regulated sample, read only)", ("incidents.read",),
+          "Kofi Mensah (sample person)", "security"))
+# The seeded records were made by these fixture actors. Each is the same invented person as a sign-in above.
+ACTORS = (("fixture-it", "it"), ("fixture-compliance", "cco"), ("fixture-counsel", "counsel"),
+          ("fixture-auditor", "audit"))
 PACK = "insurer-example"
 INCIDENT_TITLE = "Vendor score feed: credential exposure (synthetic)"
 
@@ -70,8 +80,11 @@ def tenant(tenant_id: str = TENANT, *, prefix: str | None = None, label: str = L
     prefix = prefix or tenant_id
     return smb_fixture.workspace(
         tenant_id, label, edition=edition,
-        principals=[syn.principal(f"{prefix}-{key}", ["inventory.read", "evidence.read", *extra], label=who)
-                    for key, who, extra in ROLES],
+        principals=[syn.principal(f"{prefix}-{key}", ["inventory.read", "evidence.read", *extra], label=who,
+                                  person=person, role=role)
+                    for key, who, extra, person, role in ROLES],
+        people=[{"key": actor, "name": person, "role": role}
+                for actor, short in ACTORS for key, _, _, person, role in ROLES if key == short],
         extra_scopes=[
             syn.scope("registry-api", "api.model_registry", "model-registry", ENV,
                       ["registry", "inventory", "relations"], freshness_seconds=2 * DAY,

@@ -42,10 +42,35 @@ ROLE_PERMISSIONS = {
                           "applicability.review"}),
     "security": frozenset({"inventory.read", "evidence.read", "quarantine.manage", "incidents.read",
                            "incidents.manage"}),
+    # Roles added after the persona study. None of them operates the workspace or imports anything.
+    # A business owner answers for the systems they are named on, and reads the inventory to do it. A board or
+    # committee reader has the one-page brief and nothing else. A records manager and a data steward keep the
+    # retention record and clear disposal of what somebody else asked for; a privacy officer also works incidents;
+    # a risk owner reads the compliance record and may accept a risk put to them.
+    "owner": frozenset({"inventory.read", "evidence.read", "ownership.answer"}),
+    "board": frozenset({"brief.read"}),
+    "records": frozenset({"inventory.read", "evidence.read", "records.manage", "retirement.review",
+                          "destruction.review"}),
+    "privacy": frozenset({"inventory.read", "evidence.read", "compliance.read", "records.manage", "incidents.read",
+                          "incidents.manage"}),
+    "risk": frozenset({"inventory.read", "evidence.read", "compliance.read", "risk.accept"}),
+    "steward": frozenset({"inventory.read", "evidence.read", "records.manage"}),
 }
 # Every member can say they have seen what is waiting for their role. It does nothing else, and a sample sign-in,
 # which is not a member of anything, cannot.
 ROLE_PERMISSIONS = {role: held | {"attention.acknowledge"} for role, held in ROLE_PERMISSIONS.items()}
+# What each role is called where a person reads it.
+ROLE_TITLES = {"technician": "IT operator", "viewer": "Viewer", "reviewer": "Reviewer", "compliance": "Compliance officer",
+               "legal": "Counsel", "auditor": "Internal audit", "security": "Security lead", "owner": "Business owner",
+               "board": "Board or committee reader", "records": "Records manager", "privacy": "Privacy officer",
+               "risk": "Risk owner", "steward": "Data steward"}
+
+
+def permissions_for(role: str) -> frozenset[str]:
+    """What a membership role may do: the table above, and what the gap packages add to it for their own records."""
+    from .ext import grants          # imported late: the packages build on this module
+
+    return ROLE_PERMISSIONS[role] | grants().get(role, frozenset())
 
 
 @dataclass(frozen=True)
@@ -73,6 +98,7 @@ class Identity:
     key: str
     label: str | None
     kind: str                 # "sample" | "operator"
+    name: str | None = None   # what the person typed about themselves, or a sample's invented person
 
 
 def _sample(found, client: str, workspace: str | None) -> AuthContext:
@@ -83,7 +109,7 @@ def _sample(found, client: str, workspace: str | None) -> AuthContext:
         tenant_id=tenant.id, principal=principal.key, client=client,
         permissions=frozenset(principal.permissions),
         environments=frozenset(e for e in principal.environments if e != "*"),
-        all_environments="*" in principal.environments)
+        all_environments="*" in principal.environments)      # role stays None: a sample sign-in is no member
 
 
 def _member(store: Store, account, client: str, workspace: str | None) -> AuthContext:
@@ -101,7 +127,7 @@ def _member(store: Store, account, client: str, workspace: str | None) -> AuthCo
         tenant_id = next(iter(memberships))
     role = memberships[tenant_id]
     return AuthContext(tenant_id=tenant_id, principal=account.key, client=client,
-                       permissions=ROLE_PERMISSIONS[role], environments=frozenset(), all_environments=True, role=role)
+                       permissions=permissions_for(role), environments=frozenset(), all_environments=True, role=role)
 
 
 def identify_token(store: Store, token: str) -> Identity | None:
@@ -109,9 +135,9 @@ def identify_token(store: Store, token: str) -> Identity | None:
         return None
     found = store.principal_by_token(token)
     if found is not None:
-        return Identity(found[1].key, found[1].label, "sample")
+        return Identity(found[1].key, found[1].label, "sample", found[1].person)
     account = store.account_by_token(token)
-    return Identity(account.key, account.label, "operator") if account else None
+    return Identity(account.key, account.label, "operator", account.name) if account else None
 
 
 def authenticate_token(store: Store, token: str, client: str = "rest", workspace: str | None = None) -> AuthContext | None:

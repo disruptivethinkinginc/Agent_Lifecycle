@@ -450,8 +450,20 @@ class PrincipalConfig(Strict):
     label: Text | None = None
     token: Annotated[str, StringConstraints(min_length=16, max_length=200)]
     permissions: tuple[Literal["inventory.read", "inventory.import", "evidence.read", "evidence.source",
-                               "compliance.read", "matters.read", "incidents.read"], ...]
+                               "compliance.read", "matters.read", "incidents.read", "brief.read"], ...]
     environments: tuple[Token | Literal["*"], ...] = ("*",)
+    # An invented person for a sample sign-in, so that a sample record can show a name where a real one would
+    # be. The role is the membership role the sample stands for; it arranges screens and grants nothing.
+    person: Text | None = None
+    role: Token | None = None
+
+
+class FixturePerson(Strict):
+    """Who stands behind an actor key that a sample's seeded records use. Invented, like the rest of a sample."""
+
+    key: Token
+    name: Text
+    role: Token
 
 
 class BoundaryConfig(Strict):
@@ -479,6 +491,7 @@ class TenantConfig(Strict):
     environments: tuple[Token, ...]
     scopes: tuple[SourceScopeConfig, ...]
     principals: tuple[PrincipalConfig, ...] = ()
+    people: tuple[FixturePerson, ...] = ()
     boundaries: tuple[BoundaryConfig, ...] = ()
     policy: PolicyConfig = PolicyConfig()
 

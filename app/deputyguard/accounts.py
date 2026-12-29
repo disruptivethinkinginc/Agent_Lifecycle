@@ -22,15 +22,22 @@ from .synthetic import fixture_token
 
 DAY = 86400
 ENVIRONMENT = "main"
-ROLES = ("technician", "viewer", "reviewer", "compliance", "legal", "auditor", "security")
+ROLES = ("technician", "viewer", "reviewer", "compliance", "legal", "auditor", "security",
+         "owner", "board", "records", "privacy", "risk", "steward")
 # A reviewer decides what someone else asked for and can do nothing else. A business owner or a delegated
 # partner can hold that role without taking one of the plan's operator places.
 # The same holds for a compliance officer, counsel and an auditor: none of them operates the workspace, and
 # preserving a record or reviewing an exception must never need another paid place.
-UNCOUNTED_ROLES = frozenset({"reviewer", "compliance", "legal", "auditor"})
+# A business owner, a board reader, a records manager, a privacy officer, a risk owner and a data steward are the
+# same: they answer, read or decide, and none of them takes a place the plan charges for.
+UNCOUNTED_ROLES = frozenset({"reviewer", "compliance", "legal", "auditor",
+                             "owner", "board", "records", "privacy", "risk", "steward"})
 OPERATORS = (("operator", "Local operator"), ("operator-2", "Second local operator"),
              ("reviewer", "Local reviewer"), ("compliance", "Local compliance officer"),
-             ("counsel", "Local counsel"), ("auditor", "Local auditor"), ("security", "Local security lead"))
+             ("counsel", "Local counsel"), ("auditor", "Local auditor"), ("security", "Local security lead"),
+             ("owner", "Local business owner"), ("board", "Local board reader"),
+             ("records", "Local records manager"), ("privacy", "Local privacy officer"),
+             ("risk", "Local risk owner"), ("steward", "Local data steward"))
 NAME_LIMIT = 80
 
 # The sources a workspace can hold, one per import format. A source is added to the workspace the first
@@ -63,6 +70,15 @@ def seed_operators(store) -> None:
     """The local sign-ins this build offers. Seeding again changes nothing."""
     for key, label in OPERATORS:
         store.put_account(key, label, fixture_token(key))
+
+
+def name_person(store, account_key: str, name) -> str:
+    """Keep the name a local sign-in gives for itself. A sample sign-in is an invented person and cannot."""
+    if store.account_by_key(account_key) is None:
+        raise Forbidden()
+    label = clean_name(value=name)
+    store.name_account(account_key, label)
+    return label
 
 
 def clean_name(value) -> str:

@@ -247,6 +247,40 @@ export function bars({ rows, label }) {
   return root;
 }
 
+// A time axis: one tick a day between two moments, a line for now, and a flag for each due time.
+//   flags: [{ at, label, tone, hollow }]   times are ISO strings; a flag outside the span is left to the caller's list
+export function axis({ from, to, now, flags, label }) {
+  const PAD = 24, WIDTH = 760, ROW_H = 22, TOP = 34;
+  const start = Date.parse(from), end = Date.parse(to);
+  const span = Math.max(1, end - start);
+  const x = (stamp) => round(PAD + ((Date.parse(stamp) - start) / span) * (WIDTH - PAD * 2));
+  const shown = flags.filter((f) => Date.parse(f.at) >= start && Date.parse(f.at) <= end);
+  const height = TOP + Math.max(1, shown.length) * ROW_H + 16;
+  const root = s("svg", { class: "graph axis", viewBox: `0 0 ${WIDTH} ${height}`, width: WIDTH, height, role: "group", "aria-label": label });
+  root.append(s("line", { class: "axis-line", x1: PAD, y1: TOP, x2: WIDTH - PAD, y2: TOP }));
+  const DAY = 86400000;
+  for (let t = Math.ceil(start / DAY) * DAY; t <= end; t += DAY) {
+    const at = new Date(t);
+    const tx = x(at.toISOString());
+    root.append(s("line", { class: "axis-tick", x1: tx, y1: TOP - 4, x2: tx, y2: TOP + 4 }),
+      s("text", { class: "axis-day", x: tx, y: TOP - 10, "text-anchor": "middle" }, String(at.getUTCDate())));
+  }
+  if (now && Date.parse(now) >= start && Date.parse(now) <= end) {
+    root.append(s("line", { class: "axis-now", x1: x(now), y1: 6, x2: x(now), y2: height - 6 }),
+      s("text", { class: "axis-now-label", x: x(now) + 4, y: 14 }, "Now"));
+  }
+  shown.forEach((flag, i) => {
+    const fx = x(flag.at), fy = TOP + 14 + i * ROW_H;
+    const left = fx > WIDTH * 0.6;
+    root.append(s("g", { class: `axis-flag tone-${flag.tone || "plain"}${flag.hollow ? " hollow" : ""}` },
+      s("title", {}, flag.label),
+      s("line", { class: "axis-stem", x1: fx, y1: TOP, x2: fx, y2: fy }),
+      s("rect", { class: "axis-mark", x: fx - 5, y: fy - 5, width: 10, height: 10, rx: 2 }),
+      s("text", { class: "axis-text", x: left ? fx - 10 : fx + 10, y: fy + 4, "text-anchor": left ? "end" : "start" }, clip(flag.label, 64))));
+  });
+  return root;
+}
+
 // Line icons for the navigation: a few strokes each, drawn here so that nothing is fetched.
 const ICONS = {
   today: ["M4 6h12", "M4 10h12", "M4 14h8"],

@@ -1,0 +1,51 @@
+/* DeputyGuard console: styles shared by the gap packages. Tokens come from style.css. */
+
+.recorded-line { color: #5b6b7d; font-size: 0.87rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* What happened, in order */
+.chrono { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; gap: 0.25rem; }
+.chrono-day { font-weight: 650; margin-top: 0.6rem; padding-bottom: 0.15rem; border-bottom: 1px solid #d9e1ea; }
+.chrono-row { display: grid; grid-template-columns: 7.5rem 1rem 1fr; gap: 0.5rem; align-items: start; padding: 0.3rem 0; }
+.chrono-time { color: #5b6b7d; font-variant-numeric: tabular-nums; font-size: 0.87rem; padding-top: 0.1rem; }
+.chrono-mark { width: 0.7rem; height: 0.7rem; margin-top: 0.3rem; border-radius: 50%; background: #5b6b7d; }
+.chrono-row.kind-decision .chrono-mark { border-radius: 2px; background: #1455ca; }
+.chrono-row.kind-handoff .chrono-mark { border-radius: 2px; transform: rotate(45deg); background: #f59a39; }
+.chrono-row.kind-evidence .chrono-mark { background: #13684c; }
+.chrono-row.kind-due .chrono-mark { background: transparent; border: 2px solid #b42318; }
+.chrono-row.later { opacity: 0.85; }
+.chrono-row.later .chrono-mark { background: transparent; border: 2px dashed #5b6b7d; }
+.chrono-kind { font-weight: 600; }
+.chrono-meta { display: block; color: #5b6b7d; font-size: 0.87rem; }
+.chrono-now { margin: 0.4rem 0; padding: 0.15rem 0.5rem; border-top: 2px solid #10243b; font-weight: 600; font-size: 0.87rem; }
+
+/* One segment per check */
+.check-strip { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; margin: 0.5rem 0; }
+.check-group { display: grid; gap: 0.25rem; }
+.check-group-title { font-size: 0.87rem; font-weight: 600; }
+.check-segments { display: flex; gap: 3px; }
+.check-seg { width: 28px; height: 12px; border-radius: 3px; background: #c9d3de; border: 1px solid transparent; }
+.check-seg.tone-ok { background: #13684c; }
+.check-seg.tone-medium { background: #f59a39; }
+.check-seg.tone-high { background: #fff; border-color: #b42318; border-width: 2px; }
+.check-seg.tone-unknown { background: repeating-linear-gradient(45deg, #c9d3de 0 4px, #fff 4px 8px); border: 1px dashed #5b6b7d; }
+
+/* A time axis for due dates */
+.graph.axis .axis-line { stroke: #10243b; stroke-width: 1.5; }
+.graph.axis .axis-tick { stroke: #5b6b7d; stroke-width: 1; }
+.graph.axis .axis-day { font-size: 10px; fill: #5b6b7d; }
+.graph.axis .axis-now { stroke: #1455ca; stroke-width: 1.5; stroke-dasharray: 3 3; }
+.graph.axis .axis-now-label { font-size: 11px; fill: #1455ca; font-weight: 600; }
+.graph.axis .axis-stem { stroke: #5b6b7d; stroke-width: 1; }
+.graph.axis .axis-mark { fill: #10243b; }
+.graph.axis .axis-flag.hollow .axis-mark { fill: #fff; stroke: #10243b; stroke-width: 1.5; }
+.graph.axis .axis-flag.tone-high .axis-mark { fill: #b42318; }
+.graph.axis .axis-flag.tone-high.hollow .axis-mark { fill: #fff; stroke: #b42318; }
+.graph.axis .axis-flag.tone-medium .axis-mark { fill: #f59a39; }
+.graph.axis .axis-text { font-size: 12px; fill: #10243b; }
+
+@media (max-width: 720px) {
+  .chrono-row { grid-template-columns: 1rem 1fr; }
+  .chrono-time { grid-column: 2; }
+  .chrono-mark { grid-row: 1 / span 2; }
+}

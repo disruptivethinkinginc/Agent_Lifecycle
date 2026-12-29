@@ -234,6 +234,8 @@ def test_rest_surface_is_exactly_the_declared_operations(client):
         "/v1/account": ["get"],
         "/v1/workspaces": ["post"],
         "/v1/reports/inventory.csv": ["get"],
+        # What the gap packages add, each listed by the package that owns it.
+        **__import__("pins").routes(),
     }
     for method in ("post", "put", "patch", "delete"):
         for path in ("/v1/agents", "/v1/findings", "/v1/products", "/v1/owners", "/v1/changes", "/v1/workspace",
@@ -265,7 +267,16 @@ def test_the_only_writes_are_to_a_workspaces_own_records_and_no_sample_sign_in_c
         "/v1/access-requests/{request_id}/submit", "/v1/access-requests/{request_id}/decision",
         "/v1/access-requests/{request_id}/withdraw", "/v1/findings/{finding_id}/route",
         "/v1/findings/{finding_id}/approval", *CASE_WRITES, *RETIREMENT_WRITES, *COMPLIANCE_WRITES,
-        *DESTRUCTION_WRITES, *CONNECTOR_WRITES])
+        *DESTRUCTION_WRITES, *CONNECTOR_WRITES,
+        # What the gap packages add, each listed by the package that owns it.
+        *__import__("pins").writes()])
+    # No sample sign-in can use any of them either: a sample has no permission that writes.
+    for path in __import__("pins").writes():
+        concrete = re.sub(r"\{[a-z_]+\}", "x_" + "0" * 20, path)
+        assert client.post(concrete, json={}).status_code == 401, path
+        for principal in ("acct-tech", "premium-tech", "lab-tech", "ins-cco", "ins-sec"):
+            refused = client.post(concrete, headers=auth(principal), json={})
+            assert refused.status_code in (403, 404), (principal, path, refused.status_code)
     for path in WRITES_WITH_A_READ:
         assert client.post(path, json={}).status_code == 401, path
         for principal in ("t1-operator", "acct-tech", "premium-tech", "lab-tech"):

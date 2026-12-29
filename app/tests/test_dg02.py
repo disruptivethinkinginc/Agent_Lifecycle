@@ -222,7 +222,7 @@ def test_dg02_01_only_operator_workspaces_are_written_and_the_decision_log_is_ap
         assert [row[0] for row in db.execute("select tenant_id from tenants")] == [ws]
         assert db.execute("select count(*) from observations where tenant_id != ?", (ws,)).fetchone()[0] == 0
         assert db.execute("select count(*) from observations").fetchone()[0] > 0
-        assert db.execute("select value from meta where key = 'schema_version'").fetchone()[0] == "2"
+        assert db.execute("select value from meta where key = 'schema_version'").fetchone()[0] == "3"
         kinds = [row[0] for row in db.execute("select kind from workspace_events order by seq")]
         assert kinds[:2] == ["plan_set", "membership_granted"] and kinds[-1] == "plan_set"
         for statement in ("update workspace_events set kind = 'x'", "delete from workspace_events",
@@ -673,7 +673,7 @@ def test_dg02_06_the_local_command_is_the_only_way_a_plan_or_a_membership_change
     third.store.close()
 
     for refused in (["plan", ws, "Enterprise"], ["plan", "acct", "Free"], ["plan", "ws-0000000000000000", "Free"],
-                    ["grant", ws, "nobody", "viewer"], ["grant", ws, OP2, "owner"]):
+                    ["grant", ws, "nobody", "viewer"], ["grant", ws, OP2, "emperor"]):
         assert admin.main(refused) == 1, refused
     assert admin.main(["delete", ws]) == 2 and admin.main([]) == 2          # there is no such command
     said = capsys.readouterr()
@@ -1096,7 +1096,8 @@ def test_dg02_console_ownership_plan_gates_and_comparison(browser):
     assert "25 managed devices" in op["settings"] and "5 tracked agents" in op["settings"]
     assert op["dead_controls"] == []
     paths = sorted({w.split("?")[0] for w in op["writes"]})
-    assert [p for p in paths if "/owner" not in p] == ["POST /v1/imports", "POST /v1/workspaces"]
+    # Making the workspace also keeps the time zone its times are shown in: a setting of the workspace's own.
+    assert [p for p in paths if "/owner" not in p] == ["POST /v1/imports", "POST /v1/settings", "POST /v1/workspaces"]
     assert len([p for p in paths if p.endswith("/owner")]) == 1
     assert op["second_operator_first_screen"] == "Create your workspace"            # the other sign-in sees none of it
     assert op["hostile"] == {"injected_elements": 0, "script_ran": False}

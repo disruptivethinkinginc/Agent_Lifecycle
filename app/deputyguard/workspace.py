@@ -614,6 +614,14 @@ class WorkspaceService:
         self._retirements = self._compliance = self._destructions = self._connectors = None
         self._preservation = self._notify = self._examinations = None
         self._obligations = self._clocks = self._reports = None
+        self._ext: dict[str, object] = {}
+
+    def ext(self, name: str):
+        """A gap package's service, made the first time it is asked for. Imported late: packages build on this."""
+        if name not in self._ext:
+            from .ext import BY_NAME
+            self._ext[name] = BY_NAME[name].Service(self)
+        return self._ext[name]
 
     @property
     def history(self):

@@ -70,7 +70,8 @@ def test_ux_01_the_first_screen_says_what_this_is_for_and_shows_it_on_a_sample(u
     start = ux["start"]
     assert start["headline"] == "Find the AI tools and automations your team relies on."
     assert start["actions"] == ["Try sample workspace", "Preview inventory file"]
-    assert start["fields"] == ["new-workspace-name"]                      # one field, and no password to invent
+    # Two fields: the workspace's name and, if the person wants it on what they record, their own. No password.
+    assert start["fields"] == ["new-workspace-name", "your-name"]
     assert re.fullmatch(r"\d+ AI tools?, \d+ automations? and \d+ decisions? waiting\.", start["sample"])
     assert start["view_as"] == ["IT", "Compliance", "Counsel", "Internal audit", "A one-page brief"]
     assert start["workspace_named"] == "No workspace open"                # a name is shown only for data that loaded
@@ -189,7 +190,9 @@ def test_ux_11_the_new_screens_send_nothing_elsewhere_and_only_what_was_asked_fo
     assert ux["dead_controls"] == [] and ux["many"]["dead_controls"] == []
     assert ux["requests_elsewhere"] == [] and ux["many"]["requests_elsewhere"] == []
     assert ux["console_errors"] == [] and ux["many"]["console_errors"] == []
-    assert sorted(set(ux["writes"])) == ["POST /v1/imports", "POST /v1/workspaces"] and ux["many"]["writes"] == []
+    # A workspace is made, its time zone is kept (this computer's, until somebody chooses another), lists are imported.
+    assert sorted(set(ux["writes"])) == ["POST /v1/imports", "POST /v1/settings", "POST /v1/workspaces"]
+    assert ux["many"]["writes"] == []
 
 
 def test_ux_12_the_drawing_code_reads_nothing_and_reaches_nothing():
