@@ -8,3 +8,13 @@
 .outbox-state { margin: 0.4rem 0; }
 .outbox-steps { margin: 0.25rem 0 0.5rem 1.25rem; padding: 0; display: grid; gap: 0.2rem; }
 .outbox-record { align-items: end; flex-wrap: wrap; }
+
+/* Matters and holds */
+input[type="datetime-local"] { font: inherit; padding: 6px 8px; border: 1px solid #8a97a6; border-radius: 6px; background: #fff; color: inherit; }
+.hold-part { border: 1px solid #d9e1ea; border-radius: 6px; margin: 0.75rem 0; padding: 0.5rem 0.75rem 0.75rem; }
+.hold-part legend { font-weight: 650; padding: 0 0.3rem; }
+.hold-scope { margin: 0.4rem 0; }
+.custodian-notice { border-top: 1px solid #d9e1ea; padding: 0.6rem 0; }
+.custodian-notice h4 { margin: 0 0 0.4rem; }
+.notice-record { align-items: end; flex-wrap: wrap; }
+#matter-chronology { margin-top: 1rem; }

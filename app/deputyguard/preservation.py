@@ -154,6 +154,7 @@ class MatterView(BaseModel):
     chronology: list[dict] = []
     methods: list[dict] = []
     scope_kinds: list[dict] = []
+    systems: list[dict] = []         # for the hold form: each system counsel may hold, with its purpose
     can: dict[str, bool]
 
 
@@ -561,6 +562,9 @@ class Preservation:
             chronology=self._chronology(view, matter),
             methods=[{"key": k, "words": v} for k, v in METHODS.items()],
             scope_kinds=[{"key": k, "words": v} for k, v in SCOPE_KINDS.items()],
+            systems=[{"id": a.id, "key": a.key, "name": a.display_name or a.key, "purpose": a.purpose}
+                     for a in sorted(view.agents(), key=lambda a: ((a.display_name or a.key or "").casefold(), a.id))
+                     if a.key] if manage else [],
             can={"place_hold": manage, "record": manage and bool(holds),
                  "release": manage and any(h.state == "in_force" for h in holds), "detail": manage,
                  "link": manage and ctx.allows("incidents.read")})

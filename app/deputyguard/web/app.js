@@ -3526,7 +3526,10 @@ async function viewDecision(id) {
 }
 
 const HOLD_STATE = { in_force: ["In force", "medium"], released: ["Released", "plain"] };
-const BINDING = { requested: ["Requested", "medium"], acknowledged: ["Acknowledged", "medium"], confirmed: ["Confirmed", "ok"], unknown: ["Unknown", "high"] };
+// What each custodian's state is called. "Not yet sent" is where every hold starts: DeputyGuard tells nobody.
+const BINDING = { not_sent: ["Not yet sent", "medium"], requested: ["Told, no answer yet", "medium"], acknowledged: ["Acknowledged", "medium"], confirmed: ["Confirmed from a file", "ok"], unknown: ["Not known", "high"] };
+const factPair = (label, value, id) => h("div", {}, h("dt", {}, label), h("dd", id ? { id } : {}, value));
+const heldNames = (hold) => [...hold.assets.map((a) => a.name || a.key), ...hold.scope.map((s) => s.name)];
 
 async function viewMatters() {
   const page = await get("/v1/matters");
@@ -3535,12 +3538,15 @@ async function viewMatters() {
     head("Legal matters", page.says, h("a", { href: link("/reports") }, "Reports")),
     page.matters.length ? page.matters.map((m) => h("div", { class: "card matter" },
       h("h3", {}, h("a", { href: link(`/matter/${m.id}`) }, m.title)),
-      h("p", { class: "muted small" }, `${m.number} · opened ${when(m.opened_at)}`, m.reference ? ` · everyone else sees reference ${m.reference}` : ""),
+      h("p", { class: "muted small" }, `${m.number} · opened ${when(m.opened_at)}`, m.learned_on ? ` · learned of on ${m.learned_on}` : "",
+        m.reference ? ` · everyone else sees reference ${m.reference}` : "", m.incidents.length ? ` · linked to ${m.incidents.map((i) => i.number).join(", ")}` : ""),
       table([
-        { label: "Held", cell: (x) => (x.asset ? h("a", { href: link(`/asset/${x.asset.id}`) }, x.asset.name || x.asset.key) : "An asset outside this view") },
+        { label: "Held", cell: (x) => (x.assets.length || x.scope.length ? [x.assets.map((a, i) => [i ? ", " : "", h("a", { href: link(`/asset/${a.id}`) }, a.name || a.key)]),
+          x.scope.length ? `${x.assets.length ? "; and " : ""}${x.scope.map((s) => `${s.kind_words.toLowerCase()}: ${s.name}`).join(", ")}` : ""] : "A system outside this view") },
         { label: "What must be kept", cell: (x) => x.items.join("; ") },
         { label: "State", cell: (x) => tag(...pair(HOLD_STATE, x.state)) },
-        { label: "Confirmed by the custodian's system", cell: (x) => `${x.applied.confirmed} of ${x.applied.of}` },
+        { label: "Custodians told", cell: (x) => `${x.told.told} of ${x.told.of}` },
+        { label: "Confirmed from a file", cell: (x) => `${x.applied.confirmed} of ${x.applied.of}` },
         { label: "Placed", cell: (x) => when(x.placed_at) },
       ], m.holds, "No hold is recorded under this matter.")))
       : h("p", { class: "empty" }, "No matter is recorded in this workspace."),
@@ -3553,7 +3559,8 @@ async function viewMatters() {
 }
 
 // A hold is confirmed only by what a custodian's own system reported, and that arrives as a file the custodian's
-// system exported. Nothing here offers a result to pick: the file says what was reported, and when.
+// system exported. Nothing here offers a result to pick: the file says what was reported, and when. The file's
+// name is kept with the report, so a confirmation says which uploaded file it came from and who uploaded it.
 const HOLD_COLUMNS = { source: ["source", "system"], result: ["result", "state", "reported"], occurred_at: ["occurred at", "occurred", "as of", "time"], reported_by: ["reported by"] };
 function holdReadings(m, hold, base) {
   const input = h("input", { type: "file", id: `read-file-${hold.id}`, accept: ".csv,text/csv" });
@@ -3587,13 +3594,13 @@ function holdReadings(m, hold, base) {
     });
     if (stamp >= 0 && !collected.value) collected.value = parsed.rows.map((cells) => (cells[stamp] || "").trim()).filter(Boolean).sort().pop() || "";
     const status = h("span", { class: "muted small", role: "status" });
-    const button = h("button", { type: "button", class: "primary", id: `read-import-${hold.id}` }, `Import ${count(rows.length, "reading")}`);
+    const button = h("button", { type: "button", class: "primary", id: `read-import-${hold.id}` }, `Import ${count(rows.length, "report")}`);
     button.addEventListener("click", async () => {
       status.textContent = "Importing.";
       try {
-        const made = await send(`${base}/readings`, { collected_at: collected.value.trim(), rows });
+        const made = await send(`${base}/reports`, { collected_at: collected.value.trim(), rows, file: file.name.slice(0, 120) });
         const refused = made.rejected.map((r) => `row ${r.row}: ${r.reason}`);
-        state.matterNote = { id: m.id, text: `${count(made.counted, "reading")} counted.` + (refused.length ? ` Not counted: ${refused.join(" ")}` : "") };
+        state.matterNote = { id: m.id, text: `${count(made.counted, "report")} from ${file.name} counted.` + (refused.length ? ` Not counted: ${refused.join(" ")}` : "") };
         render();
       } catch (error) {
         status.textContent = `Not imported: ${error.message}`;
@@ -3611,10 +3618,10 @@ function holdReadings(m, hold, base) {
   });
   return h("div", { class: "stack", id: `read-import-box-${hold.id}` },
     h("h4", {}, "What the custodians' systems reported"),
-    h("p", { class: "muted small" }, "Choose the file a custodian's system exported: one row per system, with columns for the system, what it reported (held, not held or unreachable) and when. It is read in this browser first. Nothing is recorded until you import it, and a row counts only when it comes from the system named for that custodian."),
+    h("p", { class: "muted small" }, "Choose the file a custodian's system exported: one row per system, with columns for the system, what it reported (held, not held or unreachable) and when. It is read in this browser first. Nothing is recorded until you import it, and a row counts only when it comes from the system named for that custodian. Only this confirms a hold: nothing typed does."),
     h("div", { class: "filebox" },
-      field(`read-file-${hold.id}`, "Readings file (CSV)", input),
-      field(`read-collected-${hold.id}`, "When these readings were taken", collected)),
+      field(`read-file-${hold.id}`, "Report file (CSV)", input),
+      field(`read-collected-${hold.id}`, "When the file was collected", collected)),
     output);
 }
 
@@ -3630,92 +3637,192 @@ function risky(id, label, says, confirm) {
   return h("div", {}, ask, box);
 }
 
-// Each custodian, in three steps: asked, said yes, and confirmed by a reading from their own system.
+// What one dated entry on a custodian says: who, how and when, then who typed it. A typed entry is not verified.
+const entryWords = (entry) => `${entry.who || "Somebody not named"}${entry.how ? `, ${entry.how}` : ""}, ${when(entry.stated_at || entry.recorded.at)}`;
+
+// Each custodian, in three steps: told, said yes, and confirmed from a file their own system exported. A hold
+// starts with nobody told, because DeputyGuard sends nothing.
 function custodyStrip(hold) {
   return h("div", { class: "custody", id: `custody-${hold.id}` }, hold.bindings.map((b) => {
-    const steps = [["Asked", true, when(b.requested_at)],
-      ["Acknowledged", Boolean(b.acknowledged_at), b.acknowledged_at ? `${b.acknowledged_by || "not named"}, ${when(b.acknowledged_at)}` : "no word yet"],
-      ["Confirmed by its system", Boolean(b.confirmed_at), b.confirmed_at ? when(b.confirmed_at) : b.last_reading ? `last reading: ${words(b.last_reading)}` : "no reading"]];
+    const steps = [["Told", Boolean(b.told), b.told ? entryWords(b.told) : "Not yet sent", "Not yet sent"],
+      ["Acknowledged", Boolean(b.acknowledged), b.acknowledged ? entryWords(b.acknowledged) : "no word yet", "Not yet"],
+      ["Confirmed from a file", Boolean(b.confirmed), b.confirmed ? `${b.confirmed.file || "a report with no file name"}, ${when(b.confirmed.occurred_at)}` : b.last_reading ? `last report: ${words(b.last_reading)}` : "no report from its system", "Not yet"]];
     const first = steps.findIndex(([, done]) => !done);
     return h("div", { class: "custody-row" },
       h("div", { class: "custody-who" }, h("strong", {}, b.source), h("span", { class: "muted small" }, b.custodian)),
-      h("ol", { class: "rail three" }, steps.map(([name, done, says], i) => h("li", { class: `stage ${done ? "done" : i === first ? "open" : "none"}` },
+      h("ol", { class: "rail three" }, steps.map(([name, done, says, notYet], i) => h("li", { class: `stage ${done ? "done" : i === first ? "open" : "none"}` },
         h("span", { class: "stage-dot", "aria-hidden": "true" }), h("span", { class: "stage-name" }, name),
-        h("span", { class: "stage-word" }, done ? "Done" : "Not yet"), h("span", { class: "stage-says" }, says)))));
+        h("span", { class: "stage-word" }, done ? "Done" : notYet), h("span", { class: "stage-says" }, says)))));
   }));
+}
+
+// The notice for one custodian, to copy and send, and the record of what happened after: told, answered, told
+// of the release. Each is a person's word with who, how and when. DeputyGuard sends none of it.
+function custodianNotice(m, hold, b, index) {
+  const base = `/v1/matters/${m.id}`;
+  const name = `${hold.id}-${index}`;
+  const released = hold.state === "released";
+  const notice = released ? b.release_notice : b.notice;
+  const steps = released ? (b.release_told ? [] : [["release_told", "I told them it is released"]])
+    : [b.told ? null : ["told", "I told them of the hold"], b.told && !b.acknowledged ? ["acknowledged", "They answered that it is preserved"] : null].filter(Boolean);
+  const kind = choice(`step-kind-${name}`, steps);
+  const by = text(`step-by-${name}`, { maxlength: "80" });
+  const how = h("select", { id: `step-how-${name}` }, m.methods.map((x) => h("option", { value: x.key }, cap(x.words))));
+  const at = h("input", { type: "datetime-local", id: `step-at-${name}` });
+  const note = text(`step-note-${name}`, { maxlength: "300" });
+  const instant = () => { const moment = at.value ? new Date(at.value) : null; return moment && !Number.isNaN(moment.getTime()) ? moment.toISOString().replace(/\.\d{3}Z$/, "Z") : null; };
+  return h("div", { class: "custodian-notice", id: `notice-${name}` },
+    h("h4", {}, `${b.custodian} · ${b.source}`, b.contact ? h("span", { class: "muted small" }, ` · reach them at ${b.contact}`) : null),
+    notice ? [h("pre", { class: "outbox-text", id: `notice-text-${name}`, tabindex: "0" }, notice.text),
+      h("div", { class: "row" }, copyButton(`notice-copy-${name}`, released ? "Copy release notice" : "Copy notice", notice.text))] : null,
+    m.can.record && steps.length ? h("div", { class: "row notice-record" },
+      field(`step-kind-${name}`, "What happened", kind), field(`step-by-${name}`, "Who (left empty: you, or the custodian)", by),
+      field(`step-how-${name}`, "How", how), field(`step-at-${name}`, "When, if not now", at), field(`step-note-${name}`, "Note (optional)", note),
+      recorder(`step-record-${name}`, "Record this", false, () => {
+        const body = { hold_id: hold.id, source: b.source, step: kind.value, method: how.value };
+        if (by.value.trim()) body.by = by.value.trim();
+        if (instant()) body.at = instant();
+        if (note.value.trim()) body.note = note.value.trim();
+        return body;
+      }, `${base}/custodian-steps`)) : null);
 }
 
 function holdCard(m, hold) {
   const base = `/v1/matters/${m.id}`;
-  const sources = hold.bindings.map((b) => [b.source, `${b.source} · ${b.custodian}`]);
-  const ackSource = choice(`ack-source-${hold.id}`, sources);
-  const ackBy = text(`ack-by-${hold.id}`, { maxlength: "80" });
   const reason = text(`release-reason-${hold.id}`, { maxlength: "300" });
   const live = hold.state === "in_force" && m.can.record && hold.bindings.length;
-  return h("div", { class: "card hold" },
-    h("h3", {}, hold.asset ? h("a", { href: link(`/asset/${hold.asset.id}`) }, hold.asset.name || hold.asset.key) : "An asset outside this view",
+  const names = heldNames(hold);
+  const entries = (b) => [["Told", b.told], ["Acknowledged", b.acknowledged], ["Told of the release", b.release_told]].filter(([, e]) => e);
+  return h("div", { class: "card hold", id: `hold-${hold.id}` },
+    h("h3", {}, hold.assets.length ? hold.assets.map((a, i) => [i ? ", " : "", h("a", { href: link(`/asset/${a.id}`) }, a.name || a.key)]) : names.length ? "Outside this workspace's inventory" : "A system outside this view",
+      hold.outside_view ? ` and ${count(hold.outside_view, "system")} outside this view` : "",
       " ", h("span", { class: `tag ${pair(HOLD_STATE, hold.state)[1]} hold-state` }, pair(HOLD_STATE, hold.state)[0])),
     h("p", {}, hold.says),
-    h("p", { class: "muted small" }, `Kept: ${hold.items.join("; ")}. Placed ${when(hold.placed_at)} by ${hold.placed_by}.`,
-      hold.released_at ? ` Released ${when(hold.released_at)} by ${hold.released_by}: ${hold.release_reason}` : ""),
-    hold.state === "in_force"
-      ? h("div", { class: "verdict plain others-see" }, h("strong", {}, "What everyone else sees: "), "Preservation required. Contact Legal. Reference ",
-        h("span", { class: "mono" }, hold.reference), ". Never this matter's title.")
-      : h("div", { class: "verdict plain others-see" }, h("strong", {}, "What everyone else sees now: "), "nothing from this hold. Reference ",
-        h("span", { class: "mono" }, hold.reference), " no longer restricts disposal. Another hold on the same asset still would."),
+    hold.scope.length ? h("p", { class: "hold-scope" }, h("strong", {}, "Also covers: "), hold.scope.map((s) => `${s.kind_words}: ${s.name}`).join("; "), ". DeputyGuard holds no record of these and restricts nothing about them: this is what the custodians were asked to keep.") : null,
+    h("dl", { class: "facts hold-facts" },
+      factPair("To be kept", hold.items.join("; ")),
+      hold.covers_from || hold.covers_to ? factPair("Period covered", `${hold.covers_from || "the start"} to ${hold.covers_to || "today and onward"}`) : null,
+      hold.instruction ? factPair("Written instruction", hold.instruction) : null,
+      hold.basis ? factPair("Basis", hold.basis) : null),
+    h("p", { class: "muted small" }, recordedLine(hold.placed, "Placed"), hold.released ? [" ", recordedLine(hold.released, "Released"), ` Reason: ${hold.release_reason}`] : null),
+    h("div", { class: "verdict plain others-see" }, h("strong", {}, hold.state === "in_force" ? "What everyone else sees: " : "What everyone else sees now: "),
+      hold.state === "in_force" ? hold.others_see : "nothing from this hold. It no longer restricts disposal. Another hold on the same system still would.",
+      hold.assets.length ? [" Reference", hold.assets.length > 1 ? "s" : "", ": ", h("span", { class: "mono" }, hold.assets.map((a) => a.reference).join(", ")), "."] : null),
     hold.bindings.length ? custodyStrip(hold) : null,
     table([
       { label: "System", cell: (b) => b.source },
-      { label: "Custodian", cell: (b) => b.custodian },
+      { label: "Custodian", cell: (b) => [b.custodian, b.contact ? h("div", { class: "muted small" }, b.contact) : null] },
       { label: "State", cell: (b) => [h("span", { class: `tag ${pair(BINDING, b.state)[1]} binding-state` }, pair(BINDING, b.state)[0]), b.escalated ? [" ", tag("Escalate", "high")] : null] },
       { label: "What that means", cell: (b) => b.says },
-      { label: "Who and when", cell: (b) => h("ul", { class: "plain-list small binding-record" },
-        h("li", {}, `Asked ${when(b.requested_at)}`),
-        b.acknowledged_at ? h("li", {}, `Acknowledged by ${b.acknowledged_by || "someone not named"}, recorded ${when(b.acknowledged_at)}`) : h("li", { class: "muted" }, "No acknowledgement recorded"),
-        b.confirmed_at ? h("li", {}, `Its own system reported held at ${when(b.confirmed_at)}`)
-          : h("li", { class: "muted" }, b.last_reading ? `Last reading: ${words(b.last_reading)}` : "No reading from its system")) },
+      { label: "Who, how and when", cell: (b) => h("ul", { class: "plain-list small binding-record" },
+        entries(b).length ? entries(b).map(([label, e]) => h("li", {}, `${label}: ${entryWords(e)}. ${e.says}`, e.note ? ` Note: ${e.note}` : ""))
+          : h("li", { class: "muted" }, "Nothing recorded: not yet sent"),
+        b.confirmed ? h("li", {}, b.confirmed.says, ` Its system reported held at ${when(b.confirmed.occurred_at)}.`)
+          : h("li", { class: "muted" }, b.last_reading ? `Last report from its system: ${words(b.last_reading)}` : "No report from its system")) },
     ], hold.bindings, "No custodian is named, so nothing can be confirmed."),
+    hold.bindings.length ? h("details", { class: "evidence hold-notices", open: hold.bindings.some((b) => (hold.state === "in_force" ? !b.told : !b.release_told)) },
+      h("summary", {}, hold.state === "in_force" ? "Notices to copy and send, and what you record afterwards" : "Release notices to copy and send"),
+      h("p", { class: "muted small" }, "DeputyGuard sends nothing and tells nobody. Copy each notice, send it yourself, then record that you did: who, how and when. What you record is shown as entered by you, not verified. The matter's title is never in a notice."),
+      hold.bindings.map((b, index) => custodianNotice(m, hold, b, index))) : null,
     live ? h("details", { class: "evidence" },
-      h("summary", {}, "Record what a custodian said or what their system reported"),
-      field(`ack-source-${hold.id}`, "Acknowledged for", ackSource), field(`ack-by-${hold.id}`, "Who acknowledged it", ackBy),
-      h("div", { class: "row" }, recorder(`ack-record-${hold.id}`, "Record acknowledgement", false,
-        () => ({ hold_id: hold.id, source: ackSource.value, by: ackBy.value }), `${base}/acknowledgements`)),
-      h("p", { class: "muted small" }, "An acknowledgement is the custodian's word. Only a reading from their own system confirms a hold."),
+      h("summary", {}, "Import what the custodians' systems reported"),
       holdReadings(m, hold, base)) : null,
     hold.state === "in_force" && m.can.release ? h("details", { class: "evidence" },
       h("summary", {}, "Release this hold"),
-      h("p", { class: "muted small" }, "A release disposes of nothing and approves nothing. An asset under another hold stays restricted."),
+      h("p", { class: "muted small" }, "A release disposes of nothing and approves nothing. A system under another hold stays restricted. After it you get a release notice for each custodian to copy and send."),
       field(`release-reason-${hold.id}`, "Reason, for counsel's record", reason),
-      risky(`release-ask-${hold.id}`, "Release this hold", "From then on this hold no longer stops disposal of the asset in this workspace. It cannot be put back: a new hold would have to be placed.",
+      risky(`release-ask-${hold.id}`, "Release this hold", "From then on this hold no longer stops disposal of what it covers in this workspace. It cannot be put back: a new hold would have to be placed.",
         recorder(`release-${hold.id}`, "Yes, release the hold", false,
           () => ({ hold_id: hold.id, expected_revision: m.revision, reason: reason.value }), `${base}/release`))) : null);
 }
 
 async function viewMatter(id) {
-  const [m, agents] = await Promise.all([get(`/v1/matters/${id}`), get("/v1/agents", { limit: 200 })]);
-  const assets = agents.agents.filter((a) => a.key).map((a) => [a.id, `${a.display_name || a.key} (${a.key})`]);
-  const asset = choice("hold-asset", assets);
+  const m = await get(`/v1/matters/${id}`);
+  const assets = m.systems.map((a) => [a.id, `${a.name} (${a.key})${a.purpose ? ` · ${a.purpose}` : ""}`]);
+  const asset = choice("hold-asset", [["", "No system of this workspace"], ...assets]);
+  if (assets.length) asset.value = assets[0][0];
+  const more = h("select", { id: "hold-assets-more", multiple: true, size: String(Math.min(6, Math.max(2, assets.length))) }, assets.map(([value, label]) => h("option", { value }, label)));
   const items = text("hold-items", { maxlength: "300" });
-  const rows = [1, 2, 3].map((n) => [text(`hold-source-${n}`, { maxlength: "80", "aria-label": `System ${n}` }), text(`hold-custodian-${n}`, { maxlength: "80", "aria-label": `Custodian ${n}` })]);
+  const rows = [1, 2, 3].map((n) => [text(`hold-source-${n}`, { maxlength: "80" }), text(`hold-custodian-${n}`, { maxlength: "80" }), text(`hold-contact-${n}`, { maxlength: "120" })]);
+  const scope = [1, 2, 3].map((n) => [choice(`hold-scope-kind-${n}`, m.scope_kinds.map((k) => [k.key, k.words])), text(`hold-scope-name-${n}`, { maxlength: "120" })]);
+  const from = date("hold-from");
+  const to = date("hold-to");
+  const instruction = text("hold-instruction", { maxlength: "400" });
+  const basis = text("hold-basis", { maxlength: "160" });
+  const learned = date("matter-learned");
+  if (m.learned_on) learned.value = m.learned_on;
+  const description = h("textarea", { id: "matter-description", maxlength: "600", rows: "3" }, m.description || "");
   const note = state.matterNote && state.matterNote.id === m.id ? state.matterNote.text : null;
   state.matterNote = null;
+  const incidents = m.can.link ? await get("/v1/incidents").then((page) => page.incidents.filter((i) => !m.incidents.some((x) => x.id === i.id))).catch(() => []) : [];
+  const incident = choice("matter-incident", incidents.map((i) => [i.id, `${i.number} · ${i.title}`]));
+  const ask = `Counsel asks that an incident be opened so that what happened is recorded with its times and any deadlines can be worked out. Please open one under Deadlines and tell counsel its number (${m.number} is counsel's own reference and is not for the incident record).`;
+  const asked = await kit.slot("outbox", { id: `matter-incident:${m.id}`, to: "Compliance officer or security lead", about: "Please open an incident", text: ask, restricted: "matters.read" });
   return h("div", {},
-    head(m.title, `${m.number}. Counsel's eyes only. DeputyGuard preserves nothing itself: a hold stops disposal in this workspace and records what each custodian's system reported.`,
+    head(m.title, `${m.number}. Counsel's eyes only. DeputyGuard preserves nothing itself and cannot stop deletion in another system: a hold stops disposal in this workspace and records what each custodian's system reported.`,
       [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link("/matters") }, "Legal matters")]),
     note ? h("p", { class: "verdict plain", id: "matter-note", role: "status" }, note) : null,
+    h("div", { class: "card", id: "matter-details" },
+      h("h3", {}, "About this matter"),
+      h("dl", { class: "facts" },
+        factPair("Learned of on", m.learned_on || "Not recorded", "matter-learned-on"),
+        factPair("Description", m.description || "Not recorded", "matter-described"),
+        factPair("Opened", recordedLine(m.opened, "Opened")),
+        factPair("Linked incidents", m.incidents.length ? m.incidents.map((i, n) => [n ? ", " : "", h("a", { href: link(`/incident/${i.id}`) }, i.number)]) : "None. An incident shows nothing of this matter to anybody else.", "matter-incidents")),
+      m.can.detail ? h("details", { class: "evidence" },
+        h("summary", {}, "Record when you learned of it, and a description"),
+        h("p", { class: "muted small" }, "Both are shown to counsel and to nobody else. A description is one or two sentences for your own record, not the file."),
+        field("matter-learned", "The day counsel learned of the matter", learned), field("matter-description", "Description", description),
+        h("div", { class: "row" }, recorder("matter-detail-save", "Save", false, () => {
+          const body = {};
+          if (learned.value) body.learned_on = learned.value;
+          if (description.value.trim()) body.description = description.value.trim();
+          return body;
+        }, `/v1/matters/${id}/details`))) : null,
+      m.can.link && incidents.length ? h("details", { class: "evidence" },
+        h("summary", {}, "Link an incident that is already recorded"),
+        field("matter-incident", "Incident", incident),
+        h("div", { class: "row" }, recorder("matter-link", "Link this incident", false, () => ({ incident_id: incident.value }), `/v1/matters/${id}/links`))) : null,
+      asked ? h("details", { class: "evidence", id: "matter-ask-incident" },
+        h("summary", {}, "Ask for an incident to be opened"),
+        h("p", { class: "muted small" }, "Counsel does not open incidents: a compliance officer or the security lead does. This is a message for you to send them. It says nothing of the matter's title."),
+        asked) : null),
     m.holds.length ? m.holds.map((hold) => holdCard(m, hold)) : h("p", { class: "empty" }, "No hold is placed under this matter yet."),
     m.can.place_hold ? h("div", { class: "card", id: "place-hold" },
       h("h3", {}, "Place a hold"),
-      h("p", { class: "muted small" }, "From then on nothing of this asset's is handed off for disposal in this workspace, on any plan, a retry included. Stopping the asset and removing its access are not affected."),
-      field("hold-asset", "Asset", asset), field("hold-items", "What must be kept, separated by commas", items),
-      h("h4", {}, "Custodians"),
-      rows.map(([source, custodian], n) => h("div", { class: "row" }, h("label", { class: "muted small", for: `hold-source-${n + 1}` }, `System ${n + 1}`), source, custodian)),
-      h("div", { class: "row" }, recorder("hold-place", "Place hold", true, () => ({
-        asset_id: asset.value, items: pieces(items.value),
-        custodians: rows.filter(([source]) => source.value.trim()).map(([source, custodian]) => ({ source: source.value, custodian: custodian.value })),
-      }), `/v1/matters/${id}/holds`))) : null,
-    section("History", count(m.history.length, "entry").replace("entrys", "entries"), false,
-      h("ul", { class: "timeline" }, m.history.map((x) => h("li", {}, h("time", { datetime: x.at }, when(x.at)), h("div", {}, `${x.text} · ${x.by}`))))));
+      h("p", { class: "muted small" }, "From then on nothing of the systems named here is handed off for disposal in this workspace, on any plan, a retry included. Stopping a system and removing its access are not affected. Every custodian starts at \"Not yet sent\": you copy the notice, send it and record that you did."),
+      h("fieldset", { class: "hold-part" }, h("legend", {}, "What it covers"),
+        field("hold-asset", "System of this workspace", asset),
+        assets.length > 1 ? field("hold-assets-more", "More systems (hold Ctrl or Command to choose several)", more) : null,
+        h("p", { class: "muted small" }, "Things outside this workspace's inventory: a person, a mailbox, a vendor's logs. DeputyGuard records that they were named and restricts nothing about them."),
+        scope.map(([kind, name], n) => h("div", { class: "row" }, field(`hold-scope-kind-${n + 1}`, `Kind ${n + 1}`, kind), field(`hold-scope-name-${n + 1}`, `Name ${n + 1}`, name))),
+        field("hold-items", "What must be kept, separated by commas", items),
+        h("div", { class: "row" }, field("hold-from", "Period covered: from", from), field("hold-to", "to", to))),
+      h("fieldset", { class: "hold-part" }, h("legend", {}, "Custodians: who holds it"),
+        rows.map(([source, custodian, contact], n) => h("div", { class: "row" },
+          field(`hold-source-${n + 1}`, `System ${n + 1}`, source), field(`hold-custodian-${n + 1}`, `Custodian ${n + 1}`, custodian),
+          field(`hold-contact-${n + 1}`, `Where you reach them ${n + 1} (optional)`, contact)))),
+      h("fieldset", { class: "hold-part" }, h("legend", {}, "What they are told"),
+        field("hold-instruction", "Written instruction, in a line (optional)", instruction),
+        field("hold-basis", "Basis, for counsel's record (optional)", basis)),
+      h("div", { class: "row" }, recorder("hold-place", "Place hold", true, () => {
+        const chosen = [asset.value, ...Array.from(more.selectedOptions).map((o) => o.value)].filter(Boolean);
+        const body = {
+          asset_ids: [...new Set(chosen)], items: pieces(items.value),
+          scope: scope.filter(([, name]) => name.value.trim()).map(([kind, name]) => ({ kind: kind.value, name: name.value.trim() })),
+          custodians: rows.filter(([source]) => source.value.trim()).map(([source, custodian, contact]) => (contact.value.trim()
+            ? { source: source.value, custodian: custodian.value, contact: contact.value.trim() } : { source: source.value, custodian: custodian.value })),
+        };
+        if (from.value) body.covers_from = from.value;
+        if (to.value) body.covers_to = to.value;
+        if (instruction.value.trim()) body.instruction = instruction.value.trim();
+        if (basis.value.trim()) body.basis = basis.value.trim();
+        return body;
+      }, `/v1/matters/${id}/scoped-holds`))) : null,
+    h("div", { class: "card", id: "matter-chronology" },
+      h("h3", {}, "What happened, in order"),
+      h("p", { class: "muted small" }, "Every step recorded on this matter, with who stored it. A time a person gave is where the step sits; the time this computer stored it is shown beside it when the two differ."),
+      chronology(m.chronology.map((row) => ({ ...row, href: row.href ? link(row.href) : null })), { now: m.as_of, label: "This matter, in order" })));
 }
 
 // --- notifications: simulated routes and what they took ------------------------------------------------

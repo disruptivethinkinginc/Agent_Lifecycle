@@ -702,3 +702,95 @@ def test_g085_an_exemption_is_counsels_record_with_where_the_basis_is_kept_and_i
     gone = ok(send(r, "/v1/obligations/exemptions", {"pack": "adviser-example", "key": "provider-notice", "state": "withdrawn"}, LEGAL))
     assert only(o for o in gone["obligations"] if o["key"] == "provider-notice")["exemption"] is None
     assert err(send(r, "/v1/obligations/exemptions", {"pack": "adviser-example", "key": "provider-notice", "state": "withdrawn"}, LEGAL)) == (409, "no_exemption")
+
+
+# --- in a browser ------------------------------------------------------------------------------------------------
+
+BROWSER_PHASES = ("matter",)
+
+
+@pytest.fixture(scope="module")
+def seen():
+    """The changed screens, driven in headless Chrome on loopback, one phase after another over one store.
+
+    The workspace is set up here, on the server's side: nothing a browser can send adds a person, chooses a plan
+    or starts a collection. A phase that does not finish fails only the tests that read it.
+    """
+    import subprocess
+    import threading
+    import time
+
+    import uvicorn
+
+    from deputyguard.rest import create_app
+
+    from conftest import APP, CHROME, NODE, _Failed, free_port
+    from test_dg02 import op_world
+    from test_dg02c import staffed
+    from test_dg04 import build
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world, port = staffed(build(op_world())), free_port()
+    workspace, client = world.ws, world.client
+    accounts.name_person(world.store, LEGAL, "Priya Raman")
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    found = {"world": world, "workspace": workspace, "client": client}
+    try:
+        for phase in BROWSER_PHASES:
+            run = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME,
+                                  f"legal:{phase}"], capture_output=True, text=True, timeout=300)
+            found[phase] = json.loads(run.stdout) if run.returncode == 0 else _Failed(run.stderr[-3000:] or run.stdout[-3000:])
+        yield found
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def clean(phase: dict) -> bool:
+    """No dead control, no console error and no request to anywhere but this server."""
+    return phase["dead_controls"] == [] and phase["console_errors"] == [] and phase["requests_elsewhere"] == []
+
+
+def test_browser_counsel_places_a_wider_hold_copies_the_notice_and_records_by_hand_that_a_custodian_was_told(seen):
+    m = seen["matter"]
+    assert clean(m), (m["dead_controls"], m["console_errors"], m["requests_elsewhere"])
+    # G-061: every field of the form has a label, in three named parts.
+    assert m["form_parts"] == ["What it covers", "Custodians: who holds it", "What they are told"]
+    for label in ("System of this workspace", "Kind 1", "Name 1", "What must be kept, separated by commas",
+                  "Period covered: from", "to", "System 1", "Custodian 1", "Written instruction, in a line (optional)"):
+        assert label in m["form_labels"], label
+    assert m["system_options"][0] == "No system of this workspace"
+    assert any(o.startswith("Payroll runner (A-2)") for o in m["system_options"])
+    assert "Mailbox: ap@hale.example" in m["scope"] and "Indexa search logs" in m["scope"]
+    assert "restricts nothing about them" in m["scope"]
+    assert any(f.startswith("Period covered") and "2026-01-01 to 2026-06-30" in f for f in m["facts"])
+    assert any(f.startswith("Written instruction") for f in m["facts"])
+    # G-060: every custodian starts at "Not yet sent"; the notice is there to copy; told is a person's record.
+    assert m["hold_state"] == "In force" and m["bindings"] == ["Not yet sent", "Not yet sent"]
+    assert m["copy_buttons"] == ["Copy notice", "Copy notice"]
+    assert "Payroll runner" in m["notice"] and "2026-044" not in m["notice"] and "Supplier dispute" not in m["notice"]
+    assert "DeputyGuard sends nothing" in m["notices_say"]
+    assert sorted(m["bindings_after"]) == ["Not yet sent", "Told, no answer yet"]
+    assert any("Told: Priya Raman, Counsel, by email" in line and "not verified" in line and "Sent from my own mailbox" in line
+               for line in m["record_after"])
+    assert m["custody"][:3] == ["Done", "Not yet", "Not yet"]
+    # G-064 and G-093: the matter's own details and its chronology, for counsel only.
+    assert m["learned_on"] == "2026-12-20"
+    assert "hold" in m["chronology_text"].lower() and "Priya Raman" in m["chronology_text"]
+    # G-090: the outbox slot draws text to copy and a state a person records. Nothing is sent.
+    assert "2026-044" not in m["outbox_text"] and m["outbox_copy"] == "Copy message"
+    assert m["outbox_before"].startswith("Not sent") and "Sent by Priya Raman" in m["outbox_after"]
+    assert "sends nothing" in m["outbox_says"]
+    assert "POST /v1/outbox" in m["writes"] and "POST /v1/matters/{id}/custodian-steps" in m["writes"]
+    assert "POST /v1/matters/{id}/scoped-holds" in m["writes"]
+    # Only counsel sees the title; IT sees the neutral block.
+    assert m["counsel_sees_title"] is True and m["it_sees_title"] is False
+    assert m["it_restriction"] and "Supplier" not in m["it_restriction"]
+    assert m["it_matter_page"] != TITLE
