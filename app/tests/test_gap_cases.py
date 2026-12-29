@@ -495,3 +495,238 @@ def test_g055_a_case_downloads_as_one_bundle_with_linked_entries_and_one_proof_c
     other = __import__("test_dg02").create(q, OP2, name="Another firm")
     assert status(q, f"/v1/cases/{case_id}/bundle", OP2, workspace=other) == (404, "not_found")
     assert status(q, f"/v1/proofs/{report['id']}", OP2, workspace=other) == (404, "not_found")
+
+
+# --- G-104: fresh reports from the connected sources, on a recheck and after a release -------------------------------
+
+def test_g104_a_recheck_reads_the_connected_sources_and_says_what_it_read_and_what_is_still_open(q):
+    from test_dg07 import paired
+
+    case_id = opened(q)
+    at(q, 120)
+    path = f"/v1/quarantines/{case_id}/rechecks/collection"
+    # With nothing connected the recheck is still recorded as asked, and the answer says nothing was read.
+    alone = ok(send(q, path, {}))
+    assert alone["connected"] is False and alone["read"] == 0 and len(alone["asked"]) == 7
+    assert alone["says"].startswith("No connected source governs a check of this case, so nothing was read.")
+    assert len(events(q, q.ws, "quarantine_recheck")) == 1
+
+    paired(q)
+    got = ok(send(q, path, {}))
+    assert (got["connected"], got["read"], got["new"]) == (True, 2, 2)
+    assert [s["title"] for s in got["sources"]] == ["Job scheduler", "Access authority"]
+    assert got["answered"] == ["C1"] and "C1" not in got["still_open"] and len(got["still_open"]) == 6
+    assert got["says"] == "Read 2 reports from Job scheduler and Access authority. 2 reports were new to this case."
+    start = check(got["case"], "start")
+    assert start["state"] == "verified" and start["basis"]["basis"] == "system" and start["basis"]["source"] == "Scheduler"
+    report = only(r for r in got["case"]["readings"] if r["check"] == "C1")
+    assert report["how"] == "system" and report["how_says"].startswith("Read from Scheduler by a connected source")
+    assert got["case"]["basis_counts"] == {"system": 1, "file": 0}
+    # Asked again, nothing is new, and the count of reports read is the count of reports there are.
+    again = ok(send(q, path, {}))
+    assert (again["read"], again["new"]) == (2, 0) and "Nothing new: all of it was already on this case." in again["says"]
+    assert len(again["case"]["readings"]) == len(got["case"]["readings"])
+    # A caller supplies nothing to it, and a reviewer cannot ask.
+    assert send(q, path, {"rows": []}).status_code == 400
+    assert err(send(q, path, {}, REV)) == (403, "forbidden")
+
+
+def test_g104_after_a_release_is_approved_the_connected_sources_are_read_beside_its_own_checks(q):
+    from test_dg07 import frame, others, paired, q_collect, script
+
+    case_id = opened(q)
+    at(q, 120)
+    paired(q)
+    others(q, case_id)
+    assert ok(q_collect(q, case_id))["case"]["assurance"] == "verified_in_scope"
+    view = ok(send(q, f"/v1/quarantines/{case_id}/release-plans",
+                   {"resolution": "A new owner accepted it", "owner_id": q.ana}))
+    ok(send(q, f"/v1/quarantines/{case_id}/release-plans/decision",
+            {"expected_revision": view["revision"], "decision": "approve"}, REV))
+    at(q, 180)
+    script(q, "scheduler", frame([[{"kind": "schedule", "id": "SCH-2291", "asset": "A-1", "state": "enabled",
+                                    "observed_at": t(175)}]], 170))
+    got = ok(send(q, f"/v1/quarantines/{case_id}/rechecks/collection", {}))
+
+    release = got["release"]
+    assert release["state"] == "approved" and release["checks"] == {
+        "downstream": None, "first_cycle": None, "survivors": None}
+    said = only(release["reports"])                              # only what was read after the approval
+    assert said["check"] == "C1" and said["says"] == f"Scheduler reports enabled at {t(175)}."
+    # It is listed beside the release checks and is not one of them: no connected source governs a release check.
+    assert "No connected source governs one of them." in release["says"]
+    assert got["case"]["state"] == "open" and events(q, q.ws, "quarantine_released") == []
+
+
+# --- G-109: a case for one deployment -----------------------------------------------------------------------------------
+
+def test_g109_a_case_can_cover_one_deployment_where_a_source_tells_them_apart(x):
+    system = by_key(x, "UW-08")
+    page = read(x, f"/v1/assets/{system}/deployments")
+    assert [d["label"] for d in page["deployments"]] == ["D8", "D8b"] and page["can_scope"] is True
+    assert page["checks_for_whole_system"] == 5 and [d["checks"] for d in page["deployments"]] == [3, 3]
+    assert all(d["told_apart_by"] for d in page["deployments"])
+    first, second = page["deployments"]
+    owner = read(x, "/v1/owners")["owners"][0]["id"]
+    body = {"operation_key": "d8", "mode": "planned", "reason": "This deployment answers brokers on its own",
+            "decision_owner_id": owner, "review_on": "2027-01-04"}
+
+    made = ok(send(x, f"/v1/assets/{system}/deployment-cases", {**body, "deployment_id": first["id"]}))
+    assert made["deployment"] == {"id": first["id"], "label": "D8", "revision": "V2", "environment": "prod",
+                                  "outside": ["D8b"]}
+    assert [c["key"] for c in made["checks"]] == ["launch:D8", "queue", "binding:svc-broker"]
+    assert only(read(x, "/v1/quarantines")["cases"])["deployment"] == "D8"
+    # The count is this deployment's own, and the other deployment has its own case and its own count.
+    other = ok(send(x, f"/v1/assets/{system}/deployment-cases",
+                    {**body, "operation_key": "d8b", "deployment_id": second["id"]}))
+    assert other["id"] != made["id"] and other["deployment"]["label"] == "D8b" and other["deployment"]["outside"] == ["D8"]
+    assert [c["key"] for c in other["checks"]][0] == "launch:D8b"
+    assert ok(confirm(x, made["id"]))["count_says"].startswith("0 of 3 checks confirmed")
+    listed = read(x, f"/v1/assets/{system}/deployments")["cases"]
+    assert sorted(c["deployment"] for c in listed) == ["D8", "D8b"]
+    report = read(x, f"/v1/quarantines/{made['id']}/report")
+    assert "Covers one deployment: D8. Outside it: D8b." in report["text"]
+    # A deployment of another system, or one that does not exist, is not found. A retry is the same draft.
+    elsewhere = read(x, f"/v1/assets/{by_key(x, 'UW-11')}/deployments")["deployments"][0]["id"]
+    for missing in (elsewhere, "dep_" + "0" * 20, "D8"):
+        assert send(x, f"/v1/assets/{system}/deployment-cases",
+                    {**body, "operation_key": "bad", "deployment_id": missing}).status_code == 404, missing
+    assert ok(send(x, f"/v1/assets/{system}/deployment-cases", {**body, "deployment_id": first["id"]}))["id"] == made["id"]
+    assert len(events(x, x.ws, "quarantine_requested")) == 2
+    assert err(send(x, f"/v1/assets/{system}/deployment-cases", {**body, "deployment_id": first["id"]}, REV)) == (
+        403, "forbidden")
+
+
+def test_g109_a_system_with_one_deployment_says_a_case_covers_the_whole(q):
+    page = read(q, f"/v1/assets/{q.a1}/deployments")
+    assert len(page["deployments"]) == 1 and page["can_scope"] is False
+    assert page["says"].startswith("No source read here tells more than one deployment of this system apart")
+
+
+# --- G-110: a case that keeps watching, with named cadences -----------------------------------------------------------------
+
+def test_g110_a_case_shows_a_path_that_appeared_after_it_was_drafted_and_what_no_source_covers(q):
+    from test_dg03 import W2 as LATER, grant
+    from test_dg04 import GRANTS
+
+    case_id = opened(q)
+    watch = case(q, case_id)["watch"]
+    assert watch["state"] == "nothing_new" and watch["new_paths"] == []
+    assert [c["key"] for c in watch["coverage"]] == ["child_agents", "redeployment", "pipelines", "direct_routes"]
+    assert all(c["says"] for c in watch["coverage"])
+    assert {c["key"]: c["state"] for c in watch["coverage"]}["pipelines"] == "not_known"     # said, not assumed absent
+    assert "not known to be none" in watch["coverage"][0]["says"]
+
+    ok(access(q, GRANTS + [grant("A-1", "ledger", "write", resource_name="Ledger")], LATER))
+    imported = len(events(q, q.ws))
+    changed = case(q, case_id)
+    new = only(changed["watch"]["new_paths"])
+    assert changed["watch"]["state"] == "changed" and new["key"] == "data:ledger"
+    assert new["says"] == "Ledger protected: listed now by Access export, and not on this case's list of checks."
+    assert "Nothing was added to the case" in changed["watch"]["says"]
+    # The case's own list did not move, nothing was recorded by looking, and the desk raises it to the person.
+    assert len(changed["checks"]) == 7 and len(events(q, q.ws)) == imported
+    waiting = only(i for i in read(q, "/v1/cases/desk")["waiting"] if i["kind"] == "case_changed")
+    assert waiting["number"] == "DG-1042" and "Ledger protected" in waiting["detail"]
+
+
+def test_g110_named_cadences_fill_in_a_review_date_and_how_often_to_ask(q):
+    page = read(q, "/v1/cases/templates")
+    by_name = {tpl["key"]: tpl for tpl in page["templates"]}
+    assert list(by_name) == ["owner_leaving", "incident", "vendor_review", "month_end", "quarter_end"]
+    assert by_name["owner_leaving"]["review_on"] == "2027-01-04" and by_name["month_end"]["review_on"] == "2027-02-01"
+    assert "decides nothing" in page["says"] and "no timer acts" in page["says"]
+
+    chosen = by_name["month_end"]
+    case_id = opened(q, review_on=chosen["review_on"], expected_cycle=chosen["cycle"])
+    cadence = case(q, case_id)["watch"]["cadence"]
+    assert (cadence["template"], cadence["name"], cadence["recheck_every_days"]) == ("month_end", "Month-end close", 7)
+    assert cadence["next_recheck_on"] == "2027-01-04" and cadence["due"] is False
+    at(q, 60 * 24 * 8)
+    late = case(q, case_id)["watch"]["cadence"]
+    assert late["due"] is True                                   # shown as due; nothing asked for it by a timer
+    assert events(q, q.ws, "quarantine_recheck") == []
+
+
+# --- G-111: the three kinds of case on one system, read together ---------------------------------------------------------------
+
+def test_g111_the_cases_on_one_system_are_read_together_and_the_more_cautious_reading_governs(w):  # noqa: F811
+    import test_dg06 as d6
+
+    world = build(w, "Premium")
+    name(world, REV, "Maria Okafor")
+    path = f"/v1/assets/{world.a1}/cases"
+    none = read(world, path)
+    assert none["cases"] == [] and none["stage"] == "in_service" and none["checkpoint"]["state"] == "none"
+    assert "nothing shows that it was stopped and fenced" in none["checkpoint"]["says"]
+
+    q_id = verified(world)
+    ok(readings(world, q_id, [
+        {"source": "Legal", "kind": "hold", "item": "Assistant memory", "result": "Dispute with a supplier",
+         "occurred_at": t(120), "until": "2027-01-27"},
+        {"source": "Backup system", "kind": "residual", "item": "Unlisted export", "result": "Still on the old share",
+         "occurred_at": t(120), "until": "2027-01-16"}]))
+    one = read(world, path)
+    assert one["stage"] == "out_of_service" and one["checkpoint"]["state"] == "holds"
+    assert [c["declared_on"] for c in one["carried"]] == [None, None]
+
+    world.retirement = d6.backed_up(world)
+    two = read(world, path)
+    out, ret = two["cases"]
+    assert (out["kind"], ret["kind"]) == ("quarantine", "retirement") and out["superseded_by"] == ret["number"]
+    assert out["says"].startswith(f"{ret['number']} now decides what happens to this system.")
+    # The retirement did not close the out-of-service case, and the read says so instead of pretending it did.
+    assert case(world, q_id)["state"] == "open" and "does not close one case when another is opened" in two["says"]
+    approval = only(two["clearances"])
+    assert approval["kind"] == "retirement_approval" and approval["by_says"] == "Maria Okafor, Reviewer"
+    assert approval["checkpoint_then"] == "held"
+    carried = {c["item"]: c for c in two["carried"]}
+    assert carried["Assistant memory"]["declared_on"] == ret["number"]           # the retirement declares it
+    assert carried["Unlisted export"]["declared_on"] is None                    # this one it does not carry
+    assert carried["Unlisted export"]["says"] == f"Recorded on {out['number']}. Not yet declared on {ret['number']}."
+    assert two["stage"] == "retired" and two["disagreements"] == []
+    assert status(world, f"/v1/assets/agt_{'0' * 20}/cases") == (404, "not_found")
+
+
+def test_g111_each_clearance_is_set_against_the_checkpoint_and_disposal_proofs_are_listed_for_the_retirement(w):  # noqa: F811
+    import test_dg06 as d6
+
+    world = build(w, "Premium")
+    path = f"/v1/assets/{world.a1}/cases"
+    verified(world)
+    world.retirement = d6.backed_up(world)
+    out, ret = read(world, path)["cases"]
+    d_id = d6.cleared(world)
+    three = read(world, path)
+    assert [c["kind"] for c in three["cases"]] == ["quarantine", "retirement", "destruction"]
+    assert three["stage"] == "disposal" and three["stage_says"] == "Disposal under way"
+    assert [c["kind"] for c in three["clearances"]] == ["retirement_approval", "disposal_clearance"]
+    assert all(c["checkpoint_then"] == "held" for c in three["clearances"])
+    # A proof on the disposal case is listed for the retirement case it belongs with.
+    d6.handed_off(world, d_id)
+    at(world, 180)
+    view = d6.dcase(world, d_id)
+    ok(d6.take(world, d_id, d6.proof(view, view["as_of"], skip=(d6.BACKUP,))))
+    back = read(world, path)["proofs_back"]
+    assert back and all(p["from"] == view["number"] and p["to"] == ret["number"] and p["source"] for p in back)
+
+    # When the out-of-service evidence goes stale the checkpoint no longer holds, and that reading governs.
+    at(world, 60 * 24 * 9)
+    stale = read(world, path)
+    assert stale["checkpoint"]["state"] == "not_met" and "does not read stopped and fenced now" in stale["checkpoint"]["says"]
+    disagreement = only(stale["disagreements"])
+    assert disagreement["between"] == [out["number"], ret["number"]]
+    assert disagreement["governs"].startswith("The more cautious reading governs")
+    assert stale["stage"] == "disposal"
+
+
+def test_g111_a_clearance_given_with_no_out_of_service_case_says_so(w):  # noqa: F811
+    world = build(w)
+    made = ok(r_draft(world))
+    ok(r_receipts(world, made["id"], things(stamp(world))))
+    ok(r_approve(world, made["id"]))
+    joined = read(world, f"/v1/assets/{world.a1}/cases")
+
+    assert joined["checkpoint"]["state"] == "none"
+    assert only(joined["clearances"])["checkpoint_then"] == "no_case"
+    assert only(joined["clearances"])["says"] == "No out-of-service case was open when this was given."

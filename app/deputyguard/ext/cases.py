@@ -303,11 +303,25 @@ class Service:
                     + (f"{_count(new, 'report')} {'was' if new == 1 else 'were'} new to this case."
                        if new else "Nothing new: all of it was already on this case.")
                     + (f" Not connected: {_names(missing)}." if missing else ""))
+        # After a release plan is approved, what the connected sources report from then on is listed beside the
+        # release checks. It is not one of them: those come from the people who own what was restored.
+        release = None
+        if after.release:
+            approved = [line["at"] for line in after.history if line["type"] == "quarantine_release_decided"
+                        and after.release["state"] in ("approved", "released", "failed")]
+            since = approved[-1] if approved else None
+            reports = [{"check": r["check"], "label": r["label"], "source": r["source"], "result": r["result"],
+                        "occurred_at": r["occurred_at"], "collected_at": r["collected_at"],
+                        "says": f"{r['source']} reports {r['result']} at {r['occurred_at']}."}
+                       for r in after.readings if r["via"] and since and r["collected_at"] > since]
+            release = {"state": after.release["state"], "checks": after.release["checks"], "since": since,
+                       "reports": reports,
+                       "says": ("What the connected sources report since the release plan was approved. A release is "
+                                "checked by its own three checks, which come from the people who own what was "
+                                "restored. No connected source governs one of them.")}
         return Answer(case=after, asked=asked["items"] if asked else [], connected=connected, read=read, new=new,
                       sources=sources, not_connected=missing, answered=answered, still_open=still,
-                      release=({"state": after.release["state"], "checks": after.release["checks"]}
-                               if after.release else None),
-                      says=says)
+                      release=release, says=says)
 
     # -- G-109: a case for one deployment --
 
@@ -513,13 +527,14 @@ class Service:
         for v in r_views:
             rows.append({"kind": "retirement", "kind_says": CASE_KINDS["ret"][2], "id": v.id, "number": v.number,
                          "state": v.decision, "headline": v.headline, "opened_at": v.requested_at,
-                         "open": v.decision not in ("cancelled", "closed"), "href": f"/#/retirement/{v.id}",
+                         "open": v.decision in ("draft", "incomplete", "observing", "checklist_complete", "reopened"),
+                         "href": f"/#/retirement/{v.id}",
                          "deployment": None})
         d_views = [v for v in d._rows(ctx, view, an) if v.asset.id == agent.id]                  # noqa: SLF001
         for v in d_views:
             rows.append({"kind": "destruction", "kind_says": CASE_KINDS["dst"][2], "id": v.id, "number": v.number,
                          "state": v.decision, "headline": v.headline, "opened_at": v.requested_at,
-                         "open": v.decision not in ("cancelled", "certified_sample"),
+                         "open": v.decision not in ("cancelled", "certified_sample", "partial_disposal"),
                          "href": f"/#/destruction/{v.id}", "deployment": None})
         rows.sort(key=lambda row: (row["opened_at"], row["number"]))
         live_ret = next((v for v in r_views if v.decision != "cancelled"), None)
@@ -574,12 +589,11 @@ class Service:
 
         # What an out-of-service case records as held or still recoverable, and whether the retirement declares it.
         carried = []
-        declared = {(h.get("item") or "").casefold() for v in r_views for h in v.holds}
         waiting = {(h.get("item") or "").casefold() for v in r_views for h in v.recorded_in_quarantine}
         for _, v in q_views:
             for item in [*({**h, "kind": "hold"} for h in v.holds), *({**x, "kind": "recoverable"} for x in v.residuals)]:
                 key = item["item"].casefold()
-                on = live_ret.number if live_ret is not None and key in declared and key not in waiting else None
+                on = live_ret.number if live_ret is not None and key not in waiting else None
                 carried.append({"item": item["item"], "kind": item["kind"], "custodian": item["custodian"],
                                 "from": v.number, "declared_on": on,
                                 "says": (f"Recorded on {v.number} and declared on {on}." if on else
@@ -601,22 +615,21 @@ class Service:
         newest_q = q_views[-1][1] if q_views else None
         if newest_q is not None and live_ret is not None and newest_q.state == "open":
             q_ok = newest_q.operating_state == "quarantined" and newest_q.assurance == "verified_in_scope"
-            r_stopped = all(live_ret.verdicts.get(k, {}).get("state") in ("verified", "met", "clear", "not_applicable")
-                            for k in ("execution", "access")) if isinstance(live_ret.verdicts.get("execution"), dict) \
-                else live_ret.decision in ("retired_verified_in_scope", "retired_with_obligations")
+            r_stopped = ((live_ret.verdicts.get("execution") or {}).get("state") == "stopped_in_scope"
+                         and (live_ret.verdicts.get("access") or {}).get("state") == "blocked_in_scope")
             retired = live_ret.decision in ("retired_verified_in_scope", "retired_with_obligations")
             if q_ok and not (r_stopped or retired):
                 disagreements.append({
                     "between": [newest_q.number, live_ret.number],
-                    "says": f"Evidence disagrees. {newest_q.number} reads stopped and fenced; {live_ret.number} has "
-                            f"not confirmed the same ({live_ret.headline}).",
+                    "says": f"The two cases do not say the same. {newest_q.number} reads stopped and fenced; "
+                            f"{live_ret.number} has not confirmed the same yet ({live_ret.headline}).",
                     "governs": f"The more cautious reading governs: it is not shown as retired. Bring the reports "
                                f"to {live_ret.number} from each system; nothing is carried across by assumption."})
             elif retired and not q_ok:
                 disagreements.append({
                     "between": [newest_q.number, live_ret.number],
-                    "says": f"Evidence disagrees. {live_ret.number} reads retired; {newest_q.number} does not read "
-                            f"stopped and fenced now ({newest_q.headline}).",
+                    "says": f"The two cases do not say the same. {live_ret.number} reads retired; "
+                            f"{newest_q.number} does not read stopped and fenced now ({newest_q.headline}).",
                     "governs": "The more cautious reading governs: treat it as not shown stopped until each system "
                                f"reports again on {newest_q.number}, or close that case."})
         if any(v.decision not in ("cancelled",) for v in d_views):
