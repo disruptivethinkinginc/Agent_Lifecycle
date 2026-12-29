@@ -60,10 +60,32 @@ SOURCES: dict[str, dict] = {
     "access_grants": dict(key="access", connector="csv.access_grants", instance="access", environment=ENVIRONMENT,
                           capabilities=["inventory", "relations", "registry"], freshness_seconds=8 * DAY,
                           label="Access export", owner="Workspace technician"),
+    # A model or system registry kept elsewhere, exported as a file. Like the asset register it declares systems.
+    "model_registry": dict(key="models", connector="csv.model_registry", instance="models", environment="global",
+                           capabilities=["registry"], mode="incremental", freshness_seconds=30 * DAY,
+                           label="Model or system registry export", owner="Workspace technician"),
+    # What starts each automation and the account it runs as, as the scheduler exports it. The export names the
+    # asset key of each job, which is the only thing that ties a job to a system.
+    "scheduler_jobs": dict(key="jobs", connector="csv.scheduler_jobs", instance="jobs", environment=ENVIRONMENT,
+                           capabilities=["inventory", "relations", "registry"], freshness_seconds=8 * DAY,
+                           label="Scheduler export", owner="Workspace technician"),
+    # The agents an agent-building platform lists, exported as a file.
+    "platform_agents": dict(key="platform", connector="csv.platform_agents", instance="platform",
+                            environment=ENVIRONMENT, capabilities=["inventory", "registry"],
+                            freshness_seconds=8 * DAY, label="Agent platform export", owner="Workspace technician"),
 }
-# The staff roster and the asset register are the workspace's own records. These two are inventory sources.
-INVENTORY_FORMATS = ("device_software", "aggregate_apps")
+# What a person types in themselves: a person who is on no staff list yet, or a leaving date. It is a source of
+# its own so that every typed entry stays apart from what a file says, and a newer staff list still has the last
+# word. It is made the first time somebody types one.
+TYPED_SOURCE = dict(key="typed", connector="typed.people", instance="typed", environment="global",
+                    capabilities=["roster", "registry"], mode="incremental", freshness_seconds=366 * DAY,
+                    label="Typed in by a person", owner="Workspace technician")
+# The staff roster and the asset register are the workspace's own records. A list that names each computer is the
+# inventory list a plan counts. A counts-only application summary names no computer and no person, answers the
+# first question a workspace is opened for, and is kept on every plan beside it without being counted.
+INVENTORY_FORMATS = ("device_software",)
 INVENTORY_KEYS = tuple(SOURCES[f]["key"] for f in INVENTORY_FORMATS)
+UNCOUNTED_INVENTORY_FORMATS = ("aggregate_apps",)
 
 
 def seed_operators(store) -> None:
@@ -157,6 +179,15 @@ def set_plan(store, tenant_id: str, edition: str, *, now: datetime, reason: str 
 def source_for(tenant: TenantConfig, format_id: str) -> SourceScopeConfig | None:
     template = SOURCES.get(format_id)
     return tenant.scope(template["key"]) if template else None
+
+
+def ensure_typed_source(store, tenant: TenantConfig) -> TenantConfig:
+    """Add the source for what people type in to an operator workspace, if it is not there yet."""
+    if tenant.synthetic or tenant.scope(TYPED_SOURCE["key"]) is not None:
+        return tenant
+    base = store.tenant(tenant.id)
+    store.put_tenant(base.model_copy(update={"scopes": (*base.scopes, SourceScopeConfig.model_validate(TYPED_SOURCE))}))
+    return store.tenant(tenant.id)
 
 
 def ensure_source(store, tenant: TenantConfig, format_id: str) -> TenantConfig:

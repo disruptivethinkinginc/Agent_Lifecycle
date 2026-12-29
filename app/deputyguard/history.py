@@ -22,6 +22,8 @@ from .service import SourceRef, View, valid_id
 from .store import StoredRun
 from .workspace import Context, SourceHealth
 
+RESOLVED_BECAUSE = ("Open a week ago and not open now. A source reported a change, or somebody recorded an owner, "
+                    "an answer or a decision. The record is on its page.")
 DIGEST_DAYS = 7
 DIGEST_NOTE = "Preview only. Nothing is sent."
 NOT_LISTED = ("Listed in the earlier import and not listed in the later one. That is an observation, not "
@@ -87,6 +89,8 @@ class DigestItem(BaseModel):
     title: str
     subject: Subject
     first_seen: str | None
+    because: str | None = None       # for a resolved item: why it is no longer counted, and where its record is
+    console: str | None = None
 
 
 class Digest(BaseModel):
@@ -100,6 +104,7 @@ class Digest(BaseModel):
     sources_not_current: list[SourceHealth]
     text: str
     note: str
+    reconciles: list[str] = []       # how these counts sit beside Today and "What changed"
 
 
 def _format_of(connector: str) -> str | None:
@@ -313,7 +318,8 @@ class History:
             else:
                 unresolved.append(item(finding))
         # An item leaves only when evidence confirms it: a source that went quiet keeps it open as unknown.
-        resolved = [item(f) for f in then if f.id not in still]
+        resolved = [item(f).model_copy(update={"because": RESOLVED_BECAUSE, "console": _console(f.subject)})
+                    for f in then if f.id not in still]
         context = self.ws._context(view, "/#/reports")
         stale = [s for s in context.sources if s.status != "fresh"]
         counts = {"new": len(new), "unresolved": len(unresolved), "resolved": len(resolved), "unknown": len(unknown)}
@@ -333,14 +339,66 @@ class History:
                 + (f", covers up to {s.last_observed_at[:10]}" if s.last_observed_at else "") for s in stale]
         for statement in self.ws._partial_coverage(view):
             lines += ["", statement]
+        reconciles = self._reconciles(ctx, counts)
+        lines += ["", "How this fits with Today and What changed"] + [f"- {sentence}" for sentence in reconciles]
         lines += ["", DIGEST_NOTE]
         return Digest(context=context, period=period, counts=counts, new=new, unresolved=unresolved,
                       resolved=resolved, unknown=unknown, sources_not_current=stale, text="\n".join(lines),
-                      note=DIGEST_NOTE)
+                      note=DIGEST_NOTE, reconciles=reconciles)
+
+    def _reconciles(self, ctx: AuthContext, counts: dict[str, int]) -> list[str]:
+        """One account of three screens that count different things, so that none of them contradicts another."""
+        today = self.ws.findings_list(ctx)
+        open_findings = counts["new"] + counts["unresolved"] + counts["unknown"]
+        others = [(len(today.access_requests), "access request", "access requests"),
+                  (len(today.quarantines) + len(today.retirements) + len(today.destructions), "case", "cases"),
+                  (len(today.reviews_due), "review that is due", "reviews that are due"),
+                  (len(today.source_tasks), "source task", "source tasks"),
+                  (len(today.waiting_for_evidence), "source that is not current", "sources that are not current")]
+        named = [f"{n} {one if n == 1 else many}" for n, one, many in others if n]
+        sentences = [
+            f"This digest counts findings only: {open_findings} open now "
+            f"({counts['new']} new, {counts['unresolved']} still open, {counts['unknown']} that could not be "
+            "rechecked)."]
+        sentences.append(
+            "Today also lists " + (", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else named[0])
+            + ", which are not findings and are not counted here." if named else
+            "Today lists nothing beyond these findings just now.")
+        if counts["resolved"]:
+            sentences.append(
+                f"{counts['resolved']} finding{' was' if counts['resolved'] == 1 else 's were'} open a week ago and "
+                f"{'is' if counts['resolved'] == 1 else 'are'} not open now. A finding closes when a source reports "
+                "a change or when somebody records an owner, an answer or a decision here. \"What changed\" lists "
+                "only what sources reported, so it can stay the same while a finding is resolved; what a person "
+                "recorded is on the page of the system it is about.")
+        else:
+            sentences.append("\"What changed\" lists what sources reported since each one's first import. It does "
+                             "not list what people recorded here.")
+        return sentences
+
+    def changes_note(self, ctx: AuthContext, view: View, listed: int) -> str:
+        """Said on "What changed": what that list is, and why the digest can count something it does not show."""
+        start = view.now - timedelta(days=DIGEST_DAYS)
+        still = {f.id for f in self.ws.findings(self.ws.analysis(view))}
+        then = self.ws.findings(self.ws.analysis(self.inv.view(ctx, as_of=start)))
+        resolved = sum(1 for f in then if f.id not in still)
+        text = ("This list holds what the sources reported since each one's first import"
+                + (f": {listed} change{'' if listed == 1 else 's'}." if listed else ", and none has reported a change."))
+        text += (" What people recorded here (an owner, an answer, a decision) is not a source change. It is on the "
+                 "page of the system it is about.")
+        if resolved:
+            text += (f" That is why the weekly digest counts {resolved} finding{'' if resolved == 1 else 's'} "
+                     "resolved this week while this list may show nothing new.")
+        return text
 
     @staticmethod
     def _since(finding: Finding, start) -> bool:
         return bool(finding.first_seen) and parse_timestamp(finding.first_seen) >= start
+
+
+def _console(subject: Subject) -> str | None:
+    route = {"asset": "asset", "product": "product", "person": "owners"}.get(subject.type)
+    return f"/#/{route}/{subject.id}" if route and subject.id else None
 
 
 def cap(text: str) -> str:

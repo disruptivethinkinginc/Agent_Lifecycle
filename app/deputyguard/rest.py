@@ -293,7 +293,8 @@ def _add_import_route(app: FastAPI, store: Store, service) -> None:
                   "properties": {
                       "source": {"type": "string", "maxLength": 64},
                       "format": {"type": "string", "enum": ["device_software", "aggregate_apps", "roster",
-                                                            "asset_register", "access_grants"]},
+                                                            "asset_register", "access_grants", "model_registry",
+                                                            "scheduler_jobs", "platform_agents"]},
                       "collected_at": {"type": "string", "maxLength": 40},
                       "rows": {"type": "array", "maxItems": 5000, "items": {"type": "object"}},
                       "complete": {"type": "boolean"},

@@ -361,8 +361,10 @@ def test_dg02_03_nothing_is_stored_until_a_member_explicitly_imports(w):
     assert open_findings(empty) == [] and empty["summary"]["devices_managed"] is None
     assert len(w.store.observations(ws)) == 0
     offered = read(w, "/v1/workspace")["imports"]
+    # Gap G-103 added three more file layouts: a registry export, a scheduler export and an agent platform export.
     assert offered["allowed"] and {s["format"] for s in offered["sources"]} == {
-        "device_software", "aggregate_apps", "roster", "asset_register", "access_grants"}
+        "device_software", "aggregate_apps", "roster", "asset_register", "access_grants", "model_registry",
+        "scheduler_jobs", "platform_agents"}
 
     result = ok(imp(w, rows))
 
@@ -567,11 +569,13 @@ def test_dg02_05_five_tracked_agents_one_inventory_source_one_workspace_one_tech
     assert len(read(w, "/v1/agents", limit=200)["agents"]) == 5
 
     ok(imp(w, installs("ChatGPT", range(1, 4))))
-    second_source = imp(w, [{"product": "ChatGPT", "device_count": 40}], W1, "apps", "aggregate_apps")
-    assert second_source.status_code == 409 and second_source.json()["limit"]["name"] == "inventory_sources"
+    # Gap G-018: a counts-only application summary names no computer and no person, so it is kept beside the
+    # computer list on every plan and is not counted against the one inventory list.
+    summary = imp(w, [{"product": "ChatGPT", "device_count": 40}], W1, "apps", "aggregate_apps")
+    assert summary.status_code == 200 and summary.json()["counted"] == {"applications": 1}
     roster(w)                                                           # the staff list is not an inventory source
-    assert [s["source"]["label"] for s in read(w, "/v1/imports")["sources"]] == [
-        "Asset register", "Device software inventory", "Staff roster"]
+    assert sorted(s["source"]["label"] for s in read(w, "/v1/imports")["sources"]) == [
+        "Application summary export", "Asset register", "Device software inventory", "Staff roster"]
 
     again = send(w, "/v1/workspaces", {"name": "A second one"})
     assert again.status_code == 409 and again.json()["limit"]["name"] == "workspaces"
@@ -1037,7 +1041,9 @@ def test_dg02_12_a_downgrade_hides_nothing_and_freezes_only_what_is_new(w):
     frozen = imp(w, thirty, W3)
     assert frozen.status_code == 409 and frozen.json()["limit"]["name"] == "managed_devices"
     assert "kept" in frozen.json()["error"]["message"]
-    assert imp(w, [{"product": "ChatGPT", "device_count": 41}], W3, "apps", "aggregate_apps").status_code == 409
+    # Gap G-018: the counts-only application summary is not counted against the one inventory list, on any plan,
+    # so it is no longer frozen by a downgrade. The same file again is a replay and adds nothing.
+    assert imp(w, [{"product": "ChatGPT", "device_count": 40}], W2, "apps", "aggregate_apps").json()["status"] == "replayed"
     assert register(w, [asset("A-9", "One more")], W3).status_code == 409
     assert ok(send(w, f"/v1/assets/{a1}/owner", {"owner_id": person_id(w, "P-3")}))["owner"]["name"] == "Cy Okoro"
     assert today(w)["summary"]["devices_managed"] == 30
