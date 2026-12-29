@@ -1030,6 +1030,13 @@ function start(given) {
       ". That is the document this leads to. It is drawn when you open it: nothing draws it each quarter and nothing is sent."));
     return null;
   });
+  // A printed document shows every part: what is folded on screen is opened for the print and folded again after.
+  addEventListener("beforeprint", () => {
+    for (const part of document.querySelectorAll("#main .doc details:not([open]):not(.no-print)")) { part.open = true; part.dataset.opened = "print"; }
+  });
+  addEventListener("afterprint", () => {
+    for (const part of document.querySelectorAll('#main .doc details[data-opened="print"]')) { part.open = false; delete part.dataset.opened; }
+  });
   kit.contribute("glossary", () => GLOSSARY.map(([term, means]) => ({ term, means })));
   kit.contribute("queue", queueItems);
   kit.contribute("brief", briefItems);

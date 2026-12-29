@@ -13,6 +13,7 @@ export function phases(t) {
     return r ? r.textContent.trim().replace(/\\s+/g, " ") : null; })()`);
   const hrefWith = (selector, text) => t.js(`(() => { const a = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find((x) => x.textContent.includes(${JSON.stringify(text)}));
     return a ? a.getAttribute("href") : null; })()`);
+  const display = (selector) => t.js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? getComputedStyle(el).display : null; })()`);
   const tabs = async () => ({ all: await t.js('Array.from(document.querySelectorAll("#report-tabs a")).map((a) => a.textContent.trim())'), current: await one('#report-tabs a[aria-current="page"]') });
   const preview = async (d, what) => {
     await d.press("sample-preview");
@@ -54,6 +55,13 @@ export function phases(t) {
         stated: await one("#scope-stated"), stated_outside: await d.texts("#scope-outside-list li"), reconciliation: await one("#reconciliation strong"),
         buttons: await d.texts("#main button"), stamp: await one("#stamp"), forms: await count("#freeze, #rely-form, #scope-form, #release-form"),
       };
+      // What is folded on screen is opened for a print and folded again afterwards.
+      const folded = '#main .doc details:not([open]):not(.no-print)';
+      out.review.folded = await count(folded);
+      await t.js('(window.dispatchEvent(new Event("beforeprint")), true)');
+      out.review.folded_in_print = await count(folded);
+      await t.js('(window.dispatchEvent(new Event("afterprint")), true)');
+      out.review.folded_after = await count(folded);
       const before = await t.js("location.hash");
       await t.js('(document.querySelector(\'#jumps a[data-part="samples"]\').click(), true)');
       out.review.jump = { same_screen: (await t.js("location.hash")) === before, focus_in: await t.js('Boolean(document.activeElement && document.activeElement.closest("#samples"))') };
@@ -98,6 +106,12 @@ export function phases(t) {
       out.report = { title: await one("#main h1"), state: await one("#report-state"), prepared: await one("#prepared-by"), foot: await one("#report-foot"), note: await one("#print-note"),
         states: await d.texts(".report-section .section-state"), tables: await count(".report-section table"), testing: await one("#section-testing"), oversight: await one("#section-oversight .section-state"),
         missing: await count(".missing-list li"), linked: await d.texts("#linked li"), buttons: [...new Set(await d.texts("#main button"))], handed: await one("#release-none") };
+
+      // Printed, the document stands alone: no menu, no tools, no links to other screens; the foot stays.
+      await t.send("Emulation.setEmulatedMedia", { media: "print" });
+      out.report.print = { tools: await display("#doc-tools"), note: await display("#print-note"), side: await display("#side"), crumbs: await display("#main .crumbs"),
+        linked: await display("#linked"), foot: await display("#report-foot"), facts: await display("#report-facts") };
+      await t.send("Emulation.setEmulatedMedia", { media: "" });
 
       // On a system's page: its decisions, searched by reference. IT is told how many and shown none.
       const system = (await t.js(`fetch("/v1/agents?limit=200", { headers: { Authorization: "Bearer local-fixture-ins-cco" } }).then((r) => r.json())`)).agents.find((a) => a.key === "UW-15").id;

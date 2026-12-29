@@ -1097,6 +1097,11 @@ def test_g050_g082_console_a_preview_reads_as_a_document_with_its_fingerprint_at
     assert report["state"] == "Preview · not final, not signed, not submitted"
     assert "fingerprint sha256:" in report["foot"] and "prepared by Priya Nair" in report["foot"]
     assert "prints the document alone" in report["note"] and report["buttons"] == [PRINT, TEXT, CSV]
+    # Printed, the document stands alone: the menu, the tools and the links to other screens are left out.
+    assert report["print"] == {"tools": "none", "note": "none", "side": "none", "crumbs": "none", "linked": "none",
+                               "foot": "block", "facts": "block"}
+    review = console["sample"]["review"]
+    assert review["folded"] >= 1 and review["folded_in_print"] == 0 and review["folded_after"] == review["folded"]
     assert report["tables"] >= 2 and report["missing"] >= 1
     assert set(report["states"]) <= {"On record", "Partly on record", "Not on record"}
     source = (WEB / "ext-compliance.js").read_text(encoding="utf-8") + (WEB / "app.js").read_text(encoding="utf-8").split(
