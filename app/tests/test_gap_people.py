@@ -43,6 +43,11 @@ def local():
     return world, client, made.json()["workspace"]["id"]
 
 
+def rf_matter(world) -> str:
+    listed = execute(next(op for op in OPERATIONS if op.name == "matters_list"), world.service, world.ctx("ins-counsel"), {})
+    return listed.model_dump(mode="json")["matters"][0]["id"]
+
+
 def get(client, path, who="operator", **params):
     response = client.get(path, headers=auth(who), params=params or None)
     assert response.status_code == 200, (path, who, response.status_code, response.text[:300])
@@ -246,7 +251,13 @@ def test_g058_what_an_assistant_read_over_mcp_is_in_the_log_and_the_log_is_not_f
     # Only this workspace's lines, and only for the roles that answer for the record.
     assert all(row["tenant_id"] == rf.TENANT for row in people_log.rows(world.store, rf.TENANT))
     assert get(client, "/v1/log", who="acct-tech", only="assistant")["entries"] == []
-    world.store.put_account("someone", "A reviewer", syn.fixture_token("someone"))
+    # Which record a call was about is shown only to a reader who could have made the call. Counsel opens a matter:
+    # the auditor's log says that it happened and not which matter.
+    execute(next(op for op in OPERATIONS if op.name == "matter_get"), world.service, world.ctx("ins-counsel", client="rest"),
+            {"matter_id": rf_matter(world)})
+    line = get(client, "/v1/log", who="ins-audit")["entries"][0]
+    assert (line["operation"], line["subject"], line["subject_withheld"]) == ("matter_get", None, True)
+    assert rf_matter(world) not in json.dumps(get(client, "/v1/log", who="ins-audit"))
     assert "log.read" not in authz.permissions_for("reviewer") and "log.read" in authz.permissions_for("auditor")
     assert client.get("/v1/log", headers=auth("operator"), params={"only": "secrets"}).status_code == 400
 
@@ -397,16 +408,21 @@ def test_g151_leaving_says_what_remains_to_be_managed_and_the_export_withholds_a
     page = get(client, "/v1/leaving")
 
     remains = {r["what"]: r for r in page["remains"]}
-    assert remains["Legal holds in force"]["count"] == 1 and "never enforced a hold" in remains["Legal holds in force"]["after"]
+    # Holds are never counted outside counsel's own screens: one matter or two, this page reads the same.
+    assert remains["Legal holds in force"]["count"] is None and "never enforced a hold" in remains["Legal holds in force"]["after"]
     assert all(r["after"] for r in page["remains"]) and page["can_export"] is True
     assert "removes a record and a set of reminders, not a control" in page["says"]
+    world.store.append_event(ws, "matter_opened", actor="counsel", at=world.clock(), subject="mtr_y", payload={"title": CANARY})
+    assert get(client, "/v1/leaving") == page
 
     export = get(client, "/v1/leaving/export")
     assert export["format"] == "deputyguard-export/1" and export["exported_by"] == "Dana Whitfield, IT operator"
     kinds = {e["kind"]: e for e in export["events"]}
-    assert kinds["membership_granted"]["payload"] == {"role": "technician"} and kinds["membership_granted"]["withheld"] is None
-    assert kinds["matter_opened"]["payload"] is None and "held by counsel" in kinds["matter_opened"]["withheld"]
-    assert export["withheld"] == {"matter_opened": 1, "hold_placed": 1} and CANARY not in json.dumps(export)
+    assert kinds["membership_granted"]["payload"] == {"role": "technician"}
+    # Another role's entries are not in the export at all, and are not counted in it.
+    assert "matter_opened" not in kinds and "hold_placed" not in kinds and "notice_recorded" not in kinds
+    assert export["not_included"] == ["counsel", "the incident team", "the compliance officer"]
+    assert CANARY not in json.dumps(export) and "mtr_" not in json.dumps(export)
     assert export["inventory_csv"].splitlines()[0] and export["members"][0]["key"] == "operator"
     # A sample has nothing of the visitor's to take, and a reader who does not run the workspace cannot export it.
     assert get(client, "/v1/leaving", who="acct-tech")["can_export"] is False

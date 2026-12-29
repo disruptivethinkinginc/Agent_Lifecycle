@@ -75,21 +75,17 @@ RULES = (
 )
 # What a line of the log calls the surface a call came through.
 CLIENT_WORDS = {"rest": "the console", "mcp": "an assistant, over the MCP connection", "local": "a local command"}
-# Workspace events a technician's export may carry in full. Everything else is another role's record, or a later
-# version's, and leaves with a line that says who holds it.
-OWN_KINDS = ("plan_", "membership_", "owner_", "asset_", "group_", "import_", "contract_", "request_", "quarantine_",
-             "retirement_", "destruction_", "connector_", "source_", "fixture_source_", "setting_", "routes_",
-             "route_", "delivery_", "person_mark", "period_snapshot", "pilot_")
-HELD_BY = (("matter_", "matters.read", "counsel"), ("hold_", "matters.read", "counsel"),
-           ("incident_", "incidents.read", "the incident team"), ("clock_", "incidents.read", "the incident team"),
-           ("calculation_", "incidents.read", "the incident team"),
-           ("applicability_", "compliance.read", "the compliance officer"),
-           ("exam_", "compliance.read", "the compliance officer"), ("sample_", "compliance.read", "the compliance officer"),
-           ("exception_", "compliance.read", "the compliance officer"),
-           ("evidence_request_", "compliance.read", "the compliance officer"),
-           ("production_", "compliance.read", "the compliance officer"), ("report_", "compliance.read", "the compliance officer"),
-           ("pack_", "compliance.read", "the compliance officer"), ("profile_", "compliance.read", "the compliance officer"),
-           ("notice_", "inventory.read", "the workspace"))
+# Workspace entries an IT operator's export carries in full: the operator's own records, none of which refers to
+# another role's.
+OWN_KINDS = ("plan_", "membership_", "owner_", "asset_", "group_", "import_", "contract_", "setting_", "person_mark",
+             "period_snapshot", "pilot_", "connector_", "source_", "fixture_source_")
+# Entries of the operator's own cases: listed with who and when. Their detail stays on each case's page, where it
+# is already worded for whoever reads it.
+CASE_KINDS = ("request_", "quarantine_", "retirement_", "destruction_")
+# Everything else (matters and holds, incidents and dates, reviews, notices and routes, and whatever a later
+# version adds) is another role's record. It is left out of the export and is not counted in it either: a count
+# of counsel's entries would say how many matters there are.
+OTHER_HOLDERS = ("counsel", "the incident team", "the compliance officer")
 WORKBOOK = (
     ("ground-truth.csv", "What the evaluator already knows is there, written down before the product is shown anything.",
      "kind,name,expected\nsystem,Invoice matcher,present\nsystem,Old intake bot,absent\nai_tool,ChatGPT,present\n"),
@@ -256,7 +252,7 @@ class ExportPage(BaseModel):
     members: list[dict]
     events: list[dict]
     inventory_csv: str
-    withheld: dict[str, int]
+    not_included: list[str]
     limits: list[str]
 
 
@@ -791,10 +787,13 @@ class Service:
 
     # -- the workspace log (G-058) and counters of use (G-149) --
 
-    def _log_rows(self, tenant_id: str) -> list[dict]:
+    def _log_rows(self, tenant_id: str, reader: AuthContext | None = None) -> list[dict]:
         from ..operations import OPERATIONS
 
         titles = {op.name: (op.title, op.path) for op in OPERATIONS}
+        # Which record a call was about is shown only to a reader who could have made that call themselves. A line
+        # about counsel opening a matter says that it happened, and never which matter.
+        may = {op.name for op in OPERATIONS if reader is not None and op.allowed(reader)} | {"imports_create", "inventory_export"}
         titles.update({"imports_create": ("Import one file's rows", "/v1/imports"),
                        "inventory_export": ("Export the inventory", "/v1/reports/inventory.csv")})
         base = self.ws.ext("base")
@@ -806,7 +805,9 @@ class Service:
                         "by": row["actor"], "by_says": base.person(tenant_id, row["actor"], name=row["actor_name"], known=known).says,
                         "through": CLIENT_WORDS.get(row["client"], row["client"]), "client": row["client"],
                         "did": title, "operation": row["operation"], "kind": "read" if row["method"] == "GET" else "write",
-                        "subject": row["subject"], "outcome": row["outcome"], "refused": row["outcome"] != "ok",
+                        "subject": row["subject"] if row["operation"] in may else None,
+                        "subject_withheld": bool(row["subject"]) and row["operation"] not in may,
+                        "outcome": row["outcome"], "refused": row["outcome"] != "ok",
                         "area": path.split("/")[2] if path.count("/") >= 2 else "other"})
         return out
 
@@ -815,7 +816,7 @@ class Service:
         if only not in (None, "", "reads", "writes", "refused", "assistant"):
             raise InvalidRequest("only is reads, writes, refused or assistant.")
         _, space = self._space(ctx)
-        rows = self._log_rows(ctx.tenant_id)
+        rows = self._log_rows(ctx.tenant_id, ctx)
         counts = {"all": len(rows), "reads": sum(1 for r in rows if r["kind"] == "read"),
                   "writes": sum(1 for r in rows if r["kind"] == "write"),
                   "refused": sum(1 for r in rows if r["refused"]), "assistant": sum(1 for r in rows if r["client"] == "mcp")}
@@ -912,23 +913,19 @@ class Service:
 
     # -- leaving DeputyGuard (G-151) --
 
-    def _families(self, tenant_id: str) -> dict[str, int]:
-        tally: dict[str, int] = {}
-        for event in self.inv.store.events(tenant_id):
-            family = event.kind.split("_")[0]
-            tally[family] = tally.get(family, 0) + 1
-        return tally
+    def _own_events(self, tenant_id: str) -> list:
+        return [e for e in self.inv.store.events(tenant_id) if e.kind.startswith(OWN_KINDS + CASE_KINDS)]
 
     def leaving_get(self, ctx: AuthContext) -> LeavingPage:
         self.inv.require(ctx, "inventory.read")
         tenant, space = self._space(ctx)
         today = self._read("findings_list", ctx) or {}
-        events = self.inv.store.events(tenant.id)
-        holds = sum(1 for e in events if e.kind == "hold_placed") - sum(1 for e in events if e.kind == "hold_released")
-        routes = sum(1 for e in events if e.kind == "routes_saved")
+        events = self._own_events(tenant.id)
+        routes = any(e.kind == "routes_saved" for e in self.inv.store.events(tenant.id, "routes_saved"))
         remains = [
-            {"what": "Legal holds in force", "count": max(0, holds),
-             "after": "Counsel, and the systems that hold the records. DeputyGuard never enforced a hold: it recorded "
+            {"what": "Legal holds in force", "count": None,
+             "after": "Not counted here: each held system says so on its own page, by a neutral reference. "
+                       "Counsel, and the systems that hold the records. DeputyGuard never enforced a hold: it recorded "
                       "that one exists and stopped its own hand-offs for disposal. That stop goes when DeputyGuard does."},
             {"what": "Open out-of-service (quarantine) cases", "count": len(today.get("quarantines", [])),
              "after": "IT and the security lead. Whatever was paused or blocked in another system stays as it is "
@@ -944,11 +941,14 @@ class Service:
             {"what": "Simulated notification routes", "count": 1 if routes else 0,
              "after": "Nobody: they were simulations and sent nothing."},
         ]
-        families = self._families(tenant.id)
+        families: dict[str, int] = {}
+        for event in events:
+            families[event.kind.split("_")[0]] = families.get(event.kind.split("_")[0], 0) + 1
         return LeavingPage(
             workspace=space,
-            export_holds=[{"what": "Workspace events", "count": len(events),
-                           "note": "Every recorded entry: who, when (both clocks) and what, for the kinds this role may read."},
+            export_holds=[{"what": "Recorded entries of the IT operator's own", "count": len(events),
+                           "note": "Who, when (both clocks) and what. Entries held by " + ", ".join(OTHER_HOLDERS[:-1])
+                                   + " and " + OTHER_HOLDERS[-1] + " are not in the export and are not counted here."},
                           {"what": "Kinds of entry", "count": len(families),
                            "note": ", ".join(f"{name} ({n})" for name, n in sorted(families.items())) or "none yet"},
                           {"what": "People of the workspace", "count": len(self.inv.store.members(tenant.id)) or len([p for p in tenant.principals if p.role]),
@@ -957,8 +957,8 @@ class Service:
             remains=remains,
             steps=["Download the export below and keep it with your own records.",
                    "Go through the list of what remains and give each line a named person outside DeputyGuard.",
-                   "Ask counsel and the compliance officer to export what only they may read. It is listed in the "
-                   "export by kind and count, without its content.",
+                   "Ask counsel, the incident team and the compliance officer for what only they may read. None of it "
+                   "is in this export.",
                    "Stop adding lists. A workspace is a file on this computer: removing that file is done on the "
                    "computer, by you, and not from this page."],
             can_export=ctx.allows("members.manage") and not tenant.synthetic,
@@ -972,27 +972,23 @@ class Service:
             raise Forbidden()
         base = self.ws.ext("base")
         known = base._known(tenant.id)
-        rows, withheld = [], {}
-        for event in self.inv.store.events(tenant.id):
-            holder = next((who for prefix, permission, who in HELD_BY
-                           if event.kind.startswith(prefix) and not ctx.allows(permission)), None)
-            own = event.kind.startswith(OWN_KINDS) or any(
-                event.kind.startswith(prefix) and ctx.allows(permission) for prefix, permission, _ in HELD_BY)
-            reason = None if own and holder is None else f"held by {holder or 'another role'}: not in this role's export"
-            if reason:
-                withheld[event.kind] = withheld.get(event.kind, 0) + 1
-            rows.append({"seq": event.seq, "kind": event.kind, "subject": event.subject if not reason else None,
-                         "at": iso(event.at), "recorded_at": iso(event.recorded_at) if event.recorded_at else None,
+        rows = []
+        for event in self._own_events(tenant.id):
+            full = event.kind.startswith(OWN_KINDS)
+            rows.append({"seq": event.seq, "kind": event.kind, "subject": event.subject, "at": iso(event.at),
+                         "recorded_at": iso(event.recorded_at) if event.recorded_at else None,
                          "by": base.person(tenant.id, event.actor, name=event.actor_name, known=known).says,
-                         "payload": None if reason else event.payload, "withheld": reason})
+                         "payload": event.payload if full else None,
+                         "note": None if full else "Its detail is on the case's own page."})
         page = self.people_get(ctx)
         return ExportPage(
             format="deputyguard-export/1", workspace=space, exported_at=iso(self.inv.clock()),
             exported_by=base.who(tenant.id, ctx.principal),
             members=[m.model_dump() for m in page.members], events=rows, inventory_csv=self.ws.inventory_csv(ctx),
-            withheld=withheld,
+            not_included=list(OTHER_HOLDERS),
             limits=["This is the workspace's own record. It is not evidence that anything happened in another system.",
-                    "Entries another role holds are listed by kind and time without their content.",
+                    "Entries held by counsel, the incident team and the compliance officer are not in this export and "
+                    "are not counted in it. Ask each of them for their own.",
                     "Imported source rows are summarised by the inventory, not repeated here.",
                     "A sign-in is a stand-in: a name is what a person typed about themselves."])
 
