@@ -98,6 +98,14 @@ def nowhere(path: str) -> str:
     return re.sub(r"\{([a-z_]+)\}", lambda m: _NOTHING[m.group(1)] + "_" + "0" * 20, path)
 RETIREMENT_READS = ("/v1/assets/{asset_id}/retirement-preview", "/v1/retirements", "/v1/retirements/{case_id}")
 NO_RETIREMENT = "ret_" + "0" * 20
+# DG-06: destruction. Receipts and stopping a case are never sold; the other four writes need Premium.
+DESTRUCTION_WRITES = (
+    "/v1/destructions", "/v1/destructions/{case_id}/approval", "/v1/destructions/{case_id}/tasks",
+    "/v1/destructions/{case_id}/receipts", "/v1/destructions/{case_id}/sign-off",
+    "/v1/destructions/{case_id}/cancellation")
+DESTRUCTION_READS = ("/v1/assets/{asset_id}/destruction-preview", "/v1/destructions", "/v1/destructions/{case_id}",
+                     "/v1/destructions/{case_id}/certificate")
+NO_DESTRUCTION = "dst_" + "0" * 20
 
 class FixedClock:
     def __init__(self, iso: str) -> None:
