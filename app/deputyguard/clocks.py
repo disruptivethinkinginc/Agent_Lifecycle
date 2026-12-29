@@ -50,8 +50,8 @@ ORIGINS = {"quarantine": ("qtn", "an out of service (quarantine) case", "/quaran
            "retirement": ("ret", "a retirement case", "/retirement/"),
            "destruction": ("dst", "a disposal case", "/destruction/")}
 NO_RULE_SET = ("This incident has no rule set, so it has no clocks. A clock exists only under requirements a named "
-               "approver activated. That is not a statement that nothing is due.")
-SAYS = ("Due times worked out from facts a person recorded and from example rules a named approver activated. "
+               "approver switched on. That is not a statement that nothing is due.")
+SAYS = ("Due times worked out from facts a person recorded and from example rules a named approver switched on. "
         "Not a legal conclusion: a qualified person reviews each classification and each count. DeputyGuard "
         "notifies nobody outside the company and files nothing.")
 STATE_CODE = ob.JURISDICTION
@@ -533,7 +533,7 @@ class Clocks:
                             "late": "Recorded as filed after the due date. It is not relabelled as on time.",
                             "no_notice": "Counsel recorded that this filing is not required.",
                             "overdue": "The due date has passed and no receipt is recorded for this year.",
-                            "running": f"Covers the calendar year {year}. No receipt is recorded for it yet."}[status]
+                            "running": f"Covers the calendar year {year}. No proof of disposal is recorded for it yet."}[status]
                     out.append(ClockView(
                         id=clock_id, incident=None, obligation=self._requirement(rule, pack_id),
                         recipient=rule["recipient"], owner=live["owner"], trigger=None, method=method["kind"],
@@ -604,8 +604,8 @@ class Clocks:
                  # A plain record of what happened needs no rule set and no plan: it has no clocks.
                  "report": ctx.allows("incidents.manage") and not view.tenant.synthetic},
             plan_note=None if included else entitlements.FEATURE_SAYS["compliance"],
-            says="Events a person recorded, each with the facts that start its clocks. A title stays in this "
-                 "console: it is never put in a notice or given to an assistant.")
+            says="Events a person recorded, each with the facts that start its clocks. A title stays in "
+                 "DeputyGuard: it is never put in a notice or given to an assistant.")
 
     def _incident(self, view, incident_id) -> dict:
         inc = incidents(self.store, view.tenant.id).get(incident_id) if valid_id(incident_id, "inc") else None
@@ -821,7 +821,7 @@ class Clocks:
             raise NotFound()
         if ob.active(self.store, tenant_id, pack) is None:
             raise CaseRefused("pack_not_active", "That rule set has not been switched on in this workspace. A clock exists "
-                                                 "only under requirements a named approver activated.")
+                                                 "only under requirements a named approver switched on.")
         if event is not None and event not in ob.CATALOGUE[pack]["events"]:
             raise InvalidRequest(f"event must be one of: {', '.join(ob.CATALOGUE[pack]['events'])}, or left out "
                                  "while nobody has classified it.")
@@ -884,7 +884,7 @@ class Clocks:
             from . import entitlements
             if not entitlements.includes(view.tenant.edition, "compliance") or ob.active(self.store, tenant_id, pack) is None:
                 raise CaseRefused("pack_not_active", "That rule set is not active in this workspace. A clock exists "
-                                                     "only under requirements a named approver activated. Leave "
+                                                     "only under requirements a named approver switched on. Leave "
                                                      "it out to record the incident without one.")
             if event is not None and event not in ob.CATALOGUE[pack]["events"]:
                 raise InvalidRequest(f"event must be one of: {', '.join(ob.CATALOGUE[pack]['events'])}.")

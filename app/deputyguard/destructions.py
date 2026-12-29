@@ -43,7 +43,7 @@ from .service import View, valid_id
 from .workspace import AssetName, CaseBrief, CaseNote, Context
 
 SIMULATION = ("Simulation. DeputyGuard disposed of nothing in any other system: each task is a proposal for the "
-              "named custodian, and each receipt was brought in by a member.")
+              "named custodian, and each proof of disposal was brought in by a member.")
 POLICY = "fixture-destruction-policy-1"
 FRESH = timedelta(hours=24)            # how old a receipt may be when it is brought in: a fixture policy
 APPROVAL_LIFE = timedelta(days=7)      # how long a clearance lasts: a fixture policy
@@ -68,33 +68,33 @@ WORDS = {
 }
 OUTSIDE = [
     {"label": "Copies nobody declared",
-     "why": "A copy, export or backup that nobody declared is outside this manifest. The manifest is the "
+     "why": "A copy, export or backup that nobody declared is outside this disposal list. The disposal list is the "
             "retirement case's own list and nothing else."},
     {"label": "What a shared model learned, its adapters and fine-tuning artifacts",
-     "why": "Removing an asset does not remove what a shared model learned from its data. No provider evidence "
+     "why": "Removing a system does not remove what a shared model learned from its data. No provider evidence "
             "about that is held and no claim about it is made. An adapter or tuned copy that exists is declared "
             "on the retirement case like anything else it leaves behind."},
 ]
 NEVER_DONE_HERE = [
-    "Nothing is deleted, purged, expired or wiped by DeputyGuard. A custodian does the work in their own system.",
+    "Nothing is deleted, disposed of, expired or wiped by DeputyGuard. A custodian does the work in their own system.",
     "No credential value is copied, recorded or archived. A credential is revoked at its issuer.",
-    "Nothing that is shared is disabled or removed. Only this asset's use of it ends.",
+    "Nothing that is shared is disabled or removed. Only this system's use of it ends.",
     "Nothing is restarted to repeat a check, and nothing that was disposed of is put back from here.",
 ]
-PLAN_NOTE = ("Destruction planning, the manifest, recovery-window tracking and the sample certificate are part of "
+PLAN_NOTE = ("Disposal planning, the disposal list, recovery-window tracking and the sample certificate are part of "
              "the Premium plan. What is known to remain is shown on every plan, and a case that is already open "
              "stays readable and can still be reconciled.")
 STATEMENT = ("Each target named here was reported gone, revoked or detached within the checked scope, by the system "
-             "that governs it, after the work was cleared. This is scoped to the manifest named above: it is not a "
+             "that governs it, after the work was cleared. This is scoped to the disposal list named above: it is not a "
              "universal guarantee, it says nothing about copies nobody declared or about what a shared model "
              "learned, and it is not a legal conclusion or a regulatory filing.")
-NEXT_WORDS = {"clear": "Have a reviewer clear the manifest", "hand_off": "Hand each target to its custodian",
-              "request_evidence": "Ask each system for a current receipt", "wait_for_recheck": "Recheck on the date shown",
+NEXT_WORDS = {"clear": "Have a reviewer clear the disposal list", "hand_off": "Hand each target to its custodian",
+              "request_evidence": "Ask each system for current proof of disposal", "wait_for_recheck": "Recheck on the date shown",
               "sign_off": "Have an independent reviewer sign it", "resolve_hold": "Ask whoever placed the hold",
               "check_other_services": "Check the affected service with its owner", "retire_again": "Verify the retirement again",
               "investigate": "See what came back", "export_status": "Export the status"}
-HISTORY = {"destruction_requested": "Case drafted", "destruction_decided": "Manifest reviewed",
-           "destruction_task": "Disposal task recorded", "destruction_receipts": "Receipts imported",
+HISTORY = {"destruction_requested": "Case drafted", "destruction_decided": "Disposal list reviewed",
+           "destruction_task": "Disposal task recorded", "destruction_receipts": "Proof of disposal imported",
            "destruction_signed": "Signed by an independent reviewer", "destruction_cancelled": "Case stopped"}
 NOTE_ORDER = {"reopened": 0, "blocked": 1, "recheck_due": 2, "ready_for_sign_off": 3, "draft": 4, "cleared": 5,
               "disposing": 6, "awaiting_recovery_window": 7}
@@ -360,14 +360,14 @@ class Destructions:
                 thing = label[len("Its use of "):] if label.startswith("Its use of ") else label
                 sharers = [a["name"] for a in base["affected"] if thing in a.get("because", "")]
                 row.update(cls="revoke_or_detach", expects="detached",
-                           method=f"Remove only {name}'s binding to {thing}. The account or service itself stays.",
+                           method=f"Remove only {name}'s connection to {thing}. The account or service itself stays.",
                            why=(f"{thing} is shared with {_names(sharers)}. Only {name}'s use of it ends."
                                 if sharers else f"Only {name}'s use of {thing} ends."))
                 if sharers:
                     kept.append((thing, f"Shared with {_names(sharers)}. It stays; only {name}'s use of it ends."))
             elif kind == "access":
                 row.update(cls="revoke_or_detach", expects="removed", method=spec["native_action"],
-                           why="The resource stays where it is. Only this asset's access to it ends.")
+                           why="The resource stays where it is. Only this system's access to it ends.")
             elif kind == "credential":
                 row.update(cls="revoke_or_detach", expects="revoked",
                            method="Revoke it at its issuer. Its value is never copied, recorded or archived.",
@@ -382,8 +382,8 @@ class Destructions:
                            method=f"Dispose of it through {spec['authority']}'s own process, and report its "
                                   "reference for the disposal.")
                 if kind == "launch":
-                    row["label"] = "Its runtime, definition and versions"
-                    row["why"] = "Its register entry and its history are kept."
+                    row["label"] = "What runs, its definition and its versions"
+                    row["why"] = "Its entry on the systems list and its history are kept."
                 if spec.get("manifest"):
                     m = spec["manifest"]
                     row["entries"] = {"owned": len(m["owned"]), "survivors": len(m["survivors"]), "digest": m["digest"]}
@@ -401,7 +401,7 @@ class Destructions:
                                    "held item is never disposed of.")
                 elif transfer.get("complete"):
                     row.update(cls="excluded", why=f"Its custody was transferred to {transfer['custodian']}. It is "
-                                                   "theirs to keep or dispose of, and outside this manifest.")
+                                                   "theirs to keep or dispose of, and outside this disposal list.")
             rows.append(row)
         for text in base["preserve"]:
             if ": " in text:
@@ -414,7 +414,7 @@ class Destructions:
             else:
                 thing, why = text.rstrip("."), "Kept as it is."
             kept.append((thing, why))
-        kept.append(("Source business records and the audit history", "Never part of a destruction manifest."))
+        kept.append(("Source business records and the audit history", "Never part of a disposal list."))
         seen = {r["label"]: r for r in rows}
         for thing, why in kept:
             if thing in seen:
@@ -431,7 +431,7 @@ class Destructions:
             for k in self.ws.retirements._undeclared(view, an, agent, ret[1]):
                 word = "held" if k["kind"] == "hold" else "still recoverable"
                 cannot.append({"label": k["item"], "undeclared": True,
-                               "why": f"Quarantine case {k['case']} records it as {word}, and it is not declared on "
+                               "why": f"Out-of-service case {k['case']} records it as {word}, and it is not declared on "
                                       f"{ret[0].number}. Declare it there so that it is decided and not forgotten."})
         cannot += [dict(c) for c in OUTSIDE]
         digest = "sha256:" + sha256(canonical_json({
@@ -458,7 +458,7 @@ class Destructions:
         return "not confirmed"
 
     def _checkpoint(self, view: View, an, agent: Agent | None, ret) -> dict:
-        """A verified quarantine case, or current evidence that it is stopped and fenced. Never a restart."""
+        """A verified quarantine case, or current evidence that it is stopped and cut off. Never a restart."""
         q = self.ws.quarantines
         if agent is not None and agent.key:
             cases, plans = q._log(view.tenant.id)
@@ -472,7 +472,7 @@ class Destructions:
                 if v.operating_state == "quarantined" and v.assurance == "verified_in_scope":
                     return {"state": "verified", "basis": "quarantine_case", "case": v.number,
                             "verified_at": _stamp(view.now),
-                            "text": f"Quarantine case {v.number} reads quarantined and verified within its checked "
+                            "text": f"Out-of-service case {v.number} reads out of service and confirmed within its checked "
                                     "scope. Nothing was restarted to check it."}
                 break
         if ret is not None:
@@ -482,21 +482,21 @@ class Destructions:
                              and view.now - parse_timestamp(s["last_confirmed_at"]) <= FRESH for s in stops):
                 return {"state": "verified", "basis": "current_evidence", "case": record.number,
                         "verified_at": min(s["last_confirmed_at"] for s in stops),
-                        "text": f"Every check on {record.number} that it is stopped and fenced was read from its own "
+                        "text": f"Every check on {record.number} that it is stopped and cut off was read from its own "
                                 "system within the last day. Nothing was restarted to check it."}
             return {"state": "not_verified", "basis": None, "case": record.number, "verified_at": None,
-                    "text": f"The readings on {record.number} that showed it stopped and fenced are older than a day, "
-                            "or some are missing. Ask each system for a current reading and import it there. Never "
+                    "text": f"The reports on {record.number} that showed it stopped and cut off are older than a day, "
+                            "or some are missing. Ask each system for a current report and import it there. Never "
                             "restart it to repeat a check."}
         return {"state": "not_verified", "basis": None, "case": None, "verified_at": None,
-                "text": "Nothing shows it stopped and fenced: no verified quarantine case, and no retirement case "
-                        "with current readings. Never restart it to repeat a check."}
+                "text": "Nothing shows it stopped and cut off: no out-of-service case with its checks confirmed, and no retirement case "
+                        "with current reports. Never restart it to repeat a check."}
 
     def _blockers(self, ret, plan: dict, checkpoint: dict) -> list[tuple[str, str]]:
         """What stands in the way of a draft: (code, text). The same on every plan."""
         out = []
         if ret is None:
-            out.append(("retire_first", "Retire it first. A destruction is planned from a retirement case that is "
+            out.append(("retire_first", "Retire it first. A disposal is planned from a retirement case that is "
                                         "verified within its checked scope."))
             return out
         record, _, facts = ret
@@ -523,7 +523,7 @@ class Destructions:
         """The four lists for one asset, and what stands in the way of a draft. Nothing is recorded by asking."""
         view, an = self.ws._open(ctx)
         agent = self.ws._agent(view, asset_id)
-        name = agent.display_name or agent.key or "this asset"
+        name = agent.display_name or agent.key or "this system"
         ret = self._retirement(view, an, agent) if agent.key else None
         plan = self._manifest(view, an, agent, ret, name)
         checkpoint = self._checkpoint(view, an, agent, ret)
@@ -539,7 +539,7 @@ class Destructions:
                                    console=f"/#/retirement/{record.id}")
         return DestructionPreview(
             context=self.ws._context(view, f"/#/destruction/new/{agent.id}"),
-            asset=AssetName(id=agent.id, name=agent.display_name or agent.key or "Unnamed asset"),
+            asset=AssetName(id=agent.id, name=agent.display_name or agent.key or "Unnamed system"),
             destroy=[r for r in rows if r["class"] == "destroy"],
             revoke_or_detach=[r for r in rows if r["class"] == "revoke_or_detach"],
             preserve=[r for r in rows if r["class"] == "hold"] + [r for r in rows if r["class"] == "excluded"]
@@ -672,9 +672,9 @@ class Destructions:
             # Something that is kept is read after any cleared work; a target only once it was itself cleared.
             since = run.cleared_at if row.get("cls") == "preserve" else run.since(key)
             if row.get("evidence") == "attestation":
-                uncounted(f"{row.get('attested_by')} attests to it. A statement is not a receipt from {authority}.")
+                uncounted(f"{row.get('attested_by')} attests to it. A statement is not proof of disposal from {authority}.")
             elif source.casefold() != (authority or "").casefold():
-                uncounted(f"{source} does not govern this target. Its receipt comes from {authority}.")
+                uncounted(f"{source} does not govern this target. Its proof of disposal comes from {authority}.")
             elif kind != "unobservable" and not row.get("ref"):
                 uncounted(f"It carries no reference of {authority}'s own, so the disposal cannot be found again.")
             elif run.cleared_at is None:
@@ -686,7 +686,7 @@ class Destructions:
             elif occurred < since:
                 uncounted("It was read before the work was cleared to begin, so it cannot show what the work did.")
             elif at - collected > FRESH:
-                uncounted("It was taken more than a day before it was brought in. A current receipt is needed.")
+                uncounted("It was taken more than a day before it was brought in. Its proof of disposal has to be current.")
             elif kind == "inventory" and not row["by_entry"]:
                 uncounted("This target is not compared entry by entry.")
             elif kind == "state" and row["by_entry"] and row["result"] != "held":
@@ -698,15 +698,15 @@ class Destructions:
                 run.investigate.append(f"A refused attempt at {_stamp(occurred)} shows something still tries to start "
                                        "it. Find what.")
             elif row.get("attributed") != "yes":
-                run.investigate.append(f"Activity at {_stamp(occurred)} ({row['result']}) is not attributed to this "
-                                       "asset. A shared account or a name is a lead, not a match.")
+                run.investigate.append(f"Activity at {_stamp(occurred)} ({row['result']}) cannot be tied to this "
+                                       "system. A shared account or a name is a lead, not a match.")
             else:
                 run.activity.append(what)
-                run.investigate.append(f"Activity attributed to it at {_stamp(occurred)}: {row['result']}. Bring the "
+                run.investigate.append(f"Activity tied to it at {_stamp(occurred)}: {row['result']}. Bring the "
                                        f"same report to {run.record.body['retirement_number']}, so that its "
                                        "retirement is weighed again.")
                 if (run.certified() or run.cleared_at is not None) and run.stopped is None:
-                    self._reopen(run, at, "activity", f"{row['result']} at {_stamp(occurred)}, attributed to it.", seq)
+                    self._reopen(run, at, "activity", f"{row['result']} at {_stamp(occurred)}, tied to it.", seq)
         elif kind == "restored":
             uncounted(None)
             text = f"{source} reports a copy restored for {row['label']}."
@@ -716,7 +716,7 @@ class Destructions:
                 run.row_floor[key] = seq
                 run.tasks.pop(key, None)
                 run.notices.append({"kind": "alert", "to": run.record.body["owner_name"], "at": _stamp(at),
-                                    "sent": False, "text": f"{text} Its earlier receipt no longer counts."})
+                                    "sent": False, "text": f"{text} Its earlier proof of disposal no longer counts."})
         run.receipts.append(entry)
 
     def _replay(self, view: View, record: CaseRecord, plans: list, pending=None) -> _Run:
@@ -777,8 +777,8 @@ class Destructions:
         if latest is None:
             out["state"] = ("unverified" if cls == "preserve" else
                             "handed_off" if out["task"] != "not_started" else "pending")
-            out["reason"] = (f"No reading from {authority} yet. It is read once everything else is done."
-                             if cls == "preserve" else f"No receipt from {authority} yet.")
+            out["reason"] = (f"No report from {authority} yet. It is read once everything else is done."
+                             if cls == "preserve" else f"No proof of disposal from {authority} yet.")
             if cls == "destroy":
                 out["dated"] = self._dated(run, row, None)       # what the retirement case was told, until it reports
             return out
@@ -824,7 +824,7 @@ class Destructions:
                                   f"{', '.join(remaining[:5])}{' and more' if len(remaining) > 5 else ''}.")
             elif unlisted:
                 out.update(state="unknown", reason=f"{_plural(len(unlisted), 'entry is', 'entries are')} in neither "
-                                                   "list. The manifest has to be reviewed.")
+                                                   "list. The disposal list has to be reviewed.")
             else:
                 out.update(state="disposed", receipt=proof(latest))
             return out
@@ -987,10 +987,10 @@ class Destructions:
         if not retired:
             withheld.append(f"{record.body['retirement_number']} is not retired within its checked scope.")
         if preserved:
-            withheld.append(f"{PRESERVE_TEXT} Nothing of this asset's is disposed of.")
+            withheld.append(f"{PRESERVE_TEXT} Nothing of this system's is disposed of.")
         for row in holds:
             withheld.append(f"{row['label']} is under a hold ({row['hold']['bases']}). A held item is never disposed "
-                            "of, so the manifest cannot be completed.")
+                            "of, so the disposal list cannot be completed.")
         withheld += [harm["text"] for harm in collateral]
         for row in open_rows:
             s = states[row["key"]]
@@ -1005,10 +1005,10 @@ class Destructions:
         blocked = bool(withheld)
         if not blocked and not run.certified():
             if approval["state"] != "current":
-                withheld.append({"none": "The manifest has not been cleared.",
-                                 "stale": "The manifest changed after it was cleared.",
+                withheld.append({"none": "The disposal list has not been cleared.",
+                                 "stale": "The disposal list changed after it was cleared.",
                                  "expired": "The clearance has lapsed. It is given again before anyone signs.",
-                                 "rejected": "The manifest was rejected.",
+                                 "rejected": "The disposal list was rejected.",
                                  "withdrawn": "The clearance was withdrawn before any work started."}[approval["state"]])
             elif approval["partial"]:
                 withheld.append("Only part of the list is cleared. Not cleared: "
@@ -1081,7 +1081,7 @@ class Destructions:
                      if a["decision"] == "approve" and a["generation"] == run.generation and a["digest"] == w["digest"]]
         name = record.body["asset_name"]
         return {"kind": "sample_agent_destruction_certificate", "synthetic": True, "label": f"SAMPLE ONLY: {name}",
-                "title": "Sample Agent Destruction Certificate", "case": record.number, "generation": run.generation,
+                "title": "Sample disposal certificate", "case": record.number, "generation": run.generation,
                 "asset": name, "manifest_digest": w["digest"], "policy": POLICY,
                 "retirement": record.body["retirement_number"], "checkpoint": dict(record.checkpoint),
                 "requested_by": record.by, "approvals": approvals, "signed_by": by, "signed_at": _stamp(at),
@@ -1095,10 +1095,10 @@ class Destructions:
         """The sample as plain text that can be printed or kept. Its first line says what it is."""
         old = sample["validity"] == "superseded"
         lines = [f"SAMPLE ONLY{' · SUPERSEDED' if old else ''} · {sample['title']} · not an actual certificate",
-                 f"{sample['case']} · generation {sample['generation']} · {sample['asset']}",
-                 f"Manifest {sample['manifest_digest']} · policy {sample['policy']}",
+                 f"{sample['case']} · version {sample['generation']} · {sample['asset']}",
+                 f"Disposal list {sample['manifest_digest']} · policy {sample['policy']}",
                  f"Validity: {sample['validity']} as of {sample['as_of']}",
-                 f"Retirement case {sample['retirement']} · checkpoint: {sample['checkpoint']['basis']} "
+                 f"Retirement case {sample['retirement']} · checks: {sample['checkpoint']['basis']} "
                  f"({sample['checkpoint']['case']})",
                  f"Requested by {sample.get('requested_by_says') or sample['requested_by']} · cleared by "
                  f"{_names(sorted({a.get('by_says') or a['by'] for a in sample['approvals']}))} · signed by "
@@ -1128,12 +1128,12 @@ class Destructions:
     def _monitoring(view: View, run: _Run) -> dict:
         active = entitlements.includes(view.tenant.edition, "destroy")
         ended = _stamp(run.ended_at) if run.ended_at and not active else None
-        text = ("Tracked on this plan. Each time the case is read it is worked out again from the receipts on record."
+        text = ("Tracked on this plan. Each time the case is read it is worked out again from the proof of disposal on record."
                 if active else
                 f"Tracking of this case ended{' at ' + ended if ended else ''}, when this workspace's subscription "
                 f"moved to the {view.tenant.edition} plan. That is the subscription, not the retirement plan, which "
-                "did not change. What is shown is the last state the receipts on record support. Nothing was "
-                "lifted: holds and warnings stay, a receipt can still be brought in, and one that contradicts the "
+                "did not change. What is shown is the last state the proof of disposal on record supports. Nothing was "
+                "lifted: holds and warnings stay, proof of disposal can still be brought in, and proof that contradicts the "
                 "record still reopens the case.")
         return {"active": active, "ended_at": ended, "text": text}
 
@@ -1146,7 +1146,7 @@ class Destructions:
         if decision == "partial_disposal":
             return f"Partial disposal · stopped after {run.stopped['disposed']} of {run.stopped['of']} was disposed of"
         if decision == "certified_sample":
-            return (f"Destroyed within the checked scope · sample certificate signed by {run.signed['by']} at "
+            return (f"Disposed of, for the items on its list · sample certificate signed by {run.signed['by']} at "
                     f"{run.signed['at']}")
         if decision == "reopened":
             tail = (f"We reopened {record.number} and superseded the sample certificate."
@@ -1155,10 +1155,10 @@ class Destructions:
             if run.reopened["kind"] == "restored":
                 return f"A disposed copy is back. {tail}"
             if run.reopened["kind"] == "activity":
-                return f"Activity returned after destruction. {tail}"
+                return f"Activity returned after disposal. {tail}"
             return f"{record.body['retirement_number']} was reopened. {tail}"
         if decision == "draft":
-            return (f"Draft · {len(destroy)} to destroy, {len(revoke)} to revoke or detach · not cleared")
+            return (f"Draft · {len(destroy)} to dispose of, {len(revoke)} to revoke or detach · not cleared")
         if w["collateral"]:
             return f"Stopped · {w['collateral'][0]['name']} was affected by a change"
         if decision == "blocked":
@@ -1175,27 +1175,27 @@ class Destructions:
             conflict = next((r for r in plan["rows"] if states[r["key"]]["state"] == "conflict"), None)
             if conflict:
                 return f"Blocked · {conflict['label']} was reported disposed of while under a hold"
-            return {"stale": "Blocked · the manifest changed after it was cleared",
+            return {"stale": "Blocked · the disposal list changed after it was cleared",
                     "expired": "Blocked · the clearance has lapsed",
                     "withdrawn": "Blocked · the clearance was withdrawn before any work started",
-                    "rejected": "Blocked · the manifest was rejected"}.get(w["approval"]["state"], "Blocked")
+                    "rejected": "Blocked · the disposal list was rejected"}.get(w["approval"]["state"], "Blocked")
         if decision == "awaiting_recovery_window":
             first = min((x for x in w["recovery"] if x["until"]), key=lambda x: x["until"], default=None)
             n = len(w["recovery"])
-            return (f"Destruction pending · {_plural(n, 'copy', 'copies')} can still be recovered · " + (
+            return (f"Disposal pending · {_plural(n, 'copy', 'copies')} can still be recovered · " + (
                 f"recheck on {first['until']}" if first else "no date is recorded"))
         if decision == "recheck_due":
             due = next(x for x in w["recovery"] if x["recheck"] == "due")
             return f"Recheck due · {due['item']} could be recovered until {due['until']}"
         if decision == "ready_for_sign_off":
-            return "Every target has its receipt · waiting for an independent sign-off"
+            return "Every target has its proof of disposal · waiting for an independent sign-off"
         if decision == "cleared":
             if w["approval"]["partial"]:
                 return (f"Cleared in part · {len(w['approval']['cleared'])} of {len(w['targets'])} items · nothing "
                         "is disposed of yet")
             return "Cleared to begin · nothing is disposed of yet"
         done = sum(1 for r in w["targets"] if states[r["key"]]["state"] in ("disposed", "confirmed"))
-        return f"Disposal in progress · {done} of {len(w['targets'])} targets have a receipt"
+        return f"Disposal in progress · {done} of {len(w['targets'])} targets have proof of disposal"
 
     def _view(self, ctx: AuthContext, view: View, an, record: CaseRecord, run: _Run) -> DestructionView:
         w = self._weigh(view, an, record, run)
@@ -1230,19 +1230,19 @@ class Destructions:
             blocked.append({"reason": f"{retirement['number']} is not retired within its checked scope. Verify the "
                                       "retirement again first.", "resolver": "A workspace technician"})
         if live and w["preserved"]:
-            blocked.append({"reason": f"{PRESERVE_TEXT} Nothing of this asset's is handed off for disposal.",
+            blocked.append({"reason": f"{PRESERVE_TEXT} Nothing of this system's is handed off for disposal.",
                             "resolver": "Legal"})
         if live:
             blocked += [{"reason": f"{x['label']} is blocked by retention. {x['says']}",
                          "resolver": x["holder"] or "Whoever keeps the records"} for x in w["retention"]]
         if live and approval["state"] in ("stale", "expired", "rejected", "withdrawn"):
-            blocked.append({"reason": {"stale": "The manifest, or the retirement case under it, changed after this "
+            blocked.append({"reason": {"stale": "The disposal list, or the retirement case under it, changed after this "
                                                 "was cleared. It is cleared again as it stands now.",
                                        "withdrawn": "The clearance was withdrawn before any work started. Nothing "
                                                     "is handed off until the list is cleared again.",
                                        "expired": "The clearance has lapsed. It is given again before anything "
                                                   "more is handed off or signed.",
-                                       "rejected": "The manifest was rejected."}[approval["state"]],
+                                       "rejected": "The disposal list was rejected."}[approval["state"]],
                             "resolver": "A reviewer who did not ask for it"})
         if live:
             for harm in w["collateral"]:
@@ -1269,7 +1269,7 @@ class Destructions:
                 if x["recheck"] == "due":
                     notices.append({"kind": "recheck", "to": x["custodian"], "at": _stamp(now), "sent": False,
                                     "text": f"{x['item']} could be recovered until {x['until']}. Ask {x['authority']} "
-                                            "for a current receipt. The date passing confirms nothing."})
+                                            "for current proof of disposal. The date passing confirms nothing."})
         labels = {r["key"]: r for r in plan["rows"]}
         public = ("id", "source", "kind", "result", "occurred_at", "collected_at", "ref", "until", "evidence",
                   "attested_by", "excludes", "attributed", "counted", "why", "generation", "via", "recorded_at")
@@ -1367,15 +1367,15 @@ class Destructions:
         done = sum(1 for r in w["targets"] if states[r["key"]]["state"] in ("disposed", "confirmed"))
         if decision == "draft":
             summary = (f"Draft. {len(w['targets'])} targets and {len(w['holds'])} held. Nothing is handed off until "
-                       "someone who did not ask for it clears this manifest.")
+                       "someone who did not ask for it clears this disposal list.")
         elif decision == "certified_sample":
-            summary = ("Every target in the manifest has a receipt from its own system, and an independent reviewer "
-                       "signed. Scoped to this manifest; it says nothing about copies nobody declared.")
+            summary = ("Every target in the disposal list has proof of disposal from its own system, and an independent reviewer "
+                       "signed. Scoped to this disposal list; it says nothing about copies nobody declared.")
         else:
-            summary = (f"{done} of {len(w['targets'])} targets have a receipt from their own system. "
+            summary = (f"{done} of {len(w['targets'])} targets have proof of disposal from their own system. "
                        + (f"{_plural(len(w['recovery']), 'copy', 'copies')} can still be recovered. "
                           if w["recovery"] else "")
-                       + ("A hold keeps part of the manifest from being completed." if w["holds"] else "")).strip()
+                       + ("A hold keeps part of the disposal list from being completed." if w["holds"] else "")).strip()
         out = dict(
             context=self.ws._context(view, f"/#/destruction/{record.id}"), id=record.id, number=record.number,
             revision=len(record.events), asset=AssetName(id=w["agent"].id if w["agent"] else None,
@@ -1418,7 +1418,7 @@ class Destructions:
             if p["decision"] == "withdraw":
                 return f"Clearance withdrawn before any work started: {p['note']}"
             part = f" for {_plural(len(p['items']), 'item', 'items')} of the list" if p.get("items") else ""
-            return (f"Manifest cleared to begin{part}" if p["decision"] == "approve" else "Manifest rejected") + (
+            return (f"Disposal list cleared to begin{part}" if p["decision"] == "approve" else "Disposal list rejected") + (
                 f": {p['note']}" if p.get("note") else ".") + (
                 f" Condition: {p['condition']}" if p.get("condition") else "")
         if event.kind == "destruction_task":
@@ -1545,9 +1545,9 @@ class Destructions:
 
     @staticmethod
     def _report(v: dict) -> str:
-        lines = [f"{v['number']} · {v['asset'].name} · destruction · generation {v['generation']}", v["headline"],
-                 f"As of {v['as_of']}. Manifest {v['manifest']['digest']}. Clearance: {v['approval']['state']}.",
-                 f"Retirement case {v['retirement']['number']}. Checkpoint: {v['checkpoint']['basis']}.", ""]
+        lines = [f"{v['number']} · {v['asset'].name} · disposal · version {v['generation']}", v["headline"],
+                 f"As of {v['as_of']}. Disposal list {v['manifest']['digest']}. Clearance: {v['approval']['state']}.",
+                 f"Retirement case {v['retirement']['number']}. Checks: {v['checkpoint']['basis']}.", ""]
         names = {"destroy": "DESTROY", "revoke_or_detach": "REVOKE OR DETACH", "hold": "HELD, NOT DISPOSED OF",
                  "preserve": "PRESERVE", "excluded": "OUTSIDE THE MANIFEST"}
         for cls, title in names.items():
@@ -1634,7 +1634,7 @@ class Destructions:
                           if x["recheck"] == "due" else
                           f"{x['item']} can still be recovered until {x['until']}; {x['custodian']} holds it.")
             elif v.decision == "draft":
-                detail = "Drafted. Nothing is handed off until someone else clears the manifest."
+                detail = "Drafted. Nothing is handed off until someone else clears the disposal list."
             else:
                 detail = v.summary
             notes.append(CaseNote(id=v.id, number=v.number, state=v.decision,
@@ -1663,7 +1663,7 @@ class Destructions:
         reason = ws.typed_text(raw.get("reason"), "reason", 400)
         agent = ws._agent(view, raw.get("asset_id"))
         if not agent.key:
-            raise InvalidRequest("Only an asset in the register can have a destruction case.")
+            raise InvalidRequest("Only a system on your systems list can have a disposal case.")
         ret = self._retirement(view, an, agent)
         name = agent.display_name or agent.key
         plan = self._manifest(view, an, agent, ret, name)
@@ -1676,7 +1676,7 @@ class Destructions:
             if record.body["asset_key"] == agent.key:
                 stopped = self._replay(view, record, plans).stopped
                 if stopped is None or stopped["disposition"] != "cancelled":
-                    raise CaseRefused("case_open", "This asset already has a destruction case. Evidence that "
+                    raise CaseRefused("case_open", "This system already has a disposal case. Evidence that "
                                                    "something came back reopens that case; a second one is never "
                                                    "opened beside it.")
         if blockers:
@@ -1723,7 +1723,7 @@ class Destructions:
             if ctx.principal == record.by:
                 raise SelfApproval("The person who asked for this cannot clear it. Someone else has to.")
             if run.certified():
-                raise NotPending("This generation is already signed.")
+                raise NotPending("This version of the list is already signed.")
             if decision == "withdraw":
                 if w["approval"]["state"] != "current":
                     raise NotPending("No clearance is in force, so there is nothing to withdraw.")
@@ -1738,7 +1738,7 @@ class Destructions:
                 raise CaseRefused("retire_first", f"{record.body['retirement_number']} is not retired within its "
                                                   "checked scope. Verify the retirement again first.")
             if w["preserved"] and decision == "approve":
-                raise CaseRefused("preservation_required", f"{PRESERVE_TEXT} Nothing of this asset's is cleared for "
+                raise CaseRefused("preservation_required", f"{PRESERVE_TEXT} Nothing of this system's is cleared for "
                                                            "disposal.")
             if expected_digest != w["digest"]:
                 raise StaleRevision()
@@ -1771,7 +1771,7 @@ class Destructions:
             if w["preserved"]:
                 # Before every other rule, on every plan, and for a retry as for a first request.
                 raise CaseRefused("preservation_required",
-                                  f"{PRESERVE_TEXT} Nothing of this asset's is handed off for disposal, a retry "
+                                  f"{PRESERVE_TEXT} Nothing of this system's is handed off for disposal, a retry "
                                   "included.")
             if row["cls"] == "hold":
                 raise CaseRefused("held", f"\"{row['label']}\" is under a hold. Nothing is handed off for it, a retry "
@@ -1782,13 +1782,13 @@ class Destructions:
                 return None                                  # delivered twice: the original stands
             state = w["approval"]["state"]
             if state == "stale":
-                raise CaseRefused("manifest_changed", "The manifest, or the retirement case under it, changed after "
+                raise CaseRefused("manifest_changed", "The disposal list, or the retirement case under it, changed after "
                                                       "this was cleared. It is cleared again as it stands now.")
             if state == "expired":
                 raise CaseRefused("approval_expired", "The clearance has lapsed. It is given again first.")
             if state != "current":
                 raise CaseRefused("not_approved", "Nothing is handed off until someone who did not ask for this has "
-                                                  "cleared the manifest as it stands.")
+                                                  "cleared the disposal list as it stands.")
             if row["key"] not in w["covered"]:
                 raise CaseRefused("not_cleared", f"\"{row['label']}\" is not in the part of the list that was "
                                                  f"cleared. Cleared: {_names(w['approval']['cleared'])}. Nothing is "
@@ -1823,9 +1823,9 @@ class Destructions:
         stamp = iso(collected)
         for number, raw in enumerate(rows, start=1):
             if not isinstance(raw, dict) or not set(raw) <= ROW_FIELDS:
-                raise InvalidRequest("A receipt takes " + ", ".join(sorted(ROW_FIELDS)) + ", and nothing else.")
+                raise InvalidRequest("A row of proof of disposal takes " + ", ".join(sorted(ROW_FIELDS)) + ", and nothing else.")
             if screen({k: v for k, v in raw.items() if k != "items"}):
-                raise InvalidRequest("A receipt never carries a credential.")
+                raise InvalidRequest("Proof of disposal never carries a credential.")
 
             def reject(reason: str) -> None:
                 rejected.append({"row": number, "reason": reason})
@@ -1914,7 +1914,7 @@ class Destructions:
         except (ValueError, TypeError):
             raise InvalidRequest("collected_at must be an ISO 8601 timestamp with a timezone.") from None
         if collected > now:
-            raise InvalidRequest("collected_at is in the future. A receipt cannot be claimed for a time that has not "
+            raise InvalidRequest("collected_at is in the future. Proof of disposal cannot be claimed for a time that has not "
                                  "come.")
         agent = self._agent(view, record)
         ret = self._retirement(view, an, agent, record.body["retirement_id"])
@@ -1943,7 +1943,7 @@ class Destructions:
             if ctx.principal == record.by:
                 raise SelfApproval("The person who asked for this cannot sign it. Someone else has to.")
             if run.certified():
-                raise NotPending("This generation is already signed.")
+                raise NotPending("This version of the list is already signed.")
             if expected_digest != w["digest"]:
                 raise StaleRevision()
             if not w["certifiable"]:
@@ -1954,7 +1954,7 @@ class Destructions:
                 raise CaseRefused("approval_expired", "The clearance has lapsed. It is given again before anyone "
                                                       "signs.")
             if state != "current":
-                raise CaseRefused("not_approved", "The manifest as it stands has not been cleared.")
+                raise CaseRefused("not_approved", "The disposal list as it stands has not been cleared.")
             if w["approval"]["partial"]:
                 raise CaseRefused("not_approved", "Only part of the list is cleared. Not cleared: "
                                   + _names(w["approval"]["not_cleared"]) + ".")
@@ -1973,7 +1973,7 @@ class Destructions:
             in_hand = [r["label"] for r in w["targets"] if w["states"][r["key"]]["state"] == "handed_off"]
             if in_hand:
                 raise CaseRefused("reconcile_first", f"A task is out for {_names(in_hand[:3])} and nobody knows what "
-                                                     "came of it. Bring in a current receipt first.")
+                                                     "came of it. Bring in current proof of disposal first.")
             destroy = [r for r in w["plan"]["rows"] if r["cls"] == "destroy"]
             disposed = sum(1 for r in destroy if w["states"][r["key"]]["state"] == "disposed")
             return {"note": said, "disposition": "partial_disposal" if disposed else "cancelled",

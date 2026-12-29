@@ -33,9 +33,9 @@ QUEUE_OUTCOMES = frozenset({"completed_reconciled", "canceled", "held_for_review
 CONTINUITY = frozenset({"replacement_confirmed", "discontinuation_approved"})
 APPROVAL_LIFE = timedelta(days=7)
 NEVER_BY_QUARANTINE = {
-    "dispose": "Quarantine authority does not include disposing of anything.",
-    "purge": "Quarantine authority does not include disposing of anything.",
-    "delete": "Quarantine authority does not include disposing of anything.",
+    "dispose": "The right to take a system out of service does not include disposing of anything.",
+    "purge": "The right to take a system out of service does not include disposing of anything.",
+    "delete": "The right to take a system out of service does not include disposing of anything.",
     "release": "Release is a separate, reviewed change. It is never part of containment.",
     "lift_hold": "Only the records authority can lift a hold.",
     "expose_content": "Containment never opens private content.",
@@ -166,7 +166,7 @@ def invoice_assistant() -> Estate:
             c("memory", "Agent memory protected", "data", "store/invoice-memory", "protected", "storage",
               "Storage: deny this deployment access and keep the contents", "storage administrator", "protect"),
             c("access", "Existing delegated access", "access", "binding/invoice-assistant@finance-automation", "contained",
-              "resource", "Identity: remove this deployment's own binding to Finance Automation", "identity administrator",
+              "resource", "Identity: remove this deployment's own connection to Finance Automation", "identity administrator",
               "detach", residual=timedelta(minutes=60), change_source="issuer", change_result="issuance_stopped"),
             c("local_runner", "Local runner on laptop FIN-14", "execution", "device/FIN-14/invoice-runner", "paused",
               "device-mgmt", "Device management: pause this runner only", "device administrator", "pause"),
@@ -288,7 +288,7 @@ class Simulation:
             "other_services_affected": [{
                 "name": name,
                 "because": f"{e.name} and {name} both use {e.shared_identity}. Disabling this account would stop both. "
-                           "Remove this deployment's own binding instead.",
+                           "Remove this deployment's own connection instead.",
             } for name in e.survivor_owners],
             "cannot_verify_yet": [{"key": c.key, "label": c.label,
                                    "why": e.unobservable.get(c.key) or "Independent access is not yet verified."}
@@ -324,11 +324,11 @@ class Simulation:
             if now - newest[1].ingested_at > c.freshness:
                 state, reason = "stale", f"Last confirmed {stamp(newest[1].ingested_at)}; older than the freshness limit."
             elif self.monitoring_ended_at is not None:
-                state, reason = "stale", "Monitoring ended with the plan change; no later reading."
+                state, reason = "stale", "Monitoring ended with the plan change; no later report."
             else:
                 state, reason = "verified", None
         elif good:
-            state, reason = "stale", "Confirmed before this generation; a fresh reading is needed."
+            state, reason = "stale", "Confirmed before this version of the list; a fresh report is needed."
         elif c.residual and bound:
             reason = (f"Existing access may remain effective until {bound.strftime('%H:%M')} UTC; "
                       f"{c.authority} evidence must cover that time.")
@@ -429,7 +429,7 @@ class Simulation:
                                    "firing. Find what started it.")
             elif o.attributed_to != self.estate.deployment:
                 investigate.append(f"Activity on {o.subject} at {o.occurred_at.strftime('%H:%M')} UTC: initiating workload "
-                                   "unknown. It is not attributed to this deployment.")
+                                   "unknown. It cannot be tied to this deployment.")
             elif o.id in case.causes:
                 (successes if case.contradiction_open else history).append(entry)
             elif contained_from is None and o.occurred_at >= case.requested_at:
@@ -441,34 +441,34 @@ class Simulation:
         verified_as_of = max((s["verified_at"] for s in confirmed), default=None) if passes else None
         n, r = len(confirmed), len(states)
         if case.certified:
-            headline = "Destroyed within scope · sample certificate issued"
+            headline = "Disposed of, for the items on its list · sample certificate issued"
         elif case.released:
             headline = "Released · reinstated after checks"
         elif case.retired:
             parts = ["Retired"] + ([] if passes else [f"evidence {assurance}"])
             parts += [f"{x['type'].capitalize()} {'held' if 'review_at' in x else 'retained'}" for x in residuals]
-            parts += {"destruction_pending": ["Destruction pending"], "partial_disposal": ["Partial disposal"]}.get(disposition, [])
+            parts += {"destruction_pending": ["Disposal pending"], "partial_disposal": ["Partial disposal"]}.get(disposition, [])
             headline = " · ".join(parts)
         elif collateral:
             headline = f"Contained with collateral impact · {collateral[0]['name']} check failed"
         elif passes:
-            headline = f"Quarantined · verified within scope as of {verified_as_of}"
+            headline = f"Out of service · confirmed for the checks in its plan as of {verified_as_of}"
         elif assurance == "contradicted":
-            headline = "Quarantine contradicted · activity after containment"
+            headline = "Out of service, contradicted · activity after containment"
         elif assurance == "stale":
-            headline = f"Quarantined · evidence stale · {n} of {r} current"
+            headline = f"Out of service · evidence out of date · {n} of {r} current"
         elif assurance == "unknown":
-            headline = f"Quarantine requested · 0 of {r} confirmed"
+            headline = f"Out of service asked for · 0 of {r} confirmed"
         else:
-            headline = f"Quarantine partial · {n} of {r} confirmed"
+            headline = f"Partly out of service · {n} of {r} confirmed"
         unresolved = len(still) + sum(1 for m in case.matches.values() if m["state"] == "unresolved")
         verdict = self.destruction_status(case)
         if unresolved:
             why = f"{unresolved} required check{'' if unresolved == 1 else 's'} remain{'s' if unresolved == 1 else ''} unresolved."
         elif not case.retired:
-            why = "Retire the agent before destruction can be planned."
+            why = "Retire the agent before disposal can be planned."
         elif self._rank() < TIERS.index("Premium"):
-            why = "Destruction is a Premium capability. Known residuals stay visible."
+            why = "Disposal is a Premium capability. Known residuals stay visible."
         else:
             why = "Every gate has passed." if verdict["certificate"] else "; ".join(verdict["warnings"])
         ready = bool(verdict["certificate"])
@@ -546,7 +546,7 @@ class Simulation:
                 self._refuse("incomplete_request", "An emergency case names its reason and its retrospective reviewer.", actor=actor)
             decision_owner, review_at = decision_owner or actor, review_at or now + timedelta(hours=1)
         elif not reason or not decision_owner:
-            self._refuse("incomplete_request", "A quarantine plan names its reason and its decision owner.", actor=actor)
+            self._refuse("incomplete_request", "An out-of-service plan names its reason and its decision owner.", actor=actor)
         self._case_number += 1
         controls = list(self.estate.controls)
         case = Case(
@@ -612,7 +612,7 @@ class Simulation:
                     and o.kind == "state" and o.ingested_at <= now]
         if not readings:
             self._refresh(case, control_key)
-            return {"action": "reconcile", "reason": "No reading from the authority yet. A read-only check is queued."}
+            return {"action": "reconcile", "reason": "No report from the authority yet. A read-only check is queued."}
         if max(readings, key=lambda o: o.ingested_at).result == control.desired:
             case.tasks[control_key]["state"] = "provider_acknowledged"
             return {"action": "none", "reason": "The earlier request had been applied. Nothing is sent again."}
@@ -634,7 +634,7 @@ class Simulation:
                 case.restored, case.certified = True, False
                 self._new_generation(case, o, "A disposed artifact is back. The earlier certificate is superseded.")
             elif o.kind == "action_succeeded" and o.attributed_to == self.estate.deployment and before and o.occurred_at > before:
-                self._new_generation(case, o, "Attributed activity after containment. The earlier verification is contradicted.")
+                self._new_generation(case, o, "Activity tied to it after containment. The earlier verification is contradicted.")
             elif o.kind == "state" and o.result == "failed":
                 survivor = next((c.survivor for c in case.controls if c.key == o.subject and c.survivor), None)
                 if survivor:
@@ -728,7 +728,7 @@ class Simulation:
             if not replay_authorized_by:
                 self._refuse("replay_not_authorized", f"A named person must authorize replaying {item}.")
         if not issue_resolved:
-            self._refuse("issue_unresolved", "The reason for quarantine has not been resolved.")
+            self._refuse("issue_unresolved", "The reason for taking it out of service has not been resolved.")
         if not owner:
             self._refuse("owner_required", "A current owner must accept responsibility before release.")
         order = sorted((c for c in case.controls if c.path != "continuity"), key=lambda c: (c.trigger, c.path != "access"))
@@ -781,7 +781,7 @@ class Simulation:
     def retire(self, case: Case, *, by: str, continuity: str) -> dict:
         now = self.clock.now()
         if not self._gate(case, now)[0]:
-            self._refuse("quarantine_not_verified", "Retirement starts from a verified quarantine.", actor=by)
+            self._refuse("quarantine_not_verified", "Retirement starts from a system confirmed out of service.", actor=by)
         if continuity not in CONTINUITY:
             self._refuse("continuity_unresolved", "Confirm the replacement or the approved discontinuation first.", actor=by)
         if [i for i in self.estate.queue if i.id not in case.outcomes]:
@@ -825,11 +825,11 @@ class Simulation:
     def request_destruction(self, case: Case, *, actor: str, surface: str = "console", claims: dict | None = None) -> dict:
         del claims                                      # whatever a client says about its plan is not read
         if self.edition != "Premium":
-            self._refuse("premium_required", "Destruction planning is a Premium capability.", surface=surface, actor=actor)
+            self._refuse("premium_required", "Disposal planning is a Premium capability.", surface=surface, actor=actor)
         if not case.retired:
-            self._refuse("retire_first", "Destruction cannot skip retirement.", surface=surface, actor=actor)
+            self._refuse("retire_first", "Disposal cannot skip retirement.", surface=surface, actor=actor)
         if not self._gate(case, self.clock.now())[0]:
-            self._refuse("checkpoint_not_verified", "The quarantine checkpoint is not verified for this generation.",
+            self._refuse("checkpoint_not_verified", "The out-of-service checks are not confirmed for this version.",
                          surface=surface, actor=actor)
         case.manifest_revisions += 1
         case.destruction = {"requested_by": actor, "manifest_revision": case.manifest_revisions, "generation": case.generation,
@@ -839,7 +839,7 @@ class Simulation:
     def approve_destruction(self, case: Case, *, reviewer: str) -> dict:
         d = case.destruction
         if not d:
-            self._refuse("no_request", "There is no destruction request to review.", actor=reviewer)
+            self._refuse("no_request", "There is no disposal request to review.", actor=reviewer)
         if reviewer == d["requested_by"] or reviewer not in self.estate.reviewers:
             self._refuse("independent_review_required", "Irreversible work needs a distinct, authorized reviewer.", actor=reviewer)
         now = self.clock.now()
@@ -851,14 +851,14 @@ class Simulation:
         if self.edition != "Premium":
             self._refuse("premium_required", "New irreversible steps are frozen without the Premium entitlement.")
         if not case.destruction:
-            self._refuse("no_request", "There is no destruction request.")
+            self._refuse("no_request", "There is no disposal request.")
         if not self._approval_ok(case):
-            self._refuse("independent_review_required", "A current approval of this exact manifest is required.")
+            self._refuse("independent_review_required", "A current approval of this exact disposal list is required.")
         row = next((m for m in self._manifest(case) if m["key"] == artifact), None)
         if row and row["class"] == "hold":
             self._refuse("held", f"{row['label']} is under a hold. It cannot be disposed of.")
         if not row or row["class"] == "preserve":
-            self._refuse("not_in_manifest", f"{artifact} is not a disposable item in this manifest.")
+            self._refuse("not_in_manifest", f"{artifact} is not a disposable item in this disposal list.")
         if key in case.keys:
             return dict(case.keys[key])
         entry = self._handoff("disposal_task", case, artifact, row["custodian"] or f"{row['authority']} custodian",
@@ -877,7 +877,7 @@ class Simulation:
         passes, _, states = self._gate(case, self.clock.now())
         problems = []
         if not (case.retired and passes):
-            problems.append("retirement or quarantine checkpoint not verified")
+            problems.append("retirement or out-of-service checks not confirmed")
         problems += [f"hold: {key}" for key in case.holds]
         if any(s["survivor"] and s["state"] != "verified" for s in states):
             problems.append("shared service not verified")
@@ -886,7 +886,7 @@ class Simulation:
         for a in e.artifacts:
             r = case.receipts.get(a.key)
             if not self._receipt_ok(case, a):
-                problems.append(f"{a.key}: " + ("missing" if not r else r["result"] if r["result"] != "disposed" else "unverified receipt"))
+                problems.append(f"{a.key}: " + ("missing" if not r else r["result"] if r["result"] != "disposed" else "unverified proof of disposal"))
         if set(case.receipts) - {a.key for a in e.artifacts}:
             problems.append("unexpected target: re-scope")
         if case.restored:
@@ -922,7 +922,7 @@ class Simulation:
     def cancel_destruction(self, case: Case, *, by: str) -> dict:
         d = case.destruction
         if not d:
-            self._refuse("no_request", "There is no destruction request to cancel.", actor=by)
+            self._refuse("no_request", "There is no disposal request to cancel.", actor=by)
         if any(r["result"] == "disposed" for r in case.receipts.values()):
             case.partial_disposal = True                # past the point of no return: no way back by a button
             return {"outcome": "partial_disposal", "next": "recovery_decision"}
@@ -1001,7 +1001,7 @@ def demo() -> list[tuple[str, dict]]:
     clock.advance(hours=2)
     contain(sim, case, skip=("local_runner",))
     sim.ingest(case, obs("device-mgmt", "local_runner", "paused", clock.now()))
-    out.append(("verified quarantine", sim.status(case)))
+    out.append(("confirmed out of service", sim.status(case)))
     sim.issue_verification_record(case)
     sim.set_outcome(case, "INV-2207", "completed_reconciled", by="finance-reviewer")
     sim.retire(case, by="it-lead", continuity="replacement_confirmed")
@@ -1012,7 +1012,7 @@ def demo() -> list[tuple[str, dict]]:
         sim.dispose(case, a.key, key=f"d-{a.key}")
         result = "recoverable; recheck in 19 days" if a.key == "backup" else "disposed"
         sim.receipt(case, a.key, authority=a.authority, result=result, ref=f"demo/{a.authority}/007")
-    out.append(("destruction handoff", sim.status(case)))
+    out.append(("disposal hand-off", sim.status(case)))
     clock.advance(days=19)
     reconfirm(sim, case)
     sim.run_due(case)
@@ -1027,7 +1027,7 @@ def demo() -> list[tuple[str, dict]]:
 
     clock = Clock(T0)
     sim = Simulation(invoice_assistant(), clock, edition="Professional")
-    case = sim.request(reason="Unexpected tool binding, since explained", actor="it-lead", decision_owner="it-lead",
+    case = sim.request(reason="Unexpected tool connection, since explained", actor="it-lead", decision_owner="it-lead",
                        review_at=T0 + timedelta(days=3))
     contain(sim, case)
     sim.set_outcome(case, "INV-2207", "completed_reconciled", by="finance-reviewer")

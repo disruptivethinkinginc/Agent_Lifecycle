@@ -418,7 +418,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="hold_reports", path="/v1/matters/{matter_id}/reports", permission="matters.manage", method="POST",
         title="Import reports from custodians' systems, with the file's name",
-        description="As the readings import, and keeps the name of the file the rows were read from, so that a "
+        description="As the reports import, and keeps the name of the file the rows were read from, so that a "
                     "confirmation says which uploaded file it came from and who uploaded it.",
         call=_preservation("hold_readings"),
         params=(_MATTER, Param("collected_at", "When the file was collected.", required=True),

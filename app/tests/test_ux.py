@@ -68,8 +68,8 @@ def ux():
 
 def test_ux_01_the_first_screen_says_what_this_is_for_and_shows_it_on_a_sample(ux):
     start = ux["start"]
-    assert start["headline"] == "Find the AI tools and automations your team relies on."
-    assert start["actions"] == ["Try sample workspace", "Preview inventory file"]
+    assert start["headline"] == "See every AI tool and automation your team uses, and who answers for each."
+    assert start["actions"] == ["Look around a sample instead", "Preview a file before adding it"]
     # Two fields: the workspace's name and, if the person wants it on what they record, their own. No password.
     assert start["fields"] == ["new-workspace-name", "your-name"]
     assert re.fullmatch(r"\d+ AI tools?, \d+ automations? and \d+ decisions? waiting\.", start["sample"])
@@ -163,7 +163,7 @@ def test_ux_08_the_workspace_is_drawn_as_a_map_with_the_same_facts_as_a_table(ux
     assert ux["passport"]["stages"] == ["Found", "Owned", "Exit plan agreed", "Out of service (quarantine)", "Retired",
                                         "Disposed of"]
     assert len(ux["passport"]["states"]) == 6
-    assert ux["preview_holds"].startswith("Holds and restrictions on this asset:")
+    assert ux["preview_holds"].startswith("Holds and restrictions on this system:")
 
 
 def test_ux_09_the_brief_is_one_page_that_says_what_it_is_not(ux):

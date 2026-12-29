@@ -49,3 +49,64 @@ def test_a_system_inside_a_part_left_out_by_choice_never_reads_as_nothing_open(w
     # Stated as in scope again, the limit is gone from the verdict: the next read says so.
     ok(send(w, "/v1/boundary", {**body, "state": "in_scope", "asset_ids": []}, SEC, workspace=w.ws))
     assert verdict(w, inside)["not_assessed"] is None
+
+
+def test_a_consequence_level_carries_its_reason(w):  # noqa: F811
+    """WD-16: "Medium consequence" alone told a new administrator nothing. Each level says why it is that level."""
+    page = read(w, "/v1/findings", "acct-tech")
+    found = page["needs_decision"] + (page["baseline_review"]["findings"] if page["baseline_review"] else [])
+    assert found
+    for f in found:
+        says = f["consequence_says"]
+        assert says.startswith(f"{f['consequence'].capitalize()}: ") and says.endswith("."), (f["rule"], f["variant"], says)
+    by_rule = {(f["rule"], f["consequence"]): f["consequence_says"] for f in found}
+    assert "ran again" in by_rule[("retired_activity_returned", "high")]
+    assert any("nobody answers for it" in says for (rule, _), says in by_rule.items() if rule == "owner_missing")
+    # The reason is a sentence about the rule that raised it, never a score and never a legal conclusion.
+    assert not any(word in says.lower() for says in by_rule.values() for word in ("score", "compliant", "violation"))
+
+
+def theirs_week(world) -> dict:
+    return read(world, "/v1/me/desk", "auditor", workspace=world.ws)["week"]
+
+
+def test_what_others_recorded_is_counted_in_plain_words_and_gives_away_no_restricted_record(w):  # noqa: F811
+    """People counts what other members recorded since somebody last looked; Legal keeps a matter and its holds
+    to counsel. The restriction applies before the count: a reviewer's count holds no entry about a matter, a
+    hold or an incident, and nothing in it is named by the stored kind of entry."""
+    w.ws = create(w, name="Harbor Line Architecture")
+    plan(w, w.ws, "Professional")
+    for key, role in (("reviewer", "reviewer"), ("counsel", "legal")):
+        accounts.grant(w.store, w.ws, key, role, actor="fixture", now=w.clock())
+    ok(register(w, [{"asset_key": "A-1", "name": "Plant log summarizer", "type": "agent", "purpose": "Summarises logs"}]))
+    asset = only(read(w, "/v1/agents", limit=200)["agents"])["id"]
+    week_before = read(w, "/v1/me/desk", "reviewer", workspace=w.ws)["week"]
+    opened = ok(send(w, "/v1/matters", {"title": "Vendor dispute"}, "counsel", workspace=w.ws))
+    held = only(ok(send(w, f"/v1/matters/{opened['id']}/holds",
+                        {"asset_id": asset, "items": ["Assistant memory"],
+                         "custodians": [{"source": "Storage", "custodian": "Records team"}]}, "counsel",
+                        workspace=w.ws))["holds"])
+    ok(send(w, f"/v1/matters/{opened['id']}/custodian-steps",
+            {"hold_id": held["id"], "source": "Storage", "step": "told", "method": "email"}, "counsel", workspace=w.ws))
+    ok(send(w, f"/v1/matters/{opened['id']}/acknowledgements",
+            {"hold_id": held["id"], "source": "Storage", "by": "Records team", "note": "By phone"}, "counsel",
+            workspace=w.ws))
+    kinds = {e.kind for e in w.store.events(w.ws)}
+    assert {"matter_opened", "hold_placed", "hold_acknowledged"} <= kinds
+    # The week's three counts are taken the same way: a custodian's answer to counsel moves none of a reviewer's.
+    assert {k: v for k, v in read(w, "/v1/me/desk", "reviewer", workspace=w.ws)["week"].items() if k != "says"} == {
+        k: v for k, v in week_before.items() if k != "says"}
+
+    seen = read(w, "/v1/me/desk", "reviewer", workspace=w.ws)["since"]
+    said = " ".join(x["says"] for x in seen["entries"])
+    assert seen["entries"] and seen["total"] == sum(x["count"] for x in seen["entries"])
+    for word in ("matter", "hold", "incident", "_", "destruction", "quarantine", "import by", "membership granted"):
+        assert word not in said.lower(), (word, said)
+    assert not [x for x in seen["entries"] if x["kind"].startswith(("matter", "hold", "incident", "counsel"))]
+    assert "about lists brought in" in said and "about who is in the workspace" in said
+    # A second counsel, who may read a matter, is told that entries about matters and holds exist.
+    accounts.grant(w.store, w.ws, "auditor", "legal", actor="fixture", now=w.clock())
+    theirs = read(w, "/v1/me/desk", "auditor", workspace=w.ws)["since"]
+    legal = only(x for x in theirs["entries"] if x["kind"] == "legal")
+    assert legal["says"] == "about matters and holds" and legal["count"] >= 4      # the matter, the hold, two answers
+    assert theirs_week(w)["verified"] > week_before["verified"]

@@ -203,7 +203,7 @@ class Service:
         if not text and not required:
             return None
         if not 1 <= len(text) <= limit:
-            raise InvalidRequest(f"{name} must be 1 to {limit} characters.")
+            raise InvalidRequest(f'Fill in "{name.replace("_", " ")}" with 1 to {limit} characters.')
         return text
 
     # -- G-012: names beside device codes --
@@ -616,7 +616,7 @@ class Service:
                       if apps else "No AI app is named by a computer list or an application summary."),
             can_decide=ctx.allows("ai.classify") and not view.tenant.synthetic,
             answers=[{"answer": a, "says": s} for a, s in ANSWERS.items()],
-            note="An answer is what a named person recorded, with their reason. It is not a verified reading and "
+            note="An answer is what a named person recorded, with their reason. It is not a report from a system and "
                  "no source is changed by it.")
 
     def ai_decision(self, ctx: AuthContext, asset_id: str, answer: str, reason: str) -> Page:
@@ -694,8 +694,8 @@ class Service:
         download = (f"The inventory download holds {_n(rows, 'row')}: {_n(len(agents), 'system')} and "
                     f"{_n(len(products), 'application')} that a computer list or an application summary names. "
                     "A row is one system or one application.")
-        places = (f"{_n(deployments, 'deployment')}: a deployment is one place a system runs, so a system that runs "
-                  "in two places is one system and two deployments.")
+        places = (f"These systems run in {_n(deployments, 'place')}: a system that runs in two places is one "
+                  "system, counted in two places.")
         return {
             "systems": len(agents), "on_your_list": len(listed), "found_not_listed": found,
             "by_kind": {"automation": kinds["automation"], "agent": kinds["agent"], "tool": kinds["tool"],
@@ -821,7 +821,7 @@ class Service:
                         "No system is in this workspace yet, so nothing has been reviewed."}
         unknown = list(NO_SOURCE_FOR)
         gaps = [f"{label}: expected and not connected." for label in sources["not_connected"]]
-        gaps += [f"{label}: connected and not current." for label in sources["not_current"]]
+        gaps += [f"{label}: connected and out of date." for label in sources["not_current"]]
         gaps += [item["says"] for item in left]
         return Page(
             headline=headline, assessed=assessed,
@@ -1193,7 +1193,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(name="ai_decision_record", path="/v1/assets/{asset_id}/ai-decision", permission="ai.classify",
               method="POST", title="Record whether a system is AI",
               description="Record ai, not_ai or not_sure for one system, with the reason. It is a named person's "
-                          "answer, never a verified reading." + _WRITES_NOTHING_ELSE,
+                          "answer, never a report from a system." + _WRITES_NOTHING_ELSE,
               call=_call("ai_decision"),
               params=(_ASSET, Param("answer", "ai, not_ai or not_sure.", required=True, max_length=10),
                       Param("reason", "Why.", required=True, max_length=400))),

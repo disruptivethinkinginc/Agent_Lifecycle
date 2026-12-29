@@ -154,7 +154,7 @@ class Groups:
     def groups_list(self, ctx: AuthContext) -> GroupsPage:
         self.inv.require(ctx, "inventory.read")
         view = self.inv.view(ctx)
-        unknowns = ["A group shows what current evidence supports. A source that is not current cannot show that "
+        unknowns = ["A group shows what current evidence supports. A source that is out of date cannot show that "
                     "something has left a group."]
         return GroupsPage(
             context=self.ws._context(view, "/#/groups", unknowns), groups=self._views(view),

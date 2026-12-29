@@ -387,9 +387,9 @@ class Service:
             asset=self._asset(agent), deployments=rows, checks_for_whole_system=whole, cases=cases,
             can_scope=several and ctx.allows("quarantine.manage") and agent.lifecycle == "registered"
             and bool(agent.key) and not view.tenant.synthetic,
-            says=("A source tells these deployments apart, so a case can cover one of them. The others stay "
+            says=("A source tells the places this system runs apart, so a case can cover one of them. The others stay "
                   "outside that case and are named on it." if several else
-                  "No source read here tells more than one deployment of this system apart, so a case covers the "
+                  "No source read here tells apart more than one place this system runs, so a case covers the "
                   "system as a whole."))
 
     def deployment_case(self, ctx: AuthContext, asset_id: str, deployment_id: str, **raw):
@@ -447,7 +447,7 @@ class Service:
                  f"As of {v.as_of}. Prepared from this workspace's records for {says(ctx.principal)}.", "",
                  "SCOPE", f"  Reason: {v.reason}", f"  Mode: {v.mode}. Plan: {v.scope['approval'].replace('_', ' ')}."]
         if v.deployment:
-            lines.append(f"  Covers one deployment: {v.deployment['label']}. Outside it: "
+            lines.append(f"  Covers one place it runs: {v.deployment['label']}. Outside it: "
                          f"{_names(v.deployment['outside']) or 'none listed'}.")
         if v.hold["held"]:
             lines.append(f"  A preservation hold is in force on this system (reference {v.hold['reference']}).")
@@ -583,21 +583,21 @@ class Service:
             row["says"] = (f"{later.number} now decides what happens to this system. {row['number']} is still open: "
                            "close it, or keep it as the record of what was stopped." if row["superseded_by"] else None)
 
-        # The checkpoint: whether an open out-of-service case reads stopped and fenced now, and whether it did at
+        # The checkpoint: whether an open out-of-service case reads stopped and cut off now, and whether it did at
         # each clearance given since.
         open_q = [(record, v) for record, v in q_views if v.state == "open"]
         if open_q:
             record, v = open_q[-1]
             holds = v.operating_state == "quarantined" and v.assurance == "verified_in_scope"
             checkpoint = {"state": "holds" if holds else "not_met", "case": v.number, "as_of": v.as_of,
-                          "says": (f"{v.number} reads stopped and fenced within its checked scope as of {v.as_of}. "
+                          "says": (f"{v.number} reads stopped and cut off within its checked scope as of {v.as_of}. "
                                    "Nothing was restarted to check it." if holds else
-                                   f"{v.number} does not read stopped and fenced now: {v.headline}. "
+                                   f"{v.number} does not read stopped and cut off now: {v.headline}. "
                                    + v.still_exposed)}
         else:
             record, checkpoint = None, {"state": "none", "case": None, "as_of": iso(view.now),
                                         "says": "No out-of-service case is open on this system, so nothing shows "
-                                                "that it was stopped and fenced before it is retired."}
+                                                "that it was stopped and cut off before it is retired."}
         clearances = []
         for v in r_views:
             a = v.plan.get("approval") or {}
@@ -621,8 +621,8 @@ class Service:
                     then = "held" if (s["operating_state"] == "quarantined"
                                       and s["assurance"] == "verified_in_scope") else "not_met"
             c["checkpoint_then"] = then or "no_case"
-            c["says"] = {"held": "The out-of-service checkpoint held when this was given.",
-                         "not_met": "The out-of-service checkpoint did not hold when this was given.",
+            c["says"] = {"held": "The out-of-service checks held when this was given.",
+                         "not_met": "The out-of-service checks did not hold when this was given.",
                          "no_case": "No out-of-service case was open when this was given."}[c["checkpoint_then"]]
         clearances.sort(key=lambda c: c["at"])
 
@@ -660,16 +660,16 @@ class Service:
             if q_ok and not (r_stopped or retired):
                 disagreements.append({
                     "between": [newest_q.number, live_ret.number],
-                    "says": f"The two cases do not say the same. {newest_q.number} reads stopped and fenced; "
+                    "says": f"The two cases do not say the same. {newest_q.number} reads stopped and cut off; "
                             f"{live_ret.number} has not confirmed the same yet ({live_ret.headline}).",
-                    "governs": f"The more cautious reading governs: it is not shown as retired. Bring the reports "
+                    "governs": f"The more cautious one governs: it is not shown as retired. Bring the reports "
                                f"to {live_ret.number} from each system; nothing is carried across by assumption."})
             elif retired and not q_ok:
                 disagreements.append({
                     "between": [newest_q.number, live_ret.number],
                     "says": f"The two cases do not say the same. {live_ret.number} reads retired; "
-                            f"{newest_q.number} does not read stopped and fenced now ({newest_q.headline}).",
-                    "governs": "The more cautious reading governs: treat it as not shown stopped until each system "
+                            f"{newest_q.number} does not read stopped and cut off now ({newest_q.headline}).",
+                    "governs": "The more cautious one governs: treat it as not shown stopped until each system "
                                f"reports again on {newest_q.number}, or close that case."})
         if any(v.decision not in ("cancelled",) for v in d_views):
             stage = "disposal"
@@ -687,7 +687,7 @@ class Service:
             checkpoint=checkpoint, clearances=clearances, carried=carried, proofs_back=proofs_back,
             disagreements=disagreements,
             says=("Read together from the three kinds of case on this system. DeputyGuard does not refuse a "
-                  "retirement that has no out-of-service checkpoint, and does not close one case when another is "
+                  "retirement that has no out-of-service checks confirmed, and does not close one case when another is "
                   "opened: this says where they stand beside each other, and a person decides."))
 
     # -- G-024, G-128: what waits on this caller, what they have cleared, and what still exists --
@@ -1020,7 +1020,7 @@ def _op(name: str):
 
 
 _CASE = Param("case_id", "Case identifier.", required=True, in_path=True, max_length=64)
-_ASSET = Param("asset_id", "Asset identifier from agents_list.", required=True, in_path=True, max_length=64)
+_ASSET = Param("asset_id", "System identifier from agents_list.", required=True, in_path=True, max_length=64)
 _REQUEST = Param("request_id", "Request identifier.", required=True, in_path=True, max_length=64)
 
 OPERATIONS: tuple[Operation, ...] = (
@@ -1035,8 +1035,8 @@ OPERATIONS: tuple[Operation, ...] = (
         name="cases_joined", path="/v1/assets/{asset_id}/cases", permission="inventory.read",
         title="Read the cases on one system together",
         description="The out-of-service, retirement and disposal cases on one system in order: which is superseded, "
-                    "whether the out-of-service checkpoint holds now and held at each clearance, what was carried "
-                    "from one case to the next, and where they disagree. The more cautious reading governs.",
+                    "whether the out-of-service checks hold now and held at each clearance, what was carried "
+                    "from one case to the next, and where they disagree. The more cautious one governs.",
         call=_op("cases_joined"), params=(_ASSET,)),
     Operation(
         name="case_bundle", path="/v1/cases/{case_id}/bundle", permission="inventory.read",

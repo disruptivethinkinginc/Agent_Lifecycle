@@ -106,16 +106,16 @@ _REGULATOR = "State financial services regulator"
 def _insurer(lead_hours: int) -> list[dict]:
     return [
         _ob("incident-notice", "Notice of a cybersecurity incident", "conditional_rule", "formal_submission",
-            "23 NYCRR 500.17(a) (example reading)", _REGULATOR, url=_DFS, trigger="determined", method=_hours(72),
+            "23 NYCRR 500.17(a) (example interpretation)", _REGULATOR, url=_DFS, trigger="determined", method=_hours(72),
             lead={"hours": lead_hours}),
         _ob("extortion-payment-notice", "Notice of an extortion payment", "conditional_rule", "formal_submission",
-            "23 NYCRR 500.17(c) (example reading)", _REGULATOR, url=_DFS, trigger="payment", method=_hours(24),
+            "23 NYCRR 500.17(c) (example interpretation)", _REGULATOR, url=_DFS, trigger="payment", method=_hours(24),
             lead={"hours": 6}),
         _ob("extortion-payment-explanation", "Written explanation of an extortion payment", "conditional_rule",
-            "formal_submission", "23 NYCRR 500.17(c) (example reading)", _REGULATOR, url=_DFS, trigger="payment",
+            "formal_submission", "23 NYCRR 500.17(c) (example interpretation)", _REGULATOR, url=_DFS, trigger="payment",
             method=_days(30), lead={"days": 10}),
         _ob("annual-certification", "Annual certification or acknowledgment for the year before", "conditional_rule",
-            "formal_submission", "23 NYCRR 500.17(b) (example reading)", _REGULATOR, url=_DFS,
+            "formal_submission", "23 NYCRR 500.17(b) (example interpretation)", _REGULATOR, url=_DFS,
             method={"kind": "annual_fixed_date", "month": 4, "day": 15}, lead={"days": 30},
             note="An agent report is one contribution to this filing. DeputyGuard never certifies and never files."),
         _ob("ai-governance-documentation", "Documentation of AI systems used in underwriting and pricing", "guidance",
@@ -147,16 +147,16 @@ CATALOGUE: dict[str, dict] = {
         "events": {"unauthorized_access": "Unauthorized access to client information"},
         "versions": {"2026.1": {"effective_from": "2026-01-01", "review_by": "2027-06-30", "note": None, "obligations": [
             _ob("provider-notice", "Service provider's notice to the adviser", "rule", "notice",
-                "17 CFR 248.30(a)(5) (example reading)", "The adviser, from its service provider",
+                "17 CFR 248.30(a)(5) (example interpretation)", "The adviser, from its service provider",
                 url=_ECFR + "title-17/section-248.30", trigger="provider_aware", method=_hours(72), lead={"hours": 24}),
             _ob("individual-notice", "Notice to affected individuals", "rule", "notice",
-                "17 CFR 248.30(a)(4) (example reading)", "Affected individuals",
+                "17 CFR 248.30(a)(4) (example interpretation)", "Affected individuals",
                 url=_ECFR + "title-17/section-248.30", trigger="institution_aware", method=_days(30), lead={"days": 10}),
             _ob("annual-review", "Annual review of the compliance policies and procedures", "rule", "internal_report",
-                "17 CFR 275.206(4)-7 (example reading)", url=_ECFR + "title-17/section-275.206(4)-7",
+                "17 CFR 275.206(4)-7 (example interpretation)", url=_ECFR + "title-17/section-275.206(4)-7",
                 note="An internal review, at least once a year. It is not a filing."),
             _ob("incident-records", "Written records of incidents and notifications", "rule", "produced_material",
-                "17 CFR 275.204-2 (example reading)", url=_ECFR + "title-17/section-275.204-2"),
+                "17 CFR 275.204-2 (example interpretation)", url=_ECFR + "title-17/section-275.204-2"),
         ]}},
     },
     "clinic-example": {
@@ -165,23 +165,23 @@ CATALOGUE: dict[str, dict] = {
         "events": {"breach": "Breach of unsecured patient information"},
         "versions": {"2026.1": {"effective_from": "2026-01-01", "review_by": "2027-06-30", "note": None, "obligations": [
             _ob("individual-notice", "Notice to affected individuals", "conditional_rule", "notice",
-                "45 CFR 164.404 (example reading)", "Affected individuals", url=_ECFR + "title-45/section-164.404",
+                "45 CFR 164.404 (example interpretation)", "Affected individuals", url=_ECFR + "title-45/section-164.404",
                 trigger="discovered", method=_days(60), lead={"days": 15}),
             _ob("secretary-notice-large", "Notice to the federal health department: 500 or more people",
-                "conditional_rule", "formal_submission", "45 CFR 164.408 (example reading)",
+                "conditional_rule", "formal_submission", "45 CFR 164.408 (example interpretation)",
                 "Federal health department", url=_ECFR + "title-45/section-164.408", trigger="discovered",
                 method=_days(60), lead={"days": 15}, condition={"measure": "people_total", "op": ">=", "value": 500}),
             _ob("secretary-notice-annual", "Notice to the federal health department: fewer than 500 people",
-                "conditional_rule", "formal_submission", "45 CFR 164.408 (example reading)",
+                "conditional_rule", "formal_submission", "45 CFR 164.408 (example interpretation)",
                 "Federal health department", url=_ECFR + "title-45/section-164.408", trigger="discovered",
                 method={"kind": "days_after_year_end", "days": 60}, lead={"days": 15},
                 condition={"measure": "people_total", "op": "<", "value": 500}),
             _ob("media-notice", "Notice to prominent media: more than 500 residents of one state", "conditional_rule",
-                "notice", "45 CFR 164.406 (example reading)", "Prominent media outlets serving that state",
+                "notice", "45 CFR 164.406 (example interpretation)", "Prominent media outlets serving that state",
                 url=_ECFR + "title-45/section-164.406", trigger="discovered", method=_days(60), lead={"days": 15},
                 condition={"measure": "people_max_state", "op": ">", "value": 500}),
             _ob("associate-notice", "Business associate's notice to the clinic", "conditional_rule", "notice",
-                "45 CFR 164.410 (example reading)", "The clinic, from its business associate",
+                "45 CFR 164.410 (example interpretation)", "The clinic, from its business associate",
                 url=_ECFR + "title-45/section-164.410", trigger="provider_aware", method=_days(60), lead={"days": 15}),
         ]}},
     },
@@ -191,22 +191,22 @@ CATALOGUE: dict[str, dict] = {
         "events": {"reportable_incident": "Reportable cyber security incident", "attempt": "Attempt to compromise"},
         "versions": {"2026.1": {"effective_from": "2026-01-01", "review_by": "2027-06-30", "note": None, "obligations": [
             _ob("reportable-incident", "Report of a reportable cyber security incident", "conditional_rule",
-                "formal_submission", "NERC CIP-008-6 R4 (example reading)",
+                "formal_submission", "NERC CIP-008-6 R4 (example interpretation)",
                 "The sector's information sharing centre and the national cyber centre", url=_NERC,
                 trigger="determined", method=_hours(1), lead={"minutes": 30}, events=("reportable_incident",)),
             _ob("attempted-compromise", "Report of an attempt to compromise", "conditional_rule", "formal_submission",
-                "NERC CIP-008-6 R4 (example reading)",
+                "NERC CIP-008-6 R4 (example interpretation)",
                 "The sector's information sharing centre and the national cyber centre", url=_NERC,
                 trigger="determined", method={"kind": "end_of_next_calendar_day"}, lead={"hours": 12},
                 events=("attempt",)),
             _ob("attribute-update", "Update after new or changed details", "conditional_rule", "formal_submission",
-                "NERC CIP-008-6 R4 (example reading)",
+                "NERC CIP-008-6 R4 (example interpretation)",
                 "The sector's information sharing centre and the national cyber centre", url=_NERC,
                 trigger="attributes_determined", method=_days(7), lead={"days": 2}),
             _ob("access-records", "Authorization and access removal records", "conditional_rule", "produced_material",
-                "NERC CIP-004-7 (example reading)", url=_NERC),
+                "NERC CIP-004-7 (example interpretation)", url=_NERC),
             _ob("information-protection", "Protection and disposal of protected system information",
-                "conditional_rule", "produced_material", "NERC CIP-011-3 (example reading)", url=_NERC),
+                "conditional_rule", "produced_material", "NERC CIP-011-3 (example interpretation)", url=_NERC),
         ]}},
     },
 }
@@ -445,7 +445,7 @@ class Obligations:
             can_change=ctx.allows("compliance.manage") and included and not view.tenant.synthetic,
             plan_note=None if included else entitlements.FEATURE_SAYS["compliance"],
             says="What kind of entity this workspace is, where, and in which time zone its deadlines are read. "
-                 "A profile activates nothing: no requirement follows from it until counsel switches a rule set on.",
+                 "A profile switches nothing on: no requirement follows from it until counsel switches a rule set on.",
             saved=self._saved(view.tenant.id),
             keeps="A field you leave out keeps its saved value. To remove the responsible official, say none.")
 
@@ -573,7 +573,7 @@ class Obligations:
                     trigger=ob["trigger"], trigger_words=FACTS.get(ob["trigger"]),
                     clock=None if soft else clock_words(ob), legal=soft is None,
                     activities=list(CATALOGUE[pack_id]["covers"]),
-                    says=soft or ob["note"] or "A requirement of this example rule set, as its approver activated it. "
+                    says=soft or ob["note"] or "A requirement of this example rule set, as its approver switched it on. "
                                                "Whether it applies to a given event is a named person's decision.",
                     exemption=self._exemption(tenant_id, exempt.get(f"{pack_id}/{ob['key']}"))))
         return out
@@ -635,7 +635,7 @@ class Obligations:
         state = profile(self.store, view.tenant.id)
         if state["entity"] is None:
             raise CaseRefused("profile_required", "Record what kind of entity this workspace is first. A rule set is "
-                                                  "activated for an entity, never for a name or a place alone.")
+                                                  "switched on for an entity, never for a name or a place alone.")
         wanted = CATALOGUE[pack]["entity"]
         if state["entity"] != wanted:
             raise CaseRefused("entity_mismatch", f"This example rule set is written for {ENTITIES[wanted].lower()}s. The "
@@ -696,7 +696,7 @@ class Obligations:
             states = sorted({r.state for r in mine})
             state = states[0] if len(states) == 1 else "mixed" if states else "not_assessed"
             asset = {"id": agent.id, "key": agent.key, "name": agent.display_name or agent.key, "state": state,
-                     "says": STATE_SAYS.get(state, "Decided pack by pack: see each row."),
+                     "says": STATE_SAYS.get(state, "Decided rule set by rule set: see each row."),
                      "rows": [r.model_dump(mode="json") for r in mine]}
             rows = mine
         state = profile(self.store, tenant_id)
@@ -719,7 +719,7 @@ class Obligations:
                  "settle_unknown": own and ctx.allows("applicability.decide") and ctx.allows("matters.manage"),
                  "exempt": own and ctx.allows("obligations.approve"),
                  "validate": own and ctx.allows("obligations.approve")},
-            says="Requirements a named approver activated, from synthetic example rule sets, and which systems a named "
+            says="Requirements a named approver switched on, from synthetic example rule sets, and which systems a named "
                  "person brought under them. Nothing is inferred from the company's name, place or size, guidance "
                  "is never shown as a filing requirement, and nothing here is a legal conclusion.")
 

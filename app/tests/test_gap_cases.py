@@ -585,7 +585,7 @@ def test_g109_a_case_can_cover_one_deployment_where_a_source_tells_them_apart(x)
     listed = read(x, f"/v1/assets/{system}/deployments")["cases"]
     assert sorted(c["deployment"] for c in listed) == ["D8", "D8b"]
     report = read(x, f"/v1/quarantines/{made['id']}/report")
-    assert "Covers one deployment: D8. Outside it: D8b." in report["text"]
+    assert "Covers one place it runs: D8. Outside it: D8b." in report["text"]
     # A deployment of another system, or one that does not exist, is not found. A retry is the same draft.
     elsewhere = read(x, f"/v1/assets/{by_key(x, 'UW-11')}/deployments")["deployments"][0]["id"]
     for missing in (elsewhere, "dep_" + "0" * 20, "D8"):
@@ -600,7 +600,7 @@ def test_g109_a_case_can_cover_one_deployment_where_a_source_tells_them_apart(x)
 def test_g109_a_system_with_one_deployment_says_a_case_covers_the_whole(q):
     page = read(q, f"/v1/assets/{q.a1}/deployments")
     assert len(page["deployments"]) == 1 and page["can_scope"] is False
-    assert page["says"].startswith("No source read here tells more than one deployment of this system apart")
+    assert page["says"].startswith("No source read here tells apart more than one place this system runs")
 
 
 # --- G-110: a case that keeps watching, with named cadences -----------------------------------------------------------------
@@ -658,7 +658,7 @@ def test_g111_the_cases_on_one_system_are_read_together_and_the_more_cautious_re
     path = f"/v1/assets/{world.a1}/cases"
     none = read(world, path)
     assert none["cases"] == [] and none["stage"] == "in_service" and none["checkpoint"]["state"] == "none"
-    assert "nothing shows that it was stopped and fenced" in none["checkpoint"]["says"]
+    assert "nothing shows that it was stopped and cut off" in none["checkpoint"]["says"]
 
     q_id = verified(world)
     ok(readings(world, q_id, [
@@ -713,10 +713,10 @@ def test_g111_each_clearance_is_set_against_the_checkpoint_and_disposal_proofs_a
     # When the out-of-service evidence goes stale the checkpoint no longer holds, and that reading governs.
     at(world, 60 * 24 * 9)
     stale = read(world, path)
-    assert stale["checkpoint"]["state"] == "not_met" and "does not read stopped and fenced now" in stale["checkpoint"]["says"]
+    assert stale["checkpoint"]["state"] == "not_met" and "does not read stopped and cut off now" in stale["checkpoint"]["says"]
     disagreement = only(stale["disagreements"])
     assert disagreement["between"] == [out["number"], ret["number"]]
-    assert disagreement["governs"].startswith("The more cautious reading governs")
+    assert disagreement["governs"].startswith("The more cautious one governs")
     assert stale["stage"] == "disposal"
 
 
@@ -1094,7 +1094,7 @@ def test_g136_console_the_case_opens_on_its_checks_by_group_what_is_exposed_and_
     seen = console["case"]
     _clean(seen)
     first = seen["first"]
-    assert first["headline"] == "Quarantine requested · 0 of 7 confirmed"
+    assert first["headline"] == "Out of service asked for · 0 of 7 confirmed"
     assert first["groups"] == ["Execution · 0 of 3", "Access · 0 of 3", "Coverage · 0 of 1"] and first["segments"] == 7
     assert all(words.endswith(": Open.") for words in first["strip_words"])         # a state in words, not a colour
     assert first["count_says"].startswith("0 of 7 checks confirmed.")
@@ -1147,7 +1147,7 @@ def test_g091_g021_console_a_message_is_copied_a_person_is_named_and_all_are_rec
     assert any(line.startswith("Ana Ruiz for C3") and "due 2026-12-31" in line for line in seen["named"]["waits"])
     assert seen["named"]["with"][2].startswith("Ana Ruiz, named on 2026-12-28") and "Answer due 2026-12-31" in seen["named"]["with"][2]
     assert seen["all_asked"]["task_controls"] == 7 and seen["all_asked"]["acknowledged"] is True
-    assert seen["all_asked"]["headline"] == "Quarantine requested · 0 of 7 confirmed"     # asking confirms nothing
+    assert seen["all_asked"]["headline"] == "Out of service asked for · 0 of 7 confirmed"     # asking confirms nothing
     tasks = {k["ref"]: k["task"] for k in console["case_after"]["checks"]}
     assert all(state == "change_requested" for ref, state in tasks.items() if ref != "C3") and len(tasks) == 7
 
@@ -1156,7 +1156,7 @@ def test_g044_g034_console_asking_names_who_to_ask_and_a_report_shows_its_file_a
     seen = console["case"]
     assert seen["asked_for"].startswith("Fresh reports were asked for") and "by Dana Whitfield, IT operator" in seen["asked_for"]
     assert "Nothing was sent or collected by asking" in seen["asked_for"] and "C2" in seen["asked_for"]
-    assert seen["imported"]["note"] == "1 reading imported."
+    assert seen["imported"]["note"] == "1 report imported."
     row_text = seen["imported"]["row"]
     assert "File: queue export.csv" in row_text and "Brought in by Dana Whitfield, IT operator" in row_text
     # One scale of how firmly a thing is known, shared with every other page.
@@ -1188,7 +1188,7 @@ def test_g111_g110_g109_console_cases_are_read_together_and_a_new_case_takes_a_t
     assert seen["joined"]["stage"] == "Out of service (quarantine)" and seen["joined"]["rows"] == 1
     fresh = seen["fresh"]
     assert fresh["templates"][0] == "No template" and "Incident containment" in fresh["templates"] and len(fresh["templates"]) == 6
-    assert fresh["deployment"].startswith("No source read here tells more than one deployment of this system apart")
+    assert fresh["deployment"].startswith("No source read here tells apart more than one place this system runs")
     assert fresh["filled"]["review"] == "2026-12-30" and fresh["filled"]["cycle"] == "Incident review"
     assert fresh["filled"]["says"].startswith("Review within two days")
 
@@ -1259,8 +1259,8 @@ def test_g109_console_a_case_is_drafted_for_one_deployment_and_says_what_is_outs
     seen = console["scope"]
     _clean(seen)
     assert seen["choices"] == ["The whole system", "Only D8", "Only D8b"]
-    assert seen["says"].startswith("A source tells these deployments apart, so a case can cover one of them.")
+    assert seen["says"].startswith("A source tells the places this system runs apart, so a case can cover one of them.")
     assert seen["made"]["says"] == "This case covers one deployment: D8. Outside it: D8b."
     assert seen["made"]["rows"] == 3 and seen["made"]["state"] == "Draft" and seen["made"]["count"].startswith("0 of 3 checks")
-    assert "One deployment: D8" in seen["listed"]
+    assert "One place it runs: D8" in seen["listed"]
     assert seen["writes"] == ["POST /v1/assets/{id}/deployment-cases"]

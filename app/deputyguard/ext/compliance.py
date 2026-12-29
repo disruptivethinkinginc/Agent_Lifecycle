@@ -321,7 +321,7 @@ class Service:
             key = agent.id if agent else ""
             issued[key] += 1
             names[key] = ({"name": agent.display_name or agent.key, "key": agent.key} if agent
-                          else {"name": "Not tied to a system in the register", "key": None})
+                          else {"name": "Not tied to a system on your systems list", "key": None})
         silent = [{"name": a.display_name or a.key, "key": a.key, "lifecycle": self.reads._lifecycle(a)}
                   for a in view.agents() if a.id not in issued and a.lifecycle == "registered"]
         sources = [{"label": cfg.label or cfg.key, "owner": cfg.owner, "status": view.states[cfg.key].status.value,
@@ -345,7 +345,7 @@ class Service:
         if behind:
             outside.append("Out of date or incomplete, so later decisions may be missing: " + ", ".join(behind) + ".")
         if silent:
-            outside.append(f"{len(silent)} systems in the register issued no decision that the source lists in this "
+            outside.append(f"{len(silent)} systems on your systems list issued no decision that the source lists in this "
                            "period. That is what the source shows, not proof that they issued none.")
         outside.append("How many decisions the business system itself holds is not known to DeputyGuard. It holds "
                        "the references a source exported. Reconcile against the business system's own count below.")
@@ -758,7 +758,7 @@ class Service:
         self.review_scope_record(
             compliance, exam_id, "Underwriting and pricing decisions issued in 2026",
             outside=[{"what": "Claims", "why": "No decision source is connected for claims. The only claims system "
-                                               "in the register is in development."}],
+                                               "on your systems list is in development."}],
             control_total=20, control_source="Underwriting system, decisions issued in 2026")
         view = self.inv.view(compliance)
         systems = {a.key: a.id for a in view.agents()}
@@ -881,7 +881,7 @@ OPERATIONS: tuple[Operation, ...] = (
         description="The decision references the decision source ties to one system, searched by reference, each "
                     "with whether its support is on record. Read by a compliance officer, counsel or an auditor.",
         call=_own("asset_decisions"),
-        params=(Param("asset_id", "Asset identifier.", required=True, in_path=True, max_length=64),
+        params=(Param("asset_id", "System identifier.", required=True, in_path=True, max_length=64),
                 Param("q", "Part of a decision reference.", max_length=64),
                 Param("limit", "How many to return.", type="integer", minimum=1, maximum=200))),
     Operation(

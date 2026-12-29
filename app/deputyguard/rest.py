@@ -227,7 +227,7 @@ def create_app(store: Store, service) -> FastAPI:
         return JSONResponse(_account(store, identity(store, request)))
 
     @app.get("/v1/reports/inventory.csv", name="inventory_export", summary="Export the inventory",
-             description="Assets and applications as CSV, stating the same facts as the API. Cells that a "
+             description="Systems and applications as CSV, stating the same facts as the API. Cells that a "
                          "spreadsheet could read as a formula are written as text.",
              response_class=Response,
              responses={200: {"content": {"text/csv": {}}, "description": "The inventory as CSV."}})

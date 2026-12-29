@@ -96,7 +96,7 @@ export function evidenceNames(ids, label = "Evidence") {
   const node = h("details", { class: "evidence evidence-named" }, summary,
     h("ul", {}, rows.map((r) => r.row),
       records.length > shown.length ? h("li", { class: "muted" }, `and ${records.length - shown.length} more from the same sources`) : null,
-      other ? h("li", { class: "muted" }, `${K.count(other, "reading")} kept with a case, shown on the case itself`) : null));
+      other ? h("li", { class: "muted" }, `${K.count(other, "report")} kept with a case, shown on the case itself`) : null));
   if (shown.length) {
     wanted.push({ ids: shown, fill: (byId) => {
       const sources = new Map();
@@ -143,7 +143,7 @@ function disagreement(verdict) {
     h("ul", { class: "readings" }, d.readings.map((r) => h("li", { class: r.source === d.governs ? "governs" : null },
       h("strong", {}, K.named(r.source), ": "), r.says, r.at ? h("span", { class: "muted small" }, ` (${moment(r.at)})`) : null,
       r.source === d.governs ? [" ", K.tag("Governs", "medium")] : null))),
-    h("p", {}, `The more cautious reading governs. ${reason}`));
+    h("p", {}, `The more cautious one governs. ${reason}`));
 }
 
 // Six stages, each with a mark and a word for its state. The same rail is drawn on a system and on its cases.
@@ -405,7 +405,7 @@ function departurePicture(off) {
       { label: "They are its", cell: (r) => K.list(r.b.roles.map((role) => HELD_AS[role] || role)) },
       { label: "Where it stands", cell: (r) => r.b.verdict },
       { label: "It touches", cell: (r) => K.cap(r.t) },
-    ], rows, "No system in the register names this person by staff reference."));
+    ], rows, "No system on your systems list names this person by staff reference."));
 }
 
 // --- screens ---------------------------------------------------------------------------------------
@@ -525,7 +525,7 @@ async function viewMine() {
         h("h4", {}, "What was decided"),
         s.decisions.length ? h("ul", { class: "unknowns" }, s.decisions.slice(0, 5).map((d) => h("li", {}, `${moment(d.at)}: ${d.text}`, d.reason ? [" ", h("q", {}, d.reason)] : null)))
           : h("p", { class: "muted" }, "No decision about it is recorded.")))
-        : h("p", { class: "empty" }, "No system in the register names you by staff reference."),
+        : h("p", { class: "empty" }, "No system on your systems list names you by staff reference."),
       h("p", { class: "muted small", id: "mine-note" }, page.note)] : null);
 }
 

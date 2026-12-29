@@ -151,7 +151,7 @@ async function call(path, { text = false, signed = true, body = null, space = st
 
 // A write: only to a path in WRITES, and only with a body this page built.
 function send(path, body) {
-  if (!WRITES.some((pattern) => pattern.test(path)) && !PACKAGES.some((m) => m.WRITES.some((pattern) => pattern.test(path)))) throw new Error("This console does not write there.");
+  if (!WRITES.some((pattern) => pattern.test(path)) && !PACKAGES.some((m) => m.WRITES.some((pattern) => pattern.test(path)))) throw new Error("DeputyGuard does not write there.");
   delete state.workspaces[cacheKey()];             // what the workspace holds and offers may have changed
   delete state.accounts[state.principal];
   delete state.people[cacheKey()];
@@ -334,14 +334,14 @@ function about(context) {
 }
 
 const SOURCE = { fresh: "Current", stale: "Out of date", degraded: "Incomplete", never_collected: "Nothing received", not_connected: "Not connected" };
-const CONFIDENCE = { confirmed: "Confirmed", potential: "Potential", unknown: "Unknown" };
-const CERTAINTY = { confirmed: "Confirmed by a source", declared: "Declared by the owner", observed: "Observed", potential: "Potential", unknown: "Unknown" };
+const CONFIDENCE = { confirmed: "Listed by a source", potential: "Could do, not seen doing", unknown: "Unknown" };
+const CERTAINTY = { confirmed: "Confirmed by a source", declared: "Declared by the owner", observed: "Observed", potential: "Could do, not seen doing", unknown: "Unknown" };
 const ROSTER = {
   active: "Active", leaving: "Leaving", departed: "Left", on_leave: "On leave", not_on_roster: "No longer on the roster",
   not_matched: "Reference not on any roster", name_only: "Name only, no staff reference", unassigned: "Nobody named",
   roster_unavailable: "No roster imported",
 };
-const REGISTER = { active: "In the register", proposed: "Proposed", retiring: "Being retired", retired: "Recorded as retired", removed: "Removed from the register" };
+const REGISTER = { active: "On your systems list", proposed: "Proposed", retiring: "Being retired", retired: "Recorded as retired", removed: "Removed from the systems list" };
 
 // --- first visit -------------------------------------------------------------------------------
 
@@ -400,8 +400,8 @@ async function viewWelcome() {
   return h("div", { class: "start" },
     h("div", {},
       h("p", { class: "kicker" }, "Simulation build. Runs on this computer."),
-      h("h1", { class: "display" }, "Find the AI tools and automations your team relies on."),
-      h("p", { class: "pitch" }, "See who answers for each one, what it can reach and what to do first. Add the lists you already have: DeputyGuard reads them in your browser and changes nothing in any other system."),
+      h("h1", { class: "display" }, "See every AI tool and automation your team uses, and who answers for each."),
+      h("p", { class: "pitch" }, "Add the lists you already have. DeputyGuard reads them in your browser and shows what you have, who owns it, what it can reach and what to do first. It changes nothing in any other system."),
       mine.length
         ? h("div", { class: "card", id: "continue-own" },
           h("h3", {}, mine.length === 1 ? "Your workspace is here" : "Your workspaces are here"),
@@ -411,8 +411,8 @@ async function viewWelcome() {
             : h("a", { class: "next big", id: "open-own", href: `#/workspaces?as=${OPERATOR}`, click: leaving }, "Choose a workspace")),
           state.principal === OPERATOR ? null : h("p", { class: "muted small", id: "open-own-as" }, "Opening it switches you from the sample to the IT operator stand-in of this computer. The screen says so once."))
         : createForm("/add"),
-      h("div", { class: "row", id: "start-actions" }, h("a", { class: "next quiet", id: "look-around", href: link("/today") }, "Try sample workspace"),
-        h("a", { class: "next quiet", id: "preview-first", href: link("/preview") }, "Preview inventory file")),
+      h("div", { class: "row", id: "start-actions" }, h("a", { class: "next quiet", id: "look-around", href: link("/today") }, "Look around a sample instead"),
+        h("a", { class: "next quiet", id: "preview-first", href: link("/preview") }, "Preview a file before adding it")),
       h("p", { class: "muted small" }, "The sample is a fictional accounting firm, read-only. A previewed file is read in this browser and is not sent or saved.")),
     h("div", { class: "card start-sample", id: "start-sample" },
       h("div", { class: "row" }, h("h3", {}, "What you will see"), tag("Sample", "plain")),
@@ -452,12 +452,13 @@ function findingItem(f) {
       h("div", { class: "row" },
         tag(`${cap(f.consequence)} consequence`, f.consequence === "low" ? "" : f.consequence),
         tag(CONFIDENCE[f.confidence] || words(f.confidence), "plain"),
-        f.status === "cannot_recheck" ? tag("Cannot recheck: source not current", "medium") : null,
+        f.status === "cannot_recheck" ? tag("Cannot recheck: source out of date", "medium") : null,
         f.status === "awaiting_acceptance" ? tag("Owner proposed, not yet accepted", "medium") : null,
         f.status === "awaiting_removal" ? tag("Removal asked for, not yet shown by a source", "medium") : null,
         f.status === "referred" ? tag("Referred for review, not yet decided", "medium") : null,
         h("span", { class: "muted small" }, count(f.supporting_records, "supporting record"),
           f.first_seen ? ` · first seen ${day(f.first_seen)}` : "")),
+      f.consequence_says ? h("p", { class: "muted small q-why" }, f.consequence_says) : null,
       h("p", { class: "q-who" }, h("strong", {}, "Who decides: "), f.decider ? flaggedName(f.decider.says) : "Nobody named",
         h("strong", {}, " · By when: "), f.due_says || (f.due ? `Due ${f.due}` : "No date set"),
         f.due_basis === "evidence" ? " (the date comes from a source)" : f.due_basis === "set" ? " (a member set the date)" : "",
@@ -502,7 +503,7 @@ async function viewBrief() {
   const left = (hours) => (hours < 0 ? `overdue by ${-hours} h` : hours < 72 ? `in ${hours} h` : `in ${Math.floor(hours / 24)} days`);
   return h("div", {},
     role === "board" ? helloCard(role, space, desk, null) : null,
-    h("div", { class: "row no-print", id: "brief-bar" }, head("One-page brief", "For someone who will not open this console. Your browser prints it. Nothing is sent."), printIt, swap),
+    h("div", { class: "row no-print", id: "brief-bar" }, head("One-page brief", "For someone who will not open DeputyGuard. Your browser prints it. Nothing is sent."), printIt, swap),
     h("article", { class: "brief", id: "brief" },
       h("p", { class: "kicker" }, `DeputyGuard brief · as of ${when(page.as_of)} · ${page.read_as}`),
       h("h2", { class: "brief-name" }, space.workspace.label),
@@ -581,7 +582,7 @@ const MINE = {
 const HELLO = {
   technician: ["You run this workspace", ["You add lists, name owners and open and work cases.", "DeputyGuard records and checks. It changes nothing in any other system."]],
   reviewer: ["You are the reviewer here", ["You decide what someone else asked for, never your own request.", "You do not add lists or open cases."]],
-  security: ["You lead containment here", ["You open and work quarantine cases and record incidents.", "A check counts only when the system that governs it reports it."]],
+  security: ["You lead containment here", ["You open and work out-of-service cases and record incidents.", "A check counts only when the system that governs it reports it."]],
   compliance: ["You assemble the record here", ["You open reviews, freeze samples, record incidents and decide which rule sets apply.", "You decide nothing legal here, and nothing is filed for you."]],
   legal: ["You are counsel here", ["Only you see matter titles. Everyone else sees a reference and is told to contact Legal.", "DeputyGuard preserves nothing itself and cannot stop deletion in another system."]],
   auditor: ["You read and sample here", ["You can read every review and the evidence behind it, and freeze a sample of your own.", "You cannot edit, decide or import. Notices reach you to read, not to act on."]],
@@ -665,7 +666,7 @@ async function roleWork(role, space) {
     for (const m of out.matters || []) for (const hold of m.holds.filter((x) => x.state === "in_force")) {
       const open = hold.bindings.filter((b) => b.state !== "confirmed");
       if (!open.length && hold.bindings.length) continue;
-      out.items.push({ kind: "Hold", tone: "hold", title: `${m.number}: hold on ${hold.asset ? hold.asset.name || hold.asset.key : "an asset"}`,
+      out.items.push({ kind: "Hold", tone: "hold", title: `${m.number}: hold on ${hold.asset ? hold.asset.name || hold.asset.key : "a system"}`,
         detail: hold.bindings.length ? `${open.length} of ${count(hold.bindings.length, "custodian")} not confirmed by their own system: ${list(open.map((b) => b.custodian))}.` : "No custodian is named, so nothing can be confirmed.",
         who: null, yours: true, href: link(`/matter/${m.id}`), sort: "1", open: "Open the matter" });
     }
@@ -720,7 +721,7 @@ function headline(role, page, work, mine) {
   }
   if (role === "security") {
     const open = page.quarantines;
-    return open.length ? `${count(open.length, "containment")} ${open.length === 1 ? "is" : "are"} open. ${open[0].title.replace(/^DG-\d+ · /, "")}.` : "No containment is open.";
+    return open.length ? `${count(open.length, "out-of-service case")} ${open.length === 1 ? "is" : "are"} open. ${open[0].title.replace(/^DG-\d+ · /, "")}.` : "No out-of-service case is open.";
   }
   if (role === "reviewer") return mine ? `${count(mine, "item")} ${mine === 1 ? "is" : "are"} waiting on you.` : "Nothing is waiting on your decision.";
   // A role that reads or answers, and runs nothing: what waits on it, and never an invitation to import.
@@ -935,12 +936,12 @@ async function viewToday() {
       href: !next ? null : /^\/asset\//.test(CONSOLE_PATH.exec(next.console)[1]) && ID.test(f.id) ? link(CONSOLE_PATH.exec(next.console)[1], { task: f.id }) : fromConsole(next.console),
       action: next ? f.action || next.label : null,                // the next step, not where the button leads
       chips: [tag(`${cap(f.consequence)} consequence`, f.consequence === "low" ? "" : f.consequence),
-        f.status === "cannot_recheck" ? tag("Cannot recheck: source not current", "medium")
+        f.status === "cannot_recheck" ? tag("Cannot recheck: source out of date", "medium")
           : f.status === "awaiting_acceptance" ? tag("Owner proposed, not yet accepted", "medium")
             : f.status === "awaiting_removal" ? tag("Removal asked for, not yet shown by a source", "medium")
               : f.status === "referred" ? tag("Referred for review, not yet decided", "medium")
                 : tag(CONFIDENCE[f.confidence] || words(f.confidence), "plain")],
-      extra: rests || plan ? [rests, plan] : null,
+      extra: [f.consequence_says ? h("p", { class: "muted small q-why" }, f.consequence_says) : null, rests, plan],
       ...extra, ...planned });
   };
   for (const f of page.needs_decision) finding("decide", f);
@@ -1043,7 +1044,7 @@ async function viewToday() {
     strip,
     audit,
     (role === "compliance" || role === "legal") && work.clocks ? [h("h2", {}, "Dates that are running"), dueStrip(work.clocks, work.asOf, "today-dates"),
-      h("p", { class: "muted small" }, `Counted from ${when(work.asOf)}. An example reading of each rule, not legal advice.`)] : null,
+      h("p", { class: "muted small" }, `Counted from ${when(work.asOf)}. An example interpretation of each rule, not legal advice.`)] : null,
     work.exams.length ? [h("h2", {}, "Reviews"), work.exams.map(({ e, gaps }) => h("div", { class: "card", id: `review-${e.id}` },
       h("h3", {}, h("a", { href: link(`/exam/${e.id}`) }, `${e.ref} · ${e.title}`)),
       gaps && gaps.sampled ? [h("div", { class: "graph-scroll plain" }, bars({ label: `${e.ref}: sampled decisions and their support`, rows: [
@@ -1089,7 +1090,7 @@ async function viewToday() {
 
 // --- Inventory ---------------------------------------------------------------------------------
 
-const TABS = [["everything", "Everything"], ["assets", "Automations and agents"], ["map", "Map"], ["applications", "Applications"], ["owners", "Owners"], ["contracts", "Retirement contracts"],
+const TABS = [["everything", "Everything"], ["assets", "Automations and agents"], ["map", "Map"], ["applications", "Applications"], ["owners", "Owners"], ["contracts", "Exit plans"],
   ["aiuse", "AI use"], ["changes", "What changed"]];
 
 function filterBox(container) {
@@ -1117,13 +1118,13 @@ async function assetsTab() {
   return [h("p", { id: "population" }, h("strong", {}, "Population: "), page.population.statement),
     h("p", { class: "muted small" }, total, page.next_cursor ? " More exist than this page shows." : ""),
     table([
-      { label: "Name", cell: (a) => h("a", { href: link(`/asset/${a.id}`) }, flaggedName(a.display_name || a.key || "Unnamed runtime")) },
+      { label: "Name", cell: (a) => h("a", { href: link(`/asset/${a.id}`) }, flaggedName(a.display_name || a.key || "A system with no name")) },
       { label: "Key", cell: (a) => h("span", { class: "mono" }, extSetup.keyWords(a.key || "")) },
       { label: "Type", cell: (a) => words(a.asset_type) },
       { label: "On your list", cell: (a) => (a.lifecycle === "registered" ? (a.declared_lifecycle === "active" ? "On your list" : tag(ON_LIST[a.declared_lifecycle] || words(a.declared_lifecycle), "medium")) : tag("Found by a source, not on your list", "medium")) },
       { label: "Approval", cell: (a) => words(a.approval) },
       { label: "Owner", cell: (a) => (a.owners.business ? flaggedName(a.owners.business) : tag("No owner", "medium")) },
-      { label: "Runtimes", num: true, cell: (a) => a.deployments.length },
+      { label: "Places it runs", num: true, cell: (a) => a.deployments.length },
       { label: "Open reviews", num: true, cell: (a) => a.open_reviews },
     ], page.agents, "No automation or agent is on your list or listed by a connected source.")];
 }
@@ -1191,8 +1192,8 @@ async function ownersTab() {
 }
 
 const CHANGE = {
-  product_appeared: "New application", access_added: "New access", access_removed: "Access removed", lifecycle_changed: "Register",
-  owner_changed: "Owner", approval_changed: "Approval", runtime_missing: "Runtime missing", activity_after_retirement: "Ran after retirement",
+  product_appeared: "New application", access_added: "New access", access_removed: "Access removed", lifecycle_changed: "Systems list",
+  owner_changed: "Owner", approval_changed: "Approval", runtime_missing: "No longer listed where it ran", activity_after_retirement: "Ran after retirement",
 };
 
 function subjectLink(subject) {
@@ -1253,14 +1254,14 @@ async function contractsTab() {
   const t = page.totals;
   return [h("p", { class: "muted small" }, "How each automation or agent would be turned off, agreed while it is still running. A contract describes a shutdown. Recording one stops nothing."),
     h("dl", { class: "facts" },
-      h("div", {}, h("dt", {}, "In the register"), h("dd", { class: "num" }, t.assets)),
+      h("div", {}, h("dt", {}, "On your systems list"), h("dd", { class: "num" }, t.assets)),
       ["complete", "incomplete", "needs_refresh", "missing"].map((k) => h("div", {}, h("dt", {}, CONTRACT[k][0]), h("dd", { class: "num" }, t[k])))),
     table([
-      { label: "Asset", cell: (r) => (r.asset.id && ID.test(r.asset.id) ? h("a", { href: link(`/asset/${r.asset.id}`) }, r.asset.name || "Unnamed") : (r.asset.name || "Unnamed")) },
+      { label: "System", cell: (r) => (r.asset.id && ID.test(r.asset.id) ? h("a", { href: link(`/asset/${r.asset.id}`) }, r.asset.name || "Unnamed") : (r.asset.name || "Unnamed")) },
       { label: "Contract", cell: (r) => tag(...(CONTRACT[r.state] || [words(r.state), ""])) },
       { label: "Gaps", num: true, cell: (r) => r.gaps },
       { label: "Next review", cell: (r) => r.review_on || "Not set" },
-    ], page.assets, "No automation or agent is in the register yet, so there is no contract to keep.")];
+    ], page.assets, "No automation or agent is on your systems list yet, so there is no exit plan to keep.")];
 }
 
 // Potential use, observed use and a documented agent are three different statements. None is a finding.
@@ -1280,8 +1281,8 @@ async function aiUseTab() {
     await extSetup.aiOrNot(),
     h("h3", {}, "By the strongest sign a source has seen"),
     h("p", { class: "muted" }, "Scripts, jobs and automations on your list, by the strongest sign a connected source has seen. No script, prompt or response is held here."),
-    part("use-observed", "Seen calling a model", page.observed_use, page.says.observed_use, "No connected source has tied a model call to a registered workload."),
-    part("use-potential", "Could call a model", page.potential_use, page.says.potential_use, "No registered workload declares an AI library or names a model."),
+    part("use-observed", "Seen calling a model", page.observed_use, page.says.observed_use, "No connected source has tied a model call to a system on your list."),
+    part("use-potential", "Could call a model", page.potential_use, page.says.potential_use, "No system on your list declares an AI library or names a model."),
     page.agent_candidates.length ? part("use-candidates", "Looks like an agent, not documented as one", page.agent_candidates, page.says.agent_candidates, "") : null,
     part("use-agents", "Documented agents seen running", page.confirmed_agents, page.says.confirmed_agents, "No documented agent has been seen both calling a model and looping over tools."),
     h("div", { class: "card", id: "use-outside" }, h("h3", {}, `Outside coverage · ${page.outside_coverage.length}`),
@@ -1311,7 +1312,7 @@ async function mapTab() {
   const narrow = h("select", { id: "map-filter" }, MAP_ONLY.map(([key, label]) => h("option", { value: key, selected: key === only }, label)));
   narrow.addEventListener("change", () => { state.mapFilter = narrow.value; render(); });
   shown.forEach((a, i) => {
-    const name = a.display_name || a.key || "Unnamed runtime";
+    const name = a.display_name || a.key || "A system with no name";
     const who = a.owners.business;
     const out = deps[i] ? deps[i].deployments.flatMap((dep) => dep.dependencies).filter((e) => e.direction === "outbound") : [];
     const has = { all: true, nobody: !who, outside: out.some((e) => e.resource.kind === "external_party"),
@@ -1324,7 +1325,7 @@ async function mapTab() {
     const sid = `s:${a.id}`;
     const retired = a.declared_lifecycle === "retired" || a.declared_lifecycle === "removed";
     systems.push({ id: sid, kind: "asset", tone: who ? (retired ? "quiet" : "plain") : "warn", label: name, href: link(`/asset/${a.id}`),
-      sub: `${cap(words(a.asset_type))} · ${a.declared_lifecycle ? words(a.declared_lifecycle) : "not in register"}` });
+      sub: `${cap(words(a.asset_type))} · ${a.declared_lifecycle ? words(a.declared_lifecycle) : "not on the systems list"}` });
     edges.push({ from: pid, to: sid, tone: who ? "plain" : "unknown" });
     const d = deps[i];
     if (!d) { unread += 1; return; }
@@ -1339,7 +1340,7 @@ async function mapTab() {
       const key = `${account ? "a" : "t"}:${r.id}`;
       const store = account ? accounts : things;
       if (!store.has(key)) store.set(key, { id: key, kind: account ? "account" : outside ? "outside" : "resource", tone: shared || outside ? "warn" : "plain", label: nm(r),
-        sub: outside ? "Outside the company" : shared ? `Shared by ${count(others + 1, "asset")}` : account ? "Used by this asset only, as far as known" : cap(words(r.kind)) });
+        sub: outside ? "Outside the company" : shared ? `Shared by ${count(others + 1, "system")}` : account ? "Used by this system only, as far as known" : cap(words(r.kind)) });
       if (seen.has(`${key}|${e.predicate}`)) continue;
       seen.add(`${key}|${e.predicate}`);
       edges.push({ from: sid, to: key, tone: shared || outside ? "warn" : "plain", inferred: e.attribution.status !== "established", label: REACH[e.predicate] || words(e.predicate) });
@@ -1350,10 +1351,10 @@ async function mapTab() {
   // A resource is laid out beside what reaches it: accounts next to systems, everything else to the right.
   const order = (map) => [...map.values()].sort((x, y) => (x.tone === "warn" ? 0 : 1) - (y.tone === "warn" ? 0 : 1) || x.label.localeCompare(y.label));
   const owners = [...people.values()].sort((x, y) => (x.kind === "unknown" ? 0 : 1) - (y.kind === "unknown" ? 0 : 1) || x.label.localeCompare(y.label))
-    .map((p) => ({ ...p, sub: `${p.sub} · ${count(p.n, "asset")}` }));
+    .map((p) => ({ ...p, sub: `${p.sub} · ${count(p.n, "system")}` }));
   const columns = [
     { title: "Answerable", nodes: owners },
-    { title: "Assets", nodes: systems, empty: "No asset in the register" },
+    { title: "Systems", nodes: systems, empty: "No system on your systems list" },
     ...(accounts.size ? [{ title: "Runs as", nodes: order(accounts) }] : []),
     { title: "Can reach", nodes: order(things), empty: "No access listed" },
   ];
@@ -1364,27 +1365,27 @@ async function mapTab() {
     h("div", { class: "row", id: "map-narrow" }, field("map-filter", "Show", narrow),
       only === "all" ? null : h("span", { class: "muted small", id: "map-narrowed", role: "status" }, `${drawn} of ${count(shown.length, "system")} shown. The others are left off the picture, not out of the inventory.`)),
     h("div", { class: "statline", id: "map-facts" },
-      stat(count(drawn, "asset"), "drawn from the register and connected sources"),
+      stat(count(drawn, "system"), "drawn from the systems list and connected sources"),
       stat(String(nobody), nobody === 1 ? "has no business owner named" : "have no business owner named", nobody ? "medium" : "ok"),
-      stat(String(sharedCount), sharedCount === 1 ? "account or resource is shared between assets" : "accounts or resources are shared between assets", sharedCount ? "medium" : "ok"),
+      stat(String(sharedCount), sharedCount === 1 ? "account or resource is shared between systems" : "accounts or resources are shared between systems", sharedCount ? "medium" : "ok"),
       stat(String(outsideCount), outsideCount === 1 ? "destination is outside the company" : "destinations are outside the company", outsideCount ? "medium" : "ok")),
     diagram("estate-map", {
       title: "How everything here is connected",
-      lede: "Read left to right: the person answerable, the asset, the account it runs as and what it can reach. Orange marks what is shared or leaves the company. Point at anything to trace everything that leans on it.",
-      picture: flow({ columns, edges, label: "Map of people, assets, accounts and what each asset can reach. The table shows the same facts." }),
-      key: [["person", "plain", "Person"], ["asset", "plain", "Asset"], ["account", "plain", "Account it runs as"], ["resource", "plain", "Something it can reach"],
-        ["resource", "warn", "Shared between assets"], ["outside", "warn", "Outside the company"], ["unknown", "unknown", "Not known"]],
+      lede: "Read left to right: the person answerable, the system, the account it runs as and what it can reach. Orange marks what is shared or leaves the company. Point at anything to trace everything that leans on it.",
+      picture: flow({ columns, edges, label: "Map of people, systems, accounts and what each system can reach. The table shows the same facts." }),
+      key: [["person", "plain", "Person"], ["asset", "plain", "System"], ["account", "plain", "Account it runs as"], ["resource", "plain", "Something it can reach"],
+        ["resource", "warn", "Shared between systems"], ["outside", "warn", "Outside the company"], ["unknown", "unknown", "Not known"]],
       facts: table([
-        { label: "Asset", cell: (r) => h("a", { href: link(`/asset/${r.asset.id}`) }, r.name) },
+        { label: "System", cell: (r) => h("a", { href: link(`/asset/${r.asset.id}`) }, r.name) },
         { label: "Answerable", cell: (r) => r.owner || tag("Nobody named", "medium") },
         { label: "It", cell: (r) => r.verb },
         { label: "What", cell: (r) => (r.none ? h("span", { class: "muted" }, r.what) : r.what) },
         { label: "Shared or outside", cell: (r) => (r.none ? "" : r.outside ? tag("Outside the company", "medium") : r.shared ? tag(`Shared with ${count(r.others, "other")}`, "medium") : "Not known to be shared") },
         { label: "How firmly known", cell: (r) => (r.none ? "" : cap(words(r.firm))) },
-      ], rows, "No asset is in view."),
+      ], rows, "No system is in view."),
     }),
-    page.agents.length > shown.length ? h("p", { class: "muted small" }, `The map draws the first ${shown.length} of ${page.agents.length} assets. The Assets tab lists all of them.`) : null,
-    unread ? h("p", { class: "warning small" }, `What ${count(unread, "asset")} can reach could not be read just now, so the map shows less than is on record for ${unread === 1 ? "it" : "them"}.`) : null,
+    page.agents.length > shown.length ? h("p", { class: "muted small" }, `The map draws the first ${shown.length} of ${page.agents.length} systems. The Systems tab lists all of them.`) : null,
+    unread ? h("p", { class: "warning small" }, `What ${count(unread, "system")} can reach could not be read just now, so the map shows less than is on record for ${unread === 1 ? "it" : "them"}.`) : null,
     h("p", { class: "muted small" }, "The map shows what connected sources list. Something missing from it has not been shown to be absent."),
   ];
 }
@@ -1439,11 +1440,11 @@ function canPhrase(c) {
   return known[c.action] || `${cap(words(c.action))} ${name}`;
 }
 
-const OBLIGATION = { execution: "What starts it", runtime: "Runtime record", access: "Access", credential: "Credential", data: "Data left behind", visibility: "Coverage" };
+const OBLIGATION = { execution: "What starts it", runtime: "The place it runs", access: "Access", credential: "Credential", data: "Data left behind", visibility: "Coverage" };
 const CHECK = { open: ["Still in place", "high"], met: ["Confirmed", "ok"], unverified: ["Not confirmed", "medium"] };
 const VERDICT = {
   open: ["Not off: items are still in place", "high", "At least one source currently shows something that can still start it or that it can still reach."],
-  blocked: ["Cannot be confirmed: a source is not current", "medium", "Nothing is open in current sources, but at least one check cannot be made. This is not a clean result."],
+  blocked: ["Cannot be confirmed: a source is out of date", "medium", "Nothing is open in current sources, but at least one check cannot be made. This is not a clean result."],
   clear_in_scope: ["Clear within connected sources", "ok", "Every check is confirmed from current sources. This says nothing about systems that are not connected."],
 };
 const ROLE = { business: "Accountable owner", technical: "Technical owner", backup: "Deputy" };
@@ -1468,12 +1469,21 @@ function stepList(steps) {
       s.blocked ? [" · ", tag("Cannot be confirmed yet", "medium")] : null))));
 }
 
-function gateList(off) {
+function gateList(off, limits) {
   const reasons = off.gates.length ? off.gates[0].reasons : [];
+  const held = Boolean(limits && limits.blocked);
   return [
-    off.gates.map((g) => h("div", { class: `verdict ${g.status === "blocked" ? "high" : "ok"}` },
-      h("strong", {}, `${g.label}: ${g.status === "blocked" ? "blocked" : "nothing in connected sources stands in the way"}`),
-      g.text)),
+    // "Blocked" always says by what: open checks, a hold or a restriction on disposal, or both. A hold stands in
+    // the way of disposal only, and it does so even where every check is met.
+    off.gates.map((g) => {
+      const byHold = held && g.action === "destroy";
+      const by = [g.status === "blocked" ? count(g.reasons.length, "open check") : null,
+        byHold ? (legalHold(limits) ? "a legal hold" : "a restriction on disposal") : null].filter(Boolean);
+      return h("div", { class: `verdict ${by.length ? "high" : "ok"}` },
+        h("strong", {}, `${g.label}: ${by.length ? `blocked by ${list(by)}` : "nothing in connected sources stands in the way"}`),
+        g.status === "blocked" || !byHold ? g.text : "",
+        byHold ? ` ${limits.reasons.map((r) => r.text).join(" ")} Taking it out of service is not affected.` : "");
+    }),
     reasons.length ? [h("h4", {}, "What is missing, and who is next"), table([
       { label: "Still to settle", cell: (r) => r.text },
       { label: "State", cell: (r) => tag(...(CHECK[r.status] || [words(r.status), ""])) },
@@ -1496,8 +1506,8 @@ function proposalCard(card, space, role) {
   const pre = owner ? "owner" : "backup";
   const parts = [h("h3", {}, owner ? "Accountable owner" : "Backup owner"),
     h("p", {}, slot && slot.name ? [h("strong", {}, flaggedName(slot.name)), " · ", tag(ROSTER[slot.roster_status] || words(slot.roster_status), slot.roster_status === "active" ? "ok" : "medium"),
-      h("span", { class: "muted small" }, slot.basis === "accepted" ? " · accepted in this workspace" : " · named in the asset register")]
-      : h("span", { class: "muted" }, owner ? "Nobody answers for this asset." : "No backup is named."))];
+      h("span", { class: "muted small" }, slot.basis === "accepted" ? " · accepted in this workspace" : " · named in the systems list")]
+      : h("span", { class: "muted" }, owner ? "Nobody answers for this system." : "No backup is named."))];
   if (held) {
     parts.push(h("p", {}, "Proposed: ", h("strong", {}, flaggedName(held.owner.name || "Someone no longer on the roster")),
       ` · recorded ${day(held.assigned_at)} by ${held.assigned_by} · `, tag(...(PROPOSAL[held.state] || [words(held.state), ""]))));
@@ -1599,7 +1609,7 @@ function contractCard(card, contract, space) {
       field("contract-runs-as", "The account it runs as, by name, where no source shows one", runsAs),
       field("contract-retention", "What happens to the data it leaves", retention),
       field("contract-review", "When this is next reviewed, within a year", review),
-      exits.map((e, i) => field(`exit-${i}`, `Exit action for: ${e.label}${e.carried ? " (one is already carried by an approved request)" : ""}`, e.input)),
+      exits.map((e, i) => field(`exit-${i}`, `How to disconnect: ${e.label}${e.carried ? " (one is already carried by an approved request)" : ""}`, e.input)),
       h("div", { class: "row" }, recorder("record-contract", "Record contract", false, build, `/v1/assets/${card.asset.id}/contract`))));
   }
   return [h("h2", {}, "Exit plan"),
@@ -1612,12 +1622,12 @@ function contractCard(card, contract, space) {
       h("h4", {}, `Gaps (${contract.gaps.length})`),
       contract.gaps.length ? h("ul", { class: "unknowns", id: "contract-gaps" }, contract.gaps.map((g) => h("li", {}, g)))
         : h("p", { class: "muted", id: "contract-gaps" }, "No gap. That is a statement about connected sources and recorded answers only."),
-      h("h4", {}, "What it is bound to"),
+      h("h4", {}, "What it is connected to"),
       table([
-        { label: "Binding", cell: (b) => [b.text, b.material ? [" ", tag("Material", "medium")] : null, evidence(b.evidence)] },
+        { label: "Connection", cell: (b) => [b.text, b.material ? [" ", tag("Material", "medium")] : null, evidence(b.evidence)] },
         { label: "Others on it", cell: (b) => (b.shared_with.length ? list(b.shared_with) : "Nobody else known") },
-        { label: "Exit action", cell: (b) => (b.exit_action ? [b.exit_action, h("div", { class: "muted small" }, b.exit_source === "request" ? "carried by an approved access request" : "recorded here")] : tag("Not agreed", "medium")) },
-        { label: "Source", cell: (b) => (b.current ? "Current" : tag("Last known: source not current", "medium")) },
+        { label: "How to disconnect it", cell: (b) => (b.exit_action ? [b.exit_action, h("div", { class: "muted small" }, b.exit_source === "request" ? "carried by an approved access request" : "recorded here")] : tag("Not agreed", "medium")) },
+        { label: "Source", cell: (b) => (b.current ? "Current" : tag("Last known: source out of date", "medium")) },
       ], contract.bindings, "No trigger, account or access is listed by a connected source. That is not evidence that it has none."),
       h("dl", { class: "kv" },
         h("dt", {}, "Confirms it has stopped"), h("dd", {}, contract.verifier ? `${contract.verifier.name || "Someone not on the roster"} (${(ROSTER[contract.verifier.roster_status] || words(contract.verifier.roster_status)).toLowerCase()})` : "Nobody named"),
@@ -1704,7 +1714,7 @@ function lifecycleRail(card) {
 function assetMap(card) {
   const a = card.identity;
   const off = card.if_turned_off;
-  const name = a.name || a.key || "Unnamed runtime";
+  const name = a.name || a.key || "A system with no name";
   const ROLE = { business: "Business owner", technical: "Technical owner", backup: "Deputy" };
   const firm = (x) => (x.known ? x.known.says : CERTAINTY[x.certainty] || words(x.certainty || "unknown"));
   const owners = a.owners.map((o, i) => {
@@ -1726,7 +1736,7 @@ function assetMap(card) {
   const all = card.can_do.map(reach);
   const inside = all.filter((x) => x.kind === "resource");
   const outside = all.filter((x) => x.kind === "outside");
-  const shares = off.survivors.map((sv, i) => ({ id: `shr-${i}`, kind: "asset", tone: "warn", label: sv.asset.display_name || sv.asset.key || "An unregistered runtime",
+  const shares = off.survivors.map((sv, i) => ({ id: `shr-${i}`, kind: "asset", tone: "warn", label: sv.asset.display_name || sv.asset.key || "Something running that nobody listed",
     sub: `Also uses ${nm(sv.shares)}`, href: sv.asset.id && ID.test(sv.asset.id) ? link(`/asset/${sv.asset.id}`) : null, detail: "Would be affected" }));
   const keep = off.preserve.map((pz, i) => ({ id: `kep-${i}`, kind: "record", tone: "plain", label: nm(pz.resource), sub: pz.reason === "shared_resource" ? "Shared: leave in place" : "Business record: keep", detail: "Keep" }));
   const left = off.data_remaining.map((d, i) => ({ id: `rem-${i}`, kind: "record", tone: "warn", label: nm(d.resource), sub: `Its own data · ${words(d.observed_state)}`, detail: "To decide about" }));
@@ -1737,12 +1747,12 @@ function assetMap(card) {
     { id: "b-owners", label: "Answerable for it", leaves: owners, empty: "No owner is named", tone: owners.some((o) => o.tone === "danger" || o.tone === "unknown") ? "warn" : "plain" },
     { id: "b-starts", label: "Started by", leaves: triggers, empty: "No trigger known" },
     { id: "b-accounts", label: "Runs as", leaves: accounts, empty: "No account is listed", tone: accounts.some((x) => x.tone === "warn") ? "warn" : "plain" },
-    { id: "b-hosts", label: "Runs on", leaves: hosts, empty: "No runtime is mapped" },
+    { id: "b-hosts", label: "Runs on", leaves: hosts, empty: "No place it runs is known" },
   ];
   const rights = [
     { id: "b-inside", label: "Can reach", leaves: inside, empty: "No access is known" },
     { id: "b-outside", label: "Can send outside", leaves: outside, empty: "Nothing known to leave", tone: outside.length ? "warn" : "plain" },
-    { id: "b-shares", label: "Shares with", leaves: shares, empty: "No other asset known", tone: shares.length ? "warn" : "plain" },
+    { id: "b-shares", label: "Shares with", leaves: shares, empty: "No other system known", tone: shares.length ? "warn" : "plain" },
     ...(keep.length ? [{ id: "b-keep", label: "Must stay in place", leaves: keep }] : []),
     ...(left.length ? [{ id: "b-left", label: "Leaves behind", leaves: left, tone: "warn" }] : []),
   ];
@@ -1753,7 +1763,7 @@ function assetMap(card) {
     picture: mindmap({ centre: { id: "centre", label: name, sub: `${cap(words(a.asset_type))}${a.key ? ` · ${a.key}` : ""}`, state: clipText(state, 30), kind: "asset" },
       left: lefts.map(cap6), right: rights.map(cap6), label: `Map of what ${name} is connected to. The table shows the same facts.` }),
     key: [["person", "plain", "Person"], ["trigger", "plain", "Starts it"], ["account", "plain", "Account it runs as"], ["place", "plain", "Where it runs"], ["resource", "plain", "Something inside it can reach"],
-      ["outside", "warn", "Outside the company"], ["asset", "warn", "Another asset sharing something"], ["record", "plain", "Record or data"], ["unknown", "unknown", "Not known"]],
+      ["outside", "warn", "Outside the company"], ["asset", "warn", "Another system sharing something"], ["record", "plain", "Record or data"], ["unknown", "unknown", "Not known"]],
     facts: [table([
       { label: "Relationship", cell: (r) => r.branch },
       { label: "What", cell: (r) => (r.href ? h("a", { href: r.href }, r.label) : r.label) },
@@ -1786,7 +1796,7 @@ async function viewAsset(id) {
   const off = card.if_turned_off;
   const q = card.questions;
   const [verdict, verdictKind, verdictText] = VERDICT[off.verification] || [words(off.verification), "", ""];
-  const name = a.name || a.key || "Unnamed runtime";
+  const name = a.name || a.key || "A system with no name";
   const tools = card.can_do.filter((c) => c.action === "delegate" || c.action === "invoke");
   const accounts = card.runs_here.flatMap((r) => r.identities);
   const triggers = card.runs_here.flatMap((r) => r.triggers);
@@ -1813,19 +1823,19 @@ async function viewAsset(id) {
     for (const [key, button] of tabs) button.setAttribute("aria-pressed", String(key === which));
   };
   const nextSteps = [
-    mayDraft ? h("p", {}, h("a", { class: "next quiet", id: "draft-for-asset", href: link("/requests/new", { asset: card.asset.id }) }, "Draft an access request for this asset")) : null,
+    mayDraft ? h("p", {}, h("a", { class: "next quiet", id: "draft-for-asset", href: link("/requests/new", { asset: card.asset.id }) }, "Draft an access request for this system")) : null,
     card.quarantine && fromConsole(card.quarantine.console)
-      ? h("div", { class: "verdict medium", id: "case-on-asset" }, h("strong", {}, "A quarantine case is open on this asset"),
+      ? h("div", { class: "verdict medium", id: "case-on-asset" }, h("strong", {}, "An out-of-service case is open on this system"),
         h("a", { id: "case-link", href: fromConsole(card.quarantine.console) }, `${card.quarantine.number}: ${card.quarantine.headline}`))
-      : h("p", {}, h("a", { class: "next quiet", id: "preview-quarantine", href: link(`/quarantine/new/${card.asset.id}`) }, "Preview a quarantine"),
+      : h("p", {}, h("a", { class: "next quiet", id: "preview-quarantine", href: link(`/quarantine/new/${card.asset.id}`) }, "Preview taking it out of service"),
         h("span", { class: "muted small" }, " What stopping it would involve. Looking records nothing.")),
     card.retirement && fromConsole(card.retirement.console)
-      ? h("div", { class: "verdict medium", id: "retirement-on-asset" }, h("strong", {}, "This asset has a retirement case"),
+      ? h("div", { class: "verdict medium", id: "retirement-on-asset" }, h("strong", {}, "This system has a retirement case"),
         h("a", { id: "retirement-link", href: fromConsole(card.retirement.console) }, `${card.retirement.number}: ${card.retirement.headline}`))
       : h("p", {}, h("a", { class: "next quiet", id: "preview-retirement", href: link(`/retirement/new/${card.asset.id}`) }, "Preview a retirement"),
         h("span", { class: "muted small" }, " What ending it for good would involve. Looking records nothing.")),
     card.destruction && fromConsole(card.destruction.console)
-      ? h("div", { class: "verdict medium", id: "destruction-on-asset" }, h("strong", {}, "This asset has a destruction case"),
+      ? h("div", { class: "verdict medium", id: "destruction-on-asset" }, h("strong", {}, "This system has a disposal case"),
         h("a", { id: "destruction-link", href: fromConsole(card.destruction.console) }, `${card.destruction.number}: ${card.destruction.headline}`))
       : null];
 
@@ -1833,8 +1843,8 @@ async function viewAsset(id) {
     head(name, a.purpose, h("a", { href: link("/inventory/assets") }, "Inventory")),
     h("div", { class: "row" },
       a.key ? h("span", { class: "mono" }, a.key) : null, tag(cap(words(a.asset_type))), unusual(name),
-      tag(`Register lists it as ${words(a.approval)}`, "plain"),
-      a.declared_lifecycle ? tag(`Register: ${(REGISTER[a.declared_lifecycle] || cap(words(a.declared_lifecycle))).toLowerCase()} since ${day(a.lifecycle_since)}`, a.declared_lifecycle === "active" ? "plain" : "medium") : tag("Not in the register", "medium"),
+      tag(`Systems list lists it as ${words(a.approval)}`, "plain"),
+      a.declared_lifecycle ? tag(`Systems list: ${(REGISTER[a.declared_lifecycle] || cap(words(a.declared_lifecycle))).toLowerCase()} since ${day(a.lifecycle_since)}`, a.declared_lifecycle === "active" ? "plain" : "medium") : tag("Not on your systems list", "medium"),
       tag(`Usage evidence: ${a.usage.label}`, "plain")),
     // The one verdict: the same line the inventory, a case and a report show for this system.
     extRecord.verdictLine(card.verdict),
@@ -1876,48 +1886,48 @@ async function viewAsset(id) {
         ? table([
           { label: "Acts as", cell: (i) => [nmf(i.resource), evidence(i.evidence)] },
           { label: "Shared", cell: (i) => (i.shared ? tag(`Shared with ${count(i.consumers - 1, "other")}`, "medium") : "No other user known") },
-          { label: "How firmly known", cell: (i) => [firm(i), i.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
+          { label: "How firmly known", cell: (i) => [firm(i), i.current ? "" : [" ", tag("Last known: source out of date", "medium")]] },
         ], accounts)
         : h("p", { class: "muted" }, "No account or credential reference is listed by a connected source. That is not evidence that it holds none.")),
 
     section("Tool and MCP connections", count(tools.length, "connection"), false, tools.length
       ? table([
         { label: "Connection", cell: (c) => [nmf(c.resource), evidence(c.evidence)] },
-        { label: "Since baseline", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
+        { label: "Since the first import", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
         { label: "Seen in use", cell: (c) => (c.observed ? tag("Observed", "ok") : "Not observed") },
       ], tools)
       : h("p", { class: "muted" }, "No tool or MCP connection is listed by a connected source.")),
 
-    section(q.can_do, `Potential access · ${count(card.can_do.length, "route")}`, false, table([
+    section(q.can_do, `Could reach it, not seen doing so · ${count(card.can_do.length, "route")}`, false, table([
       { label: "It could", cell: (c) => [canPhrase(c), unusual(nm(c.resource)), c.resource.classification ? [" ", tag(c.resource.classification, "plain")] : null, evidence(c.evidence)] },
       { label: "Through", cell: (c) => (c.via.length ? c.via.map(nm).join(" then ") : "Directly") },
       { label: "Label", cell: (c) => tag(c.label, c.observed ? "ok" : "plain") },
-      { label: "How firmly known", cell: (c) => [firm(c), c.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
-      { label: "Since baseline", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
+      { label: "How firmly known", cell: (c) => [firm(c), c.current ? "" : [" ", tag("Last known: source out of date", "medium")]] },
+      { label: "Since the first import", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
     ], card.can_do, "No access is known from connected sources. That is not evidence that it has none."))),
 
     pane("activity",
     h("h2", {}, "Activity"),
-    section(q.has_done, `Observed actions · ${count(card.has_done.operations.length, "attributed operation type")}`, true,
+    section(q.has_done, `Observed actions · ${count(card.has_done.operations.length, "kind of action")}`, true,
       h("p", { class: "muted small" }, card.has_done.note),
       table([
         { label: "Operation", cell: (o) => [`${cap(words(o.action))} `, nmf(o.resource), evidence(o.evidence)] },
         { label: "Times", num: true, cell: (o) => o.count },
         { label: "First", cell: (o) => when(o.window.first) },
         { label: "Last", cell: (o) => when(o.window.last) },
-      ], card.has_done.operations, "No successful operation has been attributed to it. That is not evidence that it does not run."),
+      ], card.has_done.operations, "No successful run can be tied to it. That is not evidence that it does not run."),
       card.has_done.attempts.length ? [h("h4", {}, "Attempts that did not succeed"), table([
         { label: "Attempt", cell: (t) => [`${cap(words(t.action))} `, nmf(t.resource), evidence(t.evidence)] },
         { label: "Denied", num: true, cell: (t) => t.denied }, { label: "Error", num: true, cell: (t) => t.error }, { label: "Unknown", num: true, cell: (t) => t.unknown },
       ], card.has_done.attempts)] : null,
-      card.has_done.unattributed.length ? [h("h4", {}, "Not attributed to any one asset"), card.has_done.unattributed.map((r) => h("div", { class: "verdict medium" },
+      card.has_done.unattributed.length ? [h("h4", {}, "Not tied to any one system"), card.has_done.unattributed.map((r) => h("div", { class: "verdict medium" },
         h("strong", {}, r.subjects.map(nm).join(" → ")), r.summary, ` Could be: ${r.candidates.map((c) => c.display_name || c.key).join(", ")}.`, evidence(r.evidence)))] : null),
 
     section("Triggers", count(triggers.length, "known trigger"), true, triggers.length
       ? table([
         { label: "What starts it", cell: (t) => [nmf(t.resource), evidence(t.evidence)] },
         { label: "State", cell: (t) => t.state || "Not reported" },
-        { label: "How firmly known", cell: (t) => [firm(t), t.current ? "" : [" ", tag("Last known: source not current", "medium")]] },
+        { label: "How firmly known", cell: (t) => [firm(t), t.current ? "" : [" ", tag("Last known: source out of date", "medium")]] },
       ], triggers)
       : h("p", { class: "muted" }, "Nothing is known to start it. That is not evidence that nothing does.")),
 
@@ -1932,9 +1942,9 @@ async function viewAsset(id) {
     section(q.if_turned_off, `Affected survivors · ${off.survivors.length}`, true,
       off.survivors.length
         ? off.survivors.map((s) => h("div", { class: "verdict medium" },
-          h("strong", {}, s.asset.id && ID.test(s.asset.id) ? h("a", { href: link(`/asset/${s.asset.id}`) }, flaggedName(s.asset.display_name || s.asset.key)) : flaggedName(s.asset.display_name || "A runtime with no register entry")),
+          h("strong", {}, s.asset.id && ID.test(s.asset.id) ? h("a", { href: link(`/asset/${s.asset.id}`) }, flaggedName(s.asset.display_name || s.asset.key)) : flaggedName(s.asset.display_name || "Something running that is on no systems list")),
           s.text, ` Shared: ${[s.shares, ...s.also_shares].map(nm).join(", ")}.`))
-        : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply."),
+        : h("p", { class: "muted" }, "No other system is known to depend on what this one is connected to. Coverage limits apply."),
       off.preserve.length ? [h("h4", {}, "Keep in place"), h("ul", { class: "unknowns" }, off.preserve.map((p) => h("li", {},
         h("strong", {}, nmf(p.resource), " "), tag(p.reason === "shared_resource" ? "Shared" : "Business record", "plain"), ` ${p.text}`)))] : null,
       off.data_remaining.length ? [h("h4", {}, "Its own data, to decide about"), h("ul", { class: "unknowns" }, off.data_remaining.map((d) => h("li", {}, `${nm(d.resource)}${d.resource.classification ? ` (${d.resource.classification})` : ""}: ${words(d.observed_state)}`)))] : null),
@@ -1942,7 +1952,7 @@ async function viewAsset(id) {
     section("How to turn this off", verdict, true,
       h("div", { class: `verdict ${verdictKind}` }, h("strong", {}, verdict), verdictText,
         off.blocked_by.length ? ` Not current: ${off.blocked_by.join(", ")}.` : "", off.scope_limits.length ? ` Not covered at all: ${off.scope_limits.join(", ")}.` : ""),
-      gateList(off),
+      gateList(off, limits),
       h("h4", {}, "Checks"),
       table([
         { label: "Check", cell: (c) => OBLIGATION[c.obligation] || words(c.obligation) },
@@ -1956,7 +1966,7 @@ async function viewAsset(id) {
       stepList(off.steps),
       h("h4", {}, "After retirement"),
       h("ul", { class: "unknowns", id: "destroy-note" }, card.actions.filter((x) => x.action === "destroy").map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason, " ",
-        h("a", { id: "preview-destruction", href: link(`/destruction/new/${card.asset.id}`) }, "Open the destruction preview"))))),
+        h("a", { id: "preview-destruction", href: link(`/destruction/new/${card.asset.id}`) }, "Open the disposal preview"))))),
 
     section("Disposal restrictions", limits.blocked ? count(limits.reasons.length, "reason") : "None recorded", limits.blocked,
       h("div", { id: "constraints" },
@@ -1974,10 +1984,10 @@ async function viewAsset(id) {
       { label: "How firmly known", cell: (s) => extRecord.chip(s.known) },
       { label: "Evidence", cell: (s) => evidence(s.evidence) || h("span", { class: "muted" }, "No supporting record") },
     ], card.summary, "No statement is made about this system.")),
-    section("Purpose, version and host", "what the register and the sources list", true,
+    section("Purpose, version and host", "what the systems list and the sources give", true,
       h("dl", { class: "kv" },
         h("dt", {}, "Purpose"), h("dd", {}, a.purpose ? flaggedName(a.purpose) : "Not recorded"),
-        h("dt", {}, "Register"), h("dd", {}, a.declared_lifecycle ? `${REGISTER[a.declared_lifecycle] || words(a.declared_lifecycle)} since ${day(a.lifecycle_since)}` : "Not in the register",
+        h("dt", {}, "Systems list"), h("dd", {}, a.declared_lifecycle ? `${REGISTER[a.declared_lifecycle] || words(a.declared_lifecycle)} since ${day(a.lifecycle_since)}` : "Not on your systems list",
           ` · risk class ${words(a.risk_class)} · review due ${a.review_due || "not set"}`),
         h("dt", {}, "Usage evidence"), h("dd", {}, `${a.usage.label}. ${a.usage.safe_decision}.`, a.usage.signals.length ? ` Signals: ${a.usage.signals.map(words).join(", ")}.` : "", evidence(a.usage.evidence))),
       card.runs_here.length ? card.runs_here.map((r) => [
@@ -1986,8 +1996,8 @@ async function viewAsset(id) {
           h("dt", {}, "Version"), h("dd", {}, r.deployment.revision_label || "Not recorded"),
           h("dt", {}, "Host"), h("dd", {}, h("span", { class: "mono" }, `${r.deployment.runtime.native.type} ${r.deployment.runtime.native.id}`),
             r.deployment.runtime.referenced_only ? " · never listed by a connected source" : ` · ${words(r.deployment.runtime.observed_state)}${r.deployment.runtime.state ? `, ${r.deployment.runtime.state}` : ""}`),
-          h("dt", {}, "Tied to this asset"), h("dd", {}, `${words(r.deployment.attribution.status)} (${r.deployment.attribution.basis.join(", ") || "no basis"})`)),
-      ]) : h("p", { class: "muted" }, "No runtime is mapped to this asset."))),
+          h("dt", {}, "Tied to this system"), h("dd", {}, `${words(r.deployment.attribution.status)} (${r.deployment.attribution.basis.join(", ") || "no basis"})`)),
+      ]) : h("p", { class: "muted" }, "No source shows where this system runs."))),
 
     pane("history",
     section("History", `${card.history.length} ${card.history.length === 1 ? "entry" : "entries"}`, true,
@@ -2085,16 +2095,16 @@ async function viewOwner(id) {
       h("div", {}, h("dt", {}, "Confirm first"), h("dd", { class: "num" }, page.totals.confirm))),
 
     page.same_name.length ? h("div", { class: "verdict medium" }, h("strong", {}, "Same name, different person"),
-      page.same_name.map((o) => `${o.display_name} (${o.person_id}${o.team ? `, ${o.team}` : ""})`).join("; "), ". Assets below are matched by staff reference, never by name.") : null,
+      page.same_name.map((o) => `${o.display_name} (${o.person_id}${o.team ? `, ${o.team}` : ""})`).join("; "), ". Systems below are matched by staff reference, never by name.") : null,
 
     page.shared_identities.length ? [h("h2", {}, "Do not turn off"), page.shared_identities.map((s) => {
-      const names = s.consumers.map((c) => c.agent_name || c.agent_key || "a runtime with no register entry");
+      const names = s.consumers.map((c) => c.agent_name || c.agent_key || "something running that is on no systems list");
       return h("div", { class: "verdict high" },
         h("strong", {}, nm(s.identity)),
-        `${names.join(" and ")} use this account${s.consumers_omitted ? `, and ${s.consumers_omitted} more outside your access` : ""}. Turning it off would affect ${names.length === 2 ? "both workflows" : "all of them"}. Remove one asset's binding at most and leave the account in place.`);
+        `${names.join(" and ")} use this account${s.consumers_omitted ? `, and ${s.consumers_omitted} more outside your access` : ""}. Turning it off would affect ${names.length === 2 ? "both workflows" : "all of them"}. Remove one system's connection at most and leave the account in place.`);
     })] : null,
 
-    h("h2", {}, "Assets tied to this person by staff reference"),
+    h("h2", {}, "Systems tied to this person by staff reference"),
     page.assets.length ? page.assets.map((item) => {
       const [label, kind] = RECOMMENDED[item.recommended] || [words(item.recommended), ""];
       return h("div", { class: "card" },
@@ -2106,13 +2116,13 @@ async function viewOwner(id) {
         item.successor_candidates.length ? h("p", {}, "Already named on it: ", item.successor_candidates.map((c) => `${c.name} (${(ROLE[c.role] || c.role).toLowerCase()}, ${(ROSTER[c.roster_status] || words(c.roster_status)).toLowerCase()})`).join("; "), ".") : null,
         stepList(item.steps),
         item.unknowns.length ? [h("h4", { class: "muted small" }, "Not known"), h("ul", { class: "unknowns" }, item.unknowns.map((u) => h("li", {}, u)))] : null);
-    }) : h("p", { class: "empty" }, "No asset names this person by staff reference."),
+    }) : h("p", { class: "empty" }, "No system names this person by staff reference."),
 
     page.possible_matches.length ? [h("h2", {}, "Name matches only"),
-      h("p", { class: "muted" }, "These assets name someone with this name and give no staff reference. A matching name is a possibility, not ownership."),
-      table([{ label: "Asset", cell: (m) => h("a", { href: link(`/asset/${m.asset.id}`) }, flaggedName(m.asset.display_name || m.asset.key)) }, { label: "Role named", cell: (m) => (ROLE[m.role] || words(m.role)) }], page.possible_matches)] : null,
+      h("p", { class: "muted" }, "These systems name someone with this name and give no staff reference. A matching name is a possibility, not ownership."),
+      table([{ label: "System", cell: (m) => h("a", { href: link(`/asset/${m.asset.id}`) }, flaggedName(m.asset.display_name || m.asset.key)) }, { label: "Role named", cell: (m) => (ROLE[m.role] || words(m.role)) }], page.possible_matches)] : null,
 
-    page.unattributed_activity.length ? [h("h2", {}, "Activity that belongs to no one asset"), page.unattributed_activity.map((r) => h("div", { class: "verdict medium" },
+    page.unattributed_activity.length ? [h("h2", {}, "Activity that belongs to no one system"), page.unattributed_activity.map((r) => h("div", { class: "verdict medium" },
       h("strong", {}, r.subjects.map(nm).join(" → ")), r.summary, ` Could be: ${r.candidates.map((c) => c.display_name || c.key).join(", ")}.`, evidence(r.evidence)))] : null,
     about(page.context));
 }
@@ -2212,14 +2222,14 @@ async function viewRequests(tab) {
       h("h2", { id: "retirements" }, "Retirement cases"),
       h("p", { class: "muted small" }, "Ending an automation for good. A case lists what has to end and what it leaves behind, and reads each check from its own system. ", retirements.simulation),
       retirementRows(retirements.cases, retirements.can_request
-        ? "No retirement case has been drafted in this workspace. Draft one from an asset's passport."
+        ? "No retirement case has been drafted in this workspace. Draft one from a system's record."
         : "No retirement case has been drafted in this workspace.")),
     panel("disposal",
       h("h2", { id: "destructions" }, "Disposal cases"),
-      h("p", { class: "muted small" }, "Planning the disposal of what a retired automation leaves behind. A case is a manifest, a clearance by someone else, proposed tasks and receipts from each system. ", destructions.simulation),
+      h("p", { class: "muted small" }, "Planning the disposal of what a retired automation leaves behind. A case is a disposal list, a clearance by someone else, proposed tasks and proof of disposal from each system. ", destructions.simulation),
       destructionRows(destructions.cases, destructions.can_request
-        ? "No destruction case has been drafted in this workspace. Draft one from a retirement case, once it is verified."
-        : "No destruction case has been drafted in this workspace."),
+        ? "No disposal case has been drafted in this workspace. Draft one from a retirement case, once it is verified."
+        : "No disposal case has been drafted in this workspace."),
       casePlanNote(destructions.plan_note)),
     about(page.context));
 }
@@ -2238,7 +2248,7 @@ async function viewRequestNew() {
   const people = owners.owners.filter((p) => p.roster_status === "active" || p.roster_status === "on_leave").map((p) => ({ id: p.id, name: p.display_name }));
   if (!registered.length || !people.length) {
     return h("div", {}, head("Draft a request", null, crumbs),
-      h("p", { class: "empty" }, "A request names an asset in the register and people on the current roster. Bring in a staff roster and an asset register first."),
+      h("p", { class: "empty" }, "A request names a system on your systems list and people on the current roster. Bring in a staff roster and a systems list first."),
       h("p", {}, h("a", { class: "next quiet", href: link("/preview") }, "Preview and bring in a file")));
   }
   const wanted = state.query.get("asset");
@@ -2255,7 +2265,7 @@ async function viewRequestNew() {
     const box = h("input", { type: "checkbox", id: `req-op-${value}`, value });
     return { box, node: h("label", { for: `req-op-${value}` }, box, ` ${label}`) };
   });
-  const owner = h("select", { id: "req-owner" }, options(people, "The asset's accountable owner"));
+  const owner = h("select", { id: "req-owner" }, options(people, "The system's accountable owner"));
   const backup = h("select", { id: "req-backup" }, options(people, "Nobody"));
   const verifier = h("select", { id: "req-verifier" }, options(people));
   // One key for this form, so pressing twice, or a retry after a lost answer, stores one draft.
@@ -2271,9 +2281,9 @@ async function viewRequestNew() {
   };
   const opened = (made) => { location.hash = link(`/requests/${made.id}`); };
   return h("div", {},
-    head("Draft a request", "For one asset to do named things to one resource, for a stated time. A draft asks nobody for anything and changes no access.", crumbs),
+    head("Draft a request", "For one system to do named things to one resource, for a stated time. A draft asks nobody for anything and changes no access.", crumbs),
     h("div", { class: "card", id: "request-form" },
-      field("req-asset", "Asset, from the register", asset),
+      field("req-asset", "System, from the systems list", asset),
       field("req-resource", "Resource: the granting system's own identifier for it", resource),
       field("req-resource-name", "What people call it (optional)", resourceName),
       h("fieldset", { class: "field" }, h("legend", {}, "What it needs to do there"), h("div", { class: "row" }, boxes.map((b) => b.node))),
@@ -2284,7 +2294,7 @@ async function viewRequestNew() {
       field("req-owner", "Accountable owner", owner),
       field("req-backup", "Backup owner (optional)", backup),
       field("req-verifier", "Who will confirm that the access is gone again", verifier),
-      field("req-exit", "Exit action: what removes this access again", exit),
+      field("req-exit", "How to disconnect it: what removes this access again", exit),
       h("p", { class: "muted small" }, "Describe the access. Never paste a password, a key or a token: a request that looks like it carries one is refused."),
       h("div", { class: "row" }, recorder("save-draft", "Save draft", true, build, "/v1/access-requests", opened))));
 }
@@ -2297,7 +2307,7 @@ async function viewRequest(id) {
   const controls = [];
   if (r.can.submit) {
     controls.push(h("div", { class: "card", id: "submit" },
-      h("p", { class: "muted" }, "Sending it for review records what the asset can do at this moment. A material change after that invalidates the request, and someone other than you decides it."),
+      h("p", { class: "muted" }, "Sending it for review records what the system can do at this moment. A material change after that invalidates the request, and someone other than you decides it."),
       h("div", { class: "row" }, recorder("submit-request", "Send for review", true, expected, `${base}/submit`))));
   }
   if (r.can.decide) {
@@ -2331,7 +2341,7 @@ async function viewRequest(id) {
   const a = r.actual;
   const e = r.evaluation;
   return h("div", {},
-    head(`Access request: ${r.asset.name || "an asset"}`, r.purpose, h("a", { href: link("/requests") }, "Requests")),
+    head(`Access request: ${r.asset.name || "a system"}`, r.purpose, h("a", { href: link("/requests") }, "Requests")),
     h("div", { class: "row" },
       h("span", { id: "request-state", class: `tag ${(REQUEST_STATE[r.state] || ["", ""])[1]}` }, (REQUEST_STATE[r.state] || [words(r.state)])[0]),
       e.material ? tag("Material: it can change, remove, send or reach sensitive data", "medium") : tag("Read only, not sensitive", "plain"),
@@ -2343,7 +2353,7 @@ async function viewRequest(id) {
     h("div", { class: "three", id: "three" },
       h("div", { class: "card" }, h("h3", {}, "Requested"),
         h("p", {}, h("strong", {}, cap(ops(requested.operations))), ` on ${r.resource.name}, until ${requested.expires_on}.`),
-        h("p", { class: "muted small" }, `Asked by ${requested.by} on ${day(requested.at)}, through ${requested.client === "mcp" ? "an assistant over MCP, as a draft" : "the console or the REST interface"}.`)),
+        h("p", { class: "muted small" }, `Asked by ${requested.by} on ${day(requested.at)}${requested.client === "mcp" ? ", through an assistant, as a draft" : ""}.`)),
       h("div", { class: "card" }, h("h3", {}, "Approved"),
         r.approved
           ? [h("p", {}, h("strong", {}, cap(ops(r.approved.operations))), ` until ${r.approved.until}.`),
@@ -2352,24 +2362,24 @@ async function viewRequest(id) {
           : h("p", { class: "muted" }, "Nothing has been approved.")),
       h("div", { class: "card" }, h("h3", {}, "Actual"),
         h("p", { id: "actual-statement" }, a.statement),
-        h("p", { class: "muted small" }, a.operations.length ? `A source lists: ${ops(a.operations)}.` : "No source lists this asset on this resource.",
+        h("p", { class: "muted small" }, a.operations.length ? `A source lists: ${ops(a.operations)}.` : "No source lists this system on this resource.",
           a.source ? ` Source: ${a.source}${a.as_of ? `, reaching ${when(a.as_of)}` : ""}.` : "",
           a.in_use.length ? ` Seen in use: ${ops(a.in_use)}.` : " No use is on record. Listed is not the same as used."),
         evidence(a.evidence))),
 
     controls,
 
-    h("h2", {}, "What it asks, beside what the asset already has"),
+    h("h2", {}, "What it asks, beside what the system already has"),
     h("div", { class: "card" }, h("dl", { class: "kv" },
       h("dt", {}, "New with this request"), h("dd", {}, e.additional.length ? cap(ops(e.additional)) : "Nothing it does not already hold"),
       h("dt", {}, "Already held"), h("dd", {}, e.already_held.length ? cap(ops(e.already_held)) : "None of it"),
-      h("dt", {}, "Others on this resource"), h("dd", {}, e.shared_with.length ? list(e.shared_with) : "No other asset known"),
+      h("dt", {}, "Others on this resource"), h("dd", {}, e.shared_with.length ? list(e.shared_with) : "No other system known"),
       h("dt", {}, "Needs"), h("dd", {}, e.needs)),
       e.notes.length ? h("ul", { class: "unknowns" }, e.notes.map((n) => h("li", {}, n))) : null),
 
     h("h2", {}, "The request"),
     h("div", { class: "card" }, h("dl", { class: "kv" },
-      h("dt", {}, "Asset"), h("dd", {}, r.asset.id && ID.test(r.asset.id) ? h("a", { href: link(`/asset/${r.asset.id}`) }, r.asset.name) : (r.asset.name || "Not in view")),
+      h("dt", {}, "System"), h("dd", {}, r.asset.id && ID.test(r.asset.id) ? h("a", { href: link(`/asset/${r.asset.id}`) }, r.asset.name) : (r.asset.name || "Not in view")),
       h("dt", {}, "Resource"), h("dd", {}, r.resource.name, " ", h("span", { class: "mono" }, r.resource.ref),
         r.resource.known ? "" : [" ", tag("Not listed by a connected source", "medium")], r.resource.external ? [" ", tag("Outside the company", "medium")] : null),
       h("dt", {}, "Data sensitivity"), h("dd", {}, SENSITIVITY[r.data_sensitivity] || words(r.data_sensitivity)),
@@ -2377,7 +2387,7 @@ async function viewRequest(id) {
       h("dt", {}, "Accountable owner"), h("dd", {}, person(r.owner, "Nobody named")),
       h("dt", {}, "Backup owner"), h("dd", {}, person(r.backup, "Nobody named")),
       h("dt", {}, "Confirms removal"), h("dd", {}, person(r.verifier, "Nobody named")),
-      h("dt", {}, "Exit action"), h("dd", {}, r.exit_action))),
+      h("dt", {}, "How to disconnect it"), h("dd", {}, r.exit_action))),
 
     h("h2", {}, "History"),
     h("ul", { class: "timeline" }, r.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${line.by}`))))),
@@ -2390,9 +2400,9 @@ async function viewRequest(id) {
 // stop, records who a change was handed to, and reads each check from what its own system reported.
 
 const CASE_STATE = { draft: ["Draft", "medium"], open: ["Open", "plain"], released: ["Released", "ok"], closed: ["Closed", "plain"] };
-const OPERATING = { active: ["In service", "plain"], restricted: ["Restricted", "medium"], quarantined: ["Quarantined", "ok"] };
+const OPERATING = { active: ["In service", "plain"], restricted: ["Restricted", "medium"], quarantined: ["Out of service", "ok"] };
 const ASSURANCE = {
-  unknown: ["Nothing confirmed", "medium"], partial: ["Partly confirmed", "medium"], verified_in_scope: ["Verified within scope", "ok"],
+  unknown: ["Nothing confirmed", "medium"], partial: ["Partly confirmed", "medium"], verified_in_scope: ["Confirmed for the checks in its plan", "ok"],
   stale: ["Evidence out of date", "medium"], contradicted: ["Contradicted", "high"], not_verified: ["Not independently verified", "medium"],
 };
 const DISPOSITION = { undecided: "No decision yet", release_proposed: "Release proposed", retention_required: "Something has to be kept" };
@@ -2402,13 +2412,13 @@ const CHECK_STATE = {
 };
 const HANDOFF = {
   not_started: "Nothing is handed off until the plan is confirmed.", open_native_control: "Not handed off yet.",
-  change_requested: "Handed off. No answer recorded.", provider_acknowledged: "Acknowledged. An acknowledgment is not a reading of the result.",
+  change_requested: "Handed off. No answer recorded.", provider_acknowledged: "Acknowledged. An acknowledgment is not a report of the result.",
   uncertain: "No response, so the outcome is not known. Read the current state before asking again.", verified: "",
 };
 const CASE_NOTE = {
   contradicted: ["Contradicted", "high"], collateral_impact: ["Another service affected", "high"], overdue: ["Review overdue", "high"],
   draft: ["Draft", "medium"], not_verified: ["Not yet confirmed", "medium"], release_proposed: ["Release proposed", "medium"],
-  verified: ["Verified within scope", "ok"],
+  verified: ["Confirmed for the checks in its plan", "ok"],
 };
 const OUTCOME = { completed_reconciled: "Completed and reconciled", canceled: "Cancelled", held_for_review: "Held for review", handed_to_substitute: "Handed to a substitute" };
 const EFFECT = { pause: "Pause", block: "Block", restrict: "Restrict", detach: "Detach", protect: "Protect", reconcile: "Reconcile", check: "Check" };
@@ -2428,7 +2438,7 @@ function casePlanNote(note) {
 
 async function viewQuarantineNew(id) {
   const page = await get(`/v1/assets/${id}/quarantine-preview`);
-  const name = page.asset.name || "this asset";
+  const name = page.asset.name || "this system";
   const open = page.open_case ? fromConsole(page.open_case.console) : null;
   let form = null;
   if (page.can_request && !page.open_case) {
@@ -2489,10 +2499,10 @@ async function viewQuarantineNew(id) {
   }
   const stop = page.stop_now;
   return h("div", {},
-    head(`Quarantine preview: ${name}`, "What stopping it would involve, before anything is decided. Asking records nothing and changes nothing.",
+    head(`Out-of-service preview: ${name}`, "What stopping it would involve, before anything is decided. Asking records nothing and changes nothing.",
       ID.test(page.asset.id) ? h("a", { href: link(`/asset/${page.asset.id}`) }, name) : null),
     h("p", { class: "muted small" }, page.simulation),
-    open ? h("div", { class: "verdict medium", id: "open-case" }, h("strong", {}, "A case is already open on this asset"),
+    open ? h("div", { class: "verdict medium", id: "open-case" }, h("strong", {}, "A case is already open on this system"),
       h("a", { href: open }, `${page.open_case.number}: ${page.open_case.headline}`)) : null,
     h("div", { class: "four", id: "preview-panels" },
       h("div", { class: "card" }, h("h3", {}, "Stop now"),
@@ -2506,18 +2516,18 @@ async function viewQuarantineNew(id) {
       h("div", { class: "card", id: "preview-affected" }, h("h3", {}, "Other services affected"),
         page.other_services_affected.length
           ? page.other_services_affected.map((a) => h("div", { class: "verdict medium" }, h("strong", {}, a.name), a.because))
-          : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply.")),
+          : h("p", { class: "muted" }, "No other system is known to depend on what this one is connected to. Coverage limits apply.")),
       h("div", { class: "card" }, h("h3", {}, "Cannot verify yet"),
         page.cannot_verify_yet.length
           ? h("ul", { class: "unknowns" }, page.cannot_verify_yet.map((c) => h("li", {}, h("strong", {}, `${c.label}: `), c.why)))
-          : h("p", { class: "muted" }, "Every check has a system that can confirm it. Readings still have to arrive."))),
+          : h("p", { class: "muted" }, "Every check has a system that can confirm it. Reports still have to arrive."))),
     h("h2", {}, "Checks a case would have to confirm"),
     table([
       { label: "Ref", cell: (c) => h("span", { class: "mono" }, c.ref) },
       { label: "Check", cell: (c) => c.label },
       { label: "Confirmed by", cell: (c) => c.confirmed_by },
     ], page.required_checks, "Nothing to check."),
-    h("p", { class: "muted small" }, "A check counts only from a current reading by the system named for it. A request, an acknowledgment and a person's own word never count."),
+    h("p", { class: "muted small" }, "A check counts only from a current report by the system named for it. A request, an acknowledgment and a person's own word never count."),
     h("h2", {}, "Not authorized from here"),
     h("ul", { class: "unknowns" }, page.not_authorized_here.map((n) => h("li", {}, n))),
     casePlanNote(page.plan_note),
@@ -2528,7 +2538,7 @@ async function viewQuarantineNew(id) {
 function caseRows(cases, emptyText) {
   return table([
     { label: "Case", cell: (c) => h("a", { href: link(`/quarantine/${c.id}`) }, c.number) },
-    { label: "System", cell: (c) => [c.asset.name || "Unnamed", c.deployment ? h("div", { class: "muted small" }, `One deployment: ${c.deployment}`) : null] },
+    { label: "System", cell: (c) => [c.asset.name || "A system with no name", c.deployment ? h("div", { class: "muted small" }, `One place it runs: ${c.deployment}`) : null] },
     { label: "State", cell: (c) => tag(...pair(CASE_STATE, c.state)) },
     { label: "Where it stands", cell: (c) => [c.headline, c.waits_on ? h("div", { class: "muted small" }, c.waits_on) : null] },
     { label: "Review", cell: (c) => [c.review_on || day(c.review_due), c.overdue ? [" ", tag("Overdue", "high")] : null] },
@@ -2536,7 +2546,7 @@ function caseRows(cases, emptyText) {
 }
 
 const READINGS = {
-  title: "Import reports", noun: "reading", file: "Reports file", columns: READING_COLUMNS, lists: [], endpoint: "reports", named: true,
+  title: "Import reports", noun: "report", file: "Reports file", columns: READING_COLUMNS, lists: [], endpoint: "reports", named: true,
   lede: "A CSV of what each system reported: Check, Source, Result and Occurred at, with Kind, Covers through, Until, Attributed and Item where they apply. A report counts for a check only when its source is the system named for that check. The file's name and who brought it in are kept with each report.",
   taken: "When these reports were taken (ISO 8601, UTC). Not later than now.",
 };
@@ -2576,7 +2586,7 @@ function readingsCard(c, base, kind = READINGS) {
     });
     if (stamp >= 0 && !collected.value) collected.value = parsed.rows.map((cells) => (cells[stamp] || "").trim()).filter(Boolean).sort().pop() || "";
     const status = h("span", { class: "muted small", role: "status" });
-    const button = h("button", { type: "button", class: "primary", id: "import-readings" }, `Import ${count(rows.length, kind.noun)}`);
+    const button = h("button", { type: "button", class: "primary", id: "import-readings" }, `Import ${count(rows.length, kind.noun, kind.nouns)}`);
     button.addEventListener("click", async () => {
       status.textContent = "Importing.";
       try {
@@ -2585,7 +2595,7 @@ function readingsCard(c, base, kind = READINGS) {
         if (kind.named && SAFE_FILE.test(file.name) && !file.name.includes("..")) body.file_name = file.name;
         const made = await send(`${base}/${kind.endpoint || "readings"}`, body);
         const refused = made.rejected.map((r) => `row ${r.row} (${words(r.reason)})`);
-        state.caseNote = { id: c.id, text: `${made.status === "replayed" ? "Already imported: nothing new was stored." : `${count(made.accepted, kind.noun)} imported.`}`
+        state.caseNote = { id: c.id, text: `${made.status === "replayed" ? "Already imported: nothing new was stored." : `${count(made.accepted, kind.noun, kind.nouns)} imported.`}`
           + (refused.length ? ` Not taken: ${list(refused)}.` : "") };
         render();
       } catch (error) {
@@ -2703,7 +2713,7 @@ async function viewQuarantine(id) {
   const t = c.clocks.technical;
   const b = c.clocks.business;
   const release = c.release;
-  const passed = (value) => (value === true ? tag("Passed", "ok") : value === false ? tag("Failed", "high") : tag("No reading yet", "medium"));
+  const passed = (value) => (value === true ? tag("Passed", "ok") : value === false ? tag("Failed", "high") : tag("No report yet", "medium"));
   const held = c.work_in_flight.filter((i) => i.outcome && i.outcome.outcome === "held_for_review");
 
   let extend = null;
@@ -2712,7 +2722,7 @@ async function viewQuarantine(id) {
     const until = h("input", { type: "date", id: "extend-date" });
     const who = h("select", { id: "extend-person" }, options(people));
     extend = h("details", { class: "evidence", id: "extend" }, h("summary", {}, "Extend the review"),
-      h("p", { class: "muted small" }, "A reason, a later date and who is accountable until then. Fresh readings are asked for. Nothing is released or restored."),
+      h("p", { class: "muted small" }, "A reason, a later date and who is accountable until then. Fresh reports are asked for. Nothing is released or restored."),
       field("extend-reason", "Why more time is needed", why), field("extend-date", "New review date", until), field("extend-person", "Accountable until then", who),
       h("div", { class: "row" }, recorder("extend-review", "Extend the review", false, () => ({ expected_revision: c.revision, reason: why.value, review_on: until.value, accountable_id: who.value }), `${base}/extension`)));
   }
@@ -2728,7 +2738,7 @@ async function viewQuarantine(id) {
     releaseControls = h("div", { class: "card", id: "release-form" },
       h("h3", {}, "Draft a release plan"),
       h("p", { class: "muted" }, "A proposal to bring it back: how the reason was resolved and which owner accepts it. Controls come back in a set order, what starts it last. A draft lifts nothing, and someone who did not draft it has to approve it."),
-      field("release-resolution", "How the reason for quarantine was resolved", how),
+      field("release-resolution", "How the reason for taking it out of service was resolved", how),
       field("release-owner", "The owner who accepts responsibility", who),
       boxes.length ? h("fieldset", { class: "field" }, h("legend", {}, "Run again (held items only; nothing runs again unless ticked)"), h("div", { class: "row" }, boxes.map((x) => x.node))) : null,
       h("div", { class: "row" }, recorder("draft-release", "Draft release plan", false, () => {
@@ -2746,7 +2756,7 @@ async function viewQuarantine(id) {
     };
     releaseControls = h("div", { class: "card", id: "release-decide" },
       h("h3", {}, "Your review"),
-      h("p", { class: "muted" }, "Approving lists the steps for each administrator. It lifts nothing by itself: the case counts as released only when readings taken afterwards show every check passed."),
+      h("p", { class: "muted" }, "Approving lists the steps for each administrator. It lifts nothing by itself: the case counts as released only when reports taken afterwards show every check passed."),
       field("release-note", "Why (needed to reject)", why),
       h("div", { class: "row" }, recorder("approve-release", "Approve the release plan", true, decided("approve"), `${base}/release-plans/decision`),
         recorder("reject-release", "Reject", false, decided("reject"), `${base}/release-plans/decision`)));
@@ -2768,7 +2778,7 @@ async function viewQuarantine(id) {
   statusButton.addEventListener("click", () => download(c.status_report, "text/plain", `${c.number}-status.txt`));
 
   return h("div", {},
-    head(`${c.number} · ${c.asset.name || "an asset"}`, c.reason, h("a", { href: link("/requests") }, "Requests")),
+    head(`${c.number} · ${c.asset.name || "a system"}`, c.reason, h("a", { href: link("/requests") }, "Requests")),
     h("div", { class: "row" },
       h("span", { id: "case-state", class: `tag ${pair(CASE_STATE, c.state)[1]}` }, pair(CASE_STATE, c.state)[0]),
       tag(c.mode === "emergency" ? "Emergency" : "Planned", "plain"),
@@ -2783,21 +2793,21 @@ async function viewQuarantine(id) {
     h("p", { id: "review-line" }, c.review.says),
     c.deployment ? h("p", { id: "case-deployment-says" }, `This case covers one deployment: ${c.deployment.label}. Outside it: ${c.deployment.outside.length ? list(c.deployment.outside) : "nothing listed"}.`) : null,
     incident ? h("div", { id: "incident-from" }, incident) : null,
-    h("p", { class: "muted small" }, `As of ${when(c.as_of)} · asked by ${c.requested_by} on ${day(c.requested_at)} through ${c.requested_through === "mcp" ? "an assistant over MCP, as a draft" : "the console or the REST interface"}`,
+    h("p", { class: "muted small" }, `As of ${when(c.as_of)} · asked by ${c.requested_by} on ${day(c.requested_at)}${c.requested_through === "mcp" ? " through an assistant, as a draft" : ""}`,
       ` · decided by ${c.decision_owner.name || "nobody named"}`,
-      c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the passport")] : null),
+      c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the record")] : null),
     h("p", { class: "muted small", id: "simulation" }, c.simulation),
     note ? h("div", { class: "verdict", id: "case-note" }, note) : null,
     casePlanNote(c.verification.note),
 
     c.collateral_impact.map((x) => h("div", { class: "verdict high" }, h("strong", {}, `${x.name} failed its check after a control change`),
-      "Check it with its owner before anything else. Nothing is put back by this console.")),
-    c.assurance === "contradicted" ? h("div", { class: "verdict high", id: "contradicted" }, h("strong", {}, "Activity attributed to it was reported after containment"),
+      "Check it with its owner before anything else. DeputyGuard puts nothing back.")),
+    c.assurance === "contradicted" ? h("div", { class: "verdict high", id: "contradicted" }, h("strong", {}, "Activity tied to it was reported after containment"),
       "The earlier record is kept and marked, not replaced. ", c.investigate.join(" ")) : null,
 
     offers.has("confirm") ? h("div", { class: "card", id: "confirm" },
       h("p", {}, c.state === "draft"
-        ? "This is a draft. Read the checks below: confirming the plan lets each one be handed to its administrator. Nothing is sent by this console."
+        ? "This is a draft. Read the checks below: confirming the plan lets each one be handed to its administrator. DeputyGuard sends nothing."
         : "The scope changed after the plan was confirmed. Read the checks again: nothing more can be handed off until the revised plan is confirmed."),
       h("div", { class: "row" }, recorder("confirm-plan", c.state === "draft" ? "Confirm this plan" : "Confirm the revised plan", true, () => ({ expected_scope_revision: c.scope.revision }), `${base}/confirmation`))) : null,
 
@@ -2825,7 +2835,7 @@ async function viewQuarantine(id) {
 
     open.length && c.state !== "draft" ? h("div", { class: "card", id: "still-open-card" },
       h("h3", {}, "Still open"),
-      h("ul", { class: "unknowns", id: "still-open" }, open.map((k) => h("li", {}, h("strong", {}, k.label), `: ${k.reason || "No current reading."} Ask ${k.authority}.`))),
+      h("ul", { class: "unknowns", id: "still-open" }, open.map((k) => h("li", {}, h("strong", {}, k.label), `: ${k.reason || "No current report."} Ask ${k.authority}.`))),
       c.asked_for ? h("div", { class: "verdict plain", id: "asked-for" }, h("strong", {}, `Fresh reports were asked for ${when(c.asked_for.at)} by ${c.asked_for.by_says}.`),
         " Nothing was sent or collected by asking. Ask these people yourself:",
         h("ul", { class: "unknowns" }, c.asked_for.items.map((x) => h("li", {}, h("span", { class: "mono" }, x.ref), ` ${x.label}: a report from ${x.from}. ${x.who}.`)))) : null,
@@ -2836,7 +2846,7 @@ async function viewQuarantine(id) {
     offers.has("collect") ? collectCard(c, base, "readings") : null,
     offers.has("readings") ? readingsCard(c, base) : null,
 
-    h("h2", {}, "Two clocks"),
+    h("h2", {}, "Two questions, answered separately"),
     h("div", { class: "two", id: "clocks" },
       h("div", { class: "card" }, h("h3", {}, "Technical: is it contained?"),
         h("p", {}, tag(cap(words(t.state)), t.state === "verified" ? "ok" : "medium"), " ", t.text),
@@ -2854,7 +2864,7 @@ async function viewQuarantine(id) {
         const now = c.survivors.find((s) => s.name === a.name);
         return h("div", { class: "verdict medium" }, h("strong", {}, a.name, now ? ` · ${words(now.status)}` : ""), a.because);
       })
-      : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply."),
+      : h("p", { class: "muted" }, "No other system is known to depend on what this one is connected to. Coverage limits apply."),
 
     activity ? [h("h2", {}, "Activity since containment"),
       h("div", { class: "card", id: "activity" },
@@ -2882,7 +2892,7 @@ async function viewQuarantine(id) {
       h("h4", {}, "Kept in place"), h("ul", { class: "unknowns" }, c.preserve.map((p) => h("li", {}, p))),
       c.holds.length ? [h("h4", {}, "Under a hold"), h("ul", { class: "unknowns" }, c.holds.map((x) => h("li", {}, h("strong", {}, x.item), ` · held by ${x.custodian}${x.review_on ? ` · review ${x.review_on}` : ""}. ${x.note}`)))] : null,
       c.residuals.length ? [h("h4", {}, "Still recoverable elsewhere"), h("ul", { class: "unknowns" }, c.residuals.map((x) => h("li", {}, h("strong", {}, x.item), ` · ${x.custodian} · ${x.state}${x.next_recheck ? ` · check again ${x.next_recheck}` : ""}`)))] : null,
-      h("p", { class: "muted small", id: "no-destruction" }, c.destruction.reason, " Quarantine keeps the evidence: nothing here deletes or purges anything.")),
+      h("p", { class: "muted small", id: "no-destruction" }, c.destruction.reason, " Taking a system out of service (quarantine) can be undone and keeps the evidence: nothing here deletes or disposes of anything.")),
 
     release || releaseControls || c.state === "open" ? h("h2", {}, "Release") : null,
     release ? h("div", { class: "card", id: "release" },
@@ -2896,7 +2906,7 @@ async function viewQuarantine(id) {
       release.checks ? [h("h4", {}, "Checks after the approval"),
         h("dl", { class: "kv" }, h("dt", {}, "Downstream systems"), h("dd", {}, passed(release.checks.downstream)), h("dt", {}, "First cycle"), h("dd", {}, passed(release.checks.first_cycle)),
           h("dt", {}, "Other services"), h("dd", {}, passed(release.checks.survivors))),
-        h("p", { class: "muted small" }, "Each is read from readings taken after the approval. If one fails, the case goes back to containment review.")] : null) : null,
+        h("p", { class: "muted small" }, "Each is read from reports taken after the approval. If one fails, the case goes back to containment review.")] : null) : null,
     releaseControls,
     !release && !releaseControls && c.state === "open" ? h("p", { class: "muted", id: "no-release" }, "No release plan has been drafted. Nothing returns to service by itself: a date passing releases nothing.") : null,
 
@@ -2916,15 +2926,15 @@ async function viewQuarantine(id) {
         { label: "Check", cell: (r) => (r.check ? [h("span", { class: "mono" }, r.check), ` ${r.label}`] : (r.item || "The case")) },
         { label: "Source", cell: (r) => [r.source, h("div", { class: "muted small arrived" }, arrived(r)),
           r.how_says ? h("div", { class: "muted small" }, `${r.how_says}${r.file ? ` File: ${r.file}.` : ""}${r.brought_by_says ? ` Brought in by ${r.brought_by_says}.` : ""}`) : null] },
-        { label: "Reading", cell: (r) => `${r.kind === "state" ? "" : `${words(r.kind)}: `}${r.result}` },
+        { label: "Report from the system", cell: (r) => `${r.kind === "state" ? "" : `${words(r.kind)}: `}${r.result}` },
         { label: "Occurred", cell: (r) => when(r.occurred_at) },
-        { label: "Counted", cell: (r) => (r.counted ? tag("Weighed", "plain") : [tag("Not counted", "medium"), h("div", { class: "muted small" }, r.why)]) },
-      ], c.readings, "No reading has been imported.")),
+        { label: "Accepted as evidence", cell: (r) => (r.counted ? tag("Accepted as evidence", "plain") : [tag("Not accepted", "medium"), h("div", { class: "muted small" }, r.why)]) },
+      ], c.readings, "No report has been imported.")),
 
     c.records.length ? section("Records", `${c.records.length}`, false,
       c.records.map((r) => h("div", { class: "card" }, h("h4", {}, cap(words(r.kind))),
         h("p", {}, r.claim || `Recorded as of ${r.as_of}.`),
-        h("p", { class: "muted small" }, `As of ${r.as_of} · scope revision ${r.scope_revision || c.scope.revision} · ${words(r.validity)}${r.claims_destruction === false ? " · claims nothing was destroyed" : ""}`)))) : null,
+        h("p", { class: "muted small" }, `As of ${r.as_of} · scope revision ${r.scope_revision || c.scope.revision} · ${words(r.validity)}${r.claims_destruction === false ? " · claims nothing was disposed of" : ""}`)))) : null,
 
     h("h2", {}, "What happened, in order"),
     h("div", { id: "case-chronology" }, chronology(c.chronology || [], { now: c.as_of, label: "What happened on this case, in order" })),
@@ -2940,8 +2950,8 @@ async function viewQuarantine(id) {
 
 const DECISION = {
   draft: ["Draft", "medium"], incomplete: ["Incomplete", "medium"], observing: ["Waiting on old access", "medium"],
-  checklist_complete: ["Checklist complete", "plain"], retired_with_obligations: ["Retired within scope · items remain", "ok"],
-  retired_verified_in_scope: ["Retired within scope", "ok"], reopened: ["Reopened", "high"], closed: ["Signed off", "plain"],
+  checklist_complete: ["Checklist complete", "plain"], retired_with_obligations: ["Retired · confirmed for the checks in its plan · items remain", "ok"],
+  retired_verified_in_scope: ["Retired · confirmed for the checks in its plan", "ok"], reopened: ["Reopened", "high"], closed: ["Signed off", "plain"],
   cancelled: ["Cancelled", "plain"],
 };
 const RETIRE_CHECK = {
@@ -2950,14 +2960,14 @@ const RETIRE_CHECK = {
   conflict: ["Conflicts with a hold", "high"], collateral: ["Others affected", "high"],
 };
 const RETIRE_TASK = {
-  requested: "Handed off. No answer recorded.", acknowledged: "Acknowledged. An acknowledgment is not a reading of the result.",
+  requested: "Handed off. No answer recorded.", acknowledged: "Acknowledged. An acknowledgment is not a report of the result.",
   outcome_unknown: "No response, so the outcome is not known. The current state is read before anything is asked again.",
   applied: "The earlier request had been applied. Nothing was asked again.",
 };
 const RETIRE_NOTE = {
   collateral_impact: ["Another service affected", "high"], reopened: ["Reopened", "high"], obligation_overdue: ["Review overdue", "high"],
   plan_changed: ["Plan out of date", "medium"], draft: ["Draft", "medium"], incomplete: ["Incomplete", "medium"],
-  observing: ["Waiting on old access", "medium"], retired: ["Retired within scope", "ok"],
+  observing: ["Waiting on old access", "medium"], retired: ["Retired · confirmed for the checks in its plan", "ok"],
 };
 const APPROVAL = {
   none: ["Not approved", "medium"], current: ["Approved", "ok"], stale: ["Approval out of date", "medium"],
@@ -2965,11 +2975,11 @@ const APPROVAL = {
 };
 const REMAINS = { hold: "Under a hold", recoverable: "Still recoverable", transfer: "Custody transferred" };
 const VERDICTS = [["execution", "Execution"], ["access", "Access"], ["data", "Data"], ["coverage", "Coverage"]];
-const EVIDENCE_CLASS = { observation: "Reading", confirmation: "Provider's confirmation", attestation: "Attestation", record: "Record" };
+const EVIDENCE_CLASS = { observation: "Report from a system", confirmation: "Provider's confirmation", attestation: "Attestation", record: "Record" };
 const RECEIPTS = {
-  title: "Import receipts", noun: "receipt", file: "Receipts file",
-  lede: "A CSV of what each system reported: Check, Source, Result and Occurred at, with Kind, Covers through, Until, Item, Evidence, Attested by, Excludes, Basis, Custodian, Generation and Operation where they apply. Lists of entries (Items, Owned, Survivors) are separated by semicolons. A receipt counts for a check only from the system named for it.",
-  taken: "When these receipts were taken (ISO 8601, UTC). Not later than now.",
+  title: "Import system reports", noun: "report", file: "System reports file",
+  lede: "A CSV of what each system reported: Check, Source, Result and Occurred at, with Kind, Covers through, Until, Item, Evidence, Attested by, Excludes, Basis, Custodian, Generation and Operation where they apply. Lists of entries (Items, Owned, Survivors) are separated by semicolons. A report counts for a check only from the system named for it.",
+  taken: "When these reports were taken (ISO 8601, UTC). Not later than now.",
   columns: {
     ...READING_COLUMNS, evidence: ["evidence", "evidence class"], attested_by: ["attested by"], excludes: ["excludes"],
     basis: ["basis"], custodian: ["custodian", "held by"], generation: ["generation", "incarnation"], operation: ["operation", "operation id"],
@@ -2980,7 +2990,7 @@ const RECEIPTS = {
 
 async function viewRetirementNew(id) {
   const page = await get(`/v1/assets/${id}/retirement-preview`);
-  const name = page.asset.name || "this asset";
+  const name = page.asset.name || "this system";
   const open = page.open_case ? fromConsole(page.open_case.console) : null;
   const quarantine = page.quarantine ? fromConsole(page.quarantine.console) : null;
   let form = null;
@@ -3008,9 +3018,9 @@ async function viewRetirementNew(id) {
     head(`Retirement preview: ${name}`, "What ending it for good would involve, before anything is decided. Asking records nothing and changes nothing.",
       ID.test(page.asset.id) ? h("a", { href: link(`/asset/${page.asset.id}`) }, name) : null),
     h("p", { class: "muted small" }, page.simulation),
-    open ? h("div", { class: "verdict medium", id: "open-case" }, h("strong", {}, "This asset already has a retirement case"),
+    open ? h("div", { class: "verdict medium", id: "open-case" }, h("strong", {}, "This system already has a retirement case"),
       h("a", { href: open }, `${page.open_case.number}: ${page.open_case.headline}`)) : null,
-    quarantine ? h("div", { class: "verdict", id: "quarantine-first" }, h("strong", {}, "It is in quarantine"),
+    quarantine ? h("div", { class: "verdict", id: "quarantine-first" }, h("strong", {}, "It is out of service"),
       h("a", { href: quarantine }, `${page.quarantine.number}: ${page.quarantine.headline}`)) : null,
     h("div", { class: "four", id: "preview-panels" },
       h("div", { class: "card" }, h("h3", {}, "Ends for good"),
@@ -3022,7 +3032,7 @@ async function viewRetirementNew(id) {
       h("div", { class: "card", id: "preview-affected" }, h("h3", {}, "Other services affected"),
         page.other_services_affected.length
           ? page.other_services_affected.map((a) => h("div", { class: "verdict medium" }, h("strong", {}, a.name), a.because))
-          : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply.")),
+          : h("p", { class: "muted" }, "No other system is known to depend on what this one is connected to. Coverage limits apply.")),
       h("div", { class: "card" }, h("h3", {}, "Cannot verify yet"),
         h("ul", { class: "unknowns" }, page.cannot_verify_yet.map((c) => h("li", {}, h("strong", {}, `${c.label}: `), c.why))))),
     h("h2", {}, "Checks a case would have to confirm"),
@@ -3031,7 +3041,7 @@ async function viewRetirementNew(id) {
       { label: "Check", cell: (c) => c.label },
       { label: "Confirmed by", cell: (c) => c.confirmed_by },
     ], page.required_checks, "Nothing to check."),
-    h("p", { class: "muted small" }, "A check counts only from a current reading by the system named for it. A request, an acknowledgment and a person's own word never count. ",
+    h("p", { class: "muted small" }, "A check counts only from a current report by the system named for it. A request, an acknowledgment and a person's own word never count. ",
       h("span", { class: "mono" }, `Plan ${page.plan_digest.slice(0, 19)}…`)),
     h("h2", {}, "Never done from here"),
     h("ul", { class: "unknowns" }, page.never_done_here.map((n) => h("li", {}, n))),
@@ -3043,7 +3053,7 @@ async function viewRetirementNew(id) {
 // What its quarantine case already records as kept. Seeing it here is not declaring it on this case.
 function inQuarantine(items) {
   if (!items.length) return null;
-  return [h("h4", {}, `On quarantine case ${items[0].case}`),
+  return [h("h4", {}, `On out-of-service case ${items[0].case}`),
     h("ul", { class: "unknowns", id: "in-quarantine" }, items.map((k) => h("li", {}, h("strong", {}, k.item),
       ` · ${REMAINS[k.kind] || cap(words(k.kind))} · ${k.custodian}${k.review_on ? ` · review ${k.review_on}` : ""}`))),
     h("p", { class: "muted small" }, "Declare each one on the retirement case, so that it is decided there and not forgotten.")];
@@ -3052,8 +3062,8 @@ function inQuarantine(items) {
 function retirementRows(cases, emptyText) {
   return table([
     { label: "Case", cell: (c) => h("a", { href: link(`/retirement/${c.id}`) }, c.number) },
-    { label: "Asset", cell: (c) => c.asset.name || "Unnamed" },
-    { label: "Decision", cell: (c) => [tag(...pair(DECISION, c.decision)), c.generation > 1 ? h("div", { class: "muted small" }, `generation ${c.generation}`) : null] },
+    { label: "System", cell: (c) => c.asset.name || "Unnamed" },
+    { label: "Decision", cell: (c) => [tag(...pair(DECISION, c.decision)), c.generation > 1 ? h("div", { class: "muted small" }, `version ${c.generation}`) : null] },
     { label: "Where it stands", cell: (c) => c.headline },
   ], cases, emptyText);
 }
@@ -3068,20 +3078,20 @@ const DESTROY_DECISION = {
   cancelled: ["Cancelled", "plain"],
 };
 const DESTROY_ROW = {
-  pending: ["No receipt", "medium"], handed_off: ["Handed off · no receipt", "medium"], disposed: ["Reported gone", "ok"],
+  pending: ["No proof of disposal", "medium"], handed_off: ["Handed off · no proof of disposal yet", "medium"], disposed: ["Reported gone", "ok"],
   confirmed: ["Confirmed", "ok"], recoverable: ["Still recoverable", "medium"], recheck_due: ["Recheck due", "high"],
   unknown: ["Cannot be read", "medium"], contradicted: ["Not as expected", "high"], collateral: ["Others affected", "high"],
   conflict: ["Conflicts with a hold", "high"], held: ["Under a hold", "medium"], healthy: ["Working", "ok"],
-  failed: ["Failed", "high"], unverified: ["Not read yet", "medium"], preserved: ["Kept", "plain"], excluded: ["Outside the manifest", "plain"],
+  failed: ["Failed", "high"], unverified: ["Not read yet", "medium"], preserved: ["Kept", "plain"], excluded: ["Outside the disposal list", "plain"],
 };
 const CLEARANCE = {
   none: ["Not cleared", "medium"], current: ["Cleared to begin", "ok"], stale: ["Clearance out of date", "medium"],
   expired: ["Clearance lapsed", "medium"], rejected: ["Rejected", "high"],
 };
 const DESTRUCTION_RECEIPTS = {
-  title: "Import receipts", noun: "receipt", file: "Receipts file", endpoint: "receipts", target: true,
-  lede: "A CSV of what each system reported: Item, Source, Result, Occurred at and Reference, with Kind, Until, Evidence, Attested by, Excludes, Items and Attributed where they apply. A receipt counts for a target only from the system named for it, with that system's own reference, read after the manifest was cleared and brought in while it is current.",
-  taken: "When these receipts were taken (ISO 8601, UTC). Not later than now.",
+  title: "Import proof of disposal", noun: "item of proof", nouns: "items of proof", file: "Proof-of-disposal file", endpoint: "receipts", target: true,
+  lede: "A CSV of what each system reported: Item, Source, Result, Occurred at and Reference, with Kind, Until, Evidence, Attested by, Excludes, Items and Attributed where they apply. Proof of disposal counts for a target only from the system named for it, with that system's own reference, read after the disposal list was cleared and brought in while it is current.",
+  taken: "When this proof was taken (ISO 8601, UTC). Not later than now.",
   columns: {
     item: ["item", "target", "subject"], source: ["source", "system", "reported by"], kind: ["kind", "type"],
     result: ["result", "state", "reading"], occurred_at: ["occurred at", "occurred", "as of", "time"],
@@ -3091,13 +3101,13 @@ const DESTRUCTION_RECEIPTS = {
   },
   lists: ["items"],
 };
-const FOUR_LISTS = [["destroy", "Destroy"], ["revoke_or_detach", "Revoke or detach"], ["preserve", "Preserve"], ["cannot_verify", "Cannot verify"]];
+const FOUR_LISTS = [["destroy", "Dispose of"], ["revoke_or_detach", "Revoke or detach"], ["preserve", "Preserve"], ["cannot_verify", "Cannot verify"]];
 
 function destructionRows(cases, emptyText) {
   return table([
     { label: "Case", cell: (c) => h("a", { href: link(`/destruction/${c.id}`) }, c.number) },
-    { label: "Asset", cell: (c) => c.asset.name || "Unnamed" },
-    { label: "Decision", cell: (c) => [tag(...pair(DESTROY_DECISION, c.decision)), c.generation > 1 ? h("div", { class: "muted small" }, `generation ${c.generation}`) : null] },
+    { label: "System", cell: (c) => c.asset.name || "Unnamed" },
+    { label: "Decision", cell: (c) => [tag(...pair(DESTROY_DECISION, c.decision)), c.generation > 1 ? h("div", { class: "muted small" }, `version ${c.generation}`) : null] },
     { label: "Where it stands", cell: (c) => c.headline },
   ], cases, emptyText);
 }
@@ -3113,32 +3123,32 @@ function manifestItem(m) {
 
 async function viewDestructionNew(id) {
   const page = await get(`/v1/assets/${id}/destruction-preview`);
-  const name = page.asset.name || "this asset";
+  const name = page.asset.name || "this system";
   const open = page.open_case ? fromConsole(page.open_case.console) : null;
   const retirement = page.retirement ? fromConsole(page.retirement.console) : null;
   let form = null;
   if (page.can_request) {
     const reason = h("input", { type: "text", id: "case-reason", maxlength: "400", autocomplete: "off" });
     const key = newKey();
-    form = [h("h2", {}, "Draft a destruction case"),
+    form = [h("h2", {}, "Draft a disposal case"),
       h("div", { class: "card", id: "case-form" },
-        h("p", { class: "muted" }, "A draft records the manifest above and hands nothing off. Someone who did not ask for it clears the exact manifest before any task is recorded for a custodian, and signs at the end."),
+        h("p", { class: "muted" }, "A draft records the disposal list above and hands nothing off. Someone who did not ask for it clears the exact disposal list before any task is recorded for a custodian, and signs at the end."),
         field("case-reason", "Why what it leaves behind is to be disposed of, in a sentence or two", reason),
         h("p", { class: "muted small" }, "Describe the reason. Never paste a password, a key or a token: a case that looks like it carries one is refused."),
         h("div", { class: "row" }, recorder("save-case", "Save draft case", false, () => ({ operation_key: key, asset_id: page.asset.id, reason: reason.value }),
           "/v1/destructions", (made) => { location.hash = link(`/destruction/${made.id}`); })))];
   }
   const lists = { destroy: page.destroy, revoke_or_detach: page.revoke_or_detach, preserve: page.preserve };
-  const empty = { destroy: "Nothing is listed to destroy.", revoke_or_detach: "Nothing is listed to revoke or detach.", preserve: "Nothing is listed to preserve." };
+  const empty = { destroy: "Nothing is listed to dispose of.", revoke_or_detach: "Nothing is listed to revoke or detach.", preserve: "Nothing is listed to preserve." };
   return h("div", {},
-    head(`Destruction preview: ${name}`, "What disposing of what it leaves behind would involve, in four lists. Asking records nothing and changes nothing.",
+    head(`Disposal preview: ${name}`, "What disposing of what it leaves behind would involve, in four lists. Asking records nothing and changes nothing.",
       ID.test(page.asset.id) ? h("a", { href: link(`/asset/${page.asset.id}`) }, name) : null),
     h("p", { class: "muted small", id: "simulation" }, page.simulation),
-    open ? h("div", { class: "verdict medium", id: "open-case" }, h("strong", {}, "This asset already has a destruction case"),
+    open ? h("div", { class: "verdict medium", id: "open-case" }, h("strong", {}, "This system already has a disposal case"),
       h("a", { href: open }, `${page.open_case.number}: ${page.open_case.headline}`)) : null,
     retirement ? h("p", { id: "from-retirement" }, "Planned from retirement case ", h("a", { href: retirement }, page.retirement.number), ".") : null,
     h("div", { class: `verdict ${page.checkpoint.state === "verified" ? "" : "medium"}`, id: "checkpoint" },
-      h("strong", {}, page.checkpoint.state === "verified" ? "Checkpoint verified" : "Checkpoint not verified"), page.checkpoint.text),
+      h("strong", {}, page.checkpoint.state === "verified" ? "Checks confirmed" : "Checks not confirmed"), page.checkpoint.text),
     page.blockers.length ? h("div", { class: "card", id: "blockers" }, h("h3", {}, "Before a case can be drafted"),
       h("ul", { class: "unknowns" }, page.blockers.map((b) => h("li", {}, b)))) : null,
     h("div", { class: "four", id: "preview-panels" },
@@ -3146,8 +3156,8 @@ async function viewDestructionNew(id) {
         lists[key].length ? h("ul", { class: "steps" }, lists[key].map(manifestItem)) : h("p", { class: "muted" }, empty[key]))),
       h("div", { class: "card" }, h("h3", {}, "Cannot verify"),
         h("ul", { class: "unknowns" }, page.cannot_verify.map((c) => h("li", {}, h("strong", {}, `${c.label}: `), c.why))))),
-    h("p", { class: "muted small" }, "A target counts as gone only on a current receipt from the system named for it. A clearance, a request, a date passing and a person's own word never count. ",
-      h("span", { class: "mono" }, `Manifest ${page.manifest_digest.slice(0, 19)}…`)),
+    h("p", { class: "muted small" }, "A target counts as gone only on current proof of disposal from the system named for it. A clearance, a request, a date passing and a person's own word never count. ",
+      h("span", { class: "mono" }, `Disposal list ${page.manifest_digest.slice(0, 19)}…`)),
     h("h2", {}, "Never done from here"),
     h("ul", { class: "unknowns" }, page.never_done_here.map((n) => h("li", {}, n))),
     casePlanNote(page.plan_sentence),
@@ -3206,7 +3216,7 @@ async function viewDestruction(id) {
     clear = h("div", { id: "clear" },
       h("p", { class: "muted" }, "Clearing lets a task be recorded for each custodian. It is permission to begin and proves nothing: an item counts as gone only on proof from its own system. Your name, the time and the exact list you are looking at are kept with your decision."),
       field("approval-note", "Why (needed to refuse)", why),
-      h("div", { class: "row" }, recorder("clear-manifest", "Clear this manifest to begin", false, decided("approve"), `${base}/approval`),
+      h("div", { class: "row" }, recorder("clear-manifest", "Clear this disposal list to begin", false, decided("approve"), `${base}/approval`),
         recorder("reject-manifest", "Reject", false, decided("reject"), `${base}/approval`)),
       h("details", { class: "evidence", id: "clear-part" }, h("summary", {}, "Clear only part of the list, or add a condition"),
         h("p", { class: "muted small" }, "Tick what you clear. Work can be handed off only for those items, and nothing is signed until the whole list is cleared."),
@@ -3216,7 +3226,7 @@ async function viewDestruction(id) {
   } else if (approval.state !== "current" && !["cancelled", "partial_disposal", "certified_sample"].includes(c.decision)) {
     clear = h("p", { class: "muted", id: "awaiting-clearance" }, c.route === "premium_required"
       ? "Nothing more is cleared, handed off or signed on this case as the workspace stands. The sentence about the plan, above, says why."
-      : "Someone who did not ask for this case clears the manifest. Nothing is handed off before that.");
+      : "Someone who did not ask for this case clears the disposal list. Nothing is handed off before that.");
   }
   let withdraw = null;
   if (offers.has("withdraw")) {
@@ -3230,7 +3240,7 @@ async function viewDestruction(id) {
   if (offers.has("sign")) {
     const why = text("sign-note", 300);
     sign = h("div", { class: "card", id: "sign" }, h("h3", {}, "Your sign-off"),
-      h("p", { class: "muted" }, "An independent sign-off of a manifest whose every target has its receipt. It draws a sample document scoped to this manifest and generation. It disposes of nothing and is not a legal conclusion."),
+      h("p", { class: "muted" }, "An independent sign-off of a disposal list whose every target has its proof of disposal. It draws a sample document scoped to this disposal list and version. It disposes of nothing and is not a legal conclusion."),
       field("sign-note", "What you compared before signing", why),
       h("div", { class: "row" }, recorder("sign-off", "Sign and draw the sample", true, () => ({ expected_digest: c.manifest.digest, note: why.value }), `${base}/sign-off`)));
   }
@@ -3238,7 +3248,7 @@ async function viewDestruction(id) {
   if (offers.has("cancel")) {
     const why = text("cancel-note", 300);
     cancel = h("details", { class: "card section", id: "cancel" }, h("summary", {}, "Stop this case", h("span", { class: "hint" }, "Nothing that was disposed of is put back")),
-      h("p", { class: "muted" }, "Before anything is disposed of, stopping cancels the case. Afterwards it is recorded as a partial disposal. While a task is out with no receipt it is refused, until its outcome is known."),
+      h("p", { class: "muted" }, "Before anything is disposed of, stopping cancels the case. Afterwards it is recorded as a partial disposal. While a task is out with no proof of disposal it is refused, until its outcome is known."),
       field("cancel-note", "Why it is being stopped", why),
       h("div", { class: "row" }, recorder("cancel-case", "Cancel the case", false, () => ({ expected_revision: c.revision, note: why.value }), `${base}/cancellation`)));
   }
@@ -3250,9 +3260,9 @@ async function viewDestruction(id) {
     const json = h("button", { type: "button", class: "sample-download" }, "Download the sample (JSON)");
     json.addEventListener("click", () => download(JSON.stringify(sample, null, 2), "application/json", `${sample.case}-generation-${sample.generation}-SAMPLE.json`));
     return h("div", { class: "card record sample" },
-      h("h4", {}, `${sample.label} · generation ${sample.generation}`, " ", tag(sample.validity === "current" ? "Sample · current" : "Sample · superseded", sample.validity === "current" ? "plain" : "high")),
+      h("h4", {}, `${sample.label} · version ${sample.generation}`, " ", tag(sample.validity === "current" ? "Sample · current" : "Sample · superseded", sample.validity === "current" ? "plain" : "high")),
       h("p", {}, sample.statement),
-      h("p", { class: "muted small" }, `As of ${when(sample.as_of)} · ${count(sample.targets.length, "target")} · signed by ${sample.signed_by_says || sample.signed_by} · manifest ${sample.manifest_digest.slice(0, 19)}… · a sample document, never an actual certificate`),
+      h("p", { class: "muted small" }, `As of ${when(sample.as_of)} · ${count(sample.targets.length, "target")} · signed by ${sample.signed_by_says || sample.signed_by} · disposal list ${sample.manifest_digest.slice(0, 19)}… · a sample document, never an actual certificate`),
       h("details", { class: "evidence" }, h("summary", {}, "Read the sample"), h("pre", { class: "sample-text" }, sample.text)),
       h("div", { class: "row" }, save, json));
   };
@@ -3281,10 +3291,10 @@ async function viewDestruction(id) {
     h("div", { class: `muted small date-source${x.disagree ? " disagree" : ""}` }, x.disagree ? tag("Two dates on record", "medium") : null, x.disagree ? " " : null, x.says)]);
 
   return h("div", {},
-    head(`${c.number} · ${c.asset.name || "an asset"}`, c.reason, h("a", { href: link("/requests") }, "Requests")),
+    head(`${c.number} · ${c.asset.name || "a system"}`, c.reason, h("a", { href: link("/requests") }, "Requests")),
     h("div", { class: "row" },
       h("span", { id: "case-state", class: `tag ${pair(DESTROY_DECISION, c.decision)[1]}` }, pair(DESTROY_DECISION, c.decision)[0]),
-      tag(`Generation ${c.generation}`, "plain"),
+      tag(`Version ${c.generation}`, "plain"),
       c.monitoring.active ? null : tag("Tracking ended with the subscription", "medium")),
     h("p", { class: "case-headline", id: "case-headline" }, c.headline),
     h("p", { id: "case-summary" }, c.summary),
@@ -3295,14 +3305,14 @@ async function viewDestruction(id) {
       h("p", { class: "muted small" }, c.plain.nothing_done_here)),
     h("p", { class: "muted small" }, `As of ${when(c.as_of)} · asked for by ${c.people.asked} on ${day(c.requested_at)} · planned from `,
       fromConsole(c.retirement.console) ? h("a", { href: fromConsole(c.retirement.console) }, c.retirement.number) : c.retirement.number,
-      c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the passport")] : null),
+      c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the record")] : null),
     h("p", { class: "muted small", id: "simulation" }, c.simulation),
     casePlanNote(c.plan_sentence),
     note ? h("div", { class: "verdict", id: "case-note" }, note) : null,
     c.monitoring.active ? null : h("div", { class: "verdict medium", id: "monitoring" }, h("strong", {}, "Tracking of this case has ended"), c.monitoring.text),
     c.collateral_impact.map((x) => h("div", { class: "verdict high" }, h("strong", {}, "Another service was affected. Nothing more is handed off."), x.text)),
-    c.decision === "reopened" ? h("div", { class: "verdict high", id: "reopened" }, h("strong", {}, `Generation ${c.generation} opened`),
-      "Nothing from the earlier generation counts for this one. An earlier sample is kept and marked superseded, not replaced. ",
+    c.decision === "reopened" ? h("div", { class: "verdict high", id: "reopened" }, h("strong", {}, `Version ${c.generation} opened`),
+      "Nothing from the earlier version of the list counts for this one. An earlier sample is kept and marked superseded, not replaced. ",
       c.milestones.length ? c.milestones[c.milestones.length - 1].text : "") : null,
     c.blocked_by.length ? h("div", { class: "card", id: "blocked-by" }, h("h3", {}, "Waiting on"),
       h("ul", { class: "unknowns" }, c.blocked_by.map((b) => h("li", {}, b.reason, h("strong", {}, ` ${b.resolver}.`))))) : null,
@@ -3314,7 +3324,7 @@ async function viewDestruction(id) {
       approval.partial ? h("p", { id: "cleared-part" }, `Cleared: ${list(approval.cleared)}. Not cleared: ${list(approval.not_cleared)}.`) : null,
       approval.condition ? h("p", { id: "clearance-condition-says" }, h("strong", {}, "Condition: "), approval.condition) : null,
       approval.note ? h("p", { class: "muted" }, `Reviewer's note: ${approval.note}`) : null,
-      h("p", { class: "muted small" }, `Checkpoint: ${c.checkpoint.text}`),
+      h("p", { class: "muted small" }, `Checks: ${c.checkpoint.text}`),
       clear, withdraw,
       // Every decision on the list: who, when, the exact list they saw and any condition.
       c.clearances.length ? h("details", { class: "evidence", id: "clearances" }, h("summary", {}, `Who decided, and the list each saw · ${c.clearances.length}`),
@@ -3327,13 +3337,13 @@ async function viewDestruction(id) {
           x.list ? h("details", {}, h("summary", {}, `The list they saw · ${x.list.length} lines`),
             h("ul", { class: "unknowns" }, x.list.map((line) => h("li", {}, `${line.ref || "kept"} ${line.label} · ${words(line.class)}`)))) : h("p", { class: "muted small" }, "The list itself was not kept with decisions recorded before this was added. Its fingerprint was.")))) : null),
 
-    h("h2", { id: "manifest-title" }, `The manifest · ${settled.length} of ${targets.length} targets have a receipt`),
+    h("h2", { id: "manifest-title" }, `The disposal list · ${settled.length} of ${targets.length} targets have proof of disposal`),
     h("div", { id: "manifest" },
-      manifestSection("destroy", "Destroy", "Each is disposed of by its custodian, in the custodian's own system."),
-      manifestSection("revoke_or_detach", "Revoke or detach", "Only this asset's use ends. What it was bound to stays."),
-      manifestSection("hold", "Under a hold: not disposed of", "A held item is never handed off. It keeps the manifest from being completed until whoever placed the hold lifts it."),
+      manifestSection("destroy", "Dispose of", "Each is disposed of by its custodian, in the custodian's own system."),
+      manifestSection("revoke_or_detach", "Revoke or detach", "Only this system's use ends. What it was connected to stays."),
+      manifestSection("hold", "Under a hold: not disposed of", "A held item is never handed off. It keeps the disposal list from being completed until whoever placed the hold lifts it."),
       manifestSection("preserve", "Preserve", "Kept. A service that shares something with it is read again once everything else is done."),
-      manifestSection("excluded", "Outside the manifest", null),
+      manifestSection("excluded", "Outside the disposal list", null),
       h("h3", {}, "Cannot verify"),
       h("ul", { class: "unknowns", id: "cannot-verify" }, c.cannot_verify.map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.why)))),
 
@@ -3369,7 +3379,7 @@ async function viewDestruction(id) {
       h("ul", { class: "unknowns", id: "notices" }, c.notices.map((n) => h("li", {}, h("strong", {}, `${cap(words(n.kind))} for ${n.to || "nobody named"}`), ` · not sent · ${n.text}`)))] : null,
     c.investigate.length ? [h("h2", {}, "To look into"), h("ul", { class: "unknowns", id: "investigate" }, c.investigate.map((x) => h("li", {}, x)))] : null,
 
-    h("h2", {}, "Receipts"),
+    h("h2", {}, "Proof of disposal"),
     h("div", { id: "receipts" }, table([
       { label: "Target", cell: (r) => [r.item ? h("span", { class: "mono" }, r.item) : "", r.label ? ` ${r.label}` : ""] },
       { label: "Source", cell: (r) => r.source },
@@ -3377,8 +3387,8 @@ async function viewDestruction(id) {
         r.entries !== null ? h("div", { class: "muted small" }, `${r.entries} ${r.entries === 1 ? "entry" : "entries"}`) : null] },
       { label: "Reference", cell: (r) => h("span", { class: "mono" }, r.ref || "") },
       { label: "Observed", cell: (r) => when(r.occurred_at) },
-      { label: "Counted", cell: (r) => [tag(r.counted ? "Counted" : "Not counted", r.counted ? "ok" : "plain"), r.why ? h("div", { class: "muted small" }, r.why) : null] },
-    ], c.receipts, "No receipt has been imported.")),
+      { label: "Accepted as evidence", cell: (r) => [tag(r.counted ? "Accepted" : "Not accepted", r.counted ? "ok" : "plain"), r.why ? h("div", { class: "muted small" }, r.why) : null] },
+    ], c.receipts, "No proof of disposal has been imported.")),
 
     h("h2", {}, "Never done from here"),
     h("ul", { class: "unknowns" }, c.never_done_here.map((n) => h("li", {}, n))),
@@ -3481,21 +3491,21 @@ async function viewRetirement(id) {
   const coverage = c.verdicts.coverage;
 
   return h("div", {},
-    head(`${c.number} · ${c.asset.name || "an asset"}`, c.reason, h("a", { href: link("/requests") }, "Requests")),
+    head(`${c.number} · ${c.asset.name || "a system"}`, c.reason, h("a", { href: link("/requests") }, "Requests")),
     h("div", { class: "row" },
       h("span", { id: "case-state", class: `tag ${pair(DECISION, c.decision)[1]}` }, pair(DECISION, c.decision)[0]),
-      tag(`Generation ${c.generation}`, "plain"), tag(...pair(APPROVAL, approval.state)),
+      tag(`Version ${c.generation}`, "plain"), tag(...pair(APPROVAL, approval.state)),
       independent ? null : tag("Not independently verified", "medium")),
     h("p", { class: "case-headline", id: "case-headline" }, c.headline),
     h("p", { id: "case-summary" }, c.summary),
     h("p", { class: "muted small" }, `As of ${when(c.as_of)} · asked for by ${c.people.asked} on ${day(c.requested_at)} · ${c.people.decides || "nobody named"} decides for this system`,
-      c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the passport")] : null),
+      c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the record")] : null),
     h("p", { class: "muted small", id: "simulation" }, c.simulation),
     note ? h("div", { class: "verdict", id: "case-note" }, note) : null,
     casePlanNote(c.plan_sentence),
 
     c.collateral_impact.map((x) => h("div", { class: "verdict high" }, h("strong", {}, "Another service was affected. Nothing more is handed off."), x.text)),
-    c.decision === "reopened" ? h("div", { class: "verdict high", id: "reopened" }, h("strong", {}, `Generation ${c.generation} opened`),
+    c.decision === "reopened" ? h("div", { class: "verdict high", id: "reopened" }, h("strong", {}, `Version ${c.generation} opened`),
       "The earlier record is kept and marked superseded, not replaced. ", c.milestones.length ? c.milestones[c.milestones.length - 1].text : "") : null,
     c.suppression ? h("div", { class: "verdict high", id: "suppression" }, h("strong", {}, `${c.suppression.reported_by} reports a restored copy`),
       `${c.suppression.text} ${c.suppression.entries} ${c.suppression.entries === 1 ? "entry is" : "entries are"} on the list already removed.`) : null,
@@ -3521,7 +3531,7 @@ async function viewRetirement(id) {
     h("div", { id: "checks" }, table([
       { label: "Ref", cell: (k) => h("span", { class: "mono" }, k.ref) },
       { label: "Check", cell: (k) => [h("strong", {}, k.label), h("div", { class: "muted small" }, k.native_action),
-        h("div", { class: "muted small" }, `changed by ${k.administrator}${k.generation ? ` · incarnation ${k.generation}` : ""}`),
+        h("div", { class: "muted small" }, `changed by ${k.administrator}${k.generation ? ` · copy ${k.generation}` : ""}`),
         k.manifest ? h("div", { class: "muted small" }, `${k.manifest.owned} of its own entries among ${k.manifest.owned + k.manifest.survivors}`
           + (k.manifest.remaining ? ` · ${k.manifest.remaining.length} still present · ${k.manifest.survivors_intact} of ${k.manifest.survivors} others intact` : "")) : null] },
       { label: "Confirmed by", cell: (k) => [k.authority, k.residual_minutes ? h("div", { class: "muted small" }, `after ${k.change_source} reports the change, and past ${k.residual_minutes} minutes of access already handed out`) : null,
@@ -3530,7 +3540,7 @@ async function viewRetirement(id) {
         k.reason ? h("div", { class: "muted small" }, k.reason) : null,
         k.decided ? h("div", { class: "muted small check-decided" }, k.decided) : null,
         k.evidence_class ? h("div", { class: "muted small" }, `${EVIDENCE_CLASS[k.evidence_class] || cap(words(k.evidence_class))}${k.last_confirmed_at ? ` · ${when(k.last_confirmed_at)}` : ""}`) : null,
-        evidence(k.evidence, "Receipts"),
+        evidence(k.evidence, "System reports"),
         k.history.length ? h("details", { class: "evidence check-history" }, h("summary", {}, `Each time it was read (${k.history.length})`),
           h("ul", {}, k.history.map((x) => h("li", {}, `${when(x.observed_at)} · ${x.source} reported ${words(x.result || x.kind)} · ${x.accepted ? "counted" : `not counted: ${x.why_not || "no reason recorded"}`} · brought in by ${x.brought_in_by}${x.via ? ` through ${words(x.via.replace(":", " "))}` : ""}`)))) : null] },
       { label: "Hand-off", cell: (k) => [RETIRE_TASK[k.task] ? h("div", { class: "muted small" }, RETIRE_TASK[k.task]) : null, handoff(k)] },
@@ -3538,7 +3548,7 @@ async function viewRetirement(id) {
 
     open.length && c.decision !== "draft" && c.decision !== "cancelled" ? h("div", { class: "card", id: "still-open-card" },
       h("h3", {}, "Still open"),
-      h("ul", { class: "unknowns", id: "still-open" }, open.map((k) => h("li", {}, h("strong", {}, k.label), `: ${k.reason || "No current reading."} Ask ${k.authority}.`)))) : null,
+      h("ul", { class: "unknowns", id: "still-open" }, open.map((k) => h("li", {}, h("strong", {}, k.label), `: ${k.reason || "No current report."} Ask ${k.authority}.`)))) : null,
 
     offers.has("collect") ? collectCard(c, base, "receipts") : null,
     offers.has("readings") ? readingsCard(c, base, RECEIPTS) : null,
@@ -3558,12 +3568,12 @@ async function viewRetirement(id) {
       h("h4", {}, "Stays where it is"), h("ul", { class: "unknowns" }, c.preserve.map((p) => h("li", {}, p))),
       h("p", { class: "muted small", id: "no-destruction" }, c.destruction.reasons.join(" ")),
       c.destruction.case && fromConsole(c.destruction.case.console)
-        ? h("p", { id: "destruction-case" }, "Destruction case: ", h("a", { href: fromConsole(c.destruction.case.console) }, `${c.destruction.case.number}: ${c.destruction.case.headline}`))
-        : c.asset.id && ID.test(c.asset.id) ? h("p", {}, h("a", { class: "next quiet", id: "preview-destruction", href: link(`/destruction/new/${c.asset.id}`) }, "Destruction preview"),
-          h("span", { class: "muted small" }, " Four lists: destroy, revoke or detach, preserve, cannot verify. Looking records nothing.")) : null),
+        ? h("p", { id: "destruction-case" }, "Disposal case: ", h("a", { href: fromConsole(c.destruction.case.console) }, `${c.destruction.case.number}: ${c.destruction.case.headline}`))
+        : c.asset.id && ID.test(c.asset.id) ? h("p", {}, h("a", { class: "next quiet", id: "preview-destruction", href: link(`/destruction/new/${c.asset.id}`) }, "Disposal preview"),
+          h("span", { class: "muted small" }, " Four lists: dispose of, revoke or detach, preserve, cannot verify. Looking records nothing.")) : null),
 
     c.records.length ? [h("h2", {}, "Records"),
-      h("div", { id: "records" }, c.records.map((r) => h("div", { class: "card record" }, h("h4", {}, `Retirement Evidence Record · generation ${r.generation}`),
+      h("div", { id: "records" }, c.records.map((r) => h("div", { class: "card record" }, h("h4", {}, `Retirement Evidence Record · version ${r.generation}`),
         h("p", {}, r.statement),
         h("p", { class: "muted small" }, `As of ${when(r.as_of)} · ${count(r.checks, "check")}${r.attested_checks ? ` · ${r.attested_checks} by attestation` : ""} · ${words(r.validity)}${r.signed_by ? ` · signed off by ${c.people.signed || r.signed_by}` : ""} · not a certificate and not a statement that anything was erased`))))] : null,
     sign,
@@ -3574,7 +3584,7 @@ async function viewRetirement(id) {
         const now = c.survivors.find((s) => s.name === a.name);
         return h("div", { class: "verdict medium" }, h("strong", {}, a.name, now ? ` · ${words(now.status)}` : ""), a.because);
       })
-      : h("p", { class: "muted" }, "No other asset is known to depend on what this one is bound to. Coverage limits apply."),
+      : h("p", { class: "muted" }, "No other system is known to depend on what this one is connected to. Coverage limits apply."),
 
     c.frozen_requests.length ? [h("h2", {}, "Access requests frozen"),
       h("div", { class: "card", id: "frozen" }, c.frozen_requests.map((r) => h("p", {}, fromConsole(r.console) ? h("a", { href: fromConsole(r.console) }, `A request ${words(r.state)}`) : `A request ${words(r.state)}`, `: ${r.next_step}`)))] : null,
@@ -3592,16 +3602,16 @@ async function viewRetirement(id) {
       c.notices.length ? [h("h4", {}, "Notices this would raise"), h("p", { class: "muted small" }, "Simulated. Nothing is sent to anyone."),
         h("ul", { class: "unknowns" }, c.notices.map((n) => h("li", {}, `${n.to || "Someone"}: ${n.text}`)))] : null),
 
-    section("Receipts", `${c.readings.length} received`, false,
+    section("System reports", `${c.readings.length} received`, false,
       table([
         { label: "Check", cell: (r) => (r.check ? [h("span", { class: "mono" }, r.check), ` ${r.label}`] : (r.item || "The case")) },
         { label: "Source", cell: (r) => [r.source, r.attested_by ? h("div", { class: "muted small" }, `attested by ${r.attested_by}`) : null, h("div", { class: "muted small arrived" }, arrived(r))] },
-        { label: "Receipt", cell: (r) => [`${r.kind === "state" ? "" : `${words(r.kind)}: `}${r.result || ""}${r.entries !== null && r.entries !== undefined ? ` · ${r.entries} entries listed` : ""}`,
+        { label: "Report from the system", cell: (r) => [`${r.kind === "state" ? "" : `${words(r.kind)}: `}${r.result || ""}${r.entries !== null && r.entries !== undefined ? ` · ${r.entries} entries listed` : ""}`,
           h("div", { class: "muted small" }, EVIDENCE_CLASS[r.evidence] || cap(words(r.evidence || "record")))] },
         { label: "Occurred", cell: (r) => when(r.occurred_at) },
-        { label: "What it shows", cell: (r) => [r.counted ? tag("Weighed", "plain") : (r.why ? [tag("Not counted", "medium"), h("div", { class: "muted small" }, r.why)] : tag("Recorded", "plain")),
+        { label: "What it shows", cell: (r) => [r.counted ? tag("Accepted as evidence", "plain") : (r.why ? [tag("Not accepted", "medium"), h("div", { class: "muted small" }, r.why)] : tag("Recorded", "plain")),
           r.proves ? h("div", { class: "muted small" }, `Shows: ${r.proves}`) : null, r.does_not_prove ? h("div", { class: "muted small" }, `Does not show: ${r.does_not_prove}`) : null] },
-      ], c.readings, "No receipt has been imported.")),
+      ], c.readings, "No system report has been imported.")),
 
     section("Never done from here", null, false, h("ul", { class: "unknowns" }, c.never_done_here.map((n) => h("li", {}, n)))),
 
@@ -3628,7 +3638,7 @@ async function viewRetirement(id) {
 
 const LIFE = {
   in_use: "In use", in_development: "In development", being_retired: "Being retired", retired: "Retired",
-  removed_from_register: "Removed from the register", not_in_register: "Not in any register",
+  removed_from_register: "Removed from the systems list", not_in_register: "Not on any systems list",
 };
 const GAP = {
   vendor_revision: "Vendor score revision missing", notice_reference: "Notice reference missing", model_revision: "Model revision missing",
@@ -3694,8 +3704,8 @@ function requestsCard(id, req, people) {
       { label: "Redaction", cell: (i) => (i.redaction ? REDACTION[i.redaction] || words(i.redaction) : "") },
       { label: "Delivery", cell: (i) => (i.delivery ? `Handed to ${i.delivery.recipient} on ${day(i.delivery.at)}` : "") },
       ...(req.can.step ? [{ label: "Next", cell: requestActions }] : []),
-    ], req.items, "Nothing has been requested for this examination."),
-    req.productions.length ? [h("h4", {}, "Productions"),
+    ], req.items, "Nothing has been requested for this review."),
+    req.productions.length ? [h("h4", {}, "Documents handed over"),
       h("p", { id: "production-summary" }, h("strong", {}, `${last.partial ? "Partial production" : "Production"} · ${last.produced.length} produced, ${last.missing.length} missing`)),
       h("ul", { class: "unknowns" }, req.productions.map((p) => h("li", {},
         `Production ${p.number} to ${p.recipient}, recorded ${when(p.at)}: ${list(p.produced.map((x) => x.scope)) || "nothing"}.`,
@@ -4568,7 +4578,7 @@ async function viewDeadlines() {
       ], cases.incidents, "No incident is recorded in this workspace."),
       cases.can.open ? h("details", { class: "evidence", id: "incident-form" },
         h("summary", {}, "Open an incident"),
-        h("p", { class: "muted small" }, "Opening an incident starts no clock. A clock starts from a fact you record next. The title stays in this console."),
+        h("p", { class: "muted small" }, "Opening an incident starts no clock. A clock starts from a fact you record next. The title stays in DeputyGuard."),
         field("incident-kind", "Rule set and classification", kind), field("incident-title", "Working title", title),
         field("incident-zone", "Time zone, if not the profile's", zone),
         h("div", { class: "row" }, recorder("incident-open", "Open incident", false, () => {
@@ -4762,7 +4772,7 @@ function inventoryCard() {
   });
   return h("div", { class: "card", id: "inventory-file" },
     h("h3", {}, "Inventory"),
-    h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, register state, owner, usage evidence, device counts and whether the source is current. Cells a spreadsheet could read as a formula are written as text. Available on every plan."),
+    h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, whether it is on the systems list, owner, usage evidence, device counts and whether the source is up to date. Cells a spreadsheet could read as a formula are written as text. Available on every plan."),
     button, status);
 }
 
@@ -4777,7 +4787,7 @@ const CONNECTOR_KIND = { inventory: "Inventory", verification: "Verifies a check
 const SIGNAL_LABEL = { present: "Installed or declared", configured: "Configured", running: "Started", potential: "Named in a build", discovery: "Tool list read",
   attempt: "Request attempted", blocked: "Request blocked", interaction: "Request submitted", tool_attempt: "Tool call attempted", tool_completed: "Tool call completed",
   generation: "Completed response", unresolved: "Response not countable", unverified: "Unapproved producer", unknown: "Unrecognised event" };
-const SIGNAL_STANDING = { potential_use: ["Potential use", "plain"], observed_use: ["Observed use", "medium"], not_counted: ["Not counted", "plain"] };
+const SIGNAL_STANDING = { potential_use: ["Could be in use, not seen", "plain"], observed_use: ["Observed use", "medium"], not_counted: ["Not counted", "plain"] };
 
 function connectorState(k) {
   if (k.state === "disconnected") return `Disconnected · ${when(k.disconnected_at)}`;
@@ -4843,14 +4853,14 @@ const arrived = (r) => (r.via && r.via.startsWith("connector:") ? `Read by the c
 // On a case: ask the connected systems that govern a check for their own reading. Nothing is sent but the request.
 function collectCard(c, base, noun) {
   const status = h("span", { class: "muted small", role: "status" });
-  const button = h("button", { type: "button", id: "collect-readings" }, "Collect readings from connected sources");
+  const button = h("button", { type: "button", id: "collect-readings" }, "Collect reports from connected sources");
   button.addEventListener("click", async () => {
     status.textContent = "Reading.";
     try {
       const made = await send(`${base}/collection`, {});
-      const read = made.from.map((f) => `${f.title} (${count(f.rows, "reading")})`);
+      const read = made.from.map((f) => `${f.title} (${count(f.rows, "report")})`);
       const refused = made.rejected.map((r) => `row ${r.row} (${words(r.reason)})`);
-      state.caseNote = { id: c.id, text: `Collected ${count(made.accepted, "reading")} from ${read.length ? list(read) : "no connected source"}.`
+      state.caseNote = { id: c.id, text: `Collected ${count(made.accepted, "report")} from ${read.length ? list(read) : "no connected source"}.`
         + (made.status === "replayed" ? " Nothing new since the last read." : "") + (refused.length ? ` Not taken: ${list(refused)}.` : "")
         + (made.not_connected.length ? ` Not connected: ${list(made.not_connected.map((n) => n.title))}.` : "") };
       render();
@@ -4860,7 +4870,7 @@ function collectCard(c, base, noun) {
   });
   return h("div", { class: "card", id: "collect-card" },
     h("h3", {}, "Connected sources"),
-    h("p", { class: "muted" }, `Asks each connected system that governs a check for what it shows now, and weighs the answer like any other of the ${noun}. A source reports a state, never that a change was made, and a reading that disagrees keeps its check open.`),
+    h("p", { class: "muted" }, `Asks each connected system that governs a check for what it shows now, and weighs the answer like any other of the ${noun}. A source reports a state, never that a change was made, and a report that disagrees keeps its check open.`),
     h("div", { class: "row" }, button, status));
 }
 
@@ -4953,7 +4963,7 @@ async function viewSources(section) {
       missing.length ? [h("h2", {}, "Expected and not connected"), h("ul", { class: "unknowns" }, missing.map((g) => h("li", {}, flaggedName(g.boundary), ` (looked after by ${g.owner}). Nothing is known about it, and no count here includes it.`)))] : null,
       h("div", { class: "card", id: "notifications-card" },
         h("h3", {}, "Notifications"),
-        h("p", { class: "muted" }, "Where this workspace asks for attention outside the console, and what each route took. Simulated in this build."),
+        h("p", { class: "muted" }, "Where this workspace asks for attention outside DeputyGuard, and what each route took. Simulated in this build."),
         h("a", { class: "next quiet", id: "notifications-link", href: link("/notifications") }, "Notification routes and deliveries")),
     ],
     connections: [
@@ -5029,9 +5039,9 @@ function planCard(plan) {
   return h("div", { class: "card", id: "plan" },
     h("p", {}, h("strong", {}, `${plan.edition} plan. `), plan.note),
     h("p", {}, l.managed_devices === null
-      ? "This plan sets no limit on devices, tracked agents, inventory sources or people."
-      : `This plan covers ${l.managed_devices} managed devices, ${l.tracked_agents} tracked agents, ${count(l.inventory_sources, "inventory source")} and ${people(l.technicians)}. A file above a limit is never cut short: you choose what to keep. An application summary with counts only is not an inventory source for this limit.`),
-    h("p", { class: "muted" }, `In this workspace now: ${count(u.managed_devices, "managed device")}, ${count(u.tracked_agents, "tracked agent")}, ${count(u.inventory_sources, "inventory source")}, ${people(u.technicians)}.`),
+      ? "This plan sets no limit on computers, automations or agents, inventory lists or people."
+      : `This plan covers ${l.managed_devices} computers, ${l.tracked_agents} automations or agents, ${count(l.inventory_sources, "inventory list")} and ${people(l.technicians)}. A file above a limit is never cut short: you choose what to keep. An application summary with counts only is not an inventory list for this limit.`),
+    h("p", { class: "muted" }, `In this workspace now: ${count(u.managed_devices, "computer")}, ${count(u.tracked_agents, "automation or agent", "automations or agents")}, ${count(u.inventory_sources, "inventory list")}, ${people(u.technicians)}.`),
     h("p", { class: "muted" }, `Groups: ${yes("groups")}. Weekly digest: ${yes("digest")}. MCP reads of your own workspace: ${yes("mcp_reads")}. Access requests and approvals: ${yes("approvals")}.`),
     plan.notices.length ? h("ul", { class: "unknowns" }, plan.notices.map((n) => h("li", {}, n))) : null,
     plan.history.length > 1 ? h("p", { class: "muted small" }, `Plan history: ${plan.history.map((x) => `${x.edition} from ${day(x.at)}`).join(", ")}.`) : null,
@@ -5279,7 +5289,7 @@ async function viewPreview() {
   });
   show();
   return h("div", {},
-    head(canImport ? "Check and import one file" : "Preview inventory file",
+    head(canImport ? "Check and import one file" : "Preview a file before adding it",
       canImport ? "Reading, column matching and grouping happen in this browser. Nothing is sent until you press Import."
         : "Reading, column matching and grouping happen in this browser. The file is not sent and not saved."),
     canImport ? h("p", { class: "muted", id: "one-file-note" }, "This page takes one file and shows the column matching in full. ",
@@ -5819,7 +5829,7 @@ const ROLE_DOES = {
   compliance: "A compliance officer reads the same evidence for a review: opens reviews, assigns evidence gaps and assembles document requests. They operate nothing.",
   legal: "Counsel alone opens a matter, places a hold and releases it. Everyone else is told only that preservation is required.",
   auditor: "An auditor reads the record and freezes a sample. They edit nothing that operations own.",
-  security: "A security lead works containment: quarantine cases and what needs a responder at once.",
+  security: "A security lead works containment: out-of-service cases and what needs a responder at once.",
   owner: "A business owner answers for the systems they are named on, and reads the inventory to do it.",
   board: "A board or committee reader opens the one-page brief, without staff names, and nothing else.",
   records: "A records manager keeps the retention record and reviews a retirement or disposal plan someone else asked for.",
@@ -5849,7 +5859,7 @@ async function heldBox(assetId) {
   // the systems this one is connected to. Read each time the screen is drawn, so a retry shows it again.
   const [guidance, near] = await Promise.all([kit.slot("holdGuidance", assetId), kit.slot("holdsNear", assetId)]);
   const box = h("div", { class: `verdict ${limits.blocked ? (legalHold(limits) ? "hold" : "medium") : "plain"}`, id: "holds-here" },
-    h("strong", {}, "Holds and restrictions on this asset: "),
+    h("strong", {}, "Holds and restrictions on this system: "),
     limits.blocked ? [limits.reasons.map((r) => h("span", {}, `${r.text} Ask: ${r.route}. `, r.reference ? h("span", { class: "mono small" }, `${r.reference} `) : null)),
       "Nothing of it may be handed off for disposal. Taking it out of service is not affected.",
       guidance && legalHold(limits) ? " Before any step that switches something off or takes access away, read what to capture first, below." : null]

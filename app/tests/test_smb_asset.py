@@ -195,7 +195,7 @@ def test_sdk_reference_inference_and_autonomous_run_get_distinct_labels():
     world = smb_world()
     signals = {"A": ["sdk"], "B": ["attributed_inference"], "C": ["attributed_inference", "tool_loop"], "D": [],
                "E": ["ci_callsite"]}
-    world.load(W, register(*[declare(k, f"Asset {k}") for k in signals], *[mapped(k, fx.runtime("script", f"s-{k}"))
+    world.load(W, register(*[declare(k, f"System {k}") for k in signals], *[mapped(k, fx.runtime("script", f"s-{k}"))
                                                                          for k in signals]),
                runtime_run("rt-1", D3, *[syn.usage_signal(f"rt-1:{k}:{s}", D3, fx.runtime("script", f"s-{k}"), s)
                                          for k, values in signals.items() for s in values]))
@@ -229,7 +229,7 @@ def test_usage_labels_agree_with_the_lab_triage_tool():
 
 def graph_world(*rows: dict, activity=()):
     world = smb_world()
-    world.load(W, register(declare("A", "Asset A", asset_type="agent"), declare("B", "Asset B", asset_type="agent"),
+    world.load(W, register(declare("A", "System A", asset_type="agent"), declare("B", "System B", asset_type="agent"),
                            mapped("A", fx.runtime("agent", "a")), mapped("B", fx.runtime("agent", "b"))),
                platform_run("plat-1", D3, *rows), runtime_run("rt-1", D3, *activity))
     return world

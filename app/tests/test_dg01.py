@@ -180,7 +180,7 @@ def test_dg01_03_no_step_anywhere_recommends_disabling_the_shared_account(demo):
     assert not [s["text"] for s in steps if DISABLE_THE_ACCOUNT.search(s["text"])]
     assert not [f["next_step"] for f in all_findings(page) if DISABLE_THE_ACCOUNT.search(f["next_step"] + f["detail"])]
     detach = only(s for s in c["if_turned_off"]["steps"] if s["kind"] == "detach_binding")
-    assert "Invoice Assistant's binding" in detach["text"] and "Leave the identity in place" in detach["text"]
+    assert "Invoice Assistant's connection" in detach["text"] and "Leave the identity in place" in detach["text"]
     keep = only(preview["shared_identities"])
     assert (keep["identity"]["display_name"], keep["rule"]) == ("Finance Automation", "do_not_disable")
 
@@ -201,7 +201,7 @@ def test_dg01_04_a_removed_register_entry_does_not_end_the_assistant(demo):
     c = card(demo, "INV-02", SAMPLE)
     off, checks = c["if_turned_off"], c["if_turned_off"]["exit_checks"]
     assert (c["identity"]["declared_lifecycle"], c["identity"]["lifecycle_since"]) == ("removed", fx.T_REMOVED)
-    assert any("register" in s["text"].lower() and "removed" in s["text"] and "not evidence" in s["text"]
+    assert any("systems list" in s["text"].lower() and "removed" in s["text"] and "not evidence" in s["text"]
                for s in c["summary"])
     assert off["verification"] == "open"
 
@@ -220,7 +220,7 @@ def test_dg01_04_a_removed_register_entry_does_not_end_the_assistant(demo):
     assert sorted(off["blocked_by"]) == ["Delegated access export", "Endpoint task inventory"]
 
     finding = only(found(today(demo, SAMPLE), "exit_incomplete", "Invoice Assistant"))
-    assert finding["consequence"] == "high" and "removed from the register" in finding["title"]
+    assert finding["consequence"] == "high" and "removed from the systems list" in finding["title"]
 
 
 def test_dg01_04_verified_containment_and_destruction_are_blocked_with_named_gaps(demo):
@@ -270,8 +270,8 @@ def test_dg01_05_what_it_could_do_and_what_it_did_carry_separate_labels(demo):
     could = {(x["action"], x["resource"]["display_name"]): x for x in c["can_do"]}
     unused = could[("write", "Payroll export folder")]
     used = could[("read", "Original invoice files")]
-    assert (unused["label"], unused["observed"]) == ("Potential access", False)
-    assert (used["label"], used["observed"]) == ("Potential access · observed in use", True)
+    assert (unused["label"], unused["observed"]) == ("Could reach it, not seen doing so", False)
+    assert (used["label"], used["observed"]) == ("Could reach it · seen in use", True)
     assert c["questions"] == {"can_do": "What can it do?", "has_done": "What did it do?",
                               "if_turned_off": "What else would break if removed?"}
     done = {(o["action"], o["resource"]["display_name"]) for o in c["has_done"]["operations"]}
@@ -626,8 +626,9 @@ def test_brand_the_console_carries_the_wordmark_the_mark_and_the_approved_copy()
     page = (WEB / "index.html").read_text(encoding="utf-8")
     script = (WEB / "app.js").read_text(encoding="utf-8")
     assert "<title>DeputyGuard" in page and ">DeputyGuard<" in page and brand.TAGLINE in page
-    for line in ("Find the AI tools and automations your team relies on.", "Try sample workspace",
-                 "Preview inventory file", "How to turn this off", "Clear preview"):
+    for line in ("See every AI tool and automation your team uses, and who answers for each.",
+                 "Look around a sample instead", "Preview a file before adding it", "How to turn this off",
+                 "Clear preview"):
         assert line in script, line
     # The supplied logo, as vector artwork: the badge with its shield opening and one hexagon, and the lockup.
     art = {name: (WEB / name).read_text(encoding="utf-8") for name in ("mark.svg", "mark-mono.svg", "lockup.svg")}

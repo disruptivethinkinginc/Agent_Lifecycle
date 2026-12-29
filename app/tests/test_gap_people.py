@@ -226,7 +226,7 @@ def test_g058_reads_refusals_and_writes_are_logged_by_operation_and_never_by_con
         by_op.setdefault(entry["operation"], []).append(entry)
     assert by_op["findings_list"][0]["outcome"] == "ok" and by_op["findings_list"][0]["kind"] == "read"
     assert by_op["findings_list"][0]["by_says"] == "Dana Whitfield, IT operator"
-    assert by_op["findings_list"][0]["through"] == "the console" and by_op["findings_list"][0]["recorded_at"]
+    assert by_op["findings_list"][0]["through"] == "DeputyGuard itself" and by_op["findings_list"][0]["recorded_at"]
     assert by_op["changes_list"][0]["refused"] and by_op["changes_list"][0]["outcome"] == "invalid_request"
     assert by_op["person_add"][0]["kind"] == "write" and by_op["person_add"][0]["did"] == "Add a person to this workspace"
     assert by_op["imports_create"][0]["outcome"] == "forbidden" and by_op["imports_create"][0]["by"] == "auditor"
@@ -290,7 +290,8 @@ def test_g099_since_i_last_looked_and_a_weekly_check_marked_done(local):
     assert looked["looked"]["by"] == "reviewer" and looked["since"]["total"] == 0
     post(client, "/v1/settings", {"time_zone": "Europe/London"})                    # somebody else records something
     after = get(client, "/v1/me/desk", who="reviewer")
-    assert [(x["kind"], x["count"]) for x in after["since"]["entries"]] == [("setting_set", 1)]
+    assert [(x["kind"], x["says"], x["count"]) for x in after["since"]["entries"]] == [
+        ("settings", "about settings, groups and routes", 1)]
     # A mark is per person: the operator's own desk is not moved by the reviewer's.
     assert get(client, "/v1/me/desk")["looked"] is None
 

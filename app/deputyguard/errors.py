@@ -106,7 +106,7 @@ class NotPending(Conflict):
 
 class ApprovalInvalidated(Conflict):
     code = "approval_invalidated"
-    default_message = ("What this asset can do changed after the request was sent for review, so the request no "
+    default_message = ("What this system can do changed after the request was sent for review, so the request no "
                        "longer describes it. Propose it again.")
 
 
@@ -125,7 +125,7 @@ class CaseRefused(Conflict):
 
 class OwnerRequired(Conflict):
     code = "owner_required"
-    default_message = "This asset has no accountable owner on the current roster. Record an accepted owner first."
+    default_message = "This system has no accountable owner on the current roster. Record an accepted owner first."
 
 
 class NothingProposed(Conflict):

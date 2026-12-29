@@ -580,7 +580,7 @@ class Work:
                                       f"before {day}."})
             if "technical" in roles:
                 tasks.append({"key": f"technical:{agent.key}", "asset_key": agent.key,
-                              "text": f"Name who looks after {system} technically from {day}, and update the register."})
+                              "text": f"Name who looks after {system} technically from {day}, and update the systems list."})
             if "backup" in roles:
                 tasks.append({"key": f"backup:{agent.key}", "asset_key": agent.key,
                               "text": f"Name a new backup owner for {system}, and record their acceptance."})
@@ -590,7 +590,7 @@ class Work:
         tasks.append({"key": "accounts", "text": f"Ask whoever runs your sign-in system to close {name}'s own "
                                                   f"accounts on {day}. No connected source shows whether a system "
                                                   f"depends on them, so ask {name} first."})
-        tasks.append({"key": "recheck", "text": "After the last day, bring in a fresh staff list and register, and "
+        tasks.append({"key": "recheck", "text": "After the last day, bring in a fresh staff list and systems list, and "
                                                 "check that each change above shows in them."})
         earlier = sum(e[0].payload["person_ref"] == person.person_id for e in self._off_events(view).values())
         off_id = make_id("off", view.tenant.id, person.person_id, str(earlier))

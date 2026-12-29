@@ -815,10 +815,10 @@ class InventoryService:
         listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + f" and {parts[-1]}" if parts else ""
         text = f"{len(everyone)} distinct system{'' if len(everyone) == 1 else 's'}"
         if registered:
-            text += f": {len(registered)} in the register ({listed})"
+            text += f": {len(registered)} on your systems list ({listed})"
         if outside:
-            text += (" and " if registered else ": ") + f"{outside} that a source lists and no register entry claims"
-        text += f". {deployments} deployment{'' if deployments == 1 else 's'}, counted separately. "
+            text += (" and " if registered else ": ") + f"{outside} that a source lists and no systems list claims"
+        text += f". Running in {deployments} place{'' if deployments == 1 else 's'}, counted separately. "
         text += ("Every expected source is connected and current." if view.coverage.complete else
                  "Coverage is incomplete, so this is a count of what connected sources show, not of everything "
                  "the organization runs.")

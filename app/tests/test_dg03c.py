@@ -634,7 +634,7 @@ def test_dg03c_e02_the_alert_needs_no_assistant_and_survives_a_route_outage_and_
     assert not [i for i in attention(r, OP) if i["event"] == "short_clock"]
     r.clock.set("2026-12-28T21:27:00Z")
     backup = only(i for i in attention(r, OP) if i["event"] == "short_clock")
-    assert backup["priority"] == "immediate" and "not acknowledged" in backup["text"].lower()
+    assert backup["priority"] == "immediate" and "not seen within" in backup["text"].lower()
     assert backup["destination"] is None and "15:20" not in backup["text"]
     # Every outside route down: the alert is still in the console, and the failure is shown, not hidden.
     sinks(r)["slack"].uninstall(SLACK["conversation_ref"])

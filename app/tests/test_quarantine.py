@@ -78,7 +78,7 @@ def test_q01_front_end_blocked_but_scheduler_enabled_is_partial_with_no_verified
 
     assert (s["operating_state"], s["assurance"]) == ("restricted", "partial")
     assert s["controls"] == {"required": 7, "verified": 1}
-    assert s["headline"] == "Quarantine partial · 1 of 7 confirmed"
+    assert s["headline"] == "Partly out of service · 1 of 7 confirmed"
     assert "scheduler reports enabled" in open_control(s, "schedule")["reason"]
     assert sim.issue_verification_record(case) is None
 
@@ -135,7 +135,7 @@ def test_q04_offline_endpoint_is_unknown_and_lost_permission_is_stale_with_expos
     runner = open_control(s, "local_runner")
     assert runner["state"] == "unknown" and runner["reason"] == "Device offline; last seen Tuesday"
     assert (s["operating_state"], s["assurance"]) == ("restricted", "partial")
-    assert s["headline"] == "Quarantine partial · 6 of 7 confirmed"
+    assert s["headline"] == "Partly out of service · 6 of 7 confirmed"
     assert s["destruction"] == {"available": False, "reason": "1 required check remains unresolved."}
 
     sim, clock, case = contained()
@@ -196,7 +196,7 @@ def test_q07_attributed_success_after_containment_contradicts_and_reopens_a_link
     s = sim.status(case)
 
     assert (s["assurance"], s["generation"], s["previous_generations"]) == ("contradicted", 2, [1])
-    assert s["headline"].startswith("Quarantine contradicted")
+    assert s["headline"].startswith("Out of service, contradicted")
     assert [n["kind"] for n in sim.notices if n["to"] == "it-lead"] == ["alert"]
     kept = sim.records(case)[0]
     assert (kept["generation"], kept["as_of"], kept["evidence"]) == (1, record["as_of"], record["evidence"])
@@ -350,7 +350,7 @@ def test_q14_a_recoverable_backup_means_no_certificate_and_shows_custodian_and_r
     backup = next(r for r in s["residuals"] if r["type"] == "backup")
     recheck = clock.now() + 19 * DAY
     assert (backup["recoverable"], backup["custodian"], backup["next_recheck"]) == (True, "Backup administrator", q.stamp(recheck))
-    assert s["headline"] == "Retired · Backup retained · Destruction pending"
+    assert s["headline"] == "Retired · Backup retained · Disposal pending"
     assert (s["destruction_ready"], s["certificate_issued"]) == (False, False)
     assert sim.destruction_status(case)["status"] == "BLOCKED"
 
@@ -430,7 +430,7 @@ def test_q17_a_subscription_change_keeps_protections_and_shows_lost_monitoring()
 def test_q18_a_retired_agent_reuses_current_evidence_and_is_never_restarted():
     sim, clock = world("Premium")
     clock.set(T + 3 * HOUR)
-    case = open_case(sim, reason="Destroy an agent retired last month", from_retirement=q.retirement_evidence(clock.now()))
+    case = open_case(sim, reason="Dispose of an agent retired last month", from_retirement=q.retirement_evidence(clock.now()))
 
     s = sim.status(case)
     assert (s["operating_state"], s["assurance"]) == ("retired", "verified_in_scope")
@@ -439,7 +439,7 @@ def test_q18_a_retired_agent_reuses_current_evidence_and_is_never_restarted():
 
     old, old_clock = world("Premium")
     old_clock.set(T + 3 * DAY)
-    aged = open_case(old, reason="Destroy an agent retired last month", from_retirement=q.retirement_evidence(T + 3 * HOUR))
+    aged = open_case(old, reason="Dispose of an agent retired last month", from_retirement=q.retirement_evidence(T + 3 * HOUR))
     assert old.status(aged)["assurance"] == "stale"
     assert kinds(old, "evidence_refresh") and not kinds(old, "change_request", "release_step")
     with pytest.raises(q.Refused) as unverified:
@@ -512,7 +512,7 @@ def test_a_preventive_block_at_the_resource_needs_no_wait():
     case = open_case(sim)
     clock.set(T + 20 * MIN)
     sim.ingest(case, q.obs("issuer", "access", "issuance_stopped", T + 15 * MIN),
-               q.obs("resource", "access", "deny rule in force for this binding", T + 18 * MIN, kind="preventive_block"))
+               q.obs("resource", "access", "deny rule in force for this connection", T + 18 * MIN, kind="preventive_block"))
 
     assert "access" in [c["key"] for c in sim.status(case)["confirmed"]]
 
@@ -625,7 +625,7 @@ def test_verified_quarantine_issues_a_record_that_claims_containment_and_nothing
     s = sim.status(case)
     record = sim.issue_verification_record(case)
 
-    assert s["headline"] == "Quarantined · verified within scope as of 2026-12-28T10:35:00Z"
+    assert s["headline"] == "Out of service · confirmed for the checks in its plan as of 2026-12-28T10:35:00Z"
     assert s["next_actions"] == ["review_dependencies", "extend", "draft_release", "request_retirement"]
     assert (s["business_review"], s["retirement"], s["certificate_issued"]) == ("pending", "not_approved", False)
     assert s["survivors"] == [{"name": "Payroll", "status": "healthy"}]
@@ -830,13 +830,13 @@ def test_the_demo_walks_every_stage_the_design_asks_for():
     stages = dict(q.demo())
 
     assert list(stages) == [
-        "front end paused only", "partial containment", "verified quarantine", "retention",
-        "destruction handoff", "day 19 recheck", "sample certificate", "recurrence", "controlled release",
+        "front end paused only", "partial containment", "confirmed out of service", "retention",
+        "disposal hand-off", "day 19 recheck", "sample certificate", "recurrence", "controlled release",
     ]
     assert q.triple(stages["partial containment"]) == ("restricted", "partial", "undecided")
-    assert q.triple(stages["verified quarantine"]) == ("quarantined", "verified_in_scope", "undecided")
+    assert q.triple(stages["confirmed out of service"]) == ("quarantined", "verified_in_scope", "undecided")
     assert q.triple(stages["retention"]) == ("retired", "verified_in_scope", "retention_required")
-    assert stages["destruction handoff"]["headline"] == "Retired · Backup retained · Destruction pending"
+    assert stages["disposal hand-off"]["headline"] == "Retired · Backup retained · Disposal pending"
     assert q.triple(stages["sample certificate"]) == ("destroyed_in_scope", "verified_in_scope", "certified")
     assert stages["recurrence"]["generation"] == 2
     assert q.triple(stages["controlled release"])[0] == "active"

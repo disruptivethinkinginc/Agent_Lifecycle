@@ -51,7 +51,7 @@ REMIND_BEFORE = timedelta(days=2)           # fixture policy, for an exception's
 TEST_TEXT = "DeputyGuard test message. Nothing needs doing."
 SIMULATED = ("Simulated. DeputyGuard sends nothing: each route is a stand-in that records what would have been "
              "delivered and answers as a provider would.")
-SAYS = (SIMULATED + " Accepted by a provider is not acknowledged by a person, and acknowledged is not done. A "
+SAYS = (SIMULATED + " Accepted by a provider is not seen by a person, and seen is not done. A "
         "message to a responder is not evidence that a customer, a regulator or anyone outside was told.")
 SERVICE_NAME = {"slack": "Slack", "teams": "Teams", "email": "Email"}
 # A destination is an identifier a provider issues and never changes. A display name is not one.
@@ -91,9 +91,9 @@ EVERYDAY_WORDS = {"each": "each one is handed to the routes as it arises",
 SOON = timedelta(days=2)                    # fixture policy: how long before a review date a notice is raised
 EVENTS = [
     {"event": "recurrence", "audience": "security", "urgency": "immediate", "acknowledge_within_minutes": 5,
-     "then": "technician", "says": "Activity attributed to an asset after it was retired."},
+     "then": "technician", "says": "Activity tied to a system after it was retired."},
     {"event": "preservation_restriction", "audience": "technician", "urgency": "high", "acknowledge_within_minutes": None,
-     "then": None, "says": "A hold now restricts disposal of an asset. Counsel's own task stays in the console."},
+     "then": None, "says": "A hold now restricts disposal of a system. Counsel's own task stays in DeputyGuard."},
     {"event": "missing_evidence", "audience": "compliance", "urgency": "normal", "acknowledge_within_minutes": None,
      "then": "compliance", "says": "An exception case: a request, a reminder before it is due, and an escalation "
                                    "when it is overdue."},
@@ -106,7 +106,7 @@ EVENTS = [
                                    "and again when it is overdue. A change of deadline replaces the reminder."},
     {"event": "applicability_dispute", "audience": "compliance", "urgency": "high", "acknowledge_within_minutes": None,
      "then": None, "says": "A disputed classification, routed to the responsible official. Counsel's own questions "
-                           "stay in the console."},
+                           "stay in DeputyGuard."},
     {"event": "review_due", "audience": "technician", "urgency": "normal", "acknowledge_within_minutes": None,
      "then": None, "everyday": True, "says": "A system whose recorded review date has passed."},
     {"event": "quarantine_review", "audience": "security", "urgency": "normal", "acknowledge_within_minutes": None,
@@ -632,7 +632,7 @@ class Notify:
         # A hold in force. One neutral notice per asset, whatever the number of matters; counsel's own per hold.
         for asset_id, holds in preservation.in_force(self.store, tenant_id, now).items():
             agent = view.p.agents.get(asset_id)
-            name = (agent.display_name or agent.key) if agent else "an asset"
+            name = (agent.display_name or agent.key) if agent else "a system"
             started = min(h["at"] for h in holds)
             add("preservation_restriction", "technician", asset_id, iso(started), 0,
                 f"Preservation required for {name}. Contact Legal. Nothing of it may be handed off for disposal. "
@@ -671,7 +671,7 @@ class Notify:
             answered = acks.get(first)
             if (answered is None and now - when > ACK_WINDOW) or (answered and answered["at"] - when > ACK_WINDOW):
                 add("recurrence", backup, case.id, case.generation, 1,
-                    f"{case.number} · Not acknowledged within {int(ACK_WINDOW.total_seconds() // 60)} minutes. "
+                    f"{case.number} · Not seen within {int(ACK_WINDOW.total_seconds() // 60)} minutes. "
                     "Activity returned after retirement. Acknowledge and open the case.", when + ACK_WINDOW,
                     "immediate", f"/retirement/{case.id}")
 
@@ -681,7 +681,7 @@ class Notify:
                 continue
             due = date.fromisoformat(case["due"])
             what = f"{case['number']}: {examinations.GAP_WORDS[case['gap']]} for decision {case['decision_ref']}"
-            neutral = f"{case['number']} · Evidence is missing for a sampled decision. Open the case in the console."
+            neutral = f"{case['number']} · Evidence is missing for a sampled decision. Open the case in DeputyGuard."
             common = {"assignee": case["owner_name"], "deadline": case["due"], "needs": "compliance.read"}
             add("missing_evidence", "compliance", case["id"], 1, 0,
                 f"{what}. Asked of {case['owner_name']}, due {case['due']}.", case["at"], "normal",
@@ -743,7 +743,7 @@ class Notify:
                     first.append(make_id("ntc", tenant_id, row.id, generation, "short_clock", audience, "0"))
                 in_time = any(acks[i]["at"] - created <= ACK_WINDOW for i in first if i in acks)
                 if not in_time and now - created > ACK_WINDOW:
-                    neutral = (f"{label} · An urgent alert was not acknowledged within {minutes} minutes. Find the "
+                    neutral = (f"{label} · An urgent alert was not seen within {minutes} minutes. Find the "
                                "incident commander or the compliance duty officer now.")
                     add("short_clock", backup, row.id, generation, 1, neutral, created + ACK_WINDOW,
                         "immediate", where, needs="incidents.read", posted=neutral)
@@ -755,7 +755,7 @@ class Notify:
             add("deadline", "compliance", row.id, generation, stage,
                 f"{label} · {row.obligation['title']}. {lead}: legal due {when}.", created, urgency, where,
                 deadline=row.legal_due_utc, needs="incidents.read",
-                posted=f"{label} · A deadline needs attention. Open Deadlines in the console.")
+                posted=f"{label} · A deadline needs attention. Open Deadlines in DeputyGuard.")
         for item in board.pending(tenant_id):
             if item["what"] == "unreviewed_calculation":
                 number = numbers.get(item["incident"]["id"], "an incident")
@@ -777,7 +777,7 @@ class Notify:
                     f"A classification is disputed. It goes to {official or 'the responsible official'}, and neither "
                     "party to the dispute settles it. Open Obligations.", row["reviewed_at"], "high", "/obligations",
                     assignee=official, needs="compliance.read",
-                    posted="A classification is disputed. Open Obligations in the console.")
+                    posted="A classification is disputed. Open Rule sets in DeputyGuard.")
 
     def _acks(self, tenant_id: str) -> dict[str, dict]:
         return {e.subject: {"by": e.actor, "at": e.at, "name": e.actor_name}

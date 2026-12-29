@@ -27,7 +27,7 @@ STATUS_RANK = {"met": 0, "unverified": 1, "open": 2}
 USAGE_LABELS = {
     "agent_candidate": ("Agent candidate", "Confirm autonomy, owner and reach"),
     "ai_use_observed": ("AI use observed", "Review business approval and data category"),
-    "potential_ai_use": ("Potential AI use", "Ask owner about purpose"),
+    "potential_ai_use": ("Could be using AI, not seen doing so", "Ask owner about purpose"),
     "ai_capable": ("AI capable", "Inventory only"),
     "unknown": ("Unknown", "Restore coverage, do not mark clean"),
 }
@@ -110,7 +110,7 @@ class CapabilityView(BaseModel):
     appeared_at: str | None          # when the newest part of the path was first listed, if after the baseline
     via_shared: bool
     observed: bool                   # a successful use was attributed to this workload
-    label: str = "Potential access"  # what it could do; " · observed in use" is added only on evidence of use
+    label: str = "Could reach it, not seen doing so"  # what it could do; " · observed in use" is added only on evidence of use
     deployment_id: str
     evidence: list[str]
     known: Known | None = None       # how firmly it is known, on the one scale; filled where a system's record is drawn
@@ -409,8 +409,8 @@ class Analysis:
                              hop.edge.appeared_at), default=None),
             via_shared=any(self.consumer_count(self.p.nodes[n]) >= 2 for n in path.via),
             observed=(edge.predicate, target.id) in observed, deployment_id=deployment.id,
-            label="Potential access · observed in use" if (edge.predicate, target.id) in observed
-            else "Potential access",
+            label="Could reach it · seen in use" if (edge.predicate, target.id) in observed
+            else "Could reach it, not seen doing so",
             evidence=[i for hop in path.hops for i in self.edge_evidence(hop.edge)])
 
     def capabilities(self, agent: Agent) -> list[CapabilityView]:
@@ -495,7 +495,7 @@ class Analysis:
 
     def _build_exit_plan(self, agent: Agent) -> ExitPlan:
         v, p = self.v, self.p
-        asset = agent.display_name or agent.key or "this asset"
+        asset = agent.display_name or agent.key or "this system"
         checks: list[ExitCheck] = []
         steps: dict[str, list[Step]] = defaultdict(list)
         shared: dict[str, SharedView] = {}
@@ -544,8 +544,8 @@ class Analysis:
                             subject),
                 "missing_once": ("unverified", f"Missing from the latest export only; not yet confirmed: {what}",
                                  f"{subject} (missing from one export only)"),
-                "not_current": ("unverified", f"Last known, source not current: {what}",
-                                f"{subject} ({source or 'its source'} is not current)"),
+                "not_current": ("unverified", f"Last known, source out of date: {what}",
+                                f"{subject} ({source or 'its source'} is out of date)"),
             }[state]
             check(obligation, status, text, node, evidence, edge=edge, short=short)
             return status
@@ -557,12 +557,12 @@ class Analysis:
             state = v.observed_state(store)
             status = {"observed": "open", "not_observed": "met" if store.disappearance_confirmed else "unverified"}.get(
                 state, "unverified")
-            check("data", status, f"Data may remain in {self.name(store)}. Decide whether to purge it or keep it, "
+            check("data", status, f"Data may remain in {self.name(store)}. Decide whether to dispose of it or keep it, "
                                   "and who decides.", store, self.edge_evidence(edge),
                   short=f"data in {self.name(store)}")
             data[store.id] = DataView(resource=self.target(store), relationship="writes", observed_state=state,
                                       evidence=self.edge_evidence(edge))
-            step("decide_data", f"Decide whether to purge or keep {self.name(store)}, and record who decided.",
+            step("decide_data", f"Decide whether to dispose of or keep {self.name(store)}, and record who decided.",
                  None, store, responsible=store.custodian)
 
         for deployment in self.deployments(agent):
@@ -606,24 +606,24 @@ class Analysis:
             # The runtime record itself.
             evidence = v.evidence_ids(runtime.evidence[:1])
             if runtime.referenced_only:
-                check("runtime", "unverified", "No connected source has ever listed the runtime record.", runtime,
-                      short="its runtime record (never listed by a connected source)")
+                check("runtime", "unverified", "No connected source has ever listed the place it runs.", runtime,
+                      short="the place it runs (never listed by a connected source)")
             elif not v.fresh(runtime.scope_keys):
-                check("runtime", "unverified", "The source that lists the runtime record is not current.", runtime,
-                      evidence, short="its runtime record (source not current)")
+                check("runtime", "unverified", "The source that lists the place it runs is out of date.", runtime,
+                      evidence, short="the place it runs (source out of date)")
             elif runtime.presence is Presence.NOT_OBSERVED:
                 confirmed = runtime.disappearance_confirmed
                 check("runtime", "met" if confirmed else "unverified",
-                      "The runtime record is no longer listed (confirmed by complete exports)." if confirmed else
-                      "The runtime record was missing from the latest export only.", runtime, evidence,
-                      short="its runtime record" + ("" if confirmed else " (missing from one export only)"))
+                      "It is no longer listed in the place it ran (confirmed by complete exports)." if confirmed else
+                      "It was missing, in the place it runs, from the latest export only.", runtime, evidence,
+                      short="the place it runs" + ("" if confirmed else " (missing from one export only)"))
             elif (runtime.state or "") in DISABLED_STATES:
-                check("runtime", "met", f"The runtime record is present and {runtime.state}.", runtime, evidence)
+                check("runtime", "met", f"It is still listed in the place it runs, as {runtime.state}.", runtime, evidence)
             else:
-                check("runtime", "open", "The runtime record is still present.", runtime, evidence,
-                      short="its runtime record")
+                check("runtime", "open", "It is still listed in the place it runs.", runtime, evidence,
+                      short="the place it runs")
             if not (runtime.presence is Presence.NOT_OBSERVED and runtime.disappearance_confirmed):
-                step("retire_runtime", f"Switch off or remove the runtime record {runtime.native.id}.", None, runtime)
+                step("retire_runtime", f"Switch it off or remove it in the place it runs ({runtime.native.id}).", None, runtime)
 
             # Bindings, grants, credentials and data.
             access_seen = False
@@ -646,7 +646,7 @@ class Analysis:
                     consumers, hidden = v.consumers(other)
                     is_shared = len(consumers) + hidden >= 2
                     from_state("access", state, f"It is still bound to the identity {name}.", other, evidence,
-                               subject=f"its binding to {name}", edge=edge)
+                               subject=f"its connection to {name}", edge=edge)
                     if is_shared:
                         others = len(consumers) + hidden - 1
                         shared[other.id] = SharedView(
@@ -656,12 +656,12 @@ class Analysis:
                                 f"{others} other automation{'s' if others != 1 else ''} use{'' if others != 1 else 's'} "
                                 "this identity. Disabling or deleting it would affect them.")))
                         if state != "removed":
-                            step("detach_binding", f"Remove {asset}'s binding to {name}. Leave the identity in "
+                            step("detach_binding", f"Remove {asset}'s connection to {name}. Leave the identity in "
                                                    f"place: {others} other automation{'s' if others != 1 else ''} "
                                                    f"use{'' if others != 1 else 's'} it.", edge)
                         continue
                     if state != "removed":
-                        step("detach_binding", f"Remove {asset}'s binding to {name}.", edge)
+                        step("detach_binding", f"Remove {asset}'s connection to {name}.", edge)
                     # No other user of this identity is known, so what it can still reach is this asset's to close.
                     for grant_id in p.out_edges.get(other.id, []):
                         grant = p.edges[grant_id]
@@ -684,10 +684,10 @@ class Analysis:
                         step(kind, f"Remove {asset}'s ability to {phrase(edge.predicate, other)}.", edge)
             if not access_seen:
                 if gaps:
-                    check("access", "unverified", "No binding or grant is known, but these sources cannot be "
+                    check("access", "unverified", "No connection or grant is known, but these sources cannot be "
                           "checked: " + ", ".join(gaps) + ".", short="whether it has any access")
                 else:
-                    check("access", "met", "No binding or grant is known in current sources.", short="its access",
+                    check("access", "met", "No connection or grant is known in current sources.", short="its access",
                           absent=True)
 
             # Anything on its reach that others also depend on.
@@ -703,15 +703,15 @@ class Analysis:
                         consumers=consumers, consumers_omitted=hidden, safe_action="detach_binding_only",
                         broad_removal=Removal(allowed=False, reason=(
                             f"{others} other automation{'s' if others != 1 else ''} depend"
-                            f"{'' if others != 1 else 's'} on it. Remove only this asset's binding.")))
+                            f"{'' if others != 1 else 's'} on it. Remove only this system's connection.")))
 
         limits = [g.boundary for g in v.coverage.gaps if g.status == "not_connected"]
         if gaps:
-            check("visibility", "unverified", "These sources are not current, so other triggers, bindings or "
+            check("visibility", "unverified", "These sources are out of date, so other triggers, connections or "
                   "grants cannot be ruled out: " + ", ".join(gaps) + ".",
                   short="other triggers or grants")
         else:
-            check("visibility", "met", "Every source that could hold a trigger, binding or grant is current."
+            check("visibility", "met", "Every source that could hold a trigger, connection or grant is current."
                   + (" Not covered at all: " + ", ".join(limits) + "." if limits else ""))
 
         order = ("disable_trigger", "detach_binding", "revoke_credential", "remove_tool_binding", "remove_access",
@@ -742,13 +742,13 @@ class Analysis:
                 if key in survivors:
                     survivors[key].also_shares.append(entry.resource)
                     continue
-                who = consumer.agent_name or consumer.agent_key or "A runtime with no register entry"
+                who = consumer.agent_name or consumer.agent_key or "Something running that is on no systems list"
                 thing = entry.resource.display_name or entry.resource.native.id
                 if entry.relationship in accounts:
                     text = (f"{who} also uses this account. Turning it off would affect "
                             + ("both workflows." if users == 2 else f"all {users} workflows."))
                 else:
-                    text = f"{who} also uses {thing}. Remove only {asset}'s binding and leave {thing} in place."
+                    text = f"{who} also uses {thing}. Remove only {asset}'s connection and leave {thing} in place."
                 survivors[key] = Survivor(
                     asset=AssetRef(id=consumer.agent_id, key=consumer.agent_key, display_name=consumer.agent_name),
                     shares=entry.resource, also_shares=[], text=text)
@@ -759,7 +759,7 @@ class Analysis:
             node = p.nodes[node_id]
             preserve[node_id] = PreserveView(
                 resource=self.target(node), reason="shared_resource",
-                text=f"{self.name(node)} is shared. Remove only {asset}'s binding to it and leave it in place.")
+                text=f"{self.name(node)} is shared. Remove only {asset}'s connection to it and leave it in place.")
         for deployment in self.deployments(agent):
             for path in self.reach(deployment.runtime_id).paths:
                 node = p.nodes[path.terminal.node_id]

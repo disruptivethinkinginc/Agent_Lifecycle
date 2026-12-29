@@ -222,7 +222,7 @@ export async function viewReports(x, tab) {
     reportTabs("downloads", space),
     x.inventoryCard(),
     await digestCard(),
-    reads ? null : h("p", { class: "muted small", id: "compliance" }, "Reviews, sampled decisions and decision traces are read by a compliance officer, counsel or an auditor. This sign-in is none of those. What restricts disposal of an asset is on its passport, and what each source covers is under Settings; both are open to everyone who reads the inventory."),
+    reads ? null : h("p", { class: "muted small", id: "compliance" }, "Reviews, sampled decisions and decision traces are read by a compliance officer, counsel or an auditor. This sign-in is none of those. What restricts disposal of a system is on its record, and what each source covers is under Settings; both are open to everyone who reads the inventory."),
     h("h2", {}, "Planned, not in this build"),
     x.planned([
       ["Sending the digest", "the digest is a preview on this page. Nothing is emailed or posted."],
@@ -230,7 +230,7 @@ export async function viewReports(x, tab) {
       ["Open obligations and change history", "Today and What changed are on screen only."],
       ["Departure record", "the departure preview records nothing, so there is nothing to export."],
       ["Retirement Evidence Record as a file", "what is on record is shown on each retirement case, under Requests. No file of it is produced here."],
-      ["Agent Destruction Certificate as a file", "whether one could be issued, and why not, is shown on each destruction case. Nothing here deletes anything or certifies that anything is gone."],
+      ["A disposal certificate as a file", "whether one could be issued, and why not, is shown on each disposal case. Nothing here deletes anything or certifies that anything is gone."],
     ]));
 }
 
@@ -355,7 +355,7 @@ function populationCard(id, p) {
     h("ul", { class: "unknowns", id: "population-outside" }, p.outside.map((line) => h("li", {}, line))),
     h("details", { class: "evidence" }, h("summary", {}, `Decisions by issuing system (${p.by_system.length})`),
       kit.table([{ label: "System", cell: (s) => [s.name, s.key ? h("div", { class: "muted small mono" }, s.key) : null] }, { label: "Decisions in the period", num: true, cell: (s) => s.decisions }], p.by_system, "No decision is tied to a system."),
-      p.silent_systems.length ? h("p", { class: "muted small" }, `In the register with no decision listed in the period: ${kit.list(p.silent_systems.map((s) => s.key || s.name))}.`) : null),
+      p.silent_systems.length ? h("p", { class: "muted small" }, `On your systems list with no decision listed in the period: ${kit.list(p.silent_systems.map((s) => s.key || s.name))}.`) : null),
     h("h4", {}, "What a person stated this review covers"),
     stated ? [h("p", { id: "scope-stated" }, stated.covers), stated.outside.length ? h("ul", { class: "unknowns", id: "scope-outside-list" }, stated.outside.map((o) => h("li", {}, h("strong", {}, `Outside: ${o.what}. `), o.why))) : null,
       h("p", { class: "muted small" }, `${stated.basis}. `, byLine(stated))]
@@ -420,19 +420,19 @@ export async function viewExam(x, id) {
       h("h3", { id: "population-count" }, `${pop.systems} distinct systems`),
       h("dl", { class: "facts" },
         Object.entries(pop.by_lifecycle).map(([k, n]) => h("div", {}, h("dt", {}, x.LIFE[k] || kit.cap(kit.words(k))), h("dd", { class: "num" }, n))),
-        h("div", {}, h("dt", {}, "Deployments, counted separately"), h("dd", { class: "num" }, pop.deployments)),
+        h("div", {}, h("dt", {}, "Places they run, counted separately"), h("dd", { class: "num" }, pop.deployments)),
         h("div", {}, h("dt", {}, "Listed by more than one source, counted once"), h("dd", { class: "num" }, pop.duplicates_resolved))),
       h("p", {}, pop.statement),
       pop.registry_gap.length ? h("div", { class: "verdict medium", id: "registry-gap" },
-        h("strong", {}, `${kit.count(pop.registry_gap.length, "system")} not in the main register today`),
+        h("strong", {}, `${kit.count(pop.registry_gap.length, "system")} not on the main systems list today`),
         ` ${kit.list(pop.registry_gap.map((r) => `${r.name} (${r.key})`))}. Each comes from another source and is counted once.`) : null,
       h("details", { class: "evidence", open: true },
         h("summary", {}, `Every system and which source lists it (${pop.bridge.length})`),
         kit.table([
           { label: "System", cell: (r) => [h("a", { href: link(`/asset/${r.id}`) }, r.name || r.key || r.id), r.key ? h("div", { class: "muted small mono" }, r.key) : null] },
           { label: "Lifecycle", cell: (r) => kit.tag(x.LIFE[r.lifecycle] || kit.cap(kit.words(r.lifecycle)), r.lifecycle === "in_use" ? "ok" : "plain") },
-          { label: "Listed by", cell: (r) => r.sources.join(", ") || "No register" },
-          { label: "Deployments", num: true, cell: (r) => r.deployments },
+          { label: "Listed by", cell: (r) => r.sources.join(", ") || "No systems list" },
+          { label: "Places it runs", num: true, cell: (r) => r.deployments },
         ], pop.bridge)),
       several.length ? h("p", { class: "muted small" }, `Counted once though two sources list them: ${kit.list(several.map((r) => r.key || r.name))}.`) : null,
       h("h4", {}, "Sources behind this count"),
@@ -668,7 +668,7 @@ export async function viewPreviews(x) {
   const redaction = choice("preview-redaction", page.redactions.map((r) => [r.redaction, r.words]));
   const words = Object.fromEntries(page.kinds.map((k) => [k.kind, k.words]));
   const documents = [...exams.exams.flatMap((e) => [[`examiner_package|${e.id}`, `Examiner package · ${e.ref} ${e.title}`], [`annual_review|${e.id}`, `Annual review · ${e.ref} ${e.title}`]]),
-    ["provider_accountability|", "Service provider accountability report · this workspace"], ["records_disposition|", "Records and disposition manifest · this workspace"]];
+    ["provider_accountability|", "Service provider accountability report · this workspace"], ["records_disposition|", "Records and disposition list · this workspace"]];
   const document_ = choice("document-kind", documents);
   const documentReviewer = h("select", { id: "document-reviewer" }, kit.options(roster(owners), "Choose the reviewer"));
   return h("div", {},

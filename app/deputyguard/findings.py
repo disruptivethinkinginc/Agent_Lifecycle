@@ -52,6 +52,35 @@ class Decider(BaseModel):
     role: str | None                 # the membership role that decides by default; None for a person someone chose
 
 
+# Why a finding carries the level it does. Keyed by rule, then variant where the variant decides, then level.
+# Each sentence restates the test the rule applied. None is a score, a legal conclusion or a statement about harm done.
+_WHY = {
+    ("owner_missing", None, "high"): "it is rated high risk and nobody answers for it",
+    ("owner_missing", None, "medium"): "nobody answers for it, and it is not rated high risk",
+    ("owner_missing", "owner_leaving", "high"): "this person is leaving soon and answers for a system rated high risk",
+    ("owner_missing", "owner_leaving", "medium"): "this person is leaving soon and is named on systems, none of them rated "
+                                                  "high risk",
+    ("unreviewed_ai", "prohibited_present", "high"): "your own policy lists this product as prohibited, and a source shows it in use",
+    ("unreviewed_ai", "outside_approved_scope", "low"): "the product is approved, and this use is outside what was approved",
+    ("unreviewed_ai", "new_product", "low"): "nobody has reviewed this product yet, which is not the same as prohibited",
+    ("unreviewed_ai", "baseline_product", "low"): "it was already here at the first import, so it is not a change",
+    ("unreviewed_ai", "unregistered_runtime", "medium"): "it started running after the first import and is on no systems list",
+    ("unreviewed_ai", "unregistered_runtime", "low"): "it was already running at the first import and is on no systems list",
+    ("material_access_change", None, "high"): "the new access can send outside the organisation or delete",
+    ("material_access_change", None, "medium"): "what it can reach has widened, and the new access cannot send outside or delete",
+    ("exit_incomplete", None, "high"): "it is recorded as retired and a current source still shows something of it in place",
+    ("exit_incomplete", None, "medium"): "it is recorded as retired and a check cannot be confirmed from current sources",
+    ("retired_activity_returned", None, "high"): "it is recorded as retired and a source shows it ran again",
+}
+_LEVEL = {"high": "it needs a decision before anything else", "medium": "it needs a decision, and nothing shows urgency",
+          "low": "it is worth knowing and nothing shows a need to act today"}
+
+
+def why_level(rule: str, variant: str | None, level: str) -> str:
+    reason = _WHY.get((rule, variant, level)) or _WHY.get((rule, None, level)) or _LEVEL.get(level, "")
+    return f"{level.capitalize()}: {reason}." if reason else ""
+
+
 class Finding(BaseModel):
     id: str
     rule: str
@@ -61,6 +90,7 @@ class Finding(BaseModel):
     next_step: str
     subject: Subject
     consequence: str                 # high | medium | low
+    consequence_says: str = ""       # why it is that level, in a sentence about the rule that raised it
     confidence: str                  # confirmed | potential | unknown
     baseline: bool                   # already present at the first import; not a new alert
     status: str                      # open | cannot_recheck | awaiting_acceptance | awaiting_removal | referred
@@ -99,7 +129,7 @@ def _devices(count: int) -> str:
 
 
 def open_asset(agent: Agent) -> NextAction:
-    return NextAction(action="open_asset", label="Open the passport", operation="asset_get", target_id=agent.id,
+    return NextAction(action="open_asset", label="Open the record", operation="asset_get", target_id=agent.id,
                       console=f"/#/asset/{agent.id}", available=True)
 
 
@@ -130,7 +160,8 @@ class _Rules:
                        for e in evidence)
         self.findings.append(Finding(
             id=make_id("fnd", self.p.tenant_id, rule, subject.type, key), rule=rule, variant=variant, title=title,
-            detail=detail, next_step=next_step, subject=subject, consequence=consequence, confidence=confidence,
+            detail=detail, next_step=next_step, subject=subject, consequence=consequence,
+            consequence_says=why_level(rule, variant, consequence), confidence=confidence,
             baseline=baseline, status="open" if current else "cannot_recheck", revision=revision,
             first_seen=first_seen or (dated[0][1] if dated else None),
             last_confirmed=last_confirmed or (dated[-1][1] if dated else None), due=due,
@@ -168,7 +199,7 @@ class _Rules:
             evidence = agent.evidence[:1] + owner.evidence
             if owner.roster_status == "unassigned":
                 self.add("owner_missing", variant="no_owner", title=f"{name} has no accountable owner",
-                         detail="The register names no business owner. A technical owner or author is not the "
+                         detail="The systems list names no business owner. A technical owner or author is not the "
                                 "same as an accountable owner.", next_step="Assign an owner",
                          confidence="confirmed", evidence=evidence, **common)
             elif owner.roster_status == "departed":
@@ -180,12 +211,12 @@ class _Rules:
                 self.add("owner_missing", variant="owner_not_on_roster",
                          title=f"{name}'s owner is no longer on the roster",
                          detail=f"{owner.name} was on an earlier roster and is missing from the complete rosters "
-                                "received since. Nobody has accepted the asset.",
+                                "received since. Nobody has accepted the system.",
                          next_step="Transfer or retire", confidence="potential", evidence=evidence, **common)
             elif owner.roster_status == "not_matched":
                 self.add("owner_missing", variant="owner_not_matched",
                          title=f"{name}'s owner cannot be matched to the roster",
-                         detail="The register gives an owner reference that no roster has listed.",
+                         detail="The systems list gives an owner reference that no roster has listed.",
                          next_step="Confirm the owner", confidence="unknown", evidence=evidence, **common)
             elif owner.roster_status == "name_only":
                 gone = [person for person in self.an.namesakes(owner.name)
@@ -193,7 +224,7 @@ class _Rules:
                 if gone:
                     self.add("owner_missing", variant="owner_name_match",
                              title=f"{name}'s owner may have left (name match only)",
-                             detail=f"The register names {owner.name} without a staff reference. Someone with "
+                             detail=f"The systems list names {owner.name} without a staff reference. Someone with "
                                     "that name has left. A matching name does not identify a person.",
                              next_step="Confirm the owner", confidence="potential",
                              evidence=evidence + [e for person in gone for e in person.evidence[:1]], **common)
@@ -208,7 +239,7 @@ class _Rules:
             self.add("owner_missing", Subject(type="person", id=person.id, name=person.display_name), person.id,
                      variant="owner_leaving",
                      title=f"{person.display_name} leaves on {person.end_date} and is named on "
-                           f"{len(agents)} asset{'' if len(agents) == 1 else 's'}",
+                           f"{len(agents)} system{'' if len(agents) == 1 else 's'}",
                      detail=f"Accountable owner of {len(business)}; named in another role on "
                             f"{len(agents) - len(business)}. Each needs a decision before the last day.",
                      next_step="Start offboarding", confidence="confirmed", due=person.end_date,
@@ -260,7 +291,7 @@ class _Rules:
             elif product.after_baseline:
                 self.add("unreviewed_ai", variant="new_product", consequence="low",
                          title=f"New AI application on {where}: {product.name}",
-                         detail="First reported after the baseline import. No decision has been recorded.",
+                         detail="First reported after the first import. No decision has been recorded.",
                          next_step="Review product once", first_seen=product.appeared_at, **common)
             else:
                 state = "is installed on" if active else "is reported on"
@@ -280,8 +311,8 @@ class _Rules:
             name = agent.display_name or nodes[0].native.id
             self.add("unreviewed_ai", self.asset(agent), agent.id,
                      variant="unregistered_runtime", baseline=not new, consequence="medium" if new else "low",
-                     title=f"{name} is running and is not in the asset register",
-                     detail="A source lists this runtime. No register entry maps it to an owner or a purpose.",
+                     title=f"{name} is running and is not on your systems list",
+                     detail="A source lists it as running. No systems list gives it an owner or a purpose.",
                      next_step="Enrol or retire", confidence="confirmed",
                      evidence=[e for node in nodes for e in node.evidence[:1]], actions=[open_asset(agent)],
                      current=self.v.fresh({k for node in nodes for k in node.scope_keys}),
@@ -325,7 +356,7 @@ class _Rules:
                 for c in new}))
             seen = [c.appeared_at for c in new if c.appeared_at]
             self.add("material_access_change", self.asset(agent), agent.id, variant=variant, title=title,
-                     detail=f"New since the baseline: {routes}. "
+                     detail=f"New since the first import: {routes}. "
                             + (f"{verb} was observed on {observed_at}." if used else
                                f"No {verb.lower()} has been observed. This is what it could do, not what it did."),
                      next_step="Review new access", consequence="high" if variant in ("external_send", "delete") else "medium",
@@ -339,12 +370,12 @@ class _Rules:
 
     def retired(self) -> None:
         titles = {
-            "execution": "still has a scheduled job", "runtime": "still has a runtime record",
+            "execution": "still has a scheduled job", "runtime": "is still listed in the place it ran",
             "access": "still has access", "credential": "still has a credential",
             "data": "may have left data behind",
         }
         withdrawn = {
-            "execution": "can still be started", "runtime": "still has a runtime record",
+            "execution": "can still be started", "runtime": "is still listed in the place it ran",
             "access": "still has access", "credential": "still has a credential",
             "data": "may have left data behind",
         }
@@ -382,7 +413,7 @@ class _Rules:
                 late.sort(key=lambda r: parse_timestamp(r.occurred_at))
                 self.add("retired_activity_returned", self.asset(agent), agent.id,
                          title=f"Retired {name} ran again on {late[-1].occurred_at[:10]}",
-                         detail=f"{len(late)} attributed operation{'' if len(late) == 1 else 's'} after it was "
+                         detail=f"{len(late)} run{'' if len(late) == 1 else 's'} tied to it after it was "
                                 f"recorded as retired on {agent.lifecycle_since[:10]}. The retirement record is "
                                 "kept as it was; this contradicts it.",
                          next_step="Reopen and investigate", consequence="high", confidence="confirmed",
@@ -399,9 +430,9 @@ class _Rules:
         if lead is not None:
             self.add("exit_incomplete", self.asset(agent), agent.id,
                      variant=lead.obligation if open_checks else "unverified",
-                     title=(f"{name} was removed from the register but {titles[lead.obligation]}" if open_checks
-                            else f"{name} was removed from the register and cannot be confirmed as off"),
-                     detail=f"The register entry was removed on {on}. That is a record, not evidence that it "
+                     title=(f"{name} was removed from the systems list but {titles[lead.obligation]}" if open_checks
+                            else f"{name} was removed from the systems list and cannot be confirmed as off"),
+                     detail=f"The entry on the systems list was removed on {on}. That is a record, not evidence that it "
                             "stopped. " + " ".join(c.text for c in (open_checks or unresolved)[:4]),
                      next_step="See how to turn this off", consequence="high" if open_checks else "medium",
                      confidence="confirmed" if open_checks else "unknown", current=bool(open_checks),
@@ -413,9 +444,9 @@ class _Rules:
         if since and late:
             late.sort(key=lambda r: parse_timestamp(r.occurred_at))
             self.add("retired_activity_returned", self.asset(agent), agent.id, variant="after_removal",
-                     title=f"{name} ran on {late[-1].occurred_at[:10]}, after it was removed from the register",
-                     detail=f"{len(late)} attributed operation{'' if len(late) == 1 else 's'} after the register "
-                            f"entry was removed on {on}. The register is kept as it was; this contradicts it.",
+                     title=f"{name} ran on {late[-1].occurred_at[:10]}, after it was removed from the systems list",
+                     detail=f"{len(late)} run{'' if len(late) == 1 else 's'} tied to it after the systems list "
+                            f"entry was removed on {on}. The systems list is kept as it was; this contradicts it.",
                      next_step="Review what it did", consequence="high", confidence="confirmed",
                      evidence=[r.id for r in reversed(late)], actions=[open_asset(agent)],
                      first_seen=late[0].occurred_at, last_confirmed=late[-1].occurred_at)

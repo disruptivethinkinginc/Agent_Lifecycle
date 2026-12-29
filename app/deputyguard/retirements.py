@@ -98,7 +98,7 @@ MORE_THINGS = {
                          "Remove only the deployment {name}. The shared model behind it stays, and nothing here "
                          "claims anything about what that model learned."),
     "tool_binding": ("access", "detached", "machine", "Its use of the tool {name} removed",
-                     "Remove only this system's binding to {name}. The tool stays for everyone else."),
+                     "Remove only this system's connection to {name}. The tool stays for everyone else."),
     "app_registration": ("access", "removed", "machine", "App registration {name} removed",
                          "Remove the app registration {name} at the identity provider, with its consent grants."),
     "permission_template": ("access", "removed", "machine", "Permission template {name} removed",
@@ -133,7 +133,7 @@ KIND_WORDS = {
     "memory": "Memory", "transcripts": "Transcripts", "export": "Export", "backup": "Backup", "other": "Something else",
     "chat_interface": "Chat interface", "bot": "Bot", "gateway_route": "Gateway route", "webhook": "Webhook",
     "function": "Function", "pipeline": "Pipeline", "scheduled_task": "Scheduled task", "notebook": "Notebook",
-    "model_deployment": "Model deployment", "tool_binding": "Tool binding", "app_registration": "App registration",
+    "model_deployment": "Model deployment", "tool_binding": "Tool connection", "app_registration": "App registration",
     "permission_template": "Permission template", "role_assignment": "Role assignment",
     "group_membership": "Group membership", "federation": "Federated sign-in", "object_store": "Object store",
     "database": "Database", "cache": "Cache", "vector_namespace": "Vector namespace",
@@ -153,14 +153,14 @@ KINDS_NOT_ADDED = (
     ("What a shared model learned", "No provider evidence about that is held and no claim about it is made."),
 )
 NEVER_DONE_HERE = [
-    "Turning off or deleting a shared account. Only this asset's own use of it is removed.",
+    "Turning off or deleting a shared account. Only this system's own use of it is removed.",
     "Deleting business records or anything in a shared resource that belongs to others.",
     "Disposing of anything under a hold. Only whoever placed the hold can lift it.",
     "Wiping a device, or opening private content.",
     "Calling something erased. What remains is listed with who holds it and until when.",
 ]
-PLAN_NOTE = ("Readings weighed as independent evidence and a Retirement Evidence Record are part of the "
-             "Professional plan. On this plan the readings are shown as reported and nothing is called verified. "
+PLAN_NOTE = ("Reports from systems accepted as independent evidence and a Retirement Evidence Record are part of the "
+             "Professional plan. On this plan the reports are shown as reported and nothing is called verified. "
              "Known problems and what remains are shown on every plan.")
 PROVES = {
     "observation": ("{source} reported {result} for \"{label}\" at {occurred}.",
@@ -172,14 +172,14 @@ PROVES = {
     "unobservable": ("{source} could not be read: {result}.", "Any successful outcome."),
 }
 NEXT_WORDS = {"approve_plan": "Have a reviewer approve the plan", "revise_plan": "Review the plan against what changed",
-              "hand_off": "Hand each change to its administrator", "request_evidence": "Ask for the missing readings",
+              "hand_off": "Hand each change to its administrator", "request_evidence": "Ask for the missing reports",
               "decide_data": "Decide what happens to what it leaves behind", "export_status": "Export status",
               "investigate_activity": "Investigate what ran", "check_other_services": "Check the affected service with its owner",
               "review_obligations": "Review what remains on its date", "sign_off": "Have a reviewer sign it off",
               "name_decision_owner": "Name someone on the roster who decides"}
 HISTORY = {"retirement_requested": "Case drafted", "retirement_revised": "Plan revised",
            "retirement_decided": "Plan reviewed", "retirement_task": "Hand-off recorded",
-           "retirement_readings": "Receipts imported", "retirement_signed": "Signed off",
+           "retirement_readings": "System reports imported", "retirement_signed": "Signed off",
            "retirement_cancelled": "Case cancelled"}
 NOTE_ORDER = {"collateral_impact": 0, "reopened": 1, "obligation_overdue": 2, "plan_changed": 3, "draft": 4,
               "incomplete": 5, "observing": 6, "retired": 7}
@@ -464,7 +464,7 @@ class Retirements:
 
     def _base(self, view: View, an, agent: Agent) -> dict:
         q = self.ws.quarantines._scope(view, an, agent)
-        asset = agent.display_name or agent.key or "this asset"
+        asset = agent.display_name or agent.key or "this system"
         checks, kept = [], []
         for c in q["controls"]:
             kind = c["key"].split(":")[0].split("#")[0]
@@ -477,8 +477,8 @@ class Retirements:
                           "retirement.") if what else "Remove what starts it for good. A pause is not a retirement."
             elif kind == "launch":
                 where = f" ({c['target']})" if c["target"] else ""
-                label, desired = "Its runtime removed", "removed"
-                action = f"Remove the runtime of {asset}{where}. Its register entry and its history are kept."
+                label, desired = "Removed from the place it runs", "removed"
+                action = f"Remove {asset} from the place it runs{where}. Its entry on the systems list and its history are kept."
             elif kind == "queue":
                 label = "Work in flight settled"
             elif kind in ("binding", "identity"):
@@ -530,7 +530,7 @@ class Retirements:
                   for n, c in enumerate(base["checks"], start=1)]
         return RetirementPreview(
             context=self.ws._context(view, f"/#/retirement/new/{agent.id}"),
-            asset=AssetName(id=agent.id, name=agent.display_name or agent.key or "Unnamed asset"),
+            asset=AssetName(id=agent.id, name=agent.display_name or agent.key or "Unnamed system"),
             end_for_good=end, left_behind=left, preserve=base["preserve"], other_services_affected=base["affected"],
             cannot_verify_yet=base["cannot_verify"], required_checks=checks, never_done_here=list(NEVER_DONE_HERE),
             plan_digest=plan_digest(base, []), quarantine=self.ws.quarantines.brief(view, an, agent) if agent.key else None,
@@ -644,24 +644,24 @@ class Retirements:
             made = self._thing(row)
             run.items.append({"spec": made, "declared_at": _stamp(collected), "by_source": source})
             entry["control"] = made["key"]
-            uncounted("A declaration adds a check to the plan. It is not a reading of anything.")
+            uncounted("A declaration adds a check to the plan. It is not a report from any system.")
             if run.retired_at is not None:
                 run.cause = ("scope", f"Something it leaves behind was declared after retirement: {row['item']}.", seq)
         elif kind in ON_A_CHECK and spec is not None:
             evidence = row.get("evidence") or "observation"
             governing = spec["change_source"] if kind == "change" else spec["authority"]
             if kind == "acknowledgment":
-                uncounted("An acknowledgment says a request was received. It is not a reading of the result.")
+                uncounted("An acknowledgment says a request was received. It is not a report of the result.")
             elif evidence == "attestation":
                 if spec["evidence_policy"] == "machine":
-                    uncounted(f"An attestation cannot confirm this check. It takes a reading from {spec['authority']}.")
+                    uncounted(f"An attestation cannot confirm this check. It takes a report from {spec['authority']}.")
                 elif row["result"] == "removed":
-                    uncounted("An attestation cannot show that something was removed. That takes a reading from "
+                    uncounted("An attestation cannot show that something was removed. That takes a report from "
                               f"{spec['authority']}.")
             elif source.casefold() != (governing or "").casefold():
                 uncounted(f"{source} does not govern this check. It is confirmed by {spec['authority']}.")
             elif evidence == "confirmation" and spec["evidence_policy"] == "machine":
-                uncounted("A provider's confirmation says what it did. This check takes a reading of the result.")
+                uncounted("A provider's confirmation says what it did. This check takes a report of the result.")
             elif kind == "inventory" and not spec["manifest"]:
                 uncounted("This check is not compared entry by entry.")
             elif kind == "state" and spec["manifest"] and row["result"] != "held":
@@ -669,8 +669,8 @@ class Retirements:
             if entry["counted"] and row.get("generation") and spec["generation"] \
                     and row["generation"] != spec["generation"]:
                 entry["mismatch"] = True
-                uncounted(f"{source} reports a different incarnation ({row['generation']}) than the plan approved "
-                          f"({spec['generation']}). A reading of another object settles nothing here.")
+                uncounted(f"{source} reports a different copy ({row['generation']}) than the plan approved "
+                          f"({spec['generation']}). A report on another object settles nothing here.")
         elif kind in ("succeeded", "denied"):
             what = {"at": _stamp(occurred), "what": row["result"], "source": source, "evidence": row["id"]}
             uncounted(None)
@@ -679,8 +679,8 @@ class Retirements:
                 run.investigate.append(f"A refused attempt at {_stamp(occurred)} shows something still tries to start "
                                        "it. Find what.")
             elif not attributed:
-                run.investigate.append(f"Activity at {_stamp(occurred)} ({row['result']}) is not attributed to this "
-                                       "asset. A shared account or a name is a lead, not a match.")
+                run.investigate.append(f"Activity at {_stamp(occurred)} ({row['result']}) cannot be tied to this "
+                                       "system. A shared account or a name is a lead, not a match.")
             elif run.retired_at is not None and occurred > run.retired_at:
                 run.activity["after_retirement"].append(what)
                 run.cause = ("activity", f"{row['result']} at {_stamp(occurred)}, after it was retired.", seq)
@@ -766,7 +766,7 @@ class Retirements:
         def good(reading: dict, disposition: str | None = None) -> dict:
             if not sticky and now - reading["collected"] > FRESH:
                 out.update(state="stale", reason=f"Last confirmed {reading['collected_at']}; older than a day. A "
-                                                 "fresh reading is needed.")
+                                                 "fresh report is needed.")
             else:
                 out.update(state="verified", verified_at=reading["collected_at"], disposition=disposition)
             out.update(evidence=[reading["id"]], evidence_class=reading["evidence"],
@@ -778,12 +778,12 @@ class Retirements:
             return out
         if latest is None:
             if earlier:
-                out.update(state="stale", reason="Confirmed before this generation. A fresh reading is needed.")
+                out.update(state="stale", reason="Confirmed before this version of the list. A fresh report is needed.")
             elif key in run.restored:
-                out["reason"] = (f"{run.restored[key]['source']} reports a copy restored. A fresh, complete reading "
+                out["reason"] = (f"{run.restored[key]['source']} reports a copy restored. A fresh, complete report "
                                  f"from {authority} is needed.")
             else:
-                out["reason"] = f"No reading from {authority} yet." + (
+                out["reason"] = f"No report from {authority} yet." + (
                     " A decision is needed on what happens to it." if spec["desired"] == "settled" else "")
             return out
         if latest["kind"] == "unobservable":
@@ -1122,7 +1122,7 @@ class Retirements:
         say = {
             "stopped_in_scope": "Every execution path in the plan is confirmed ended by its own system.",
             "active": "At least one execution path is reported as still in place.",
-            "stopping": "Some execution paths are confirmed ended. Others have no current reading.",
+            "stopping": "Some execution paths are confirmed ended. Others have no current report.",
             "blocked_in_scope": "Every access path in the plan is confirmed removed by its own system.",
             "reachable": "At least one access path is reported as still in place.",
             "fenced_pending_verification": "The access changes are reported. Access already handed out may still "
@@ -1133,7 +1133,7 @@ class Retirements:
                                      "kept item is not erased.",
             "transferred": "Custody of what it leaves behind was transferred. That proves the transfer only.",
             "disposition_verified": "Everything declared as left behind is reported gone by its own system.",
-            "unknown": "No current reading.",
+            "unknown": "No current report.",
             "complete_in_scope": "Every system named in the plan has reported on every check.",
             "incomplete": "Not every system named in the plan has reported. Silence is not a result.",
         }
@@ -1182,7 +1182,7 @@ class Retirements:
                                        "rejected": "The plan was rejected."}[facts.approval["state"]],
                             "resolver": "A reviewer who did not draft it"})
         if facts.preserved:
-            blocked.append({"reason": f"{PRESERVE_TEXT} Nothing of this asset's is handed off for disposal.",
+            blocked.append({"reason": f"{PRESERVE_TEXT} Nothing of this system's is handed off for disposal.",
                             "resolver": "Legal"})
         for harm in facts.collateral:
             blocked.append({"reason": harm["text"], "resolver": run.base["survivor_owners"].get(harm["name"])
@@ -1206,13 +1206,13 @@ class Retirements:
             headline = f"Draft · {len(checks)} checks proposed · not approved"
         elif decision in ("retired_verified_in_scope", "retired_with_obligations"):
             n = len(facts.obligations)
-            headline = (f"Retired · verified within scope · {n} item{'' if n == 1 else 's'} remain{'s' if n == 1 else ''}"
-                        if n else f"Retired · verified within scope as of {_stamp(run.retired_at)}")
+            headline = (f"Retired · confirmed for the checks in its plan · {n} item{'' if n == 1 else 's'} remain{'s' if n == 1 else ''}"
+                        if n else f"Retired · confirmed for the checks in its plan as of {_stamp(run.retired_at)}")
         elif decision == "checklist_complete" or not independent:
             headline = (f"Retirement checklist · {len(done)} of {len(checks)} reported · not independently verified")
         elif decision == "observing":
             until = max(c["waiting_until"] for c in rest)
-            headline = f"Access fenced · waiting for a reading past {until}"
+            headline = f"Access cut off · waiting for a report past {until}"
         elif rest and all(c["state"] == "unknown" for c in rest):
             headline = "Known paths ended · " + _names(c["label"] for c in rest) + " unknown"
         else:
@@ -1261,7 +1261,7 @@ class Retirements:
                 if request.effective_state(an.today) in PENDING and request.body.get("asset_key") == body["asset_key"]:
                     frozen.append({"id": request.id, "state": request.effective_state(an.today),
                                    "console": f"/#/requests/{request.id}",
-                                   "next_step": "Cancel or withdraw it. This asset is being retired, so no new access "
+                                   "next_step": "Cancel or withdraw it. This system is being retired, so no new access "
                                                 "is approved for it."})
         refs = {spec["key"]: spec for spec in specs}
         public = ("id", "source", "kind", "result", "occurred_at", "collected_at", "covers_through", "until", "evidence",
@@ -1349,17 +1349,18 @@ class Retirements:
         else:
             nexts = ["hand_off", "request_evidence"] + (
                 ["decide_data"] if any(c["path"] == "data" for c in rest) else []) + ["export_status"]
-        reasons = ["A retirement case disposes of nothing. Destruction is planned on a case of its own, from this "
+        reasons = ["A retirement case disposes of nothing. Disposal is planned on a case of its own, from this "
                    "one, and DeputyGuard disposes of nothing there either."]
         retired = decision in ("retired_verified_in_scope", "retired_with_obligations", "closed")
         if not retired:
-            reasons.append("The asset is not retired within a checked scope.")
+            reasons.append("The system is not retired with its checks confirmed.")
         reasons += [f"{h['item']} is under a hold ({h['basis'] or 'no basis recorded'}). A held item is not disposed of."
                     for h in holds]
         reasons += [f"{o['item']} is still recoverable until {o['recoverable_until']['date']}; {o['custodian']} "
                     "holds it." for o in obligations if o["kind"] == "recoverable"]
-        reasons.append("Irreversible work needs the exact manifest cleared by an independent reviewer, a quarantine "
-                       "checkpoint or current evidence, a current receipt for every target and an independent "
+        reasons.append("Irreversible work needs the exact disposal list cleared by an independent reviewer, an out-of-service "
+                       "case with its checks confirmed or current evidence, current proof of disposal for every target "
+                       "and an independent "
                        "sign-off.")
         premium = entitlements.includes(view.tenant.edition, "destroy")     # said once, in plan_sentence
         destructions = self.ws.destructions
@@ -1477,12 +1478,12 @@ class Retirements:
         if kind == "retirement_task":
             said = {"requested": "handed to its administrator", "acknowledged": "acknowledged by its administrator",
                     "no_response": "no response; the outcome is unknown",
-                    "reconcile": "a fresh reading was asked for before anything is asked again",
+                    "reconcile": "a fresh report was asked for before anything is asked again",
                     "applied": "the earlier request had been applied; nothing was asked again"}[p["state"]]
             return f"{label(p['control'])}: {said}. Nothing was sent by DeputyGuard, and this confirms nothing."
         if kind == "retirement_readings":
             n = len(p["rows"])
-            return f"{n} receipt{'' if n == 1 else 's'} imported, taken at {p['collected_at']}."
+            return f"{n} system report{'' if n == 1 else 's'} imported, taken at {p['collected_at']}."
         if kind == "retirement_decided":
             return ("Plan approved" if p["decision"] == "approve" else "Plan rejected") + f" ({p['digest'][:19]}…)." + (
                 f" {p['note']}" if p.get("note") else "")
@@ -1497,7 +1498,7 @@ class Retirements:
 
     @staticmethod
     def _report(v: dict, independent: bool) -> str:
-        lines = [f"{(v['asset'].name or 'Asset').upper()}    Case {v['number']}    generation {v['generation']}",
+        lines = [f"{(v['asset'].name or 'A system with no name').upper()}    Case {v['number']}    version {v['generation']}",
                  v["headline"], f"Requested by: {v['requested_by']}    Decides: {v['decision_owner']['name']}",
                  f"As of {v['as_of']}. Reason: {v['reason']}", v["summary"], ""]
         lines += [f"{name.capitalize()}: {v['verdicts'][name]['state'].replace('_', ' ')}. {v['verdicts'][name]['text']}"
@@ -1518,7 +1519,7 @@ class Retirements:
         lines += ["", "NEXT: " + " | ".join(NEXT_WORDS.get(a, a.replace("_", " ")) for a in v["next_actions"]),
                   f"Plan {v['plan']['digest'][:19]}… revision {v['plan']['revision']}; approval {approval['state']}"
                   + (f" by {approval['by']}" if approval["by"] else "") + ".",
-                  "Destruction: " + v["destruction"]["reasons"][0], "", SIMULATION]
+                  "Disposal: " + v["destruction"]["reasons"][0], "", SIMULATION]
         return "\n".join(lines)
 
     # -- reads --
@@ -1576,7 +1577,7 @@ class Retirements:
             if v.collateral_impact:
                 kind, step, detail = "collateral_impact", "Check the affected service with its owner", v.collateral_impact[0]["text"]
             elif v.decision == "reopened":
-                kind, step = "reopened", "See what came back, have the plan approved again and ask for fresh readings"
+                kind, step = "reopened", "See what came back, have the plan approved again and ask for fresh reports"
                 detail = v.milestones[-1]["text"] if v.milestones else "The earlier record is kept and superseded."
             elif overdue:
                 kind, step = "obligation_overdue", "Ask its custodian what happened to it"
@@ -1587,10 +1588,10 @@ class Retirements:
             elif v.decision == "draft":
                 kind, step, detail = "draft", "Have a reviewer approve the plan", "Drafted. Nothing has been handed off."
             elif v.decision == "observing":
-                kind, step = "observing", "Ask the resource for a reading past the time shown"
+                kind, step = "observing", "Ask the resource for a report past the time shown"
                 detail = "Access already handed out may still work. Time passing confirms nothing."
             elif v.decision == "incomplete":
-                kind, step = "incomplete", "Ask for the readings that are missing"
+                kind, step = "incomplete", "Ask for the reports that are missing"
                 detail = "Still open: " + _names(rest[:3]) + ("." if len(rest) <= 3 else f" and {len(rest) - 3} more.")
             else:
                 kind = "retired"
@@ -1622,17 +1623,17 @@ class Retirements:
         reason = ws.typed_text(raw.get("reason"), "reason", 400)
         agent = ws._agent(view, raw.get("asset_id"))
         if not agent.key:
-            raise InvalidRequest("Only an asset in the register can be retired here.")
+            raise InvalidRequest("Only a system on your systems list can be retired here.")
         accountable = an.accountable(agent)
         people = {p.id: p for p in view.p.people.values()}
         owner = (ws.person_on_roster(view, an, raw["decision_owner_id"]) if raw.get("decision_owner_id") is not None
                  else people.get(accountable.person_id) if accountable else None)
         if owner is None:
-            raise InvalidRequest("Name the person who decides: the asset has no accountable owner on the current "
+            raise InvalidRequest("Name the person who decides: the system has no accountable owner on the current "
                                  "roster, and nothing is retired with nobody answerable for it.")
         runs = {r.id: self._replay(view, r, plans, view.now) for r in cases.values()}
         if any(r.body["asset_key"] == agent.key and runs[r.id].cancelled is None for r in cases.values()):
-            raise CaseRefused("case_open", "This asset already has a retirement case. Evidence that it came back "
+            raise CaseRefused("case_open", "This system already has a retirement case. Evidence that it came back "
                                            "reopens that case; a second one is never opened beside it.")
         working = sum(1 for r in cases.values() if runs[r.id].cancelled is None and runs[r.id].retired_at is None)
         if view.tenant.edition == "Free" and working >= 1:
@@ -1710,7 +1711,7 @@ class Retirements:
         if facts.preserved and spec["path"] == "data":
             # Before every other rule, on every plan, and for a retry as for a first request.
             raise CaseRefused("preservation_required",
-                              f"{PRESERVE_TEXT} Nothing of this asset's is handed off for disposal, a retry "
+                              f"{PRESERVE_TEXT} Nothing of this system's is handed off for disposal, a retry "
                               "included. Stopping it and removing its access are not affected.")
         if state["held"]:
             raise CaseRefused("held", f"\"{spec['label']}\" is under a hold. Nothing is handed off for it, a retry "
@@ -1733,7 +1734,7 @@ class Retirements:
         """Record a hand-off to the named administrator, or what came back. Nothing is sent, and nothing is verified."""
         if state not in TASK_STATES:
             raise InvalidRequest("state must be requested, acknowledged or no_response. A check is confirmed only by "
-                                 "a reading from its own system.")
+                                 "a report from its own system.")
         if not isinstance(operation_key, str) or not KEY.fullmatch(operation_key):
             raise InvalidRequest("operation_key is not valid.")
         refused: list = []
@@ -1765,7 +1766,7 @@ class Retirements:
 
         result = self._record_step(ctx, case_id, "retirement.manage", "retirement_task", build)
         if refused:
-            raise CaseRefused("reconcile_first", "The last request has an unknown outcome. A fresh reading was asked "
+            raise CaseRefused("reconcile_first", "The last request has an unknown outcome. A fresh report was asked "
                                                  "for; nothing is sent again until it arrives.")
         return result
 
@@ -1775,10 +1776,10 @@ class Retirements:
         declared = {i["spec"]["key"] for i in run.items} | {c["key"] for c in run.base["checks"]}
         for number, raw in enumerate(rows, start=1):
             if not isinstance(raw, dict) or not set(raw) <= ROW_FIELDS:
-                raise InvalidRequest("A receipt takes " + ", ".join(sorted(ROW_FIELDS)) + ", and nothing else.")
+                raise InvalidRequest("A report takes " + ", ".join(sorted(ROW_FIELDS)) + ", and nothing else.")
             lists = {name: raw.get(name) for name in ("items", "owned", "survivors")}
             if screen({k: v for k, v in raw.items() if k not in lists}):
-                raise InvalidRequest("A receipt never carries a credential.")
+                raise InvalidRequest("A report never carries a credential.")
 
             def reject(reason: str) -> None:
                 rejected.append({"row": number, "reason": reason})
@@ -1900,7 +1901,7 @@ class Retirements:
         except (ValueError, TypeError):
             raise InvalidRequest("collected_at must be an ISO 8601 timestamp with a timezone.") from None
         if collected > now:
-            raise InvalidRequest("collected_at is in the future. A reading cannot be claimed for a time that has not "
+            raise InvalidRequest("collected_at is in the future. A report cannot be claimed for a time that has not "
                                  "come.")
         accepted, rejected = self._clean_rows(run, view.tenant.id, collected, rows)
         if via is not None:

@@ -98,7 +98,7 @@ export function install(kit) {
     const usage = await kit.get("/v1/usage").catch(() => null);
     const csv = usage ? h("button", { type: "button", id: "usage-csv", class: "quiet-button", click: () => kit.download(usage.csv, "text/csv", "product-use.csv") }, "Download the counts (CSV)") : null;
     return h("div", { id: "log-page" },
-      kit.head("Workspace log", "Who asked for what, through the console or an assistant, and whether it was refused."),
+      kit.head("Workspace log", "Who asked for what, in DeputyGuard or through an assistant, and whether it was refused."),
       h("div", { class: "segs", role: "group", "aria-label": "Which lines to show" }, buttons),
       body,
       usage ? kit.section("How the product was used, as counts", `${usage.counters.length} rows`, false,
@@ -218,7 +218,7 @@ export function install(kit) {
 
   // Reports: the brief and the trend are one press away.
   kit.extend("reports.top", ({ space }) => (can(space, "inventory.read") ? h("div", { class: "card", id: "brief-links" },
-    h("h2", {}, "For a reader who will not open the console"),
+    h("h2", {}, "For a reader who will not open DeputyGuard"),
     h("p", { class: "muted" }, "One page that says what is not covered, what waits for a decision and who decides it, with a copy that leaves staff names out."),
     h("div", { class: "row" }, h("a", { class: "next", id: "open-brief", href: kit.link("/brief") }, "Open the one-page brief"),
       h("a", { class: "next quiet", id: "open-trend", href: kit.link("/trend") }, "Compare with earlier periods")),
@@ -238,7 +238,7 @@ export function install(kit) {
     { term: "Board copy", means: "The one-page brief with staff given by role and not by name." },
     { term: "Weekly check", means: "A mark a person leaves to say they looked through a workspace this week. It also keeps that period's figures for the trend." },
     { term: "Period", means: "The figures kept at one weekly check. The trend compares periods; nothing is worked out for a period nobody kept." },
-    { term: "Workspace log", means: "One line per call: who asked, through the console or an assistant, for which operation, and how it ended. No question, answer or content." },
+    { term: "Workspace log", means: "One line per call: who asked, in DeputyGuard or through an assistant, for which operation, and how it ended. No question, answer or content." },
     { term: "Waiting on you", means: "Work that is your role's to do next, or that names you. Everything else is Waiting on others." },
   ]);
 }

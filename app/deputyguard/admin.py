@@ -55,7 +55,7 @@ def main(argv: list[str] | None = None) -> int:
                 members = ", ".join(f"{key} ({role})" for key, role in sorted(store.members(tenant_id).items()))
                 print(f"{tenant.id}  {tenant.edition:<12}  {tenant.label}  [{members}]")
             if not store.tenant_ids():
-                print("No operator workspace yet. Create one in the console first.")
+                print("No operator workspace yet. Create one in DeputyGuard first.")
         elif len(args) == 3 and args[0] == "plan":
             accounts.set_plan(store, args[1], args[2], now=now)
             print(f"{args[1]} is now on the {args[2]} plan. Nothing was deleted or hidden.")
@@ -69,7 +69,7 @@ def main(argv: list[str] | None = None) -> int:
         elif len(args) in (2, 3) and args[0] == "practice":
             kind = industry_fixture.practice(store, args[1], now, args[2] if len(args) == 3 else None)
             print(f"{args[1]} now holds practice sources for {industry.article(kind)}. Every record in them is "
-                  "invented, and no examination, matter, route or rule set was created.")
+                  "invented, and no review, matter, route or rule set was created.")
         elif len(args) == 4 and args[0] == "source":
             path = Path(args[3])
             if not path.is_file() or path.stat().st_size > 1_048_576:
@@ -77,7 +77,7 @@ def main(argv: list[str] | None = None) -> int:
             connectors.load_source(store, args[1], args[2], json.loads(path.read_text(encoding="utf-8")), at=now,
                                    actor="local_command")
             print(f"{args[2]} in {args[1]} now answers from {path.name}. Nothing was connected or read: connect "
-                  "it and ask it to read in the console.")
+                  "it and ask it to read in DeputyGuard.")
         else:
             print(USAGE, file=sys.stderr)
             return 2

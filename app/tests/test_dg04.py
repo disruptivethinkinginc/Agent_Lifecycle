@@ -217,7 +217,7 @@ def test_dg04_q01_front_end_blocked_and_scheduler_enabled_is_partial_with_no_ver
     ok(readings(q, case_id, [row(view, "launch", occurred=t(5))]))
     view = case(q, case_id)
     assert (view["operating_state"], view["assurance"]) == ("restricted", "partial")
-    assert view["headline"] == "Quarantine partial · 1 of 7 confirmed"
+    assert view["headline"] == "Partly out of service · 1 of 7 confirmed"
     assert view["verified_as_of"] is None and view["records"] == []
     assert check(view, "start")["state"] == "open" and "No confirmation from Scheduler" in check(view, "start")["reason"]
 
@@ -289,7 +289,7 @@ def test_dg04_q04_an_offline_endpoint_or_a_lost_permission_is_unknown_or_stale_n
     start = check(view, "start")
     assert start["state"] == "stale" and start["last_confirmed_at"] == t(120) and start["evidence"]
     assert view["assurance"] == "stale" and view["operating_state"] == "quarantined"
-    assert "stale" in view["headline"].lower()
+    assert "out of date" in view["headline"].lower()
 
 
 def test_dg04_q05_an_emergency_case_carries_protective_authority_only(q):
@@ -307,7 +307,7 @@ def test_dg04_q05_an_emergency_case_carries_protective_authority_only(q):
     view = case(q, case_id)
     assert {h["effect"] for h in kinds(view, "change_request")} <= PROTECTIVE
     never = " ".join(view["not_authorized_here"]).lower()
-    for word in ("purg", "release", "hold", "private content"):
+    for word in ("disposing of or deleting", "release", "hold", "private content"):
         assert word in never, word
     # Nothing is released because an hour went by, and nothing here purges.
     at(q, 200)
@@ -690,7 +690,7 @@ def test_dg04_manual_evidence_below_professional_is_never_called_verified(w):  #
     at(q, 120)
     view = contain(q, case_id)
     assert view["assurance"] == "not_verified" and view["verified_as_of"] is None and view["records"] == []
-    assert view["headline"] == "Quarantine checklist · 7 of 7 reported · not independently verified"
+    assert view["headline"] == "Out-of-service checklist · 7 of 7 reported · not independently verified"
     assert {c["state"] for c in view["checks"]} == {"reported"}
     assert view["verification"]["in_plan"] is False and "Professional" in view["verification"]["note"]
     # Known problems are never held back by a plan.
@@ -758,7 +758,7 @@ def test_dg04_partial_containment_reads_the_same_over_rest_and_mcp_with_the_same
     for key in ("operating_state", "assurance", "disposition", "headline", "controls", "blockers", "checks",
                 "survivors", "clocks", "scope", "residuals", "next_actions", "as_of"):
         assert over_mcp[key] == view[key], key
-    assert view["headline"] == "Quarantine partial · 5 of 7 confirmed"
+    assert view["headline"] == "Partly out of service · 5 of 7 confirmed"
     assert over_mcp["context"]["console"] == f"/#/quarantine/{case_id}"
     # A reader with no part in the case sees the same state and is offered nothing to do.
     as_reviewer = case(q, case_id, REV)
@@ -768,7 +768,7 @@ def test_dg04_partial_containment_reads_the_same_over_rest_and_mcp_with_the_same
     assert view["summary"] == over_mcp["summary"] == (
         "5 of 7 checks confirmed. Existing access through Finance Automation and Payroll runner still working "
         "still need review.")
-    for part in ("CONFIRMED", "STILL OPEN", "NEXT: ", "Destruction unavailable: 2 required checks remain unresolved."):
+    for part in ("CONFIRMED", "STILL OPEN", "NEXT: ", "Disposal unavailable: 2 required checks remain unresolved."):
         assert part in view["status_report"], part
     # Every reading can be reviewed, with whether it counted and why not.
     wrong = ok(readings(q, case_id, [row(view, "identity", source="Somebody's spreadsheet", covers_through=t(30)),
@@ -846,18 +846,18 @@ def test_dg04_console_a_case_is_previewed_confirmed_and_read_from_imported_readi
     assert "Payroll runner" in seen["preview"]["affected"]
     assert seen["draft"]["state"] == "Draft" and seen["draft"]["task_controls"] == 0
     assert seen["open"]["state"] == "Open" and seen["open"]["task_controls"] == 7
-    assert seen["partial"]["headline"] == "Quarantine partial · 5 of 7 confirmed"
+    assert seen["partial"]["headline"] == "Partly out of service · 5 of 7 confirmed"
     assert seen["partial"]["still_open"] == ["Existing access through Finance Automation", "Payroll runner still working"]
     assert "Verified" not in seen["partial"]["badges"]
     assert seen["today"]["listed"] is True and seen["passport"]["case_link"] is True
-    assert seen["primary_actions"] and "Destroy" not in " ".join(seen["primary_actions"])
+    assert seen["primary_actions"] and "Dispose of" not in " ".join(seen["primary_actions"])
     assert seen["reviewer"]["controls"] == [] or set(seen["reviewer"]["controls"]) <= {"Download status (text)"}
     assert seen["reviewer"]["headline"] == seen["partial"]["headline"]
     assert set(seen["writes"]) <= set(seen["allowed_writes"]) and seen["requests_elsewhere"] == []
     # A hand-off confirmed nothing, and a reading from a source that governs nothing counted for nothing and
     # stayed text.
-    assert seen["handoff"]["headline"] == "Quarantine requested · 0 of 7 confirmed"
-    assert seen["partial"]["not_counted"] == 1 and seen["partial"]["note"] == "6 readings imported."
+    assert seen["handoff"]["headline"] == "Out of service asked for · 0 of 7 confirmed"
+    assert seen["partial"]["not_counted"] == 1 and seen["partial"]["note"] == "6 reports imported."
     assert seen["hostile"] == {"injected_elements": 0, "script_ran": False}
     assert seen["requests"]["listed"] is True
 

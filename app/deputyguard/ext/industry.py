@@ -140,7 +140,7 @@ READINGS = {
     "low_probability": "The person's reading: a low probability that the information was compromised",
     "not_low": "The person's reading: a low probability cannot be shown",
 }
-ASSESSMENT_SAYS = ("Four factors, each written down by a named person, with that person's own reading of them. "
+ASSESSMENT_SAYS = ("Four factors, each written down by a named person, with that person's own report of them. "
                    "DeputyGuard weighs nothing and concludes nothing, and this is not a legal conclusion. Whether "
                    "to notify is counsel's decision, recorded on each clock.")
 
@@ -536,7 +536,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="assessment_get", path="/v1/incidents/{incident_id}/assessment", permission="incidents.read",
         title="Show the risk assessment recorded on a healthcare incident",
-        description="The four factors a person wrote down, that person's own reading, where the full assessment is "
+        description="The four factors a person wrote down, that person's own report, where the full assessment is "
                     "kept, the disclosures listed (numbers of people only) and every earlier revision. Not a legal "
                     "conclusion.",
         call=_call("assessment_get"),
@@ -544,7 +544,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="assessment_record", path="/v1/incidents/{incident_id}/assessment", permission="incidents.manage",
         method="POST", title="Record the risk assessment of a healthcare incident",
-        description="Write down the four factors, your own reading of them and where the full assessment is kept, in "
+        description="Write down the four factors, your own report of them and where the full assessment is kept, in "
                     "this workspace's own log. Each recording is a new revision and the earlier ones are kept. "
                     "DeputyGuard weighs nothing, concludes nothing and notifies nobody.",
         call=_call("assessment_record"), feature="compliance",

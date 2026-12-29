@@ -147,7 +147,7 @@ class Notes:
     def _in_register(self, view, asset_id):
         agent = self.ws._agent(view, asset_id)
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only a system in the register can carry this record.")
+            raise InvalidRequest("Only a system on your systems list can carry this record.")
         return agent
 
     def _own_only(self, ctx, view, an, agent) -> bool:
@@ -214,11 +214,11 @@ class Notes:
         if record.kind == "activity_observed":
             return f"Reports that {subject} did {record.action or 'something'} on {other}: {record.result or 'no result given'}."
         if record.kind == "agent_declared":
-            return (f"Register entry for {subject}: lifecycle {details.get('lifecycle', 'not stated')}, approval "
+            return (f"Systems list entry for {subject}: lifecycle {details.get('lifecycle', 'not stated')}, approval "
                     f"{details.get('approval', 'not stated')}.")
         if record.kind == "deployment_mapped":
             version = f", version {details['revision_label']}" if details.get("revision_label") else ""
-            return f"Maps the runtime {subject} to {other}{version}."
+            return f"Maps {subject}, where it runs, to {other}{version}."
         if record.kind == "person_listed":
             return f"Staff list entry for {subject}: {record.result or 'status not given'}."
         if record.kind == "software_reported":
@@ -309,10 +309,10 @@ class Notes:
                     + (f"Kept in: {latest.kept_in}. " if latest.kept_in else "Where it is kept was not recorded. ")
                     + f"Entered by {latest.recorded.by_says}, not verified.")
         elif register in ("approved", "restricted"):
-            says = (f"The register lists it as {register}, with no approver, date, version or place where the "
+            says = (f"The systems list lists it as {register}, with no approver, date, version or place where the "
                     "approval is kept on record here.")
         else:
-            says = f"No approval is on record here. The register lists it as {register}."
+            says = f"No approval is on record here. The systems list lists it as {register}."
         return ApprovalView(
             asset=self._name(agent), state="on_record" if latest else "not_on_record", register_says=register,
             approver=latest.approver if latest else None, at=latest.at if latest else None,
@@ -368,7 +368,7 @@ class Notes:
             sentence = "If this is switched off: what stops is not known. Nobody has entered what it does, how much, " \
                        "what people do meanwhile or how to turn it back on."
             if agent.purpose:
-                sentence += f" The register gives its purpose as: {agent.purpose}."
+                sentence += f" The systems list gives its purpose as: {agent.purpose}."
         else:
             sentence = (f"If this is switched off: this work stops: {held['does']}. "
                         f"How much: {held.get('volume') or 'not entered'}. "
@@ -488,7 +488,7 @@ class Notes:
         try:
             other = self._in_register(view, other_asset_id)
         except NotFound:
-            raise InvalidRequest("other_asset_id must be another system in this workspace's register.") from None
+            raise InvalidRequest("other_asset_id must be another system on this workspace's systems list.") from None
         if other.id == agent.id:
             raise InvalidRequest("A system cannot be linked to itself.")
         payload = {"relation": relation, "other_key": other.key}

@@ -146,7 +146,7 @@ def test_dg03_01_an_access_export_says_what_an_asset_could_do_and_nothing_about_
     path = only(card["can_do"])
     assert (path["action"], path["resource"]["display_name"], path["certainty"], path["external"]) == (
         "read", "Invoices folder", "confirmed", False)
-    assert path["observed"] is False and path["label"] == "Potential access"      # a grant is not a use
+    assert path["observed"] is False and path["label"] == "Could reach it, not seen doing so"      # a grant is not a use
     assert path["new_since_baseline"] is False and card["has_done"]["operations"] == []
     assert rule(today(pro), "material_access_change") == []
     offered = {s["format"]: (s["source"], s["label"]) for s in read(pro, "/v1/workspace")["imports"]["sources"]}
@@ -615,7 +615,7 @@ def test_dg03_09_a_contract_is_rebuilt_from_evidence_and_its_gaps_are_named(pro)
         "Nobody is named to confirm that it has stopped.",
         "What starts it is not known.",
         "The account it runs as is not known.",
-        "No exit action for: Reads Invoices folder.",
+        "No way to disconnect recorded for: Reads Invoices folder.",
         "What happens to the data it leaves is not stated.",
         "No review date.",
     ]
@@ -665,7 +665,7 @@ def test_dg03_09_recorded_answers_close_gaps_and_a_material_change_reopens_the_c
     ok(access(pro, FOLDER + [LEDGER_WRITE, SEND_OUT], W3))
     after = read(pro, path)
     assert after["changed_since_recorded"] == ["Sends to Outside recipients, outside the company", "Writes to Accounts ledger"]
-    assert "No exit action for: Sends to Outside recipients, outside the company." in after["gaps"]
+    assert "No way to disconnect recorded for: Sends to Outside recipients, outside the company." in after["gaps"]
     assert read(pro, "/v1/contracts")["totals"]["needs_refresh"] == 1
 
     for who in (REV, "acct-tech"):

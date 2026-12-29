@@ -35,7 +35,7 @@ FEATURES: dict[str, str] = {
     "destroy": "Premium",                  # destruction planning, the manifest, recovery tracking and the sample
 }
 FEATURE_SAYS = {
-    "destroy": "Destruction planning, the manifest, recovery-window tracking and the sample certificate are part "
+    "destroy": "Disposal planning, the disposal list, recovery-window tracking and the sample certificate are part "
                "of the Premium plan. What is known to remain is shown on every plan, and a case that is already "
                "open stays readable and can still be reconciled or stopped.",
     "connectors": "Connecting a source and asking it to read are part of the Essentials plan. Importing a file by "
@@ -51,10 +51,10 @@ FEATURE_SAYS = {
     "guided_release": "A release plan and its review are part of the Essentials plan. A case on this plan can still "
                       "be read, extended and closed, and what is known about it stays visible.",
     "case_tools": "Case and preview tools over MCP are part of the Professional plan. Every case stays readable "
-                  "in the console and over REST.",
+                  "in DeputyGuard itself.",
     "routes": "Notification routes are part of the Professional plan. Everything that needs someone stays in the "
               "in-app queue on every plan, and a preservation block applies on every plan.",
-    "compliance": "The compliance workspace (examinations, samples and decision traces) is part of the "
+    "compliance": "The compliance workspace (reviews, samples and decision traces) is part of the "
                   "Professional plan. Source gaps, what each source covers and every preservation block stay "
                   "visible on every plan.",
 }

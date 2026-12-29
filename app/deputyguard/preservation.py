@@ -326,7 +326,7 @@ class Preservation:
         """Called before anything of an asset's is handed off for disposal. The same on every plan."""
         if self.restricted(tenant_id, asset_id):
             raise CaseRefused("preservation_required",
-                              f"{PRESERVE_TEXT} Nothing of this asset's is handed off for disposal, a retry "
+                              f"{PRESERVE_TEXT} Nothing of this system's is handed off for disposal, a retry "
                               "included. Stopping it and removing its access are not affected.")
 
     # -- shared --
@@ -547,7 +547,7 @@ class Preservation:
                  "hold_acknowledged": "A custodian's acknowledgement recorded",
                  "hold_step": "A step with a custodian recorded", "matter_detailed": "Details recorded",
                  "matter_linked": "Linked to an incident",
-                 "hold_readings": "Readings imported", "hold_released": "Hold released"}
+                 "hold_readings": "System reports imported", "hold_released": "Hold released"}
         manage = ctx.allows("matters.manage") and not view.tenant.synthetic
         numbers = self._incident_numbers(view.tenant.id)
         return MatterView(
@@ -595,9 +595,9 @@ class Preservation:
                                   text=f"{name} can still be recovered and nobody has decided what happens to it."))
         return Constraints(
             asset=self._system(agent), as_of=iso(view.now), blocked=bool(reasons), reasons=reasons,
-            says=("Nothing of this asset's may be disposed of while a reason is listed. Taking it out of service "
+            says=("Nothing of this system's may be disposed of while a reason is listed. Taking it out of service "
                   "and removing its access are not affected." if reasons else
-                  "No restriction is recorded for this asset. That is not clearance to dispose of anything: "
+                  "No restriction is recorded for this system. That is not clearance to dispose of anything: "
                   "disposal has its own review."))
 
     def matters_list(self, ctx: AuthContext) -> MattersPage:
@@ -839,7 +839,7 @@ class Preservation:
         if collected > view.now:
             raise InvalidRequest("collected_at cannot be later than now.")
         if not isinstance(rows, list) or not 1 <= len(rows) <= 200:
-            raise InvalidRequest("rows must hold between 1 and 200 readings.")
+            raise InvalidRequest("rows must hold between 1 and 200 reports.")
         holds = {h["id"]: h for h in matter["holds"]}
         counted, rejected = [], []
         for index, row in enumerate(rows, start=1):
@@ -847,17 +847,17 @@ class Preservation:
                 rejected.append({"row": index, "reason": reason})
             if not isinstance(row, dict) or not {"hold", "source", "result", "occurred_at"} <= set(row) \
                     or set(row) - {"hold", "source", "result", "occurred_at", "reported_by"}:
-                reject("Not a reading: it needs hold, source, result and occurred_at.")
+                reject("Not a report from a system: it needs hold, source, result and occurred_at.")
                 continue
             hold = holds.get(row["hold"])
             if hold is None:
                 reject("No hold with that identifier on this matter.")
                 continue
             if row["source"] not in [b["source"] for b in hold["bindings"]]:
-                reject("That system is not a custodian of this hold, so its reading counts for nothing here.")
+                reject("That system is not a custodian of this hold, so its report counts for nothing here.")
                 continue
             if row.get("reported_by", row["source"]) != row["source"]:
-                reject("A reading counts only from the custodian's own system.")
+                reject("A report counts only from the custodian's own system.")
                 continue
             if row["result"] not in RESULTS:
                 reject("result must be held, not_held or unreachable.")
@@ -868,7 +868,7 @@ class Preservation:
                 reject("occurred_at must be an ISO 8601 timestamp with a timezone.")
                 continue
             if occurred > collected or occurred < hold["at"]:
-                reject("A reading from before the hold was placed, or from after it was collected, shows nothing.")
+                reject("A report from before the hold was placed, or from after it was collected, shows nothing.")
                 continue
             counted.append({"hold": hold["id"], "source": row["source"], "result": row["result"],
                             "occurred_at": iso(occurred)})

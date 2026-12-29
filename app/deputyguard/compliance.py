@@ -38,8 +38,8 @@ LIFECYCLE = {"active": "in_use", "proposed": "in_development", "retiring": "bein
              "removed": "removed_from_register"}
 LIFECYCLE_ORDER = ("in_use", "in_development", "being_retired", "retired", "removed_from_register", "not_in_register")
 LIFECYCLE_WORDS = {"in_use": "in use", "in_development": "in development", "being_retired": "being retired",
-                   "retired": "retired", "removed_from_register": "removed from the register",
-                   "not_in_register": "listed by a source and not in any register"}
+                   "retired": "retired", "removed_from_register": "removed from the systems list",
+                   "not_in_register": "listed by a source and not on any systems list"}
 # The links of a decision's chain, in the order an examiner asks for them.
 LINKS = ("deployment", "model_revision", "vendor_revision", "human_review", "reason", "notice_reference")
 GAP_ORDER = ("deployment", "model_revision", "vendor_revision", "human_review", "reason", "notice_reference")
@@ -402,9 +402,9 @@ class Compliance:
                                  "could call a model. It does not show that it has. Ask the owner what it is for.",
                 "observed_use": "A call to a model was seen and tied to this workload. That shows use. It does not "
                                 "show a breach of policy, and it does not show that anything acts on its own.",
-                "agent_candidates": "Seen calling a model and looping over tools, and no register documents it as an "
+                "agent_candidates": "Seen calling a model and looping over tools, and no systems list describes it as an "
                                     "agent. Confirm what it does, who owns it and what it can reach.",
-                "confirmed_agents": "Documented in a register as an agent, and seen calling a model and looping over "
+                "confirmed_agents": "Described in a systems list as an agent, and seen calling a model and looping over "
                                     "tools.",
                 "outside_coverage": "Nothing is collected from these, so DeputyGuard cannot say what runs there.",
             })
@@ -489,7 +489,7 @@ class Compliance:
         listed = words[0] if len(words) == 1 else ", ".join(words[:-1]) + f" and {words[-1]}" if words else "none"
         deployments = sum(r.deployments for r in rows)
         duplicates = sum(1 for r in rows if len(r.sources) > 1)
-        statement = (f"{len(rows)} distinct systems: {listed}. {deployments} deployments, counted separately. "
+        statement = (f"{len(rows)} distinct systems: {listed}. They run in {deployments} places, counted separately. "
                      f"{duplicates} listed by more than one source and counted once.")
         if gap:
             statement += (f" {len(gap)} are not in {view.scope_cfg[primary].label or primary} today and come from "
@@ -544,7 +544,7 @@ class Compliance:
             link("deployment", system.key or system.id if system else None,
                  (f"Issued by {system.name}" + (f", revision {revision}" if revision else "")
                   + (". That system is retired now; it was the issuer then." if retired else ".")) if system else "",
-                 "The deployment that issued this decision cannot be tied to a system in the register.",
+                 "The deployment that issued this decision cannot be tied to a system on your systems list.",
                  system=system, historical=retired, revision=revision),
             link("model_revision", d.get("model_revision"), "The model revision in service is on record.",
                  "No model revision is on record for this decision."),
@@ -645,7 +645,7 @@ class Compliance:
         source = view.scope_cfg[record.scope_key]
         business = f"the business system behind {source.label or source.key}"
         if link.link == "deployment":
-            return "the register that lists the system"
+            return "the systems list that lists the system"
         if link.link == "vendor_revision":
             return f"the score's provider ({record.details.get('score_source')})"
         if link.link == "model_revision":
@@ -702,7 +702,7 @@ class Compliance:
         sheet = [f"Decision {entry['ref']} was {record.result} on {record.occurred_at[:10]}."]
         sheet.append((f"It was issued by {system.name}" + (f", version {revision}" if revision else "") + "."
                       + (" That system has since been retired." if chain[0].historical else ""))
-                     if system else "The system that issued it cannot be tied to a system in the register.")
+                     if system else "The system that issued it cannot be tied to a system on your systems list.")
         for link in chain[1:]:
             line = f"{names[link.link][0].upper()}{names[link.link][1:]} {said[link.state]}"
             if link.state == "on_record":

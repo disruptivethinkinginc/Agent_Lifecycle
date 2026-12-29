@@ -431,7 +431,7 @@ class Service:
         view, an = self.ws._open(ctx, "records.manage")
         agent = self.ws._agent(view, asset_id)
         if not agent.key:
-            raise InvalidRequest("Only a system in the register has a retention record.")
+            raise InvalidRequest("Only a system on your systems list has a retention record.")
         tid = view.tenant.id
         if rule_id is not None and rule_id not in self._rules(tid):
             raise NotFound()
@@ -457,7 +457,7 @@ class Service:
         view, _ = self.ws._open(ctx, "records.manage")
         agent = self.ws._agent(view, asset_id)
         if not agent.key:
-            raise InvalidRequest("Only a system in the register has copies recorded for it.")
+            raise InvalidRequest("Only a system on your systems list has copies recorded for it.")
         if relation not in RELATIONS or holder_kind not in HOLDERS or evidence not in EVIDENCE:
             raise InvalidRequest("relation is one of " + ", ".join(RELATIONS) + "; holder_kind one of "
                                  + ", ".join(HOLDERS) + "; evidence one of " + ", ".join(EVIDENCE) + ".")
@@ -605,7 +605,7 @@ class Service:
         sections = []
         if shown is not None:
             sections.append({"heading": "What this record says", "table": None, "lines": [
-                f"System: {v.asset.name}. Case {v.number}, generation {shown['generation']}.",
+                f"System: {v.asset.name}. Case {v.number}, version {shown['generation']}.",
                 f"Standing of this record: {shown['validity']}. Made as of {shown['as_of']}.", shown["statement"],
                 f"Plan fingerprint: {shown['plan_digest']}."]})
         sections.append({"heading": "Who", "table": None, "lines": [

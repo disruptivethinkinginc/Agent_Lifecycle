@@ -28,7 +28,7 @@ DIGEST_DAYS = 7
 DIGEST_NOTE = "Preview only. Nothing is sent."
 NOT_LISTED = ("Listed in the earlier import and not listed in the later one. That is an observation, not "
               "confirmation that it is gone.")
-REGISTER_NOT_LISTED = ("Not listed in the later file. It is still in the register: a missing row is an observation, "
+REGISTER_NOT_LISTED = ("Not listed in the later file. It is still on your systems list: a missing row is an observation, "
                        "not a retirement.")
 REGISTER_FIELDS = (("display_name", "name"), ("asset_type", "type"), ("purpose", "purpose"),
                    ("business_owner_ref", "owner"), ("business_owner", "owner"), ("deputy_ref", "deputy"),
@@ -334,7 +334,7 @@ class History:
             if items:
                 lines += ["", heading] + [f"- {i.title}" for i in items]
         if stale:
-            lines += ["", "Sources not current"] + [
+            lines += ["", "Sources out of date"] + [
                 f"- {s.label}: {s.status.replace('_', ' ')}"
                 + (f", covers up to {s.last_observed_at[:10]}" if s.last_observed_at else "") for s in stale]
         for statement in self.ws._partial_coverage(view):
@@ -354,7 +354,7 @@ class History:
                   (len(today.quarantines) + len(today.retirements) + len(today.destructions), "case", "cases"),
                   (len(today.reviews_due), "review that is due", "reviews that are due"),
                   (len(today.source_tasks), "source task", "source tasks"),
-                  (len(today.waiting_for_evidence), "source that is not current", "sources that are not current")]
+                  (len(today.waiting_for_evidence), "source that is out of date", "sources that are out of date")]
         named = [f"{n} {one if n == 1 else many}" for n, one, many in others if n]
         sentences = [
             f"This digest counts findings only: {open_findings} open now "

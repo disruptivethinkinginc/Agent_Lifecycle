@@ -647,7 +647,7 @@ def test_g082_the_appendix_lists_the_systems_every_sampled_decision_and_every_cl
     first = ok(preview(x, "ai_governance_appendix", exam_id=x.exam["id"]))
     parts = sections_of(first)
     systems = parts["inventory"]["table"]
-    assert systems["columns"] == ["Key", "System", "State in the register", "What the register calls it",
+    assert systems["columns"] == ["Key", "System", "State on your systems list", "What the systems list calls it",
                                   "Signs of AI use seen", "Accountable person"]
     assert len(systems["rows"]) == 17 and all(len(row) == 6 for row in systems["rows"])
     decisions = parts["decisions"]["table"]
@@ -798,8 +798,8 @@ def test_g059_the_four_linked_reports_each_open_and_each_lists_the_others(review
     manifest = ok(preview(x, "records_disposition"))
     kept = sections_of(manifest)
     assert list(kept) == ["preservation", "cases", "disposition", "certificates"]
-    assert kept["cases"]["lines"] == ["No retirement or destruction case is recorded in this workspace."]
-    assert "no certificate of destruction is ever issued from here" in kept["certificates"]["lines"][0]
+    assert kept["cases"]["lines"] == ["No retirement or disposal case is recorded in this workspace."]
+    assert "no certificate of disposal is ever issued from here" in kept["certificates"]["lines"][0]
     ok(preview(x, "annual_review", exam_id=x.exam["id"]))
     linked = read(x, f"/v1/reports/previews/{manifest['id']}", AUD)["linked"]
     assert [(row["kind"], bool(row["latest"])) for row in linked] == [
@@ -1156,12 +1156,12 @@ def test_g078_g059_console_the_documents_are_drawn_from_previews_and_each_lists_
     assert p["documents"] == ["Examiner package · EX-31 Underwriting review, second run",
                               "Annual review · EX-31 Underwriting review, second run",
                               "Service provider accountability report · this workspace",
-                              "Records and disposition manifest · this workspace"]
+                              "Records and disposition list · this workspace"]
     assert len(s["previews"]["documents"]) == 6 and s["previews"]["forms"] == 0
     linked = s["report"]["linked"]
     assert [line.split(":")[0].split(" · ")[0] for line in linked] == [
         "Annual review", "Service provider accountability report", "Regulatory decision and deadline record",
-        "Records and disposition manifest"]
+        "Records and disposition list"]
     assert "RP-0002" in linked[2] and "not drawn yet" in linked[0]
 
 

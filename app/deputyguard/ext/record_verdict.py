@@ -126,7 +126,7 @@ class Verdicts:
 
     def verdict_of(self, view, an, agent) -> Verdict:
         """The one verdict for one system. Every screen and every answer that states a status reads it from here."""
-        name = agent.display_name or agent.key or "Unnamed runtime"
+        name = agent.display_name or agent.key or "A system with no name"
         mine = self.cases_of(view, an, agent)
         plan = an.exit_plan(agent)
         business = next(s for s in an.owner_slots(agent) if s.role == "business")
@@ -135,7 +135,7 @@ class Verdicts:
         contract = self.ws.contracts.brief(view, an, agent) if self.ws.contracts._contracted(agent) else None
         recorded = an.decisions.contracts.get(agent.key) if an.decisions is not None and agent.key else None
         register = view.p.evidence.get(agent.evidence[0]) if agent.evidence else None
-        register_name = (view.scope_cfg[register.scope_key].label if register else None) or "The register"
+        register_name = (view.scope_cfg[register.scope_key].label if register else None) or "The systems list"
 
         q_now = next((c for c in mine["quarantine"] if c.state in ("draft", "open")), None)
         q_last = mine["quarantine"][0] if mine["quarantine"] else None
@@ -149,8 +149,8 @@ class Verdicts:
         states = {"found": "done" if declared else "now", "owned": "done" if owned else "open",
                   "exit_plan": "none", "out_of_service": "none", "retired": "none", "disposed": "none"}
         says = {
-            "found": (f"In the register as {REGISTER.get(declared, declared)} since {_day(agent.lifecycle_since)}"
-                      if declared else "Seen running. Not in the register."),
+            "found": (f"On your systems list as {REGISTER.get(declared, declared)} since {_day(agent.lifecycle_since)}"
+                      if declared else "Seen running. Not on your systems list."),
             "owned": (f"{business.name} is accountable" if owned else
                       f"{business.name} is named and cannot answer for it now" if business.name else
                       "No accountable owner is named"),
@@ -178,11 +178,11 @@ class Verdicts:
                                  else "none" if r_now.decision == "draft" else "now")
         elif declared in ("retired", "removed"):
             states["retired"] = "done"
-            says["retired"] = (f"Listed as {declared} in the register since {_day(agent.lifecycle_since)}. "
+            says["retired"] = (f"Listed as {declared} on your systems list since {_day(agent.lifecycle_since)}. "
                                "No retirement case.")
         elif declared == "retiring":
             states["retired"] = "now"
-            says["retired"] = f"Listed as being retired in the register since {_day(agent.lifecycle_since)}."
+            says["retired"] = f"Listed as being retired on your systems list since {_day(agent.lifecycle_since)}."
         if d_now is not None:
             links["disposed"] = (d_now.number, f"/#/destruction/{d_now.id}")
             says["disposed"] = d_now.headline
@@ -247,7 +247,7 @@ class Verdicts:
                         at=agent.lifecycle_since),
                 Reading(source=other if other != register_name else f"{other}, in what it lists as in place",
                         says=first.text, at=first.as_of),
-                "A register entry records an intention. What a source still lists governs.")
+                "An entry on the systems list records an intention. What a source still lists governs.")
             governing = self.known_of(view, first.evidence)
             states["retired"] = "disputed"
 
@@ -321,7 +321,7 @@ class Verdicts:
                                f"lists {_plural(sum(c.source == source for c in open_checks), 'thing')} in place: "
                                "bring in a fresh one")
         if r_now is None and states["retired"] == "done":
-            remains.append("No retirement case: this rests on the register entry alone")
+            remains.append("No retirement case: this rests on the entry on the systems list alone")
             absent = sum(c.nothing_known for c in plan.checks)
             if absent:
                 remains.append(f"{_plural(absent, 'check')} rest{'s' if absent == 1 else ''} on nothing being listed, "

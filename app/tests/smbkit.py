@@ -42,7 +42,7 @@ def people(world: World, principal: str = TECH) -> list[dict]:
 
 def asset_id(world: World, key: str, principal: str = TECH) -> str:
     matches = [a["id"] for a in world.agents(principal, limit=200)["agents"] if a["key"] == key]
-    assert len(matches) == 1, f"expected one asset with key {key}"
+    assert len(matches) == 1, f"expected one system with key {key}"
     return matches[0]
 
 

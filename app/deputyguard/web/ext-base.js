@@ -8,7 +8,7 @@ export const WRITES = [/^\/v1\/account\/name$/, /^\/v1\/settings$/];
 // Words used here: every term the product uses that a first-time reader stopped on, in one place. A package
 // adds its own terms through kit.contribute("glossary", () => [{ term, means }]).
 const WORDS = [
-  ["System", "One AI tool, automation or agent that the workspace keeps a record of. Imported lists may call it an asset."],
+  ["System", "One AI tool, automation or agent that the workspace keeps a record of. Imported lists may call it a system."],
   ["Record", "The page that holds everything known about one system: what it is, who answers for it, what it can reach, what has been decided and what stands behind each statement."],
   ["First import", "The first time a list was brought in. Later imports are compared with it, so \"new since the first import\" means it was not on that first list."],
   ["Owner", "The person who answers for a system: what it is for, whether it is still needed and what happens to it."],

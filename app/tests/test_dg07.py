@@ -743,22 +743,22 @@ def test_dg07_the_readme_walkthrough_reads_a_quarantine_from_the_pair_and_the_lo
 
     # 14:00. The scheduler reports the schedule paused. The resource owner's system still lists the access.
     first = ok(q_collect(world, case_id))["case"]
-    assert first["headline"] == "Quarantine partial · 1 of 7 confirmed"
+    assert first["headline"] == "Partly out of service · 1 of 7 confirmed"
     assert check(first, "identity")["reason"] == "Resource owner reports present"
     collected, rows = from_file("workspace-10-quarantine-readings-1.csv")
     assert ok(q_readings(world, case_id, rows, collected=collected))["rejected"] == []
-    assert q_case(world, case_id)["headline"] == "Quarantine partial · 5 of 7 confirmed"
+    assert q_case(world, case_id)["headline"] == "Partly out of service · 5 of 7 confirmed"
 
     # 15:10, after a restart. Nothing was confirmed by the time passing. The authority now reports past the bound.
     at(world, 70)
-    assert q_case(world, case_id)["headline"] == "Quarantine partial · 5 of 7 confirmed"
+    assert q_case(world, case_id)["headline"] == "Partly out of service · 5 of 7 confirmed"
     second = ok(q_collect(world, case_id))
     assert check(second["case"], "identity")["state"] == "verified"
-    assert second["case"]["headline"] == "Quarantine partial · 6 of 7 confirmed"
+    assert second["case"]["headline"] == "Partly out of service · 6 of 7 confirmed"
     collected, rows = from_file("workspace-11-quarantine-readings-2.csv")
     assert ok(q_readings(world, case_id, rows, collected=collected))["rejected"] == []
     done = q_case(world, case_id)
-    assert done["headline"].startswith("Quarantined · verified within scope")
+    assert done["headline"].startswith("Out of service · confirmed for the checks in its plan")
     assert {r["via"] for r in done["readings"] if r["via"]} == {"connector:scheduler", "connector:access_authority"}
     items = {i["key"]: i["met"] for i in read(world, "/v1/pilot-checklist")["items"]}
     assert items["scheduler_and_access_authority"] and not items["named_integration"]
@@ -827,7 +827,7 @@ def test_dg07_console_a_source_is_connected_read_and_its_task_shown_and_a_case_c
     # Each reading says how it reached the case, and the service says it, not the row.
     assert sorted(seen["case_arrivals"]) == ["Read by the connector: Access authority",
                                              "Read by the connector: Job scheduler"]
-    assert "Potential use" in seen["signal_tags"] and "Observed use" in seen["signal_tags"]
+    assert "Could be in use, not seen" in seen["signal_tags"] and "Observed use" in seen["signal_tags"]
     assert seen["checklist_items"] >= 6
     assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
     assert set(seen["writes"]) <= set(seen["allowed_writes"])

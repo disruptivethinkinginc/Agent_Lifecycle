@@ -370,7 +370,7 @@ def test_g037_one_statement_reconciles_today_the_systems_the_download_and_the_de
     assert says["download"] == ("The inventory download holds 18 rows: 17 systems and 1 application that a "
                                 "computer list or an application summary names. A row is one system or one "
                                 "application.")
-    assert "one system and two deployments" in says["deployments"]
+    assert "one system, counted in two places" in says["deployments"]
     assert {k["kind"] for k in counts["kinds"]} == {"automation", "agent", "tool", "unclassified", "ai_app"}
     assert all(k["says"] for k in counts["kinds"]) and "register" not in counts["statement"].lower()
 
@@ -449,7 +449,7 @@ def test_g039_the_digest_says_how_it_fits_with_today_and_what_changed(w):
     first, second, third = digest["reconciles"]
     assert first == ("This digest counts findings only: 4 open now (1 new, 2 still open, 1 that could not be "
                      "rechecked).")
-    assert len(page["waiting_for_evidence"]) == 1 and "1 source that is not current" in second
+    assert len(page["waiting_for_evidence"]) == 1 and "1 source that is out of date" in second
     assert "which are not findings and are not counted here" in second
     assert third.startswith("1 finding was open a week ago and is not open now.")
     assert "\"What changed\" lists only what sources reported" in third

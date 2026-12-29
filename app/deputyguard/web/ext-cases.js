@@ -332,7 +332,7 @@ export function install(kit) {
         { label: "Source and result", cell: (e) => `${e.source}: ${e.result}` },
         { label: "Occurred", cell: (e) => kit.when(e.occurred_at) },
         { label: "How it arrived", cell: (e) => [e.how_says, e.file ? h("div", { class: "muted small" }, `File: ${e.file}`) : null, h("div", { class: "muted small" }, `Brought in by ${e.brought_by_says}`)] },
-        { label: "Counted", cell: (e) => [e.accepted_says, e.why ? h("div", { class: "muted small" }, e.why) : null] },
+        { label: "Accepted as evidence", cell: (e) => [e.accepted_says, e.why ? h("div", { class: "muted small" }, e.why) : null] },
       ], r.evidence, "No report has been brought in."),
       h("h2", {}, "Still exposed"),
       lines(r.still_exposed, "report-exposed"),
@@ -393,7 +393,7 @@ export function install(kit) {
     const rows = (items, empty) => kit.table([
       { label: "System", cell: (v) => (v.asset && kit.ID.test(v.asset.id) ? h("a", { href: kit.link(`/asset/${v.asset.id}`) }, system(v.asset)) : system(v.asset)) },
       { label: "Operation", cell: (v) => `${kit.cap(v.operation)} on ${v.resource}` },
-      { label: "Reading", cell: (v) => [kit.tag(v.state_says, v.state === "policy_violation" ? "high" : "medium"), h("div", { class: "muted small" }, v.says)] },
+      { label: "Report from the system", cell: (v) => [kit.tag(v.state_says, v.state === "policy_violation" ? "high" : "medium"), h("div", { class: "muted small" }, v.says)] },
       { label: "Evidence", cell: (v) => kit.evidence(v.evidence, "Evidence") || "None" },
     ], items, empty);
     return h("div", {},
@@ -420,7 +420,7 @@ export function install(kit) {
         { label: "Embeddings counted", num: true, cell: (e) => e.embeddings },
         { label: "Model runs counted", num: true, cell: (e) => e.generations },
         { label: "Cache hits, kept apart", num: true, cell: (e) => e.cache_hits },
-        { label: "Reading", cell: (e) => e.says },
+        { label: "Report from the system", cell: (e) => e.says },
       ], page.examples, "No example."),
       h("p", { class: "muted small" }, "These three rows are worked examples on made-up signals. This build does not yet apply the counting to signals a source brings in."));
   }

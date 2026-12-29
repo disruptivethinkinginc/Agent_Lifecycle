@@ -111,18 +111,18 @@ CATALOG: tuple[Manifest, ...] = (
     Manifest(
         key="scheduler", title="Job scheduler", kind="verification", contract="deputyguard.schedule/1",
         authority="Scheduler",
-        purpose="Report whether the schedule that starts an asset is enabled, paused or removed, for the one "
+        purpose="Report whether the schedule that starts a system is enabled, paused or removed, for the one "
                 "check on a case that the scheduler governs.",
-        reads=("Schedule identifier", "The asset key it is filed under", "State: enabled, paused, disabled, "
+        reads=("Schedule identifier", "The system key it is filed under", "State: enabled, paused, disabled, "
                "removed or deleted", "When that was observed", "The next run time, if one is set"),
         never=(*_NEVER, "The payload a schedule delivers", "Anything about a run's content"),
         categories=("Schedule settings",), refresh_hours=1, disconnect=_DISCONNECT),
     Manifest(
         key="access_authority", title="Access authority", kind="verification", contract="deputyguard.access/1",
         authority="Resource owner",
-        purpose="Report, from the resource owner's own system, whether an asset's access is still there. It is "
+        purpose="Report, from the resource owner's own system, whether a system's access is still there. It is "
                 "independent of the system that made the change, and it never reports a change.",
-        reads=("Grant identifier", "The asset key it is filed under", "The account or the resource, by identifier",
+        reads=("Grant identifier", "The system key it is filed under", "The account or the resource, by identifier",
                "State: present, contained, detached or removed", "When that was observed and how far it reaches"),
         never=(*_NEVER, "What was read or written through the access", "Document or record content"),
         categories=("Access settings",), refresh_hours=1, disconnect=_DISCONNECT),
@@ -731,7 +731,7 @@ class Connectors:
         return CaseCollection(
             status="collected" if fresh else "replayed", accepted=accepted, rejected=rejected, source=sources,
             not_connected=[{"connector": m.key, "title": m.title,
-                            "says": "Not connected, so nothing was read from it. Its checks keep the readings they had."}
+                            "says": "Not connected, so nothing was read from it. Its checks keep the reports they had."}
                            for m in mine if m not in connected],
             case=service.status(ctx, case_id))
 
@@ -840,8 +840,8 @@ class Connectors:
             statement="Installed, started, attempted and completed are separate facts, each with its own count of "
                       "what reported. A device or a workload that sent nothing is unknown, not zero and not clean. "
                       "No script, prompt or response is held, and none of this is an agent or a violation by "
-                      "itself. Potential use and observed use are shown apart. A confirmed agent is an entry in "
-                      "the register with an accountable owner, and no signal makes one.")
+                      "itself. What could be in use and what was seen in use are shown apart. A confirmed agent is an entry in "
+                      "the systems list with an accountable owner, and no signal makes one.")
 
     # -- pilot preparation --
 
@@ -871,11 +871,11 @@ class Connectors:
                  "None open." if not open_tasks else "Open: " + "; ".join(t["title"] for t in open_tasks) + "."),
             item("scheduler_and_access_authority", "A scheduler and an independent access authority have both "
                  "reported on a case", pair,
-                 "Both have given a reading that a case weighed." if pair else
-                 "Not yet. Connect both, then collect readings on a quarantine or a retirement case."),
+                 "Both have given a report that a case accepted as evidence." if pair else
+                 "Not yet. Connect both, then collect reports on an out-of-service or a retirement case."),
             item("independent_reviewer", "Someone other than the operator can review", reviewer,
                  "A reviewer is a member of this workspace." if reviewer else
-                 "No reviewer is a member of this workspace. Releases, retirements and destruction need one."),
+                 "No reviewer is a member of this workspace. Releases, retirements and disposal need one."),
             item("named_integration", "A named customer integration is enabled", False,
                  "None is, and none can be enabled from here. " + PERMISSION_NOTE),
         ]

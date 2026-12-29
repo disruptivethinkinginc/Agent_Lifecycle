@@ -33,11 +33,11 @@ from .store import QuarantineEntry, Store, StoredObservation, StoredRun
 IDENTITY_PREDICATES = (Predicate.RUNS_AS, Predicate.CAN_ASSUME, Predicate.USES_CREDENTIAL)
 
 REVIEW_SUMMARY = {
-    "disputed_mapping": "Mappings assign this runtime to more than one agent. It is counted under none "
+    "disputed_mapping": "Mappings assign this running system to more than one agent. It is counted under none "
                         "of them until a reviewer resolves it.",
-    "candidate_link": "An unmapped runtime shares a display name with a registered agent. A name can "
+    "candidate_link": "Something running that is mapped to nothing shares a display name with an agent on the systems list. A name can "
                       "propose a link but cannot establish one.",
-    "unresolved_attribution": "Activity was observed on an identity that more than one deployment can "
+    "unresolved_attribution": "Activity was observed on an identity that more than one running system can "
                               "use. The initiating agent is unknown.",
 }
 

@@ -364,7 +364,7 @@ class Examinations:
             raise InvalidRequest("The period ends before it starts.")
         exam_id = make_id("exm", view.tenant.id, ref)
         if exam_id in self.reads._exams(view.tenant.id):
-            raise CaseRefused("exists", "An examination with that reference is already recorded.")
+            raise CaseRefused("exists", "A review with that reference is already recorded.")
         self.store.append_event(view.tenant.id, "exam_opened", subject=exam_id, actor=ctx.principal,
                                 at=self.inv.clock(), payload={
                                     "ref": ref, "title": self.ws.typed_text(title, "title", 160),
@@ -508,14 +508,14 @@ class Examinations:
         refs = sorted(population)
         if method == "random":
             if selected or rationale:
-                raise InvalidRequest("A random sample takes a size and a seed, not a list or a rationale.")
+                raise InvalidRequest("A random sample takes a size and a sample label, not a list or a rationale.")
             if not isinstance(size, int) or not 1 <= size <= min(MAX_SAMPLE, len(refs) or 1) or size > len(refs):
                 raise InvalidRequest(f"size must be between 1 and the population in scope ({len(refs)}).")
             seed = self.ws.typed_text(seed, "seed", 64)
             chosen = self._draw(refs, seed, size)
         else:
             if seed or size:
-                raise InvalidRequest("A judgment sample takes the chosen decisions and a rationale, not a seed or a size.")
+                raise InvalidRequest("A judgment sample takes the chosen decisions and a rationale, not a sample label or a size.")
             rationale = self.ws.typed_text(rationale, "rationale", 300)
             if not isinstance(selected, list) or not 1 <= len(selected) <= MAX_SAMPLE \
                     or any(ref not in population for ref in selected) or len(set(selected)) != len(selected):

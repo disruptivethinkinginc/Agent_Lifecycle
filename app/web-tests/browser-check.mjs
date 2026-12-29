@@ -286,14 +286,14 @@ async function operator() {
   op.undated.sent_without_a_date = requests.filter((r) => r.method !== "GET").length - sentBefore;
   await js(`(() => { const d = document.getElementById("export-date"); d.value = "2026-12-26"; return true; })()`);
   await click("#import-file");
-  await until('document.querySelector("#import-result a.next")', "the register import");
-  op.undated.collected = (await api("/v1/imports")).sources.find((s) => s.source.label === "Asset register").imports[0].collected_at;
+  await until('document.querySelector("#import-result a.next")', "the systems list import");
+  op.undated.collected = (await api("/v1/imports")).sources.find((s) => s.source.label === "Systems list").imports[0].collected_at;
   op.hostile = { injected_elements: 0, script_ran: false };
 
   // Propose an owner for the asset that has none.
   const assets = (await api("/v1/agents?limit=50")).agents;
   const reminder = assets.find((a) => a.key === "A-2").id;
-  await go(`#/asset/${reminder}?as=operator`, 'document.getElementById("assign-owner")', "the passport with the owner form");
+  await go(`#/asset/${reminder}?as=operator`, 'document.getElementById("assign-owner")', "the record with the owner form");
   await scan();
   await js(`(() => { const s = document.getElementById("owner-select");
     s.value = Array.from(s.options).find((o) => o.textContent.startsWith("Ana Ruiz")).value; return true; })()`);
@@ -372,7 +372,7 @@ async function dg03() {
 
   // A first access export: the baseline. Then the contract nobody has written yet.
   await importFile("access1", 'document.querySelector("#import-result a.next")');
-  await fresh(`#/asset/${reminder}?as=operator`, 'document.getElementById("contract-state")', "the passport with its contract");
+  await fresh(`#/asset/${reminder}?as=operator`, 'document.getElementById("contract-state")', "the record with its contract");
   out.contract = { before: { state: await js(textOf("#contract-state")), gaps: await js('document.querySelectorAll("#contract-gaps li").length') } };
   await scan();
 
@@ -514,7 +514,7 @@ async function dg04() {
   const assistant = (await api("/v1/agents?limit=50")).agents.find((a) => a.display_name === "Invoice assistant").id;
 
   // The passport leads to a preview. Nothing on it is called Destroy.
-  await fresh(`#/asset/${assistant}?as=operator`, 'document.getElementById("preview-quarantine")', "the passport with its way to a preview");
+  await fresh(`#/asset/${assistant}?as=operator`, 'document.getElementById("preview-quarantine")', "the record with its way to a preview");
   out.primary_actions = await texts("#main a.next, #main button.primary");
   await scan();
   await click("#preview-quarantine");
@@ -551,11 +551,11 @@ async function dg04() {
   lines.push(`${waiting.ref},"<img src=x onerror=""window.__ran=1"">",${waiting.desired},${opened.as_of},${opened.as_of}`);
   writeFileSync(join(work, "readings.csv"), `${lines.join("\n")}\n`, "utf8");
   await choose("readings", "#readings-file");
-  await until('document.getElementById("import-readings")', "the readings preview");
+  await until('document.getElementById("import-readings")', "the reports preview");
   await click("#import-readings");
-  await until('(document.getElementById("case-headline") || {}).textContent !== ' + JSON.stringify(out.handoff.headline), "the case after the readings");
+  await until('(document.getElementById("case-headline") || {}).textContent !== ' + JSON.stringify(out.handoff.headline), "the case after the reports");
   out.partial = { headline: await js(textOf("#case-headline")), still_open: await texts("#still-open li strong"), badges: await texts("#main .tag"),
-    note: await js(textOf("#case-note")), not_counted: await js('Array.from(document.querySelectorAll("#main .tag")).filter((e) => e.textContent === "Not counted").length') };
+    note: await js(textOf("#case-note")), not_counted: await js('Array.from(document.querySelectorAll("#main .tag")).filter((e) => e.textContent === "Not accepted").length') };
   await scan();
   out.hostile = {
     injected_elements: await js('document.querySelectorAll("#main img, #main script, #main iframe").length'),
@@ -566,7 +566,7 @@ async function dg04() {
   await fresh("#/today?as=operator", 'document.querySelector("#main h1")', "Today with the case");
   out.today = { listed: await js(`Boolean(document.getElementById("quarantine-cases")) && document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`) };
   await scan();
-  await fresh(`#/asset/${assistant}?as=operator`, 'document.querySelector("#main h1")', "the passport with the case");
+  await fresh(`#/asset/${assistant}?as=operator`, 'document.querySelector("#main h1")', "the record with the case");
   out.passport = { case_link: await js('Boolean(document.querySelector("#case-link[href*=quarantine]"))') };
   await scan();
   await fresh("#/requests?as=operator", 'document.getElementById("cases")', "Requests with the case");
@@ -728,7 +728,7 @@ async function dg05() {
   const assistant = (await api("/v1/agents?limit=50")).agents.find((a) => a.display_name === "Invoice assistant").id;
 
   // The passport leads to a preview. Nothing on it is called Destroy.
-  await fresh(`#/asset/${assistant}?as=operator`, 'document.getElementById("preview-retirement")', "the passport with its way to a retirement preview");
+  await fresh(`#/asset/${assistant}?as=operator`, 'document.getElementById("preview-retirement")', "the record with its way to a retirement preview");
   out.primary_actions = await texts("#main a.next, #main button.primary");
   await scan();
   await click("#preview-retirement");
@@ -814,7 +814,7 @@ async function dg05() {
   await fresh("#/today?as=operator", 'document.querySelector("#main h1")', "Today with the retirement");
   out.today = await js(`Boolean(document.getElementById("retirement-cases")) && document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`);
   await scan();
-  await fresh(`#/asset/${assistant}?as=operator`, 'document.querySelector("#main h1")', "the passport with the retirement");
+  await fresh(`#/asset/${assistant}?as=operator`, 'document.querySelector("#main h1")', "the record with the retirement");
   out.passport = await js('Boolean(document.querySelector("#retirement-link[href*=retirement]"))');
   await scan();
   await fresh("#/requests?as=operator", 'document.getElementById("retirements")', "Requests with the retirement");
@@ -863,10 +863,10 @@ async function dg06() {
   const retired = (await api("/v1/retirements")).cases.find((c) => c.asset.name === "Invoice assistant");
 
   // The retirement case leads to the preview, quietly. The preview has four lists and records nothing.
-  await fresh(`#/retirement/${retired.id}?as=operator`, 'document.getElementById("preview-destruction")', "the retirement case with its way to a destruction preview");
+  await fresh(`#/retirement/${retired.id}?as=operator`, 'document.getElementById("preview-destruction")', "the retirement case with its way to a disposal preview");
   await scan();
   await click("#preview-destruction");
-  await until('document.getElementById("preview-panels") && document.getElementById("case-form")', "the destruction preview");
+  await until('document.getElementById("preview-panels") && document.getElementById("case-form")', "the disposal preview");
   out.lists = await texts("#preview-panels h3");
   out.checkpoint = await js(textOf("#checkpoint strong"));
   await scan();
@@ -885,7 +885,7 @@ async function dg06() {
   out.reviewer_task_controls = await js('document.querySelectorAll("#main .task-control").length');
   await scan();
   await click("#clear-manifest");
-  await until('!document.getElementById("clear-manifest") && (document.getElementById("case-state") || {}).textContent === "Cleared to begin"', "the cleared manifest");
+  await until('!document.getElementById("clear-manifest") && (document.getElementById("case-state") || {}).textContent === "Cleared to begin"', "the cleared disposal list");
   out.cleared = await headline();
   await scan();
 
@@ -920,7 +920,7 @@ async function dg06() {
   await choose("destruction", "#readings-file");
   await until('document.getElementById("import-readings")', "the preview of the receipts");
   await click("#import-readings");
-  await until('document.querySelector("#main > *") !== window.__before && (document.getElementById("case-headline") || {}).textContent.startsWith("Destruction pending")', "the case after its receipts");
+  await until('document.querySelector("#main > *") !== window.__before && (document.getElementById("case-headline") || {}).textContent.startsWith("Disposal pending")', "the case after its receipts");
   out.after_receipts = await headline();
   out.recovery = await texts("#recovery-list li");
   out.sample_withheld = await js('Boolean(document.getElementById("sample-withheld")) && !document.querySelector("#sample .sample")');
@@ -929,19 +929,19 @@ async function dg06() {
   await scan();
 
   // The case is on Today, on the passport and under Requests.
-  await fresh("#/today?as=operator", 'document.querySelector("#main h1")', "Today with the destruction case");
+  await fresh("#/today?as=operator", 'document.querySelector("#main h1")', "Today with the disposal case");
   out.today = await js(`Boolean(document.getElementById("destruction-cases")) && document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`);
   await scan();
-  await fresh(`#/asset/${opened.asset.id}?as=operator`, 'document.querySelector("#main h1")', "the passport with the destruction case");
+  await fresh(`#/asset/${opened.asset.id}?as=operator`, 'document.querySelector("#main h1")', "the record with the disposal case");
   out.passport = await js('Boolean(document.querySelector("#destruction-link[href*=destruction]"))');
   await scan();
-  await fresh("#/requests?as=operator", 'document.getElementById("destructions")', "Requests with the destruction case");
+  await fresh("#/requests?as=operator", 'document.getElementById("destructions")', "Requests with the disposal case");
   out.requests = await js(`document.getElementById("main").textContent.includes(${JSON.stringify(opened.number)})`);
   await scan();
 
   // A sample sign-in reads the four lists of its own workspace, and nothing on the screen can be pressed.
   const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
-  await fresh(`#/destruction/new/${invoice}`, 'document.getElementById("preview-panels")', "the destruction preview for a sample sign-in");
+  await fresh(`#/destruction/new/${invoice}`, 'document.getElementById("preview-panels")', "the disposal preview for a sample sign-in");
   out.sample_lists = await texts("#preview-panels h3");
   out.sample_buttons = await texts("#main button");
   out.sample_blockers = await texts("#blockers li");
@@ -1067,7 +1067,7 @@ async function dg01c() {
   await until('document.querySelector(\'#compliance a[href*="/exam/"]\')', "the compliance workspace on Reports");
   out.workspace_label = await js('document.getElementById("workspace-name").textContent.trim()');
   read.push(await shown());
-  await follow('#compliance a[href*="/exam/"]', 'document.getElementById("population-count") && document.getElementById("sample-count")', "the examination");
+  await follow('#compliance a[href*="/exam/"]', 'document.getElementById("population-count") && document.getElementById("sample-count")', "the review");
   out.population = await js(textOf("#population-count"));
   out.sample = await js(textOf("#sample-count"));
   out.gaps = await texts("#gap-list li");
@@ -1089,7 +1089,7 @@ async function dg01c() {
   // IT: the passport of the held asset says that preservation is required, and nothing about why.
   const held = (await api("/v1/agents?limit=200", "ins-it")).agents.find((a) => a.key === "UW-15").id;
   const itRead = [];
-  await fresh(`#/asset/${held}?as=ins-it`, 'document.querySelector("#constraints .restriction")', "the disposal restriction on the passport");
+  await fresh(`#/asset/${held}?as=ins-it`, 'document.querySelector("#constraints .restriction")', "the disposal restriction on the record");
   out.restriction = await js(textOf("#constraints .restriction strong"));
   itRead.push(await shown());
   for (const hash of ["#/today?as=ins-it", "#/reports?as=ins-it", "#/sources?as=ins-it", "#/requests?as=ins-it"]) {
@@ -1212,7 +1212,7 @@ async function dg02c() {
   // IT: the passport says preservation is required and nothing about why. The matter page is not there at all.
   const held = (await api("/v1/agents?limit=200", "operator")).agents.find((a) => a.display_name === HELD_ASSET).id;
   const read = [];
-  await d.fresh(`#/asset/${held}?as=operator`, 'document.querySelector("#constraints .restriction")', "the restriction on the passport");
+  await d.fresh(`#/asset/${held}?as=operator`, 'document.querySelector("#constraints .restriction")', "the restriction on the record");
   out.it_restriction = await js(textOf("#constraints .restriction strong"));
   read.push(await d.shown());
   await d.fresh("#/notifications?as=operator", 'document.querySelector("#deliveries .attempt")', "the deliveries with their attempts");
@@ -1242,11 +1242,11 @@ async function dg02c() {
   await d.set("exam-title", "Underwriting review, practice run");
   await d.set("exam-from", "2026-01-01");
   await d.set("exam-to", "2026-12-31");
-  await d.record("exam-open", 'location.hash.includes("/exam/exm_") && document.getElementById("sample-count")', "the new examination");
+  await d.record("exam-open", 'location.hash.includes("/exam/exm_") && document.getElementById("sample-count")', "the new review");
   const examId = (await js("location.hash")).match(/exm_[0-9a-f]{20}/)[0];
   out.sample_before = await js(textOf("#sample-count"));
 
-  await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("sample-preview")', "the examination as the auditor");
+  await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("sample-preview")', "the review as the auditor");
   out.auditor_buttons = await d.texts("#main button");
   await d.set("sample-method", "judgment");
   await d.set("sample-selected", SAMPLED.join(", "));
@@ -1263,7 +1263,7 @@ async function dg02c() {
   out.rerun = await js(textOf("#rerun strong"));
 
   // The compliance officer assigns one gap, accepts its risk until a date, and the gap is still a gap.
-  await d.fresh(`#/exam/${examId}?as=compliance`, 'document.getElementById("exception-open")', "the examination as the compliance officer");
+  await d.fresh(`#/exam/${examId}?as=compliance`, 'document.getElementById("exception-open")', "the review as the compliance officer");
   await d.pick("exception-gap", "UWD-0977");
   await d.pick("exception-owner", "Soren Halvorsen");
   await d.set("exception-protection", "Decisions that use this score are reviewed by a second underwriter");
@@ -1275,7 +1275,7 @@ async function dg02c() {
   await d.record("exception-accept", '(document.getElementById("exception-state") || {}).textContent !== "Open"', "the accepted risk");
   out.exception_after = await js(textOf("#exception-state"));
   out.evidence_on_record = await js(textOf("#evidence-on-record"));
-  await d.fresh(`#/exam/${examId}?as=compliance`, 'document.getElementById("sample-count")', "the examination after the acceptance");
+  await d.fresh(`#/exam/${examId}?as=compliance`, 'document.getElementById("sample-count")', "the review after the acceptance");
   out.still_a_gap = (await js(textOf("#sample-count"))).startsWith("9 of 12")
     && await js('Array.from(document.querySelectorAll("#sample tbody tr")).find((r) => r.textContent.includes("UWD-0977")).textContent.includes("Incomplete")');
 
@@ -1303,7 +1303,7 @@ async function dg02c() {
   out.request_summary = await js(textOf("#request-summary"));
 
   // The auditor reads all of it and is still offered one thing to press.
-  await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("production-summary")', "the examination as the auditor, afterwards");
+  await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("production-summary")', "the review as the auditor, afterwards");
   out.auditor_buttons_after = await d.texts("#main button");
   return d.finish();
 }
@@ -1530,7 +1530,7 @@ async function ux() {
   const held = await js('(document.querySelector("#everyone .strip-item.hold a") || { getAttribute: () => null }).getAttribute("href")');
 
   // A held asset says so at the top of its passport, by reference, to a role that is not counsel.
-  await d.fresh(held, 'document.getElementById("lifecycle")', "the held asset's passport");
+  await d.fresh(held, 'document.getElementById("lifecycle")', "the held system's record");
   out.held = { banner: await one("#held-banner"), parts: await d.texts(".record-tabs button"),
     shown: await js('Array.from(document.querySelectorAll(".record-pane")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-pane"))') };
   await d.press("part-connections");
@@ -1547,7 +1547,7 @@ async function ux() {
   await d.press("estate-map-as-table");
   out.map.table_rows = await js('document.querySelectorAll("#estate-map table tbody tr").length');
   const asset = await js(`document.querySelector('#estate-map table a[href^="#/asset/"]').getAttribute("href")`);
-  await d.fresh(asset, 'document.getElementById("lifecycle")', "a passport from the map");
+  await d.fresh(asset, 'document.getElementById("lifecycle")', "a record from the map");
   out.passport = { stages: await d.texts("#lifecycle .stage-name"), states: await d.texts("#lifecycle .stage-word") };
   const id = asset.split("/")[2].split("?")[0];
   await d.fresh(`#/quarantine/new/${id}?as=acct-tech`, 'document.getElementById("holds-here")', "a quarantine preview");

@@ -118,7 +118,7 @@ def test_g031_two_reports_that_differ_are_a_disagreement_and_the_later_date_gove
     assert (left["until"], left["disagree"], left["days_remaining"]) == ("2027-01-27", True, 30)
     assert {s["date"] for s in left["sources"]} == {"2027-01-16", "2027-01-27"}
     assert "disagree" in left["says"] and "The later date, 2027-01-27, governs" in left["says"]
-    assert view["headline"] == "Destruction pending · 1 copy can still be recovered · recheck on 2027-01-27"
+    assert view["headline"] == "Disposal pending · 1 copy can still be recovered · recheck on 2027-01-27"
     assert "disagree" in row(view, BACKUP)["reason"]
     kept = only(o for o in case(world, world.retirement)["obligations"] if o["kind"] == "recoverable")
     assert kept["recoverable_until"]["date"] == "2027-01-27" and kept["recoverable_until"]["disagree"]

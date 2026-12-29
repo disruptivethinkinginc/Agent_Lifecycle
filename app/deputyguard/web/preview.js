@@ -316,7 +316,7 @@ export function summarize(format, rows, catalog) {
     summary.byName = rows.filter((r) => String(r.person_id).startsWith(NAME_KEY)).length;
     summary.notes.push(summary.byName
       ? "This file has no staff number, so each person is identified by name. Two people with the same name are left out, because they cannot be told apart."
-      : "People are matched to assets by staff identifier. A matching name is never enough.");
+      : "People are matched to systems by staff identifier. A matching name is never enough.");
     return summary;
   }
 

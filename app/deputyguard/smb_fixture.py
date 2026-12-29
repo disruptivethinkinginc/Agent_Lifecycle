@@ -42,7 +42,7 @@ ENV = "prod"
 def workspace_scopes(*extra: dict) -> list[dict]:
     return [
         syn.scope("register", "deputyguard.registry", "register", "global", ["registry"], mode="incremental",
-                  freshness_seconds=30 * DAY, label="Asset register", owner="IT"),
+                  freshness_seconds=30 * DAY, label="Systems list", owner="IT"),
         syn.scope("apps", "csv.aggregate_apps", "mdm", ENV, ["inventory"], freshness_seconds=8 * DAY,
                   label="Application summary export", owner="IT"),
         syn.scope("devices", "csv.device_software", "rmm", ENV, ["inventory"], freshness_seconds=8 * DAY,
@@ -640,7 +640,7 @@ def operator_samples() -> dict[str, str]:
         "workspace-16-destruction-receipts-1.csv": text([
             destruction_head,
             f"Its schedule,Scheduler,state,deleted,{at_5},SCH-2291,,{gone}",
-            f'"Its runtime, definition and versions",Access export,state,removed,{at_5},AX-5512,,{gone}',
+            f'"What runs, its definition and its versions",Access export,state,removed,{at_5},AX-5512,,{gone}',
             f"Its use of Finance Automation,Resource owner,state,detached,2026-12-28T17:42:00Z,RO-0147,,{gone}",
             f"Access to Invoices folder,Access export,state,removed,2026-12-28T17:42:00Z,AX-5513,,{gone}",
             f"Access to Staff directory,Access export,state,removed,2026-12-28T17:42:00Z,AX-5514,,{gone}",

@@ -49,7 +49,7 @@ KINDS = {"ai_governance_appendix": "AI governance evidence appendix",
          "examiner_package": "Examiner package",
          "annual_review": "Annual review",
          "provider_accountability": "Service provider accountability report",
-         "records_disposition": "Records and disposition manifest"}
+         "records_disposition": "Records and disposition list"}
 # What each kind is drawn for: one review, one incident, or the workspace as a whole.
 SUBJECTS = {"ai_governance_appendix": "exam", "examiner_package": "exam", "annual_review": "exam",
             "deadline_record": "incident", "provider_accountability": "workspace", "records_disposition": "workspace"}
@@ -198,7 +198,7 @@ class Reports:
                    LIFECYCLE_WORDS[self.ws.compliance._lifecycle(agent)], agent.asset_type or "Not stated",
                    AI_WORDS[an.usage(agent).code]]
             rows.append(row if board else [*row, slot.name if slot and slot.name else "Nobody named"])
-        return _table("systems", ["Key", "System", "State in the register", "What the register calls it",
+        return _table("systems", ["Key", "System", "State on your systems list", "What the systems list calls it",
                                   "Signs of AI use seen", *([] if board else ["Accountable person"])], rows)
 
     @staticmethod
@@ -268,13 +268,13 @@ class Reports:
         counts = ", ".join(f"{people.by_lifecycle[name]} {LIFECYCLE_WORDS[name]}" for name in LIFECYCLE_ORDER
                            if people.by_lifecycle.get(name))
         inventory = [f"{_plural(people.systems, 'system')} in the review population: {counts}. "
-                     f"{_plural(people.deployments, 'deployment')}, counted separately.", people.statement]
+                     f"Running in {_plural(people.deployments, 'place')}, counted separately.", people.statement]
         if people.registry_gap:
             inventory.append(f"{_plural(len(people.registry_gap), 'system')} come from a source other than the main "
                              "register.")
         behind = [s for s in people.scope if s.status != "fresh"]
         if behind:
-            unresolved.append(f"{_plural(len(behind), 'source')} for the register "
+            unresolved.append(f"{_plural(len(behind), 'source')} for the systems list "
                               f"{'is' if len(behind) == 1 else 'are'} missing or out of date: "
                               + ", ".join(s.label for s in behind) + ".")
 
@@ -285,7 +285,7 @@ class Reports:
         outside = sum(1 for r in rows if r.decision == "does_not_apply" and r.state in ("decided", "reviewed"))
         if rows:
             applicability = [
-                f"Of {_plural(len(rows), 'system')}: {under} brought under an activated example pack by a named "
+                f"Of {_plural(len(rows), 'system')}: {under} brought under an example rule set that was switched on by a named "
                 f"person, {outside} recorded as outside it, {by_state['with_counsel']} with counsel, "
                 f"{by_state['disputed']} disputed and {by_state['not_assessed']} not assessed.",
                 f"{by_state['reviewed']} of those decisions have been reviewed by a second person.",
@@ -294,7 +294,7 @@ class Reports:
             if open_rows:
                 unresolved.append(f"{_plural(open_rows, 'system')} have no settled applicability decision.")
         else:
-            applicability = ["No example pack is active in this workspace, so no applicability decision is recorded."]
+            applicability = ["No example rule set is switched on in this workspace, so no applicability decision is recorded."]
 
         decisions = [f"{gaps.supported} of {gaps.sampled} sampled decisions have every reference that was asked "
                      "for. This is a count for the decisions sampled, not a rate and not a finding about compliance."]
@@ -361,7 +361,7 @@ class Reports:
             Section(key="inventory", title="Systems in the review population",
                     state="supported" if people.complete else "partial", lines=inventory,
                     table=self._systems_table(view, an, board)),
-            Section(key="applicability", title="Which systems the activated pack reaches",
+            Section(key="applicability", title="Which systems the rule set applies to",
                     state="unsupported" if not rows else "supported" if not (
                         by_state["with_counsel"] + by_state["disputed"] + by_state["not_assessed"]) else "partial",
                     lines=applicability),
@@ -406,7 +406,7 @@ class Reports:
         calcs = []
         for calc in inc.calculations:
             review = calc.review
-            calcs.append(f"Calculation {calc.number}, recorded by {calc.by} at {calc.at} under pack version "
+            calcs.append(f"Calculation {calc.number}, recorded by {calc.by} at {calc.at} under rule set version "
                          f"{calc.pack_version}: {calc.reason}. "
                          + (f"Review: {review['outcome']} by {review['by']} at {review['at']}." if review
                             else "Review: awaiting counsel.")
@@ -435,7 +435,7 @@ class Reports:
             Section(key="decisions", title="Decisions to notify or not", state="supported" if decided else "unsupported",
                     lines=decided or ["No decision is recorded. The decision is counsel's."]),
             Section(key="receipts", title="Receipts", state="supported" if done else "unsupported",
-                    lines=done or ["No receipt is recorded. A message to staff is not a receipt, and DeputyGuard "
+                    lines=done or ["No proof of disposal is recorded. A message to staff is not proof, and DeputyGuard "
                                    "files nothing."]),
         ]
         omissions = ["The text of any notice and the submission itself are kept where they were made, not here.",
@@ -606,7 +606,7 @@ class Reports:
         people = parts["people"]
         sections = [
             self._scope_section(parts),
-            Section(key="systems", title="Systems, what the register calls each, and who answers for it",
+            Section(key="systems", title="Systems, what the systems list calls each, and who answers for it",
                     state="supported" if people.complete else "partial", lines=[people.statement],
                     table=self._systems_table(view, an, False)),
             self._not_covered_section(parts),
@@ -713,7 +713,7 @@ class Reports:
         destructions = self.ws.destructions._rows(ctx, view, an)
         cases = [[v.number, v.asset.name, "Retirement", v.headline, v.retired_at or "",
                   sum(1 for c in v.checks if c["state"] == "verified"), len(v.checks)] for v in retirements]
-        cases += [[v.number, v.asset.name, "Destruction", v.headline, "", len(v.receipts),
+        cases += [[v.number, v.asset.name, "Disposal", v.headline, "", len(v.receipts),
                    len(v.manifest.get("rows", []))] for v in destructions]
         ledger = []
         for v in retirements:
@@ -735,14 +735,14 @@ class Reports:
                     lines=[f"{_plural(len(kept_rows), 'system')} "
                            f"{'is' if len(kept_rows) == 1 else 'are'} under a preservation restriction. Nothing of "
                            f"{'its' if len(kept_rows) == 1 else 'theirs'} is handed off for disposal.",
-                           "The matters behind a restriction are counsel's and are not part of this manifest."],
+                           "The matters behind a restriction are counsel's and are not part of this disposal list."],
                     table=_table("preservation", ["System", "Routing reference", "What to do"], kept_rows)
                     if kept_rows else None),
-            Section(key="cases", title="Retirement and destruction cases",
+            Section(key="cases", title="Retirement and disposal cases",
                     state="supported" if cases else "unsupported",
                     lines=[f"{_plural(len(retirements), 'retirement case')} and "
-                           f"{_plural(len(destructions), 'destruction case')}."
-                           if cases else "No retirement or destruction case is recorded in this workspace."],
+                           f"{_plural(len(destructions), 'disposal case')}."
+                           if cases else "No retirement or disposal case is recorded in this workspace."],
                     table=_table("cases", ["Case", "System", "Kind", "Where it stands", "Retired at",
                                            "Confirmed", "Of"], cases) if cases else None),
             Section(key="disposition", title="Disposition ledger across cases",
@@ -755,9 +755,9 @@ class Reports:
                                                  "Reported at"], ledger) if ledger else None),
             Section(key="certificates", title="Certificates",
                     state="unsupported",
-                    lines=[f"{_plural(samples, 'destruction case')} "
+                    lines=[f"{_plural(samples, 'disposal case')} "
                            f"{'has' if samples == 1 else 'have'} a current sample certificate. A sample is not a "
-                           "certificate: no certificate of destruction is ever issued from here."]),
+                           "certificate: no certificate of disposal is ever issued from here."]),
         ]
         omissions = ["The matters behind a preservation restriction.",
                      "The content of anything kept or disposed of: DeputyGuard holds none of it.",

@@ -600,15 +600,15 @@ _RECORDED = {
     "transfer": ("Transfer", "A transfer starts when a new owner is proposed. It holds once their acceptance is "
                              "recorded, and it moves no access."),
 }
-_QUARANTINE = ("Quarantine", "Opens a case that lists what has to stop, who can change it and which system has to "
+_QUARANTINE = ("Take out of service (quarantine)", "Opens a case that lists what has to stop, who can change it and which system has to "
                                "confirm each check. A simulation: DeputyGuard changes nothing in any other system.")
 _RETIRE = ("Retire", "Opens a case that sets out how it is ended for good: what is removed, what it leaves behind "
                      "and who else is affected. Someone else approves it. A simulation: DeputyGuard changes "
                      "nothing in any other system.")
 # A system's own record says what the evidence allows and carries no sentence about what the workspace pays for.
-_DESTROY = ("Destroy Agent", "Opens a case with the manifest of what would be destroyed, revoked or detached and "
+_DESTROY = ("Dispose of what it leaves", "Opens a case with the disposal list of what would be disposed of, revoked or detached and "
                              "preserved, and what cannot be verified. It needs a verified retirement first. A "
-                             "second person clears the manifest before anything starts and signs it at the end. A "
+                             "second person clears the disposal list before anything starts and signs it at the end. A "
                              "simulation: DeputyGuard disposes of nothing in any other system.")
 # How a person's answer about what starts a system reads inside a sentence.
 STARTED_BY = {"schedule": "a schedule", "person": "a person", "event": "an event or a message",
@@ -618,11 +618,11 @@ AWAITING_NOTE = ("Recorded as the proposed owner. The item stays open until thei
 LAPSED_NOTE = "The proposed owner has left or is leaving, so this proposal no longer holds. Choose someone else."
 ACCEPTED_NOTE = ("Their acceptance was recorded by a workspace member on their behalf, and the record names that "
                  "member. Accepting restores or grants no access.")
-DECLINED_NOTE = "Recorded as declined. The asset still needs someone to accept it."
+DECLINED_NOTE = "Recorded as declined. The system still needs someone to accept it."
 OWN_ACCEPTED_NOTE = "They accepted for themselves, signed in as a business owner. Accepting restores or grants no access."
 OWN_DECLINED_NOTE = "They declined for themselves. The system still needs someone to accept it."
 KEEP_NOTE = "Recorded as kept. Nothing was changed in any other system, and no access was granted or renewed."
-NOUN = {"devices": "device", "assets": "asset"}
+NOUN = {"devices": "device", "assets": "system"}
 ONE = {"computers": "computer", "applications on them": "application on it", "applications": "application",
        "people": "person", "systems": "system", "things they can reach": "thing it can reach", "jobs": "job"}
 QUESTIONS = {"can_do": "What can it do?", "has_done": "What did it do?",
@@ -912,7 +912,7 @@ class WorkspaceService:
             if groups and not entitlements.includes(edition, "groups"):
                 notices.append(f"{_plural(groups, 'saved group')} {'is' if groups == 1 else 'are'} kept and will "
                                "work again on a plan that includes groups.")
-            for name, noun, verb in (("managed_devices", "device", "recorded"), ("tracked_agents", "asset", "tracked")):
+            for name, noun, verb in (("managed_devices", "device", "recorded"), ("tracked_agents", "system", "tracked")):
                 if limits[name] is not None and usage[name] > limits[name]:
                     notices.append(f"{_plural(usage[name], noun)} are {verb}, above the {edition} limit of "
                                    f"{limits[name]}. They stay visible. A new import above the limit is refused, and "
@@ -1162,7 +1162,7 @@ class WorkspaceService:
                 continue
             now = record.details
             if previous is None:
-                add(record.occurred_at, "enrolled", f"Entered in the asset register as "
+                add(record.occurred_at, "enrolled", f"Entered in the systems list as "
                     f"{now.get('asset_type', 'unclassified')}, lifecycle {now.get('lifecycle', 'not stated')}.",
                     [evidence_id], certainty="declared")
             else:
@@ -1203,7 +1203,7 @@ class WorkspaceService:
                         "(confirmed by later complete exports).", an.edge_evidence(edge), material=False)
             if runtime.presence is Presence.NOT_OBSERVED and not runtime.referenced_only:
                 add(runtime.missing_since, "runtime_missing",
-                    f"The runtime record {runtime.native.id} is missing from the source that listed it"
+                    f"The place it runs ({runtime.native.id}) is missing from the source that listed it"
                     + (" (confirmed by later complete exports)." if runtime.disappearance_confirmed
                        else " (one export only; not confirmed)."), runtime.evidence[:1],
                     certainty="confirmed" if runtime.disappearance_confirmed else "potential")
@@ -1211,7 +1211,7 @@ class WorkspaceService:
                 late = an.activity(runtime.id, after=parse_timestamp(agent.lifecycle_since))
                 if late:
                     add(late[-1].occurred_at, "activity_after_retirement",
-                        f"{_plural(len(late), 'attributed operation')} after it was recorded as retired.",
+                        f"{_plural(len(late), 'run')} tied to it after it was recorded as retired.",
                         [r.id for r in reversed(late)])
         return sorted(events, key=lambda e: (parse_timestamp(e.at), e.type, e.text))
 
@@ -1232,7 +1232,7 @@ class WorkspaceService:
     def _statements(self, an: Analysis, agent: Agent, runs: list[RunsHere], capabilities: list[CapabilityView],
                     owners: list[OwnerSlot], usage: UsageLabel) -> list[Statement]:
         v, p = an.v, an.p
-        name = agent.display_name or agent.key or "This asset"
+        name = agent.display_name or agent.key or "This system"
 
         def as_of(evidence) -> str | None:
             times = [p.evidence[e].occurred_at for e in evidence if e in p.evidence]
@@ -1256,14 +1256,14 @@ class WorkspaceService:
         if agent.declared_lifecycle == "removed":
             on = (agent.lifecycle_since or "")[:10]
             out.append(statement(
-                "register", f"The register shows {name} as removed on {on}. That is a record of an intention, not "
+                "register", f"The systems list shows {name} as removed on {on}. That is a record of an intention, not "
                 "evidence that it stopped: its triggers, access and copies are checked separately below.",
                 agent.evidence[:1], ["declared"], "declared"))
         triggers = [t for run in runs for t in run.triggers]
         if triggers:
             parts = [f"{t.resource.display_name or t.resource.native.id} ({t.state or 'state not reported'})"
                      for t in triggers]
-            stale = "" if all(t.current for t in triggers) else " The source for this is not current."
+            stale = "" if all(t.current for t in triggers) else " The source for this is out of date."
             out.append(statement("schedule", f"{name} is started by {_join(parts)}.{stale}",
                                  [e for t in triggers for e in t.evidence], [b for t in triggers for b in t.basis],
                                  _worst(t.certainty for t in triggers)))
@@ -1286,7 +1286,7 @@ class WorkspaceService:
             shown, more = phrases[:5], len(phrases) - 5
             text = "It can " + (", ".join(shown) + f", and {more} more." if more > 0 else _join(shown) + ".")
             if not all(c.current for c in known):
-                text += " Part of this is the last known state from a source that is not current."
+                text += " Part of this is the last known state from a source that is out of date."
             out.append(statement("capability", text + " This is what it could do, not what it did.",
                                  [e for c in known for e in c.evidence], [b for c in known for b in c.basis],
                                  _worst(c.certainty for c in known)))
@@ -1372,12 +1372,12 @@ class WorkspaceService:
         if any(c.certainty == "unknown" for c in capabilities):
             unknowns.append("Some links are proposals from an inferring source. They are shown as unknown, not as access.")
         if any(not c.current for c in capabilities):
-            unknowns.append("Some access is the last known state from a source that is not current.")
+            unknowns.append("Some access is the last known state from a source that is out of date.")
         if not operations:
-            unknowns.append("No successful operation has been attributed to it. That is not evidence that it does not run.")
+            unknowns.append("No successful run can be tied to it. That is not evidence that it does not run.")
         for run in runs:
             if run.deployment.runtime.referenced_only:
-                unknowns.append(f"No connected source has listed the runtime record {run.deployment.runtime.native.id}.")
+                unknowns.append(f"No connected source has listed the place it runs ({run.deployment.runtime.native.id}).")
         person = next((s.person_id for s in owners if s.role == "business" and s.person_id), None)
         actions = [self._go("open_dependencies", "See every direct dependency and its evidence class",
                             "agent_dependencies", f"/#/asset/{agent.id}", agent.id)]
@@ -1397,7 +1397,7 @@ class WorkspaceService:
             has_done=HasDone(
                 operations=operations, attempts=attempts, unattributed=an.unattributed(agent),
                 note="Only successful operations tied to this workload by a run-specific identifier are listed. "
-                     "Activity on a shared identity with no such tie is shown as unattributed."),
+                     "Activity on a shared identity with no such tie is shown as tied to no one system."),
             if_turned_off=TurnedOff(
                 starts_it=[t for run in runs for t in run.triggers], shared=plan.shared,
                 survivors=plan.survivors, preserve=plan.preserve,
@@ -1513,7 +1513,7 @@ class WorkspaceService:
             elif event.kind == "asset_kept":
                 add(event, "kept", lambda by: f"Kept by decision of {by}. Next review {payload['next_review']}.")
             elif event.kind == "contract_recorded":
-                add(event, "contract_recorded", lambda by: f"Retirement contract recorded by {by} (revision "
+                add(event, "contract_recorded", lambda by: f"Exit plan recorded by {by} (revision "
                     f"{payload['revision']}).")
             elif event.kind == "change_routed":
                 text = ("Removal of new access asked for" if payload["decision"] == "ask_removal"
@@ -1536,7 +1536,7 @@ class WorkspaceService:
     def _asset_in_register(self, view: View, asset_id) -> Agent:
         agent = self._agent(view, asset_id)
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only an asset in the register can be given an owner.")
+            raise InvalidRequest("Only a system on your systems list can be given an owner.")
         return agent
 
     def person_on_roster(self, view: View, an: Analysis, person_id) -> Person:
@@ -1570,7 +1570,7 @@ class WorkspaceService:
         if not text and not required:
             return None
         if not 1 <= len(text) <= limit:
-            raise InvalidRequest(f"{name} must be 1 to {limit} characters.")
+            raise InvalidRequest(f'Fill in "{name.replace("_", " ")}" with 1 to {limit} characters.')
         if screen({"value": text}):
             raise InvalidRequest(f"{name} looks like it holds a credential. Describe it without the secret.")
         return text
@@ -1587,7 +1587,7 @@ class WorkspaceService:
         if person is None:
             raise NotFound()
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only an asset in the register can be given an owner.")
+            raise InvalidRequest("Only a system on your systems list can be given an owner.")
         if an.person_state(person) not in ("active", "on_leave"):
             raise InvalidRequest("That person has left or is leaving. Choose someone on the current roster.")
         other = next(s for s in an.owner_slots(agent) if s.role == ("backup" if slot == "business" else "business"))
@@ -1651,12 +1651,12 @@ class WorkspaceService:
                    for c in plan.checks if c.status != "met"]
         status = "blocked" if reasons else "clear_in_scope"
         count = f"{_plural(len(reasons), 'check')} {'is' if len(reasons) == 1 else 'are'} open or cannot be made"
-        labels = {"verified_quarantine": "Verified quarantine", "destroy": "Destroy Agent"}
+        labels = {"verified_quarantine": "Confirmed out of service (quarantine)", "destroy": "Dispose of what it leaves"}
         texts = {
-            "verified_quarantine": (f"Containment cannot be verified: {count}." if reasons else
-                                    "Nothing in connected sources stands in the way. This build does not quarantine."),
-            "destroy": (f"Not safe to destroy: {count}. Missing evidence is not permission." if reasons else
-                        "Nothing in connected sources stands in the way. This build does not destroy anything."),
+            "verified_quarantine": (f"It cannot be confirmed out of service: {count}." if reasons else
+                                    "Nothing in connected sources stands in the way. This build takes nothing out of service."),
+            "destroy": (f"Not safe to dispose of: {count}. Missing evidence is not permission." if reasons else
+                        "Nothing in connected sources stands in the way. This build disposes of nothing."),
         }
         gates = []
         for action in ("verified_quarantine", "destroy"):
@@ -1707,12 +1707,12 @@ class WorkspaceService:
         named = ", ".join(f"{s.name} ({'deputy' if s.role == 'backup' else s.role}, "
                           f"{s.roster_status.replace('_', ' ')})" for s in successors)
         steps = [
-            Step(kind="choose_successor", responsible="Business sponsor", verified_by="Asset register", blocked=False,
+            Step(kind="choose_successor", responsible="Business sponsor", verified_by="Systems list", blocked=False,
                  text=f"Choose who becomes accountable for {name} and get their acceptance before "
                       f"{person.end_date or 'the last day'}. " + (f"Already named on it: {named}." if named else
                                                                   "Nobody else is named on it.")),
-            Step(kind="record_transfer", responsible="IT generalist", verified_by="Asset register", blocked=False,
-                 text="Record the new owner and a deputy in the asset register."),
+            Step(kind="record_transfer", responsible="IT generalist", verified_by="Systems list", blocked=False,
+                 text="Record the new owner and a deputy in the systems list."),
         ]
         for shared in plan.shared:
             if shared.relationship not in {p.value for p in IDENTITY}:
@@ -1726,11 +1726,11 @@ class WorkspaceService:
         steps.append(Step(
             kind="confirm_next_run", responsible="New owner", verified_by=None, blocked=bool(runtime_gaps),
             text=f"After the handover, confirm from a fresh runtime summary that {name} still runs." + (
-                " These sources are not current: " + ", ".join(runtime_gaps) + "." if runtime_gaps else "")))
+                " These sources are out of date: " + ", ".join(runtime_gaps) + "." if runtime_gaps else "")))
         steps.append(Step(
             kind="recheck", responsible="IT generalist", verified_by=None, blocked=bool(gaps),
-            text="Import a fresh register and roster and confirm the new owner is recorded." + (
-                " These sources are not current: " + ", ".join(gaps) + "." if gaps else "")))
+            text="Import a fresh systems list and roster and confirm the new owner is recorded." + (
+                " These sources are out of date: " + ", ".join(gaps) + "." if gaps else "")))
         return steps
 
     def _impact_asset(self, an: Analysis, agent: Agent, person: Person) -> ImpactAsset:
@@ -1750,7 +1750,7 @@ class WorkspaceService:
                         "any connected source.")
         if agent.declared_lifecycle in ("retiring", "retired", "removed"):
             recommended = "retire"
-            reason = (f"The register already records it as {agent.declared_lifecycle}. That is a record, not "
+            reason = (f"The systems list already records it as {agent.declared_lifecycle}. That is a record, not "
                       "evidence that it has stopped.")
             steps = list(plan.steps)
         elif "business" in roles:
@@ -1766,16 +1766,16 @@ class WorkspaceService:
             unknowns.insert(0, "No accountable owner is recorded. Having written or maintained it does not make "
                                f"{person.display_name} accountable for it.")
             if not an.has_done(agent)[0]:
-                unknowns.append("No activity has been attributed to it. That is not evidence that it does not run.")
+                unknowns.append("No activity can be tied to it. That is not evidence that it does not run.")
             steps = [
                 Step(kind="confirm_with_author", responsible="IT generalist", verified_by=None, blocked=False,
                      text=f"Ask {person.display_name}, before {person.end_date or 'the last day'}, what starts it, "
                           "which identity it uses, where it writes and who relies on it."),
-                Step(kind="assign_or_retire", responsible="Business sponsor", verified_by="Asset register",
+                Step(kind="assign_or_retire", responsible="Business sponsor", verified_by="Systems list",
                      blocked=False, text="Name an accountable owner, or decide to retire it. Until then it stays open."),
                 Step(kind="recheck", responsible="IT generalist", verified_by=None, blocked=bool(plan.blocked_by),
                      text="Import fresh exports and confirm what the answers say from each source." + (
-                         " These sources are not current: " + ", ".join(plan.blocked_by) + "."
+                         " These sources are out of date: " + ", ".join(plan.blocked_by) + "."
                          if plan.blocked_by else "")),
             ]
         return ImpactAsset(asset=an.v.agent_summary(agent), roles=roles, recommended=recommended, reason=reason,
@@ -1784,20 +1784,20 @@ class WorkspaceService:
     def _headline(self, an: Analysis, person: Person, assets: list[ImpactAsset]) -> Headline:
         if not assets:
             return Headline(asset=None, confirmed=0, total=0, responsible="IT generalist",
-                            blocker=f"No asset names {person.display_name} by staff reference.",
+                            blocker=f"No system names {person.display_name} by staff reference.",
                             next_action="Nothing to do from current evidence.")
         plans = {item.asset.id: an.exit_plan(an.p.agents[item.asset.id]) for item in assets}
         # Lead with the asset that is being switched off and has the most left unresolved.
         lead = max(assets, key=lambda item: (item.recommended == "retire",
                                              sum(c.status != "met" for c in plans[item.asset.id].checks)))
-        name = lead.asset.display_name or lead.asset.key or "This asset"
+        name = lead.asset.display_name or lead.asset.key or "This system"
         ref = AssetRef(id=lead.asset.id, key=lead.asset.key, display_name=lead.asset.display_name)
         step = next((s for s in lead.steps if not s.blocked), lead.steps[0])
         checks = plans[lead.asset.id].checks
         if lead.recommended != "retire":
             when = f" and leaves on {person.end_date}" if person.end_date else ""
             return Headline(asset=ref, confirmed=0, total=0, next_action=step.text, responsible=step.responsible,
-                            blocker=f"{person.display_name} is tied to {_plural(len(assets), 'asset')}{when}. "
+                            blocker=f"{person.display_name} is tied to {_plural(len(assets), 'system')}{when}. "
                                     f"{name} needs a new accountable owner first.")
         # A check met only because no source lists anything is not a confirmation, and is not counted as one.
         met = sum(c.status == "met" and not c.nothing_known for c in checks)
@@ -1851,13 +1851,13 @@ class WorkspaceService:
         unknowns = []
         if same_name:
             unknowns.append(f"{_plural(len(same_name), 'other person')} on the roster "
-                            f"{'has' if len(same_name) == 1 else 'have'} the same name. Assets are matched by staff "
+                            f"{'has' if len(same_name) == 1 else 'have'} the same name. Systems are matched by staff "
                             "reference only.")
         if possible:
-            unknowns.append(f"{_plural(len(possible), 'asset')} name{'s' if len(possible) == 1 else ''} this "
+            unknowns.append(f"{_plural(len(possible), 'system')} name{'s' if len(possible) == 1 else ''} this "
                             "person without a staff reference. A matching name is a possibility, not ownership.")
         if reviews:
-            unknowns.append("Activity on a shared identity could not be tied to one asset. It is listed separately "
+            unknowns.append("Activity on a shared identity could not be tied to one system. It is listed separately "
                             "and assigned to none.")
         actions = [self._go("open_asset", f"Open {a.asset.display_name or a.asset.key}", "asset_get",
                             f"/#/asset/{a.asset.id}", a.asset.id) for a in assets]
@@ -1957,7 +1957,7 @@ class WorkspaceService:
         changes.sort(key=lambda c: (parse_timestamp(c.at), c.type, c.subject.name or ""), reverse=True)
         unknowns = ["Changes are measured against each source's first complete import. What was already there is "
                     "not listed as a change.",
-                    "A source that is not current cannot show that something stopped or was removed."]
+                    "A source that is out of date cannot show that something stopped or was removed."]
         return ChangesPage(context=self._context(view, "/#/changes", unknowns), since=iso(moment), changes=changes,
                            says=self.history.changes_note(ctx, view, len(changes)))
 
@@ -1976,7 +1976,7 @@ class WorkspaceService:
                 "record_type": "asset", "key": agent.key, "name": agent.display_name, "type": agent.asset_type,
                 "approval": agent.approval, "lifecycle": agent.declared_lifecycle, "owner": slots["business"],
                 "technical_owner": slots["technical"], "backup": slots["backup"], "usage_evidence": usage.label,
-                "source_status": "current" if scopes and view.fresh(scopes) else "not current",
+                "source_status": "current" if scopes and view.fresh(scopes) else "out of date",
                 "open_findings": open_by_subject[agent.id], "as_of": as_of})
         for product in self._product_views(view, an):
             versions = sorted({d.version for d in product.installations.devices if d.version})
@@ -1988,7 +1988,7 @@ class WorkspaceService:
                 "reported_devices": sum(r.device_count for r in product.reported) or "",
                 "teams": "; ".join(product.installations.teams), "versions": "; ".join(versions),
                 "first_seen": product.first_seen, "last_seen": product.last_seen,
-                "source_status": "current" if product.current else "not current",
+                "source_status": "current" if product.current else "out of date",
                 "open_findings": open_by_subject[product.id], "as_of": as_of})
         return csvio.write_csv(EXPORT_COLUMNS, rows)
 
@@ -2021,10 +2021,10 @@ class WorkspaceService:
             return ("Recorded as an incomplete snapshot. The accepted rows count as seen; nothing is concluded from "
                     "what this file did not list.")
         if alone:
-            return "First complete import for this source. It sets the baseline: nothing in it is reported as new."
+            return "First complete import for this source. Later imports are compared with it: nothing in it is reported as new."
         if later and baseline:
             return ("An import collected later is already here, so this one is placed before it. It is now the "
-                    "earliest complete import for this source and sets the baseline. What the newest import "
+                    "earliest complete import for this source and is what later imports are compared with. What the newest import "
                     "established is unchanged.")
         if later:
             return ("An import collected later is already here, so this one is placed in order before it. What the "
@@ -2109,7 +2109,7 @@ class WorkspaceService:
                            f"this limit. On the {edition} plan an import covers up to {cap}. Everything already "
                            "recorded is kept and stays visible; nothing was stored from this file.")
             elif measure == "assets" and len(held) >= cap:
-                message = (f"This workspace tracks {len(held)} assets and the {edition} plan covers {cap}. They are "
+                message = (f"This workspace tracks {len(held)} systems and the {edition} plan covers {cap}. They are "
                            "kept and stay visible; nothing was stored from this file.")
             else:
                 message = (f"This file names {len(in_file)} {noun}s and the {edition} plan covers {cap}. Choose "

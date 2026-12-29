@@ -74,7 +74,7 @@ RULES = (
     "This build cannot stop one person from picking two stand-ins. That needs real sign-in, which is not built.",
 )
 # What a line of the log calls the surface a call came through.
-CLIENT_WORDS = {"rest": "the console", "mcp": "an assistant, over the MCP connection", "local": "a local command"}
+CLIENT_WORDS = {"rest": "DeputyGuard itself", "mcp": "an assistant, over the MCP connection", "local": "a local command"}
 # Workspace entries an IT operator's export carries in full: the operator's own records, none of which refers to
 # another role's.
 OWN_KINDS = ("plan_", "membership_", "owner_", "asset_", "group_", "import_", "contract_", "setting_", "person_mark",
@@ -357,6 +357,43 @@ def _days(later: str | None, earlier: str | None) -> int | None:
         return None
 
 
+
+# What other people recorded since a member last looked, by what it is about. Each row: a key, the stored kinds
+# of entry that start with these words, the words a person reads, and the permission a member needs before an
+# entry of that kind is counted for them at all. The first row that matches wins.
+_SINCE_SKIPPED = frozenset({"person_mark", "period_snapshot", "delivery_attempt", "notice_recorded",
+                            "notice_acknowledged"})
+_SINCE_GROUPS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
+    ("legal", ("matter_", "hold_", "counsel_", "outbox_"), "about matters and holds", "matters.read"),
+    ("incidents", ("incident_", "clock_"), "about incidents and their dates", "incidents.read"),
+    ("reviews", ("exam_", "exception_", "sample_", "production_", "evidence_request_", "audit_room_", "review_",
+                 "report_", "assurance_", "assessment_", "provider_", "exemption_", "ai_decision", "decision_lookup",
+                 "applicability_", "pack_", "calculation_"), "about reviews and exception cases", "compliance.read"),
+    ("imports", ("import_", "file_imported", "device_labels", "typed_entry", "fixture_source_", "source_"),
+     "about lists brought in", "inventory.read"),
+    ("sources", ("connector_", "schedule_"), "about connected sources", "inventory.read"),
+    ("people", ("membership_", "profile_", "owner_linked"), "about who is in the workspace", "inventory.read"),
+    ("requests", ("request_",), "about access requests", "inventory.read"),
+    ("out_of_service", ("quarantine", "release_", "operation_rule_"), "about out-of-service cases", "inventory.read"),
+    ("retirement", ("retirement", "offboarding_"), "about retirement and offboarding", "inventory.read"),
+    ("disposal", ("destruction",), "about disposal cases", "inventory.read"),
+    ("ownership", ("owner_", "asset_", "product_owner_", "work_", "decision_planned", "approval_", "purpose_",
+                   "version_", "lineage_", "signal_", "contract_"), "about owners and what is recorded on a system",
+     "inventory.read"),
+    ("settings", ("setting_", "plan_", "group_", "route", "audience_", "practice_", "boundary_", "pilot_"),
+     "about settings, groups and routes", "inventory.read"),
+)
+
+
+def _since_group(ctx: AuthContext, kind: str) -> str | None:
+    """The row of the table a stored kind of entry falls under, or None when this member is not to count it."""
+    if kind in _SINCE_SKIPPED:
+        return None
+    for group, starts, _, needs in _SINCE_GROUPS:
+        if kind.startswith(starts):
+            return group if ctx.allows(needs) else None
+    return "other" if ctx.allows("inventory.read") else None
+
 class Service:
     def __init__(self, workspace) -> None:
         self.ws = workspace                  # the workspace service: views, analysis, the other parts
@@ -554,7 +591,7 @@ class Service:
                           "who": ("Somebody is named for it" if named else "Nobody is named for it") if board
                           else (named or "Nobody named")})
         dates_says = ("No legal date is running in this workspace." if deadlines is not None and not dates else
-                      "Counted from facts a person recorded. An example reading of each rule, not legal advice."
+                      "Counted from facts a person recorded. An example interpretation of each rule, not legal advice."
                       if dates else "Legal dates are kept by the incident team and are not shown to this role. Ask the "
                                     "compliance officer or counsel whether one is running.")
 
@@ -669,13 +706,20 @@ class Service:
                 "devices_managed": summary.get("devices_managed"), "devices_reporting": summary.get("devices_reporting")}
 
     @staticmethod
-    def _since_words(events: list) -> list[dict]:
+    def _since_words(ctx: AuthContext, events: list) -> list[dict]:
+        """What other people recorded, counted by what it is about, in plain words.
+
+        The restriction applies before the count: an entry about a matter, a hold, an incident or a review is
+        counted only for a member who may read that record, so a count never says that one exists.
+        """
         tally: dict[str, int] = {}
         for event in events:
-            if event.kind in ("person_mark", "period_snapshot", "delivery_attempt", "notice_recorded"):
-                continue
-            tally[event.kind] = tally.get(event.kind, 0) + 1
-        return [{"kind": kind, "says": kind.replace("_", " "), "count": n} for kind, n in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))]
+            key = _since_group(ctx, event.kind)
+            if key is not None:
+                tally[key] = tally.get(key, 0) + 1
+        words = {group: says for group, _, says, _ in _SINCE_GROUPS}
+        return [{"kind": key, "says": words.get(key, "about something else"), "count": n}
+                for key, n in sorted(tally.items(), key=lambda kv: (-kv[1], kv[0]))]
 
     def desk_get(self, ctx: AuthContext) -> Desk:
         tenant, space = self._space(ctx)
@@ -694,6 +738,8 @@ class Service:
         tally = {"decided": 0, "verified": 0, "reopened": 0}
         for e in recent:
             kind = e.kind
+            if _since_group(ctx, kind) is None:          # not this member's to read, so not this member's to count
+                continue
             if any(word in kind for word in ("reopened", "invalidated", "refused", "withdrawn")):
                 tally["reopened"] += 1
             elif any(word in kind for word in ("readings", "receipts", "reviewed", "acknowledged", "confirmed")):
@@ -725,8 +771,8 @@ class Service:
             failed_notices=deliveries["failures"] if deliveries else None,
             last_import_at=today["summary"]["last_import_at"] if today else None,
             looked=stored(looked), weekly_check=stored(check),
-            since={"from": iso(looked.at) if looked else None, "entries": self._since_words(mine_out),
-                   "total": len(self._since_words(mine_out)) and sum(x["count"] for x in self._since_words(mine_out)),
+            since={"from": iso(looked.at) if looked else None, "entries": self._since_words(ctx, mine_out),
+                   "total": sum(x["count"] for x in self._since_words(ctx, mine_out)),
                    "says": ("Recorded by other people since you last marked this workspace as looked at."
                             if looked else "You have not marked this workspace as looked at yet, so this is everything "
                                            "other people have recorded in it.")},
@@ -831,12 +877,12 @@ class Service:
         shown = [r for r in rows if keep(r)][::-1][:max(1, min(limit, 500))]
         return LogPage(workspace=space, entries=shown, counts=counts, shown=len(shown),
                        says="Each line is one call: who asked, through what, for which operation, about which record, "
-                            "and how it ended. It holds no question, no answer and no content. The console's own "
+                            "and how it ended. It holds no question, no answer and no content. DeputyGuard's own "
                             "frame reads (which workspace, its settings, its people) are left out. A sample's log is "
                             "kept in memory and starts again when the server does."
                             if space.synthetic else
                             "Each line is one call: who asked, through what, for which operation, about which record, "
-                            "and how it ended. It holds no question, no answer and no content. The console's own "
+                            "and how it ended. It holds no question, no answer and no content. DeputyGuard's own "
                             "frame reads (which workspace, its settings, its people) are left out. A sign-in is a "
                             "stand-in, so a line names the stand-in that was used, not a verified person.")
 
@@ -1023,7 +1069,7 @@ OPERATIONS: tuple[Operation, ...] = (
         params=(Param("sign_in", "The stand-in to remove.", required=True, in_path=True, max_length=40),)),
     Operation(
         name="brief_get", path="/v1/brief", permission=None, title="Show the one-page brief",
-        description="One page for a reader who will not open the console: what is not covered, what waits for a "
+        description="One page for a reader who will not open DeputyGuard: what is not covered, what waits for a "
                     "decision and who decides it, the next legal date as this reader may see it, what changed and "
                     "what the page does not show. Needs brief.read or inventory.read. A reader who holds only the "
                     "brief gets the copy without staff names.", call=_call("brief_get"),
@@ -1046,7 +1092,7 @@ OPERATIONS: tuple[Operation, ...] = (
         call=_call("trend_get")),
     Operation(
         name="log_list", path="/v1/log", permission="log.read", title="Read the workspace log",
-        description="Who asked for which operation, through the console or an assistant, about which record, and "
+        description="Who asked for which operation, in DeputyGuard or through an assistant, about which record, and "
                     "whether it was refused. Holds no input, answer or content.", call=_call("log_list"),
         params=(Param("only", "reads, writes, refused or assistant.", max_length=12),
                 Param("limit", "How many lines, newest first.", type="integer", minimum=1, maximum=500))),

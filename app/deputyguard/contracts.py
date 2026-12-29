@@ -178,7 +178,7 @@ class Contracts:
             gaps.append("What starts it is not known.")
         if not any(b.kind == "identity" for b in bindings) and not answers.get("runs_as"):
             gaps.append("The account it runs as is not known.")
-        gaps += [f"No exit action for: {b.text}." for b in bindings if not b.exit_action]
+        gaps += [f"No way to disconnect recorded for: {b.text}." for b in bindings if not b.exit_action]
         if answers.get("retention") in (None, "not_known"):
             gaps.append("What happens to the data it leaves is not stated.")
         if review is None:
@@ -264,7 +264,7 @@ class Contracts:
         verifier = ws.person_on_roster(view, an, answers["verifier_id"]) if answers.get("verifier_id") is not None else None
         current = self._bindings(view, an, agent)
         if not set(exits) <= {b.key for b in current}:
-            raise InvalidRequest("exits names a binding this asset does not have.")
+            raise InvalidRequest("exits names a binding this system does not have.")
         held = an.decisions.contracts.get(agent.key, {}).get("revision", 0)
         if expected_revision != held:
             raise StaleRevision()

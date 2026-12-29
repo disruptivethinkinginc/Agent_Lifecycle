@@ -561,7 +561,7 @@ def test_dg02_05_five_tracked_agents_one_inventory_source_one_workspace_one_tech
     kept = register(w, seven, subset={"assets": [f"A-{n}" for n in range(1, 6)]})
     assert kept.status_code == 200 and kept.json()["coverage"] == {
         "measure": "assets", "in_file": 7, "kept": 5, "excluded": 2,
-        "statement": "5 of the 7 assets in this file are in this workspace. The other 2 were not assessed."}
+        "statement": "5 of the 7 systems in this file are in this workspace. The other 2 were not assessed."}
     assert len(read(w, "/v1/agents", limit=200)["agents"]) == 5
     # An update to assets already tracked is fine; a sixth is not, however it arrives.
     assert register(w, seven[:5], W2).status_code == 200
@@ -575,7 +575,7 @@ def test_dg02_05_five_tracked_agents_one_inventory_source_one_workspace_one_tech
     assert summary.status_code == 200 and summary.json()["counted"] == {"applications": 1}
     roster(w)                                                           # the staff list is not an inventory source
     assert sorted(s["source"]["label"] for s in read(w, "/v1/imports")["sources"]) == [
-        "Application summary export", "Asset register", "Device software inventory", "Staff roster"]
+        "Application summary export", "Device software inventory", "Staff roster", "Systems list"]
 
     again = send(w, "/v1/workspaces", {"name": "A second one"})
     assert again.status_code == 409 and again.json()["limit"]["name"] == "workspaces"
@@ -905,7 +905,7 @@ def test_dg02_09_a_register_row_that_disappears_is_reported_and_decides_nothing(
 
     assert result["comparable"] is True
     assert [(i["kind"], i["name"]) for i in result["removed"]] == [("asset", "Timesheet reminder")]
-    assert "still in the register" in result["removed"][0]["detail"]
+    assert "still on your systems list" in result["removed"][0]["detail"]
     assert [(i["kind"], i["name"]) for i in result["changed"]] == [("asset", "Invoice matcher")]
     assert len(read(w, "/v1/agents", limit=200)["agents"]) == 2                 # nothing was retired by omission
     assert not [f for f in today(w)["needs_decision"] if f["subject"]["name"] == "Invoice matcher"]
@@ -1030,7 +1030,7 @@ def test_dg02_12_a_downgrade_hides_nothing_and_freezes_only_what_is_new(w):
     info = read(w, "/v1/workspace")["plan"]
     assert info["edition"] == "Free" and [h["edition"] for h in info["history"]] == ["Free", "Essentials", "Free"]
     notices = " ".join(info["notices"])
-    for said in ("Essentials", "1 saved group", "30 devices", "7 assets", "Nothing was deleted"):
+    for said in ("Essentials", "1 saved group", "30 devices", "7 systems", "Nothing was deleted"):
         assert said in notices, said
     assert info["usage"]["managed_devices"] == 30 and info["limits"]["managed_devices"] == 25
 
@@ -1099,7 +1099,7 @@ def test_dg02_console_ownership_plan_gates_and_comparison(browser):
     for gated in ("groups", "digest"):
         assert "Essentials" in op["plan_gates"][gated]["text"] and op["plan_gates"][gated]["controls"] == [], gated
     assert "Perplexity on D-004" in op["compare"] and "not listed" in op["compare"]
-    assert "25 managed devices" in op["settings"] and "5 tracked agents" in op["settings"]
+    assert "25 computers" in op["settings"] and "5 automations or agents" in op["settings"]
     assert op["dead_controls"] == []
     paths = sorted({w.split("?")[0] for w in op["writes"]})
     # Making the workspace also keeps the time zone its times are shown in: a setting of the workspace's own.

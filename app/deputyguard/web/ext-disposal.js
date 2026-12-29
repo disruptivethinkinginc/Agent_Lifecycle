@@ -203,7 +203,7 @@ export function install(kit) {
       replaced ? h("div", { class: "card", id: "replacements" }, h("h3", {}, "What could take over from it"),
         replaced.recorded ? h("p", { id: "replaced-by" }, replaced.recorded.says) : null,
         replaced.suggestions.length ? h("ul", { class: "unknowns", id: "suggestions" }, replaced.suggestions.map((s) => h("li", {}, h("a", { href: link(`/asset/${s.id}`) }, named(s.name)), ` · ${s.because}`)))
-          : h("p", { class: "muted" }, "Nothing in the register is close enough to suggest."),
+          : h("p", { class: "muted" }, "Nothing on your systems list is close enough to suggest."),
         h("p", { class: "muted small" }, replaced.says)) : null);
   }
 
@@ -276,7 +276,7 @@ export function install(kit) {
       h("div", { class: "card", id: "kinds-not-added" }, h("h3", {}, "Kinds that were not added, and why"),
         h("ul", { class: "unknowns" }, page.not_added.map((n) => h("li", {}, h("strong", {}, `${n.what}: `), n.why)))),
       h("div", { class: "row" }, save("download-kinds", "Download a sample file (CSV)", page.filename, "text/csv", () => page.sample_csv),
-        h("span", { class: "muted small" }, `One line for each of the ${page.added.length} added kinds, to declare on a retirement case under its readings. Made in this browser.`)));
+        h("span", { class: "muted small" }, `One line for each of the ${page.added.length} added kinds, to declare on a retirement case under its reports. Made in this browser.`)));
   }
 
   // --- recovery plan, restore drill, replacement and recipe for one retirement case -------------------------
@@ -307,7 +307,7 @@ export function install(kit) {
         h("div", { class: "row" }, recorder("replacement-save", "Record the replacement", false, () => filled({ name, note: noteEl, asset_id: from }), `${base}/replacement`))) : null;
       const recipeName = text("recipe-name", 80);
       recipeForm = h("div", { class: "card", id: "recipe-form" }, h("h3", {}, "Save this case as a recipe"),
-        h("p", { class: "muted small" }, "Keeps the reason and the declared items, to start the next case from. Approvals and readings are not carried over."),
+        h("p", { class: "muted small" }, "Keeps the reason and the declared items, to start the next case from. Approvals and reports are not carried over."),
         field("recipe-name", "Name of the recipe", recipeName),
         h("div", { class: "row" }, recorder("recipe-save", "Save as a recipe", false, () => ({ name: recipeName.value.trim(), case_id: id }), "/v1/retention/recipes",
           () => { location.hash = link("/retention/recipes"); })));

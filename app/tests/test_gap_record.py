@@ -65,7 +65,7 @@ def test_g030_one_function_makes_the_verdict_and_the_card_and_the_list_carry_the
     assert (listed["stage"], listed["line"]) == (v["stage"], v["line"])
     assert (v["stage"], v["stage_says"]) == ("owned", "Owned")
     # How firmly known: the register is a file somebody uploaded, and the verdict says who.
-    assert v["known"]["basis"] == "file" and v["known"]["source"] == "Asset register"
+    assert v["known"]["basis"] == "file" and v["known"]["source"] == "Systems list"
     assert v["known"]["by"] == "Dana Whitfield, IT operator"
     assert v["line"].split(" · ")[:2] == ["Owned", "From an uploaded file"]
     assert v["remains"] and any("xit plan" in x for x in v["remains"]) and v["line"].endswith(v["remains_says"])
@@ -136,9 +136,9 @@ def test_g030_a_register_entry_that_the_sources_contradict_is_a_disagreement_in_
     v = verdict(w, expense, "acct-tech")
 
     assert v["disagrees"] and v["line"].startswith("Evidence disagrees · ")
-    assert v["disagrees"]["readings"][0]["source"] == "Asset register"
+    assert v["disagrees"]["readings"][0]["source"] == "Systems list"
     assert "retired" in v["disagrees"]["readings"][0]["says"]
-    assert v["disagrees"]["governs"] != "Asset register" and v["stage"] in ("found", "owned", "exit_plan")
+    assert v["disagrees"]["governs"] != "Systems list" and v["stage"] in ("found", "owned", "exit_plan")
     assert v["known"]["by"] == "the sample's own set-up"
     assert status(w, f"/v1/assets/{expense}/verdict", "north-tech")[0] == 404     # another workspace's system
 
@@ -177,7 +177,7 @@ def test_g034_every_statement_says_how_firmly_it_is_known_on_one_scale(q):
     said = {s["topic"]: s for s in card(q, q.a1)["summary"]}
 
     assert all(s["known"]["basis"] in SCALE and s["known"]["says"] for s in said.values())
-    assert said["owner"]["known"] == {"basis": "file", "says": "From an uploaded file", "source": "Asset register",
+    assert said["owner"]["known"] == {"basis": "file", "says": "From an uploaded file", "source": "Systems list",
                                       "by": "Dana Whitfield, IT operator", "at": W1}
     assert said["usage"]["known"]["basis"] == "unknown" and said["usage"]["known"]["says"] == "Not known"
     # A collected source is a system's own answer, and the sample says the connection is scripted.
@@ -229,7 +229,7 @@ def test_g047_an_evidence_record_says_which_extract_it_came_from_and_who_brought
     mine = read(q, f"/v1/evidence/{record}")
     source = mine["provenance"]
 
-    assert (source["source"], source["kind"], source["kind_says"]) == ("Asset register", "file", "An uploaded file")
+    assert (source["source"], source["kind"], source["kind_says"]) == ("Systems list", "file", "An uploaded file")
     assert source["extract_at"] == W1 and source["rows"] == 2 and source["complete"] is True
     assert source["fingerprint"].startswith("sha256:") and "what was kept" in source["fingerprint_of"]
     assert source["brought"]["by"] == OP and source["brought"]["by_says"] == "Dana Whitfield, IT operator"
@@ -330,7 +330,7 @@ def test_g116_version_history_lists_what_a_source_reported_and_what_a_person_ent
     made = ok(send(q, path, {"version": "v2", "changed_on": "2026-12-18", "what_changed": "A mail step was added"}))
 
     assert [(v["label"], v["current"], v["entered"]) for v in sample["versions"]] == [("v7", True, False)]
-    assert sample["versions"][0]["source"] == "Asset register" and sample["versions"][0]["first_seen"]
+    assert sample["versions"][0]["source"] == "Systems list" and sample["versions"][0]["first_seen"]
     assert "Earlier versions are not on record" in sample["says"]
     assert empty["versions"] == [] and "No source reports a version" in empty["says"]
     entry = only(made["versions"])
@@ -364,7 +364,7 @@ def test_g036_a_history_line_names_the_person_the_reason_and_the_time_it_was_sto
     assert accepted["who"] == "Dana Whitfield, IT operator" and accepted["kind"] == "decision"
     assert accepted["reason"] == "Confirmed by email on 12 December" and accepted["recorded_at"]
     assert "on their behalf" in accepted["text"]
-    assert listed["kind"] == "evidence" and listed["source"] == "Asset register" and listed["who"] is None
+    assert listed["kind"] == "evidence" and listed["source"] == "Systems list" and listed["who"] is None
     assert len({(h["at"], h["text"]) for h in history}) == len(history)       # no two lines read the same
 
 
@@ -683,8 +683,8 @@ def test_console_a_system_page_leads_with_the_one_verdict_and_six_stages(console
     assert system["line"].startswith("Evidence disagrees · Found · From an uploaded file · ")
     assert system["stages"] == SIX and len(system["words"]) == 6 and system["words"][4] == "Disputed"
     # Both readings are named with their dates, and the page says which governs and why.
-    assert len(system["readings"]) == 2 and system["readings"][0].startswith("Asset register: ")
-    assert system["readings"][1].endswith("Governs") and "more cautious reading governs" in system["disagrees"]
+    assert len(system["readings"]) == 2 and system["readings"][0].startswith("Systems list: ")
+    assert system["readings"][1].endswith("Governs") and "more cautious one governs" in system["disagrees"]
     assert system["parts"] == ["Overview", "Connections", "Activity", "Exit plan", "Evidence", "History", "Everything"]
     assert system["shown"] == ["overview"] and system["after_exit"] == ["exit"] and system["after_everything"] == 6
     assert system["plan_words"] == [] and system["writes_offered"] == 0            # G-020, and a sample only reads
@@ -692,7 +692,7 @@ def test_console_a_system_page_leads_with_the_one_verdict_and_six_stages(console
     assert system["stops"].startswith("If this is switched off: what stops is not known.")
     assert "no approver, date, version or place" in system["approval"] and system["in_place"].startswith("Cannot be compared")
     assert "reports version r2" in system["versions"] and system["work_rows"] >= 1
-    assert system["history_rows"] >= 3 and "Source: Asset register" in system["history_first"]
+    assert system["history_rows"] >= 3 and "Source: Systems list" in system["history_first"]
 
 
 def test_console_statements_use_one_scale_and_evidence_is_named_not_coded(console):
@@ -718,7 +718,7 @@ def test_console_inventory_rows_and_cases_carry_the_same_rail(console):
 
 def test_console_a_today_card_says_the_next_step_and_its_task_is_first_on_the_record(console):
     sample = console["sample"]
-    assert "Start offboarding" in sample["today"]["buttons"] and "Open the passport" not in sample["today"]["buttons"]
+    assert "Start offboarding" in sample["today"]["buttons"] and "Open the record" not in sample["today"]["buttons"]
     # Today is one queue in one format: who it waits on, by when, and how long it has been open.
     assert all(line.startswith(("Waiting on you", "Waiting on: ", "Nobody named")) for line in sample["today"]["who"])
     assert all("No date set" in line or "Due " in line for line in sample["today"]["who"])

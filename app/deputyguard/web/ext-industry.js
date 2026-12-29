@@ -286,7 +286,7 @@ export function install(kit) {
       { term: "Not assessed, by choice", means: "A part of the organisation somebody decided to leave out. Nothing is read from it. It is a limit of what is known here, never a finding that the part is clear." },
       { term: "Not assessed: no source connected", means: "A part of the organisation nothing has been added for, so nothing is known about it here." },
       { term: "Practice data", means: "Invented systems loaded by a command on this computer so that a team can practise. They are not the organisation's own." },
-      { term: "Risk assessment (healthcare incident)", means: "Four factors a named person writes down, with that person's own reading. DeputyGuard weighs nothing and concludes nothing." },
+      { term: "Risk assessment (healthcare incident)", means: "Four factors a named person writes down, with that person's own report. DeputyGuard weighs nothing and concludes nothing." },
       { term: "Example state clock", means: "An invented state rule shown beside the federal example. It is no state's actual rule." },
     ];
     if (!page || !page.kind) return general;

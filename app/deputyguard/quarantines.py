@@ -76,20 +76,20 @@ REVERSE = {
     "check": "Nothing to undo. It is a check of another service, not a change.",
 }
 NEXT_WORDS = {"confirm_plan": "Confirm the plan", "investigate_activity": "Investigate the activity",
-              "request_evidence": "Ask for the missing readings", "assign_follow_up": "Assign a follow-up",
+              "request_evidence": "Ask for the missing reports", "assign_follow_up": "Assign a follow-up",
               "export_status": "Export status", "review_dependencies": "Review who depends on it",
               "extend": "Extend the review", "draft_release": "Draft a release plan",
               "approve_release": "Review the release plan", "monitor_first_cycle": "Watch the first cycle",
               "close": "Close the case"}
 NOT_AUTHORIZED_HERE = [
     "Turning off a shared account. That needs the wider incident authority.",
-    "Purging or deleting anything. Quarantine keeps the evidence.",
+    "Disposing of or deleting anything. Taking a system out of service keeps the evidence.",
     "A release without a reviewed release plan.",
     "Lifting a hold. Only the records authority can.",
     "Opening private content.",
 ]
 PLAN_NOTE = ("Independent verification, survivor checks counted as evidence and a reviewed release record are part "
-             "of the Professional plan. On this plan the readings are shown as reported and nothing is called "
+             "of the Professional plan. On this plan the reports are shown as reported and nothing is called "
              "verified. Known problems are shown on every plan.")
 NOTE_ORDER = {"contradicted": 0, "collateral_impact": 1, "overdue": 2, "draft": 3, "not_verified": 4,
               "release_proposed": 5, "verified": 6}
@@ -118,7 +118,7 @@ FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,119}")
 # The decision model words a lapse in monitoring by its cause. A risk record says what is known and what is not;
 # why the workspace stopped reading is said once, in the plan sentence, and nowhere else.
 PLAIN = (
-    ("Monitoring ended with the plan change; no later reading.",
+    ("Monitoring ended with the plan change; no later report.",
      "No report has been read since monitoring stopped. What it showed then is not known to hold now."),
     ("Monitoring ended with the plan change. Continuing assurance is unverified.",
      "Monitoring has stopped, so no later report is read. Continuing assurance is unverified."),
@@ -438,7 +438,7 @@ class Quarantines:
 
     def _scope(self, view: View, an, agent: Agent, deployment=None) -> dict:
         plan = an.exit_plan(agent)
-        asset = agent.display_name or agent.key or "this asset"
+        asset = agent.display_name or agent.key or "this system"
         answers = (an.decisions.contracts.get(agent.key) if an.decisions and agent.key else None) or {}
         accountable = an.accountable(agent)
         controls: list[dict] = []
@@ -529,7 +529,7 @@ class Quarantines:
                 "name": name, "asset_id": survivor.asset.id, "shares": thing,
                 # The sentence from the exit plan may say "this account". Name what is shared where it does not.
                 "because": survivor.text if thing in survivor.text else
-                f"{survivor.text} What they share is {thing}: remove only {asset}'s own binding to it."}
+                f"{survivor.text} What they share is {thing}: remove only {asset}'s own connection to it."}
         for other in sharing:
             name = other.display_name or other.key
             sentence = (f"{name} also runs as {runs_as}. Turning that account off would stop both. Remove only "
@@ -555,15 +555,15 @@ class Quarantines:
                                       "report past the time it could have run out."})
             elif spec["source_not_current"] and spec["listed_by"]:
                 cannot.append({"key": spec["key"], "label": spec["label"],
-                               "why": f"{spec['listed_by']} is not current, so what it last showed may have changed."})
+                               "why": f"{spec['listed_by']} is out of date, so what it last showed may have changed."})
         if plan.blocked_by:
-            cannot.append({"key": None, "label": "Other triggers, bindings or grants",
-                           "why": "These sources are not current: " + ", ".join(plan.blocked_by) + "."})
+            cannot.append({"key": None, "label": "Other triggers, connections or grants",
+                           "why": "These sources are out of date: " + ", ".join(plan.blocked_by) + "."})
         for limit in plan.scope_limits:
             cannot.append({"key": None, "label": limit, "why": "Not covered by any connected source."})
         if not by_kind.get("disable_trigger") and starts not in START and starts != "person":
             cannot.append({"key": None, "label": "What starts it",
-                           "why": "No source shows a trigger and the retirement contract does not say what starts it."})
+                           "why": "No source shows a trigger and the exit plan does not say what starts it."})
         preserve = [p.text for p in plan.preserve] + [
             f"{d.resource.display_name or d.resource.native.id}: kept in place, with {asset}'s access to it denied."
             for d in plan.data_remaining] + [
@@ -627,7 +627,7 @@ class Quarantines:
                   for n, c in enumerate(scope["controls"], start=1)]
         return Preview(
             context=self.ws._context(view, f"/#/quarantine/new/{agent.id}"),
-            asset=AssetName(id=agent.id, name=agent.display_name or agent.key or "Unnamed asset"),
+            asset=AssetName(id=agent.id, name=agent.display_name or agent.key or "Unnamed system"),
             stop_now=stop, preserve=scope["preserve"], other_services_affected=scope["affected"],
             cannot_verify_yet=scope["cannot_verify"], required_checks=checks,
             not_authorized_here=list(NOT_AUTHORIZED_HERE), open_case=self.brief(view, an, agent),
@@ -751,7 +751,7 @@ class Quarantines:
                 entry.update(counted=False, why=f"{row['source']} does not govern this check. It is confirmed by "
                                                 f"{control.authority}.")
             if kind == "acknowledgment":
-                entry.update(counted=False, why="An acknowledgment says a request was received. It is not a reading "
+                entry.update(counted=False, why="An acknowledgment says a request was received. It is not a report "
                                                 "of the result.")
             sim_kind = {"block": "preventive_block", "unobservable": "unobservable",
                         "acknowledgment": "acknowledgment"}.get(kind, "state")
@@ -911,7 +911,7 @@ class Quarantines:
                 assurance = "not_verified"
                 reported = sum(1 for c in checks if c["state"] == "reported")
                 if not (s["collateral_impact"] or run.case.released):
-                    headline = (f"Quarantine checklist · {reported} of {len(checks)} reported · not independently "
+                    headline = (f"Out-of-service checklist · {reported} of {len(checks)} reported · not independently "
                                 "verified")
             if run.case.released and run.manual_release:
                 headline = "Released · reinstated after checks reported by hand · not independently verified"
@@ -1189,7 +1189,7 @@ class Quarantines:
         elif state == "draft":
             still = "Still exposed: everything. This is a draft, and nothing has been handed off."
         elif s and s["assurance"] == "contradicted":
-            still = ("Still exposed: activity attributed to it was reported after the checks were confirmed. Treat "
+            still = ("Still exposed: activity tied to it was reported after the checks were confirmed. Treat "
                      "every path as open until each system reports again.")
         elif exposed:
             still = ("Still exposed: no report from its own system yet shows "
@@ -1277,7 +1277,7 @@ class Quarantines:
                  "says": f"{c['label']}: no longer listed by a source. That is a report of the source, not a check."}
                 for key, c in frozen.items() if key not in now]
         changed = [{"key": key, "label": c["label"], "was": c["generation"], "now": now[key]["generation"],
-                    "says": f"{c['label']}: its source now lists generation {now[key]['generation']}, where the "
+                    "says": f"{c['label']}: its source now lists version {now[key]['generation']}, where the "
                             f"case froze {c['generation']}. It may have been deployed again."}
                    for key, c in frozen.items()
                    if key in now and c["generation"] and now[key]["generation"]
@@ -1293,10 +1293,10 @@ class Quarantines:
                       "that has to stop too." if started else
                       "No source read here lists an agent or a job started by this one. That is not known to be none.")},
             {"key": "redeployment", "title": "Deployed again", "state": "partly" if with_generation else "not_known",
-             "says": (f"A redeployment would show as a changed generation on {with_generation} of {len(frozen)} "
-                      "checks. The others have no generation from their source, so a redeployment there would not "
+             "says": (f"A redeployment would show as a changed version on {with_generation} of {len(frozen)} "
+                      "checks. The others have no version from their source, so a redeployment there would not "
                       "be seen." if with_generation else
-                      "No source gives a generation for what this case covers, so a redeployment would not be seen.")},
+                      "No source gives a version for what this case covers, so a redeployment would not be seen.")},
             {"key": "pipelines", "title": "Build and release pipelines", "state": "not_known",
              "says": "No connected source lists build or release pipelines, so a pipeline that deploys it again "
                      "would not be seen here."},
@@ -1319,7 +1319,7 @@ class Quarantines:
         text = HISTORY.get(kind, kind)
         label = lambda key: refs[key]["label"] if key in refs else key      # noqa: E731
         if kind == "quarantine_task":
-            said = {"requested": "handed to its administrator", "retry": "asked for again after a fresh reading",
+            said = {"requested": "handed to its administrator", "retry": "asked for again after a fresh report",
                     "acknowledged": "acknowledged by its administrator", "no_response": "no response"}[p["state"]]
             return f"{label(p['control'])}: {said}. Nothing was sent by DeputyGuard, and this confirms nothing."
         if kind == "quarantine_assigned":
@@ -1383,7 +1383,7 @@ class Quarantines:
                      "reported": "Every check is reported. Nothing is called verified on this plan.",
                      "waiting": "Access already handed out may still work until the time shown. The earliest this can "
                                 "be confirmed is when the resource reports past that time.",
-                     "open": "At least one check has no current reading from the system that governs it.",
+                     "open": "At least one check has no current report from the system that governs it.",
                      "not_started": "The plan is not confirmed yet."}[state]}
         business_state = "complete" if (s and s["business_review"] == "complete") else "overdue" if overdue else "pending"
         business = {
@@ -1398,10 +1398,10 @@ class Quarantines:
 
     @staticmethod
     def _destruction_reasons(view: View, run: _Run, s, state: str) -> list[str]:
-        reasons = ["A quarantine case disposes of nothing. Destruction is planned on a case of its own, after "
+        reasons = ["An out-of-service case disposes of nothing. Disposal is planned on a case of its own, after "
                    "retirement, and DeputyGuard disposes of nothing there either."]
         if s is None or s["assurance"] != "verified_in_scope":
-            reasons.append("The quarantine checks are not all confirmed.")
+            reasons.append("The out-of-service checks are not all confirmed.")
         for failed in (s["collateral_impact"] if s else []):
             reasons.append(f"{failed['name']} failed its check after a control change.")
         for hold in sorted(run.holds.values(), key=lambda h: h["item"]):
@@ -1410,14 +1410,14 @@ class Quarantines:
         for residual in sorted(run.residuals.values(), key=lambda r: r["item"]):
             until = f" until {residual['next_recheck']}" if residual["next_recheck"] else ""
             reasons.append(f"{residual['item']} is still recoverable{until}; {residual['custodian']} holds it.")
-        reasons.append("Irreversible work needs a verified retirement and the exact manifest cleared by an "
-                       "independent reviewer. Neither is part of a quarantine case.")
+        reasons.append("Irreversible work needs a verified retirement and the exact disposal list cleared by an "
+                       "independent reviewer. Neither is part of an out-of-service case.")
         return reasons
 
     @staticmethod
     def _report(v: dict) -> str:
         business = v["clocks"]["business"]
-        lines = [f"{(v['asset'].name or 'Asset').upper()}    Case {v['number']}", v["headline"],
+        lines = [f"{(v['asset'].name or 'A system with no name').upper()}    Case {v['number']}", v["headline"],
                  f"Requested by: {v['history'][0]['by_says']}    "
                  f"Review: {business['review_on'] or business['review_due']}",
                  f"As of {v['as_of']}. Reason: {v['reason']}", v["summary"], ""]
@@ -1437,7 +1437,7 @@ class Quarantines:
         if kept:
             lines += ["WHAT REMAINS", *kept]
         lines += ["", "NEXT: " + " | ".join(NEXT_WORDS.get(a, a.replace("_", " ")) for a in v["next_actions"]),
-                  "Destruction unavailable: " + v["destruction"]["reason"],
+                  "Disposal unavailable: " + v["destruction"]["reason"],
                   f"{v['review']['says']} ({business['state']}). Decision owner: {v['decision_owner'].name}.",
                   v["still_exposed"],
                   "", SIMULATION]
@@ -1509,8 +1509,8 @@ class Quarantines:
             if v.state == "draft":
                 kind, detail, step = "draft", "Drafted and not confirmed. Nothing has been handed off.", "Confirm the plan"
             elif v.assurance == "contradicted":
-                kind, step = "contradicted", "See what ran, and ask each system for a fresh reading"
-                detail = "Activity attributed to it was reported after containment. The earlier record is kept and marked."
+                kind, step = "contradicted", "See what ran, and ask each system for a fresh report"
+                detail = "Activity tied to it was reported after containment. The earlier record is kept and marked."
             elif v.collateral_impact:
                 kind, step = "collateral_impact", "Check the affected service with its owner"
                 detail = f"{v.collateral_impact[0]['name']} failed its check after a control change."
@@ -1524,7 +1524,7 @@ class Quarantines:
                 kind, step = "verified", "Review it on the date set"
                 detail = f"Contained within the checked scope. Review due {business['review_on'] or business['review_due']}."
             else:
-                kind, step = "not_verified", "Ask for the readings that are missing"
+                kind, step = "not_verified", "Ask for the reports that are missing"
                 open_checks = [c["label"] for c in v.checks if c["state"] not in ("verified", "reported")]
                 detail = ("Still open: " + _names(open_checks[:3]) + ("." if len(open_checks) <= 3 else
                                                                       f" and {len(open_checks) - 3} more.")
@@ -1573,7 +1573,7 @@ class Quarantines:
         cycle = ws.typed_text(raw.get("expected_cycle"), "expected_cycle", 160, required=False)
         agent = ws._agent(view, raw.get("asset_id"))
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only an asset in the register can be quarantined here.")
+            raise InvalidRequest("Only a system on your systems list can be taken out of service here.")
         deployment = (self._deployment(view, an, agent, raw["deployment_id"])
                       if raw.get("deployment_id") is not None else None)
         now = self.inv.clock()
@@ -1594,13 +1594,13 @@ class Quarantines:
                          else (now.date() + timedelta(days=7)).isoformat())
             review_at = _review_at(review_on)
         if owner is None:
-            raise InvalidRequest("Name the person who decides what happens to it: the asset has no accountable owner "
+            raise InvalidRequest("Name the person who decides what happens to it: the system has no accountable owner "
                                  "on the current roster.")
         open_now = sum(1 for r in cases.values()
                        if self._state(self._replay(view, r, [], view.now)) in ("draft", "open"))
         if view.tenant.edition == "Free" and open_now >= 1:
             raise entitlements.exceeded(
-                "Free", "open_cases", "The Free plan keeps one quarantine checklist at a time. The one that is open "
+                "Free", "open_cases", "The Free plan keeps one out-of-service checklist at a time. The one that is open "
                 "stays open and readable; nothing was recorded for this one.", cap=1, used=open_now)
         body = {"asset_key": agent.key, "asset_name": agent.display_name or agent.key, "mode": mode, "reason": reason,
                 "expected_cycle": cycle, "decision_owner_ref": owner.person_id,
@@ -1654,7 +1654,7 @@ class Quarantines:
         """Record a hand-off to the named administrator, or what came back. Nothing is sent, and nothing is verified."""
         if state not in TASK_STATES:
             raise InvalidRequest("state must be requested, acknowledged or no_response. A check is confirmed only by "
-                                 "a reading from its own system.")
+                                 "a report from its own system.")
         if not isinstance(operation_key, str) or not KEY.fullmatch(operation_key):
             raise InvalidRequest("operation_key is not valid.")
         refused: list = []
@@ -1682,7 +1682,7 @@ class Quarantines:
 
         result = self._record_step(ctx, case_id, "quarantine.manage", "quarantine_task", build)
         if refused:
-            raise CaseRefused("reconcile_first", "The last request has an unknown outcome. A fresh reading was asked "
+            raise CaseRefused("reconcile_first", "The last request has an unknown outcome. A fresh report was asked "
                                                  "for; nothing is sent again until it arrives.")
         return result
 
@@ -1696,10 +1696,10 @@ class Quarantines:
         stamp = iso(collected)
         for number, raw in enumerate(rows, start=1):
             if not isinstance(raw, dict) or not set(raw) <= ROW_FIELDS:
-                raise InvalidRequest("A reading takes control, source, kind, result, occurred_at, covers_through, "
+                raise InvalidRequest("A report takes control, source, kind, result, occurred_at, covers_through, "
                                      "until, attributed and item, and nothing else.")
             if screen(raw):
-                raise InvalidRequest("A reading never carries a credential.")
+                raise InvalidRequest("A report never carries a credential.")
 
             def reject(reason: str) -> None:
                 rejected.append({"row": number, "reason": reason})
@@ -1812,7 +1812,7 @@ class Quarantines:
         except (ValueError, TypeError):
             raise InvalidRequest("collected_at must be an ISO 8601 timestamp with a timezone.") from None
         if collected > now:
-            raise InvalidRequest("collected_at is in the future. A reading cannot be claimed for a time that has not "
+            raise InvalidRequest("collected_at is in the future. A report cannot be claimed for a time that has not "
                                  "come.")
         accepted, rejected = self._clean_rows(run, view.tenant.id, collected, rows)
         if via is not None:
@@ -1843,7 +1843,7 @@ class Quarantines:
             if None in keys:
                 raise NotFound()
             if not keys:
-                raise NotPending("Every check has a current reading.")
+                raise NotPending("Every check has a current report.")
             return {"controls": keys}
         return self._record_step(ctx, case_id, "quarantine.manage", "quarantine_recheck", build)
 

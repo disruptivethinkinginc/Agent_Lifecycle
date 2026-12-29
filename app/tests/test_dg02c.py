@@ -421,7 +421,7 @@ def test_dg02c_s04_fresh_activity_after_retirement_reopens_the_case_and_alerts_t
     ok(send(r, "/v1/notifications/dispatch", {}))
     assert len([n for n in notices(r) if n["event"] == "recurrence"]) == 2
     # Acknowledged in time, nothing escalates.
-    assert only(i for i in attention(r, OP) if i["event"] == "recurrence")["text"].startswith("DG-1042 · Not acknowledged")
+    assert only(i for i in attention(r, OP) if i["event"] == "recurrence")["text"].startswith("DG-1042 · Not seen within")
 
 
 # --- DG-C04: a case per exception ----------------------------------------------------------------------------

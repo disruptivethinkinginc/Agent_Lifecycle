@@ -36,7 +36,7 @@ from test_dg05 import (SURVIVORS, approve, approved, by, case, draft, from_file,
 
 BACKUP = "Backup of its memory"
 DAY = 60 * 24
-DESTROY = ["Its schedule", "Its runtime, definition and versions", "Its entries in Finance index",
+DESTROY = ["Its schedule", "What runs, its definition and its versions", "Its entries in Finance index",
            "Assistant memory", "Runner on FIN-14", BACKUP]
 DETACH = ["Its use of Finance Automation", "Access to Invoices folder", "Access to Outside recipients",
           "Credential reference Dedicated API key"]
@@ -105,7 +105,7 @@ def take(world, case_id: str, rows: list[dict], who: str = OP, collected: str | 
                 {"collected_at": collected or stamp(world), "rows": rows}, who)
 
 
-def sign(world, case_id: str, who: str = REV, note: str = "Compared the manifest with every receipt"):
+def sign(world, case_id: str, who: str = REV, note: str = "Compared the disposal list with every receipt"):
     body = {"expected_digest": dcase(world, case_id, who)["manifest"]["digest"], "note": note}
     return send(world, f"/v1/destructions/{case_id}/sign-off", body, who)
 
@@ -222,7 +222,7 @@ def test_dg06_destruction_cannot_skip_retirement(w):  # noqa: F811
 
 
 def test_dg06_q18_the_checkpoint_is_current_evidence_and_the_asset_is_never_restarted_to_repeat_it(p):
-    # Two days later the readings that showed it stopped and fenced are two days old.
+    # Two days later the readings that showed it stopped and cut off are two days old.
     at(p, 2 * DAY + 120)
     seen = preview(p)
     assert seen["checkpoint"]["state"] == "not_verified" and "restart" in seen["checkpoint"]["text"]
@@ -267,7 +267,7 @@ def test_dg06_what_a_quarantine_case_keeps_is_declared_before_a_destruction_is_d
 def test_dg06_a_request_is_a_draft_until_someone_else_clears_the_exact_manifest(p):
     made = ok(request(p))
     assert made["number"] == "DG-1043" and made["decision"] == "draft" and made["requested_by"] == OP
-    assert made["headline"] == "Draft · 6 to destroy, 4 to revoke or detach · not cleared"
+    assert made["headline"] == "Draft · 6 to dispose of, 4 to revoke or detach · not cleared"
     assert made["approval"]["state"] == "none" and made["certificate_issued"] is False
     assert [m["ref"] for m in made["manifest"]["rows"]][:3] == ["M1", "M2", "M3"]
     assert {m["state"] for m in made["manifest"]["rows"] if m["class"] == "destroy"} == {"pending"}
@@ -386,7 +386,7 @@ def test_dg06_a_backup_with_19_days_left_is_tracked_and_day_19_asks_for_a_rechec
     backup = row(view, BACKUP)
     assert (backup["state"], backup["until"], backup["days_remaining"]) == ("recoverable", "2027-01-16", 19)
     assert view["decision"] == "awaiting_recovery_window"
-    assert view["headline"] == "Destruction pending · 1 copy can still be recovered · recheck on 2027-01-16"
+    assert view["headline"] == "Disposal pending · 1 copy can still be recovered · recheck on 2027-01-16"
     left = only(view["recovery"])
     assert (left["item"], left["custodian"], left["until"], left["days_remaining"], left["recheck"]) == (
         BACKUP, "Backup administrator", "2027-01-16", 19, "scheduled")
@@ -421,11 +421,11 @@ def test_dg06_a_backup_with_19_days_left_is_tracked_and_day_19_asks_for_a_rechec
     assert err(sign(p, case_id)) == (409, "approval_expired")
     again = ok(clear(p, case_id))
     assert again["decision"] == "ready_for_sign_off"
-    assert again["headline"] == "Every target has its receipt · waiting for an independent sign-off"
+    assert again["headline"] == "Every target has its proof of disposal · waiting for an independent sign-off"
     assert err(sign(p, case_id, OP)) == (403, "forbidden")
     signed = ok(sign(p, case_id))
     assert signed["decision"] == "certified_sample" and signed["certificate_issued"] is True
-    assert signed["headline"].startswith("Destroyed within the checked scope · sample certificate signed")
+    assert signed["headline"].startswith("Disposed of, for the items on its list · sample certificate signed")
     assert today(p)["destructions"] == []
 
 
@@ -438,7 +438,7 @@ def test_dg06_the_sample_names_its_manifest_receipts_approvals_exclusions_and_su
     assert answer["issued"] is True and answer["withheld_because"] == [] and answer["earlier"] == []
     c = answer["certificate"]
     assert c["kind"] == "sample_agent_destruction_certificate" and c["synthetic"] is True
-    assert c["label"].startswith(SAMPLE) and c["title"] == "Sample Agent Destruction Certificate"
+    assert c["label"].startswith(SAMPLE) and c["title"] == "Sample disposal certificate"
     assert (c["case"], c["generation"], c["validity"]) == ("DG-1043", 1, "current")
     assert c["manifest_digest"] == view["manifest"]["digest"] and c["asset"] == "Invoice assistant"
     assert (c["requested_by"], c["signed_by"]) == (OP, REV) and c["signed_at"] == c["as_of"]
@@ -611,7 +611,7 @@ def test_dg06_attributed_activity_after_destruction_reopens_it_and_an_unattribut
     again = ok(take(p, case_id, [{"source": "Scheduler", "kind": "succeeded", "result": "Invoice run started",
                                   "occurred_at": now, "ref": "RUN-2", "attributed": "yes"}]))["case"]
     assert again["decision"] == "reopened" and again["generation"] == 2
-    assert again["headline"].startswith("Activity returned after destruction.")
+    assert again["headline"].startswith("Activity returned after disposal.")
     assert only(again["records"])["validity"] == "superseded" and again["assurance"] == "contradicted"
     assert certificate(p, case_id)["issued"] is False
 
@@ -702,7 +702,7 @@ def test_dg06_q20_stopping_before_anything_is_disposed_cancels_and_afterwards_is
 def test_dg06_a_case_with_nothing_handed_off_is_simply_cancelled_and_another_can_be_drafted(p):
     case_id = cleared(p)
     out = ok(send(p, f"/v1/destructions/{case_id}/cancellation",
-                  {"expected_revision": dcase(p, case_id)["revision"], "note": "Drafted for the wrong asset"}))
+                  {"expected_revision": dcase(p, case_id)["revision"], "note": "Drafted for the wrong system"}))
     assert out["decision"] == "cancelled" and out["headline"] == "Cancelled · nothing was disposed of"
     assert today(p)["destructions"] == [] and ok(request(p, "d2"))["number"] == "DG-1044"
 
@@ -828,7 +828,7 @@ def readme_workspace(w):  # noqa: F811
         at(w, minutes)
         collected, rows = from_file(name)
         assert ok(q_readings(w, quarantine, rows, collected=collected))["rejected"] == []
-    assert q_case(w, quarantine)["headline"].startswith("Quarantined · verified within scope")
+    assert q_case(w, quarantine)["headline"].startswith("Out of service · confirmed for the checks in its plan")
     made = ok(draft(w))
     collected, rows = from_file("workspace-12-retirement-declared.csv")
     assert ok(receipts(w, made["id"], rows, collected=collected))["rejected"] == []
@@ -837,7 +837,7 @@ def readme_workspace(w):  # noqa: F811
         at(w, minutes)
         collected, rows = from_file(name)
         assert ok(receipts(w, made["id"], rows, collected=collected))["rejected"] == []
-    assert case(w, made["id"])["headline"] == "Retired · verified within scope · 2 items remain"
+    assert case(w, made["id"])["headline"] == "Retired · confirmed for the checks in its plan · 2 items remain"
     w.retirement = made["id"]
     return w
 
@@ -987,15 +987,15 @@ def test_dg06_the_labs_eight_destruction_outcomes_are_reproduced_at_the_products
 
 def test_dg06_console_a_destruction_is_previewed_cleared_by_someone_else_and_read_from_receipts(browser):
     seen = browser["dg06"]
-    assert seen["lists"] == ["Destroy", "Revoke or detach", "Preserve", "Cannot verify"]
-    assert seen["checkpoint"] == "Checkpoint verified"
+    assert seen["lists"] == ["Dispose of", "Revoke or detach", "Preserve", "Cannot verify"]
+    assert seen["checkpoint"] == "Checks confirmed"
     # Whoever asked for it can stop it or keep its status. Nothing on a draft clears it or records a task.
     assert seen["draft"].startswith("Draft ·")
     assert seen["operator_buttons_on_draft"] == ["Cancel the case", "Download status (text)"]
     assert seen["reviewer_task_controls"] == 0 and seen["task_controls"] > 0
     assert seen["cleared"] == "Cleared to begin · nothing is disposed of yet"
     assert seen["after_tasks"].startswith("Disposal in progress · 0 of")            # a task is not a receipt
-    assert seen["after_receipts"] == "Destruction pending · 1 copy can still be recovered · recheck on 2027-01-16"
+    assert seen["after_receipts"] == "Disposal pending · 1 copy can still be recovered · recheck on 2027-01-16"
     assert only(seen["recovery"]).startswith("Nightly backup · Backup administrator · until 2027-01-16 · 19 days")
     assert seen["sample_withheld"] is True and any("2027-01-16" in why for why in seen["withheld"])
     assert seen["operator_sign_offered"] is False and seen["primary_destroy_button"] is False
@@ -1006,5 +1006,5 @@ def test_dg06_console_a_destruction_is_previewed_cleared_by_someone_else_and_rea
 
 def test_dg06_console_a_sample_sign_in_reads_the_preview_and_is_offered_no_control(browser):
     seen = browser["dg06"]
-    assert seen["sample_lists"] == ["Destroy", "Revoke or detach", "Preserve", "Cannot verify"]
+    assert seen["sample_lists"] == ["Dispose of", "Revoke or detach", "Preserve", "Cannot verify"]
     assert seen["sample_buttons"] == [] and seen["sample_blockers"]

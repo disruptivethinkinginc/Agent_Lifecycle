@@ -403,7 +403,7 @@ class Requests:
         common = dict(operations=operations, source=source, as_of=as_of, in_use=in_use, evidence=evidence)
         if not view.fresh(keys):
             return Actual(status="unknown", current=False, **common,
-                          statement=f"{source} is not current"
+                          statement=f"{source} is out of date"
                                     + (f" (it reaches {as_of[:10]})" if as_of else "")
                                     + ". What it listed is the last known state, not confirmation of what is in "
                                       "place now.")
@@ -453,10 +453,10 @@ class Requests:
         accountable = an.accountable(agent) if agent is not None else None
         named = an.people_by_ref.get(body.get("owner_ref") or "")
         if accountable is None:
-            notes.append("This asset has no accountable owner on the current roster. A request for it cannot be "
+            notes.append("This system has no accountable owner on the current roster. A request for it cannot be "
                          "approved until one has accepted.")
         elif named is not None and named.id != accountable.person_id:
-            notes.append(f"The request names {named.display_name} as owner. The asset's accountable owner is "
+            notes.append(f"The request names {named.display_name} as owner. The system's accountable owner is "
                          f"{accountable.name}.")
         if is_material and not body.get("narrower_reason"):
             notes.append("No reason is given why narrower access would not do.")
@@ -594,7 +594,7 @@ class Requests:
         }
         agent = ws._agent(view, raw.get("asset_id"))
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only an asset in the register can be the subject of a request.")
+            raise InvalidRequest("Only a system on your systems list can be the subject of a request.")
         accountable = an.accountable(agent)
         owner = ws.person_on_roster(view, an, raw["owner_id"]) if raw.get("owner_id") is not None else None
         backup = ws.person_on_roster(view, an, raw["backup_id"]) if raw.get("backup_id") is not None else None
@@ -672,7 +672,7 @@ class Requests:
                 raise InvalidRequest("An approval can cover what was asked for or less, never more.")
             agent = self._agent(view, record)
             if self.ws.retirements.retiring(view, an, agent):
-                raise CaseRefused("retiring", "This asset has a retirement case. No new access is approved for it; "
+                raise CaseRefused("retiring", "This system has a retirement case. No new access is approved for it; "
                                               "withdraw the request, or cancel the retirement first.")
             foreign = self._foreign(an, agent, record)
             if agent is None or foreign:

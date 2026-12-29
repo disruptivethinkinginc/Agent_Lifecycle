@@ -77,7 +77,7 @@ test("reads a roster and separates leaving from left", () => {
   assert.equal(mapped.rows.find((r) => r.person_id === "p-0001").end_date, undefined);
 });
 
-test("reads an asset register as assets, and counts no device or product from it", () => {
+test("reads a systems list as systems, and counts no device or product from it", () => {
   const text = ["Asset key,Name,Type,Owner ID,Owner,Purpose,Status,Notes",
     "A-1,Invoice matcher,automation,P-2,Bo Lind,Matches invoices to orders,active,x",
     "A-2,Timesheet reminder,automation,,,Reminds staff,active,y",

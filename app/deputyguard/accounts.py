@@ -46,7 +46,7 @@ NAME_LIMIT = 80
 SOURCES: dict[str, dict] = {
     "asset_register": dict(key="register", connector="csv.asset_register", instance="register",
                            environment="global", capabilities=["registry"], mode="incremental",
-                           freshness_seconds=30 * DAY, label="Asset register", owner="Workspace technician"),
+                           freshness_seconds=30 * DAY, label="Systems list", owner="Workspace technician"),
     "device_software": dict(key="devices", connector="csv.device_software", instance="devices",
                             environment=ENVIRONMENT, capabilities=["inventory"], freshness_seconds=8 * DAY,
                             label="Device software inventory", owner="Workspace technician"),

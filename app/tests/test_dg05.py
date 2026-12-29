@@ -34,13 +34,13 @@ from test_dg04 import case as q_case, opened as q_opened, readings as q_readings
 ROOT = Path(__file__).resolve().parents[2]
 OWNED = [f"K-{n:03d}" for n in range(1, 121)]            # the assistant's own entries in the shared index
 SURVIVORS = [f"S-{n:03d}" for n in range(1, 901)]        # everybody else's, which have to stay
-LABELS = ["Its schedule removed", "Its runtime removed", "Work in flight settled",
+LABELS = ["Its schedule removed", "Removed from the place it runs", "Work in flight settled",
           "Its use of Finance Automation removed", "Access to Invoices folder removed",
           "Access to Outside recipients removed", "Payroll runner still working",
           "Credential reference Dedicated API key revoked", "Its entries in Finance index removed",
           "Assistant memory decided", "Runner on FIN-14 removed"]
 # The lab's seven obligations, and the check of this case that stands for each.
-LAB_CHECK = {"bot:claims-v7": "Its runtime removed", "job:daily": "Its schedule removed",
+LAB_CHECK = {"bot:claims-v7": "Removed from the place it runs", "job:daily": "Its schedule removed",
              "grant:claims": "Access to Invoices folder removed",
              "keyref:dedicated": "Credential reference Dedicated API key revoked",
              "binding:shared-index": "Its entries in Finance index removed", "memory:claims": "Assistant memory decided",
@@ -231,7 +231,7 @@ def test_dg05_a_request_is_a_draft_until_someone_else_approves_the_exact_plan(r)
     lapsed = case(r, made["id"], REV)
     assert lapsed["plan"]["approval"]["state"] == "expired"
     change_role(r, OP, "technician")
-    assert err(task(r, made["id"], "Its runtime removed", "t2")) == (409, "approval_expired")
+    assert err(task(r, made["id"], "Removed from the place it runs", "t2")) == (409, "approval_expired")
 
 
 def test_dg05_execution_access_data_and_coverage_are_four_separate_verdicts(r):
@@ -663,7 +663,7 @@ def test_dg05_f12_new_activity_after_sign_off_opens_a_linked_generation_and_keep
          "occurred_at": t(395)}]))["case"]
     assert late["decision"] == "closed" and late["generation"] == 1
     assert len(late["activity"]["before_retirement"]) == 1 and len(late["activity"]["denied"]) == 1
-    assert any("not attributed" in line for line in late["investigate"])  # the shared account is not the assistant
+    assert any("cannot be tied to this system" in line for line in late["investigate"])  # the shared account is not the assistant
 
     out = ok(receipts(r, case_id, [{"kind": "succeeded", "source": "Audit log", "result": "Posted an invoice",
                                     "attributed": "yes", "occurred_at": t(399)}]))["case"]
@@ -724,7 +724,7 @@ def test_dg05_what_remains_has_a_custodian_and_a_date_and_a_missed_date_escalate
                                     "until": "2027-01-16", "result": "Ages out of the backup set"}]))["case"]
     assert out["decision"] == "retired_with_obligations"
     assert out["summary"] == "The agent can no longer operate within the checked scope. One recoverable backup remains."
-    assert out["headline"] == "Retired · verified within scope · 1 item remains"
+    assert out["headline"] == "Retired · confirmed for the checks in its plan · 1 item remains"
     left = only(out["obligations"])
     assert (left["kind"], left["custodian"], left["review_on"], left["overdue"]) == (
         "recoverable", "Backup administrator", "2027-01-16", False)
@@ -901,7 +901,7 @@ def test_dg05_a_providers_confirmation_says_what_it_did_and_is_not_a_reading_of_
     view = case(r, case_id)
     assert by(view, "Its schedule removed")["state"] == "open"
     refused = only(x for x in view["readings"] if x["check"] == schedule["ref"])
-    assert refused["counted"] is False and "reading of the result" in refused["why"]
+    assert refused["counted"] is False and "report of the result" in refused["why"]
     settled = by(view, "Assistant memory decided")
     assert settled["state"] == "verified" and settled["evidence_class"] == "confirmation"
     taken = only(x for x in view["readings"] if x["check"] == memory["ref"] and x["kind"] == "state")
@@ -967,11 +967,11 @@ def test_dg05_the_readme_walkthrough_runs_on_the_sample_files_from_quarantine_to
     quarantine = q_opened(w, "q1", review_on=None)
     collected, rows = from_file("workspace-10-quarantine-readings-1.csv")
     assert ok(q_readings(w, quarantine, rows, collected=collected))["rejected"] == []
-    assert q_case(w, quarantine)["headline"].startswith("Quarantine partial · 5 of 7")
+    assert q_case(w, quarantine)["headline"].startswith("Partly out of service · 5 of 7")
     at(w, 70)                                                    # the server started again at 15:10
     collected, rows = from_file("workspace-11-quarantine-readings-2.csv")
     assert ok(q_readings(w, quarantine, rows, collected=collected))["rejected"] == []
-    assert q_case(w, quarantine)["headline"].startswith("Quarantined · verified within scope")
+    assert q_case(w, quarantine)["headline"].startswith("Out of service · confirmed for the checks in its plan")
 
     # The retirement preview says what the quarantine case keeps. The first file declares exactly that.
     preview = read(w, f"/v1/assets/{w.a1}/retirement-preview")
@@ -995,7 +995,7 @@ def test_dg05_the_readme_walkthrough_runs_on_the_sample_files_from_quarantine_to
     collected, rows = from_file("workspace-14-retirement-receipts-2.csv")
     assert ok(receipts(w, made["id"], rows, collected=collected))["rejected"] == []
     view = case(w, made["id"])
-    assert view["headline"] == "Retired · verified within scope · 2 items remain"
+    assert view["headline"] == "Retired · confirmed for the checks in its plan · 2 items remain"
     assert view["summary"] == ("The agent can no longer operate within the checked scope. One held item and one "
                                "recoverable backup remain.")
     assert [(o["item"], o["kind"], o["custodian"], o["review_on"]) for o in view["obligations"]] == [
@@ -1056,7 +1056,7 @@ def test_dg05_console_a_retirement_is_previewed_approved_by_someone_else_and_rea
     assert [v.split(":")[0] for v in partial["verdicts"]] == ["Execution", "Access", "Data", "Coverage"]
     assert not [b for b in partial["badges"] if re.fullmatch("Retired|Verified", b)]
     done = seen["retired"]
-    assert done["headline"].startswith("Retired · verified within scope") and done["record"] is True
+    assert done["headline"].startswith("Retired · confirmed for the checks in its plan") and done["record"] is True
     assert done["remains"] and "recoverable" in done["remains"][0].lower()
     assert seen["hostile"] == {"injected_elements": 0, "script_ran": False}
     assert seen["today"] and seen["passport"] and seen["requests"]
