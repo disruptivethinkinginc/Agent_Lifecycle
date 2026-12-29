@@ -115,6 +115,8 @@ class Can(BaseModel):
     submit: bool
     decide: bool
     withdraw: bool
+    put_in_place: bool = False       # record an administrator's word that approved access was put in place
+    renew: bool = False              # draft the same access again until a later date
 
 
 class RequestView(BaseModel):
@@ -501,7 +503,11 @@ class Requests:
                     decide=plan and state == "in_review" and ctx.allows("requests.decide")
                     and ctx.principal != record.by,
                     withdraw=ctx.allows("requests.propose")
-                    and record.state not in ("withdrawn", "rejected")))
+                    and record.state not in ("withdrawn", "rejected"),
+                    put_in_place=plan and state == "approved" and ctx.allows("requests.propose")
+                    and not view.tenant.synthetic,
+                    renew=plan and state in ("approved", "expired") and ctx.allows("requests.propose")
+                    and not view.tenant.synthetic))
 
     # -- reads --
 

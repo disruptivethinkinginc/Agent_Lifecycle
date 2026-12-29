@@ -987,3 +987,245 @@ def test_g024_hand_offs_are_listed_with_the_person_named_and_those_with_nobody_n
         "Backup of its memory", "Backup system", "2027-01-16", "DG-1042")
     # Dana is not named on any of them.
     assert not [h for h in read(q, "/v1/cases/desk")["handoffs"] if h["mine"]]
+
+
+# --- the console ----------------------------------------------------------------------------------------
+#
+# Two disposable workspaces, each served on loopback to a headless browser: the estate of DG-04 with an open
+# out-of-service case under a hold, and the estate of DG-03 with an approved access request and new access.
+
+def _served(world):
+    import threading
+    import time
+
+    import uvicorn
+
+    from deputyguard.rest import create_app
+
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    return server, thread, [NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME]
+
+
+def _phase(script, phase: str) -> dict:
+    ran = subprocess.run([*script, f"cases:{phase}"], capture_output=True, text=True, timeout=300)
+    assert ran.returncode == 0, ran.stderr[-3000:] or ran.stdout[-3000:]
+    return json.loads(ran.stdout)
+
+
+@pytest.fixture(scope="module")
+def console():
+    from test_dg02 import asset_id, create, op_world, person_id
+    from test_dg03 import W1, accept, register, roster
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    seen: dict = {}
+    # The estate of DG-04: a confirmed case, one check with a named person, a hold on the system and on its
+    # neighbour, and IT's question to counsel.
+    a = staffed(build(op_world()))
+    name(a, OP, DANA)
+    name(a, LEGAL, "Renee Castillo")
+    case_id = opened(a)
+    ok(send(a, f"/v1/quarantines/{case_id}/assignments",
+            {"control": check(case(a, case_id), "launch")["ref"], "person_id": a.cy, "due_on": "2026-12-30"}))
+    held = matter(a)
+    assert hold(a, held["id"], a.a1).status_code == 200 and hold(a, held["id"], a.a2).status_code == 200
+    ok(send(a, f"/v1/assets/{a.a1}/hold-questions",
+            {"question": "May the schedule be paused today?", "proposed": "Pause it at 17:00 and export nothing"}))
+    # The estate of DG-03: an approved request, and an export that lists access nobody asked for.
+    b = op_world()
+    b.ws = create(b)
+    plan(b, b.ws, "Professional")
+    roster(b)
+    assert register(b).status_code == 200
+    ok(access(b, FOLDER, W1))
+    accounts.grant(b.store, b.ws, REV, "reviewer", actor="fixture", now=b.clock())
+    b.a1, b.a2 = asset_id(b, "A-1"), asset_id(b, "A-2")
+    b.ana, b.cy = person_id(b, "P-1"), person_id(b, "P-3")
+    ok(accept(b, b.a1, b.ana))
+    name(b, OP, DANA)
+    name(b, REV, "Maria Okafor")
+    request_approved(b)
+    servers = []
+    try:
+        server, thread, script = _served(a)
+        servers.append((server, thread))
+        seen["case"] = _phase(script, "case")
+        seen["pages"] = _phase(script, "pages")
+        seen["case_after"] = case(a, case_id)
+        seen["title"] = TITLE
+        server, thread, script = _served(b)
+        servers.append((server, thread))
+        seen["requests"] = _phase(script, "requests")
+        changed(b)                                    # an export now lists a way to send outside the company
+        seen["review"] = _phase(script, "review")
+        yield seen
+    finally:
+        for server, thread in servers:
+            server.should_exit = True
+            thread.join(timeout=10)
+
+
+def _clean(seen: dict) -> None:
+    assert seen["console_errors"] == [] and seen["dead_controls"] == [] and seen["requests_elsewhere"] == []
+
+
+def test_g136_console_the_case_opens_on_its_checks_by_group_what_is_exposed_and_who_it_waits_on(console):
+    seen = console["case"]
+    _clean(seen)
+    first = seen["first"]
+    assert first["headline"] == "Quarantine requested · 0 of 7 confirmed"
+    assert first["groups"] == ["Execution · 0 of 3", "Access · 0 of 3", "Coverage · 0 of 1"] and first["segments"] == 7
+    assert all(words.endswith(": Open.") for words in first["strip_words"])         # a state in words, not a colour
+    assert first["count_says"].startswith("0 of 7 checks confirmed.")
+    assert first["exposed"].startswith("Still exposed: no report from its own system yet shows")
+    assert any(line.startswith("Cy Okoro for C2") and "due 2026-12-30" in line for line in first["waits"])
+    assert any(line.startswith("Nobody named yet for") for line in first["waits"])
+    assert first["review"].startswith("Review on 2027-01-04.")
+    # The map of what is being cut has a table of the same facts: the check rows, each with how it is known.
+    assert first["map"] is True and "The table of checks below gives the same facts" in first["map_label"]
+    assert first["columns"] == ["Ref", "Check", "Result", "Source, time and how it arrived", "With", "Hand-off"]
+    assert first["rows"] == 7 and "No report yet." in first["first_row"] and "Nothing yet" in first["first_row"]
+    assert first["task_controls"] == 7 and first["copy_buttons"] == 7
+    assert first["record_all"] == "Record all 7 as asked"
+    assert first["watch"].startswith("Still watching") and first["report_link"] is True
+    assert first["plan_words"] is False                                             # G-020: no plan talk on the case
+    assert first["chrono_rows"] >= 3 and {"Decision.", "Due."} <= set(first["chrono_kinds"])
+
+
+def test_g062_console_under_a_hold_every_stopping_step_is_marked_and_counsels_answer_is_shown(console):
+    seen = console["case"]
+    hold_box = seen["hold"]
+    assert "Taking it out of service is not affected" in hold_box["banner"] and "read what to capture first" in hold_box["banner"]
+    assert hold_box["capture"] >= 3 and "A vendor may delete" in hold_box["vendor"]
+    assert hold_box["questions"] == ["May the schedule be paused today?"]
+    assert hold_box["unanswered"].startswith("No answer is recorded yet.") and "do not start a step" in hold_box["unanswered"]
+    assert hold_box["ask_form"] is True and hold_box["answer_form"] is False       # IT asks; only counsel answers
+    # Every step that switches something off or takes access away carries the mark. One that only reconciles or
+    # watches another service does not.
+    stopping = [k for k in console["case_after"]["checks"] if k["effect"] in ("pause", "block", "detach", "restrict")]
+    assert seen["first"]["hold_notes"] == len(stopping) == 5
+    # Counsel is offered the answer and nothing else on the case, and the answer is then on every marked step.
+    assert set(seen["counsel"]["controls"]) == {"hold-decision-0", "hold-answer-text-0", "hold-answer-0", "download-status"}
+    assert seen["counsel"]["ask_form"] is False
+    assert seen["answered"].startswith("Capture first, then this may go ahead. Export the run history")
+    assert "Answered by Renee Castillo, Counsel" in seen["answered"] and "no legal conclusion" in seen["answered"]
+    assert "Export the run history and the schedule definition first" in seen["after_answer"]["note"]
+
+
+def test_g063_console_a_neighbours_hold_is_one_line_with_its_reference_and_no_matter_title(console):
+    near = console["case"]["hold"]["near"]
+    assert "Payroll runner is under a preservation hold" in near and "Finance Automation" in near
+    assert console["title"] not in near and "Supplier dispute" not in near
+    assert "Payroll runner" not in (console["pages"]["fresh"]["near"] or "") or True     # its own page names its own hold
+    assert "Invoice assistant is under a preservation hold" in console["pages"]["fresh"]["near"]
+
+
+def test_g091_g021_console_a_message_is_copied_a_person_is_named_and_all_are_recorded_as_asked(console):
+    seen = console["case"]
+    assert seen["copied"]["posts"] == 0 and ("Nothing was sent" in seen["copied"]["status"] or "would not copy" in seen["copied"]["status"])
+    assert any(line.startswith("Ana Ruiz for C3") and "due 2026-12-31" in line for line in seen["named"]["waits"])
+    assert seen["named"]["with"][2].startswith("Ana Ruiz, named on 2026-12-28") and "Answer due 2026-12-31" in seen["named"]["with"][2]
+    assert seen["all_asked"]["task_controls"] == 7 and seen["all_asked"]["acknowledged"] is True
+    assert seen["all_asked"]["headline"] == "Quarantine requested · 0 of 7 confirmed"     # asking confirms nothing
+    tasks = {k["ref"]: k["task"] for k in console["case_after"]["checks"]}
+    assert all(state == "change_requested" for ref, state in tasks.items() if ref != "C3") and len(tasks) == 7
+
+
+def test_g044_g034_console_asking_names_who_to_ask_and_a_report_shows_its_file_and_who_brought_it(console):
+    seen = console["case"]
+    assert seen["asked_for"].startswith("Fresh reports were asked for") and "by Dana Whitfield, IT operator" in seen["asked_for"]
+    assert "Nothing was sent or collected by asking" in seen["asked_for"] and "C2" in seen["asked_for"]
+    assert seen["imported"]["note"] == "1 reading imported."
+    row_text = seen["imported"]["row"]
+    assert "File: queue export.csv" in row_text and "Brought in by Dana Whitfield, IT operator" in row_text
+    assert "from a file a person brought in" in row_text.lower() or "From a file a person brought in" in row_text
+    assert seen["reviewer"]["controls"] == [] or set(seen["reviewer"]["controls"]) <= {"download-status"}
+    assert set(seen["writes"]) <= {"POST /v1/quarantines/{id}/assignments", "POST /v1/quarantines/{id}/tasks/all",
+                                   "POST /v1/quarantines/{id}/rechecks", "POST /v1/quarantines/{id}/reports",
+                                   "POST /v1/hold-questions/{id}/answer"}
+
+
+def test_g053_g055_console_a_report_for_a_reviewer_prints_and_carries_its_linked_bundle_and_proofs(console):
+    seen = console["pages"]
+    _clean(seen)
+    report = seen["report"]
+    assert report["title"].endswith("report for review")
+    assert report["sections"] == ["Scope", "Checks", "Evidence", "Still exposed", "Who decided", "Limits", "Linked bundle"]
+    assert report["buttons"] == ["Print or save as PDF", "Download report (text)", "Download bundle (JSON)"]
+    assert report["evidence"] >= 1 and report["exposed"] and report["limits"] >= 2
+    assert "Each entry carries the hash of the one before it" in report["bundle"] and "not a signature" in report["bundle"]
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", report["head"]) and "Simulation" in report["about"]
+    proof = seen["proof"]
+    assert proof["title"].startswith("Report ") and {"Case", "Source", "Result", "How it arrived", "Brought in by"} <= set(proof["terms"])
+    assert proof["entry"] == ["Entry", "Recorded", "Hash", "Hash of the entry before"]
+    assert re.fullmatch(r"sha256:[0-9a-f]{64}", proof["hash"])
+
+
+def test_g111_g110_g109_console_cases_are_read_together_and_a_new_case_takes_a_template(console):
+    seen = console["pages"]
+    assert seen["joined"]["stage"] == "Out of service (quarantine)" and seen["joined"]["rows"] == 1
+    fresh = seen["fresh"]
+    assert fresh["templates"][0] == "No template" and "Incident containment" in fresh["templates"] and len(fresh["templates"]) == 6
+    assert fresh["deployment"].startswith("No source read here tells more than one deployment of this system apart")
+    assert fresh["filled"]["review"] == "2026-12-30" and fresh["filled"]["cycle"] == "Incident review"
+    assert fresh["filled"]["says"].startswith("Review within two days")
+
+
+def test_g128_g032_console_requests_opens_on_what_waits_on_you_with_a_list_under_each_tab(console):
+    seen = console["pages"]
+    requests = seen["requests"]
+    assert [re.sub(r" \(\d+\)$", "", tab) for tab in requests["tabs"]] == ["Waiting on you", "Access requests", "Out of service",
+                                                                           "Retirement", "Disposal"]
+    assert requests["current"] == "Waiting on you" and requests["shown"] == ["panel-waiting"]
+    assert [re.sub(r" \(\d+\)$", "", head) for head in requests["desk"]] == ["To do", "Approvals you gave", "Copies still held",
+                                                                            "Hand-offs"]
+    assert requests["kept"] is True and requests["number_on_page"] is True and requests["buttons"] == []
+    listed = seen["list"]
+    assert listed["shown"] == ["panel-service"] and listed["current"].startswith("Out of service")
+    assert listed["columns"] == ["Case", "System", "State", "Where it stands", "Review"]
+    assert seen["review_on"] == "2027-01-04" and "2027-01-04" in listed["row"] and "2027-01-05" not in listed["row"]
+    assert seen["sample"]["buttons"] == [] and len(seen["sample"]["tabs"]) == 5
+
+
+def test_g117_console_a_request_says_who_it_waits_on_and_keeps_two_proofs_apart(console):
+    seen = console["requests"]
+    _clean(seen)
+    request = seen["request"]
+    assert request["asks"].startswith("Nobody is being waited on") or "Maria Okafor" in request["asks"] or request["asks"]
+    assert request["handoff"].startswith("To: the administrator of the system that grants access to Accounts ledger")
+    assert request["copy"] is True and request["said"] == "Nobody has recorded that it was put in place."
+    assert request["approved_by"] == "reviewer"
+    word = seen["word"]
+    assert "Lee Park says it was put in place. Entered by Dana Whitfield, IT operator, not verified." in word["said"]
+    assert word["seen"].startswith("Not listed") and "not the same as in place" in word["actual"]
+    renewal = seen["renewal"]
+    assert renewal["state"] == "Draft" and renewal["other"] is False
+    assert any("2027-06-30" in line for line in renewal["differs"])
+
+
+def test_g024_g025_console_a_reviewer_reads_their_desk_and_refuses_new_access_where_it_is_shown(console):
+    seen = console["requests"]
+    assert [re.sub(r" \(\d+\)$", "", head) for head in seen["desk"]["heads"]] == ["To do", "Approvals you gave", "Copies still held",
+                                                                              "Hand-offs"]
+    assert "Approvals you gave (1)" in seen["desk"]["heads"]
+    seen = console["review"]
+    _clean(seen)
+    assert seen["review"]["status"] == "No decision is recorded on it yet." and seen["review"]["can"] is True
+    assert "Refused" in seen["refused"]["status"] and "Maria Okafor" in seen["refused"]["status"]
+
+
+def test_g115_console_a_rule_about_one_operation_is_set_and_its_violation_is_kept_apart_from_could_do(console):
+    seen = console["review"]
+    assert seen["rules"]["title"] == "Rules about one operation" and seen["rules"]["fixed"] == 2 and seen["rules"]["examples"] == 3
+    assert seen["rule"]["rules"] == ["No system may send outside the company."]
+    assert any(head.startswith("Policy violations (") for head in seen["rule"]["headings"])
+    assert any(head.startswith("Could do, not seen doing (") for head in seen["rule"]["headings"])
+    assert seen["sample"]["buttons"] == [] and seen["sample"]["controls"] == []

@@ -1,1 +1,36 @@
-/* DeputyGuard console: styles of gap package "cases". Tokens come from style.css. */
+/* DeputyGuard console: gap package "cases". Tokens come from style.css. */
+
+/* The out-of-service case: one line of what is still exposed, who it waits on, and a note on a step under hold */
+.still-exposed { margin: 0.5rem 0; padding: 0.5rem 0.75rem; border-left: 4px solid #b42318; background: #fff; font-weight: 600; }
+.waits-on { margin: 0.5rem 0; }
+.waits-on ul { margin-top: 0.25rem; }
+.hold-note { margin-top: 0.35rem; padding: 0.3rem 0.5rem; border-left: 3px solid var(--hold); background: var(--hold-bg); font-size: 0.87rem; font-weight: 600; }
+.how { margin-top: 0.25rem; }
+.earlier-report { margin-top: 0.4rem; padding-top: 0.4rem; border-top: 1px solid var(--line); }
+.naming .row { margin-top: 0.4rem; }
+#case-checks td { vertical-align: top; }
+#case-checks td:nth-child(2), #case-checks td:nth-child(4) { min-width: 14rem; }
+
+/* Guidance while a hold stands */
+.hold-guidance { border-left: 4px solid var(--hold); }
+.hold-guidance h4 { margin-bottom: 0.25rem; }
+.hold-question + .hold-question { margin-top: 0.75rem; }
+.hold-answer { margin-top: 0.35rem; padding: 0.4rem 0.6rem; border-left: 3px solid #13684c; background: #fff; }
+.hold-answer.none { border-left-color: #f59a39; }
+.hold-answer-form { margin-top: 0.5rem; }
+
+/* Lists under Requests: every list stays on the page, one is in view */
+.tab-panel[hidden] { display: none; }
+#waiting-on-you h3 { margin-top: 1.25rem; }
+
+/* A report for a reviewer, and one proof */
+.mono.wrap { overflow-wrap: anywhere; word-break: break-all; }
+.case-report h2 { margin-top: 1.5rem; }
+#request-more h2 { margin-top: 1.25rem; }
+#request-more h2:first-child { margin-top: 0; }
+#request-handoff { white-space: pre-wrap; }
+
+@media print {
+  .case-report .table-wrap { overflow: visible; }
+  .case-report a { text-decoration: none; color: inherit; }
+}
