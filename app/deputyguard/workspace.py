@@ -35,6 +35,8 @@ from .exposure import ACTION, DELEGATION, IDENTITY, configured, removed
 from .findings import Finding, NextAction, Subject, evaluate
 from .redaction import screen
 from .ingest import ImportRejected, import_run
+from .known import Known, Verdict
+from .known import known as how_known
 from .projection import Agent, Person, Product
 from .service import AgentSummary, Consumer, DeploymentView, ResourceRef, ReviewView, SourceRef, View, valid_id
 
@@ -178,6 +180,7 @@ class Statement(BaseModel):
     certainty: str                   # confirmed | declared | potential | unknown
     as_of: str | None
     evidence: list[str]
+    known: Known                     # how firmly, on the one scale: a system, a file, a person's word, or not known
 
 
 class IdentitySection(BaseModel):
@@ -224,7 +227,7 @@ class Gate(BaseModel):
     status: str                      # blocked | clear_in_scope
     available: bool                  # always False here: nothing in this build quarantines or destroys
     in_plan: bool                    # whether the workspace's plan includes the capability at all
-    plan_note: str
+    plan_note: str                   # always empty: plan wording is kept out of a system's record
     text: str
     reasons: list[GateReason]
 
@@ -248,6 +251,13 @@ class HistoryEntry(BaseModel):
     type: str
     text: str
     evidence: list[str]
+    kind: str = "evidence"           # evidence: a source reported it | decision: a member decided it |
+                                     #   case: a step of a case | entry: a person entered it, not verified
+    who: str | None = None           # the person who decided or entered it, in words; None for what a source reported
+    reason: str | None = None        # the reason or note that person typed
+    recorded_at: str | None = None   # when this computer stored it
+    source: str | None = None        # for evidence: the source that reported it, by name
+    check: str | None = None         # for a confirmed check: which check
 
 
 class AssetAction(BaseModel):
@@ -274,6 +284,8 @@ class Assignment(BaseModel):
     recorded_by: str | None = None
     said: str | None = None          # how the answer was confirmed, as that member typed it
     next_review: str | None = None
+    own: bool = False                # they answered for themselves, signed in as a business owner
+    question: dict | None = None     # {text, at, by}: what they asked before answering
 
 
 class OwnerAssignment(Assignment):
@@ -320,6 +332,9 @@ class AssetCard(BaseModel):
     retirement: CaseBrief | None     # its retirement case, if it has one that was not cancelled
     destruction: CaseBrief | None = None   # its destruction case, if one was drafted and not simply cancelled
     people: list[OwnerChoice]        # who can be proposed: people on the current roster
+    verdict: Verdict                 # where it stands: the one verdict, made in ``ext.record_verdict`` and nowhere else
+    approval_record: dict | None = None      # who approved it, when, which version, where it is kept (``ApprovalView``)
+    what_stops: dict | None = None           # what stops if it is switched off, as a person entered it (``PurposeView``)
 
 
 class PersonView(BaseModel):
@@ -402,6 +417,7 @@ class OwnerImpact(BaseModel):
     shared_identities: list[SharedIdentity]
     unattributed_activity: list[ReviewView]
     totals: Totals
+    signs_in_as: dict | None = None   # the sign-in an IT operator said this person is, where one was recorded
 
 
 class Approval(BaseModel):
@@ -581,25 +597,30 @@ def _worst(values, order=("unknown", "potential", "declared", "observed", "confi
 _RECORDED = {
     "keep": ("Keep", "Records that the accountable owner keeps it, with the date it is next reviewed. Nothing "
                      "else changes."),
-    "transfer": ("Transfer", "Propose a new owner. The transfer holds once their acceptance is recorded, and it "
-                             "moves no access."),
+    "transfer": ("Transfer", "A transfer starts when a new owner is proposed. It holds once their acceptance is "
+                             "recorded, and it moves no access."),
 }
 _QUARANTINE = ("Quarantine", "Opens a case that lists what has to stop, who can change it and which system has to "
                                "confirm each check. A simulation: DeputyGuard changes nothing in any other system.")
-_RETIRE = ("Retire", "Opens a case with the plan for ending it for good: what is removed, what it leaves behind and "
-                     "who else is affected. Someone else approves the plan. A simulation: DeputyGuard changes "
+_RETIRE = ("Retire", "Opens a case that sets out how it is ended for good: what is removed, what it leaves behind "
+                     "and who else is affected. Someone else approves it. A simulation: DeputyGuard changes "
                      "nothing in any other system.")
+# A system's own record says what the evidence allows and carries no sentence about what the workspace pays for.
 _DESTROY = ("Destroy Agent", "Opens a case with the manifest of what would be destroyed, revoked or detached and "
                              "preserved, and what cannot be verified. It needs a verified retirement first. A "
                              "second person clears the manifest before anything starts and signs it at the end. A "
-                             "simulation: DeputyGuard disposes of nothing in any other system. Planning one is "
-                             "part of the Premium plan; the preview is on every plan.")
+                             "simulation: DeputyGuard disposes of nothing in any other system.")
+# How a person's answer about what starts a system reads inside a sentence.
+STARTED_BY = {"schedule": "a schedule", "person": "a person", "event": "an event or a message",
+              "another_system": "another system"}
 AWAITING_NOTE = ("Recorded as the proposed owner. The item stays open until their acceptance is recorded. An "
                  "ownership change does not restore or grant any access.")
 LAPSED_NOTE = "The proposed owner has left or is leaving, so this proposal no longer holds. Choose someone else."
-ACCEPTED_NOTE = ("Their acceptance was recorded by a workspace member on their behalf: this build has no sign-in for "
-                 "an owner. Accepting restores or grants no access.")
+ACCEPTED_NOTE = ("Their acceptance was recorded by a workspace member on their behalf, and the record names that "
+                 "member. Accepting restores or grants no access.")
 DECLINED_NOTE = "Recorded as declined. The asset still needs someone to accept it."
+OWN_ACCEPTED_NOTE = "They accepted for themselves, signed in as a business owner. Accepting restores or grants no access."
+OWN_DECLINED_NOTE = "They declined for themselves. The system still needs someone to accept it."
 KEEP_NOTE = "Recorded as kept. Nothing was changed in any other system, and no access was granted or renewed."
 NOUN = {"devices": "device", "assets": "asset"}
 ONE = {"computers": "computer", "applications on them": "application on it", "applications": "application",
@@ -998,16 +1019,17 @@ class WorkspaceService:
         choice = OwnerChoice(id=person.id if person else make_id("per", an.v.tenant.id, proposal.person_ref),
                              name=person.display_name if person else None)
         if proposal.response == "accept":
-            state, note = "accepted", ACCEPTED_NOTE
+            state, note = "accepted", OWN_ACCEPTED_NOTE if proposal.own else ACCEPTED_NOTE
         elif proposal.response == "decline":
-            state, note = "declined", DECLINED_NOTE
+            state, note = "declined", OWN_DECLINED_NOTE if proposal.own else DECLINED_NOTE
         else:
             holds = person is not None and an.person_state(person) in ("active", "on_leave")
             state, note = ("awaiting_acceptance", AWAITING_NOTE) if holds else ("lapsed", LAPSED_NOTE)
         return Assignment(
             owner=choice, role=ROLE_WORD[proposal.role], state=state, assigned_at=iso(proposal.at),
             assigned_by=proposal.by, note=note, recorded_at=iso(proposal.responded_at),
-            recorded_by=proposal.responded_by, said=proposal.said, next_review=proposal.next_review)
+            recorded_by=proposal.responded_by, said=proposal.said, next_review=proposal.next_review,
+            own=proposal.own, question=proposal.question)
 
     def _assignments(self, an: Analysis, role: str = "business") -> dict[str, Assignment]:
         """The latest person proposed for a role on each asset key, and what became of the proposal."""
@@ -1024,6 +1046,9 @@ class WorkspaceService:
     def findings(self, an: Analysis) -> list[Finding]:
         """The five rules, with what members recorded noted on them. A proposal never closes an item:
         acceptance does. Asking for a removal or a review never closes one either: evidence or a reviewer does."""
+        return self.ext("record").decided(an, self._noted(an))
+
+    def _noted(self, an: Analysis) -> list[Finding]:
         findings, assigned = evaluate(an), self._assignments(an)
         routed = an.decisions.routed if an.decisions is not None else {}
         if not assigned and not routed:
@@ -1213,10 +1238,19 @@ class WorkspaceService:
             times = [p.evidence[e].occurred_at for e in evidence if e in p.evidence]
             return max(times, key=parse_timestamp) if times else None
 
-        def statement(topic, text, evidence, basis, certainty) -> Statement:
+        record = self.ext("record")
+
+        def statement(topic, text, evidence, basis, certainty, known: Known | None = None) -> Statement:
             evidence = list(dict.fromkeys(evidence))[:20]
             return Statement(topic=topic, text=text, basis=sorted(set(basis)), certainty=certainty,
-                             as_of=as_of(evidence), evidence=evidence)
+                             as_of=as_of(evidence), evidence=evidence,
+                             known=known or record.known_of(v, evidence, certainty))
+
+        # What a person answered where no source says. It is said as their answer, never as a source's.
+        answers = (an.decisions.contracts.get(agent.key) if an.decisions is not None and agent.key else None) or {}
+        answered = (how_known("person", source="The exit plan recorded here",
+                              by=self.ext("base").who(v.tenant.id, answers["by"]), at=answers["at"])
+                    if answers else None)
 
         out = []
         if agent.declared_lifecycle == "removed":
@@ -1233,6 +1267,11 @@ class WorkspaceService:
             out.append(statement("schedule", f"{name} is started by {_join(parts)}.{stale}",
                                  [e for t in triggers for e in t.evidence], [b for t in triggers for b in t.basis],
                                  _worst(t.certainty for t in triggers)))
+        elif answers.get("starts") in STARTED_BY:
+            out.append(statement(
+                "schedule", f"No connected source lists what starts {name}. {answered.by} recorded that "
+                f"{STARTED_BY[answers['starts']]} starts it. That is a person's answer, not a source's.",
+                [], ["declared"], "declared", answered))
         else:
             gaps = an.relation_gaps()
             out.append(statement("schedule", f"Nothing is known to start {name}."
@@ -1269,8 +1308,14 @@ class WorkspaceService:
         if business.roster_status == "unassigned" and slots["technical"].name:
             text += f" {slots['technical'].name} is named as technical owner, which is not the same thing."
         text += f" Deputy: {backup.name}." if backup.name else " No deputy is named."
+        # The register names the owner, unless an acceptance recorded here stands in front of it.
+        held = an.decisions.accepted.get((agent.key, "business")) if an.decisions is not None and agent.key else None
+        named = (how_known("person", source="An acceptance recorded here",
+                           by=self.ext("base").who(v.tenant.id, held.responded_by), at=iso(held.responded_at))
+                 if business.basis == "accepted" and held is not None and held.responded_by else
+                 record.known_of(v, agent.evidence[:1], "declared"))
         out.append(statement("owner", text, agent.evidence[:1] + business.evidence + backup.evidence, ["declared"],
-                             "declared"))
+                             "declared", named))
 
         shared = [i for run in runs for i in run.identities if i.shared]
         if shared:
@@ -1281,6 +1326,17 @@ class WorkspaceService:
                 f"({first.resource.display_name or first.resource.native.id}). Turning that identity off would "
                 "affect them.", [e for i in shared for e in i.evidence], ["authorized"],
                 _worst(i.certainty for i in shared)))
+        elif not [i for run in runs for i in run.identities] and answers.get("runs_as"):
+            account = answers["runs_as"]
+            same = sorted({other.display_name or other.key for other in self._registered(v)
+                           if other.id != agent.id and other.key and normalize_name(
+                               (an.decisions.contracts.get(other.key) or {}).get("runs_as") or "") == normalize_name(account)})
+            text = f"No connected source lists the account it runs as. {answered.by} recorded that it runs as {account}."
+            text += (f" {_join(same)} {'is' if len(same) == 1 else 'are'} recorded as running as the same account, so "
+                     f"switching that account off would affect {'it' if len(same) == 1 else 'them'} too."
+                     if same else " No other system is recorded as running as it.")
+            out.append(statement("shared", text + " That is a person's answer, not a source's.", [], ["declared"],
+                                 "declared", answered))
         else:
             identities = [i for run in runs for i in run.identities]
             text = ("No other automation is known to use its identity." if identities
@@ -1306,9 +1362,10 @@ class WorkspaceService:
         capabilities = an.capabilities(agent)
         operations, attempts = an.has_done(agent)
         plan = an.exit_plan(agent)
-        history = [HistoryEntry(at=e.at, type=e.type, text=e.text, evidence=e.evidence)
-                   for e in self._events(an, agent)] + self._recorded_history(an, agent)
-        history.sort(key=lambda h: (parse_timestamp(h.at), h.type, h.text), reverse=True)
+        history, said = self._asset_history(an, agent), self.ext("record")
+        # One scale for every row of the record: what starts it, the accounts it runs as and what it can reach.
+        for row in [*capabilities, *(t for run in runs for t in run.triggers), *(i for run in runs for i in run.identities)]:
+            row.known = said.known_of(view, row.evidence, row.certainty)
         mine = [f for f in self.findings(an) if f.subject.type == "asset" and f.subject.id == agent.id]
 
         unknowns = []
@@ -1355,7 +1412,10 @@ class WorkspaceService:
             retirement=self.retirements.brief(view, an, agent) if agent.key else None,
             destruction=(self.destructions.brief(view, an, agent)
                          if agent.key and self.destructions.has_cases(view.tenant.id) else None),
-            people=self._choices(view, an) if ctx.allows("ownership.assign") else [])
+            people=self._choices(view, an) if ctx.allows("ownership.assign") else [],
+            verdict=said.verdict_of(view, an, agent),
+            approval_record=said._approval(ctx, view, an, agent).model_dump(mode="json"),
+            what_stops=said._purpose(ctx, view, an, agent).model_dump(mode="json"))
 
     def _choices(self, view: View, an: Analysis) -> list[OwnerChoice]:
         """People who can be proposed for a role: on the current roster, and neither gone nor going."""
@@ -1389,11 +1449,35 @@ class WorkspaceService:
             reason=reason if plans else f"{reason} This sign-in cannot open one.")
         return [*recorded, quarantine, retire, destroy]             # always last: never the first thing offered
 
+    def _asset_history(self, an: Analysis, agent: Agent) -> list[HistoryEntry]:
+        """One system's history, newest first: what sources reported, what members decided, what its cases
+        confirmed and what a person entered. Each line says which of those it is, and no two read the same."""
+        v = an.v
+
+        def source(evidence: list[str]) -> str | None:
+            record = next((v.p.evidence[e] for e in evidence if e in v.p.evidence), None)
+            cfg = v.scope_cfg[record.scope_key] if record is not None else None
+            return (cfg.label or cfg.key) if cfg is not None else None
+
+        history = [HistoryEntry(at=e.at, type=e.type, text=e.text, evidence=e.evidence, source=source(e.evidence))
+                   for e in self._events(an, agent)]
+        history += self._recorded_history(an, agent) + self.ext("record").history_lines(an, agent)
+        history.sort(key=lambda h: (parse_timestamp(h.at), h.type, h.text), reverse=True)
+        seen: Counter = Counter((h.at, h.text) for h in history)
+        count: Counter = Counter()
+        for line in history:
+            if seen[(line.at, line.text)] > 1:      # the same thing stored more than once at the same moment
+                count[(line.at, line.text)] += 1
+                line.text = f"{line.text} (entry {count[(line.at, line.text)]} of {seen[(line.at, line.text)]})"
+        return history
+
     def _recorded_history(self, an: Analysis, agent: Agent) -> list[HistoryEntry]:
-        """What members recorded about this asset. Decisions, not evidence: none of them cites a source."""
+        """What members recorded about this asset. Decisions, not evidence: none of them cites a source. Each
+        names the person who recorded it, the reason they typed and when it was stored."""
         d = an.decisions
         if d is None or not agent.key:
             return []
+        base, tenant = self.ext("base"), an.v.tenant.id
 
         def who(ref: str | None) -> str:
             person = an.people_by_ref.get(ref or "")
@@ -1401,43 +1485,52 @@ class WorkspaceService:
 
         lines: list[HistoryEntry] = []
 
-        def add(at, kind: str, text: str) -> None:
-            lines.append(HistoryEntry(at=iso(at) if not isinstance(at, str) else at, type=kind, text=text, evidence=[]))
+        def add(event, kind: str, text, reason: str | None = None) -> None:
+            by = base.who(tenant, event.actor, event.actor_name)
+            lines.append(HistoryEntry(
+                at=iso(event.at), type=kind, text=text(by) if callable(text) else text, evidence=[], kind="decision",
+                who=by, reason=reason, recorded_at=iso(event.recorded_at) if event.recorded_at else None))
 
         proposed: dict[str, str] = {}
         for event in d.log.get(agent.key, []):
-            payload, by = event.payload, event.actor
+            payload = event.payload
             if event.kind == "owner_assigned":
                 role = payload.get("role", "business")
                 proposed[role] = payload["person_id"]
-                add(event.at, "owner_proposed", f"{who(payload['person_id'])} proposed as "
+                add(event, "owner_proposed", lambda by: f"{who(payload['person_id'])} proposed as "
                     f"{'accountable owner' if role == 'business' else 'backup owner'} by {by}.")
             elif event.kind == "owner_responded":
                 role, name = payload["role"], who(proposed.get(payload["role"]))
                 said = "accepted" if payload["response"] == "accept" else "declined"
-                add(event.at, f"owner_{said}", f"{name} {said} as "
-                    f"{'accountable owner' if role == 'business' else 'backup owner'}. Recorded by {by} on their "
-                    "behalf. No access changed.")
+                slot = "accountable owner" if role == "business" else "backup owner"
+                add(event, f"owner_{said}", (lambda by: f"{name} {said} as {slot}, answering for themselves. No "
+                                             "access changed.") if payload.get("own") else
+                    (lambda by: f"{name} {said} as {slot}. Recorded by {by} on their behalf. No access changed."),
+                    payload.get("note"))
+            elif event.kind == "owner_asked":
+                add(event, "owner_question", f"{who(proposed.get(payload['role']))} asked a question before "
+                    "answering. The proposal stays open.", payload.get("text"))
             elif event.kind == "asset_kept":
-                add(event.at, "kept", f"Kept by decision of {by}. Next review {payload['next_review']}.")
+                add(event, "kept", lambda by: f"Kept by decision of {by}. Next review {payload['next_review']}.")
             elif event.kind == "contract_recorded":
-                add(event.at, "contract_recorded", f"Retirement contract recorded by {by} (revision "
+                add(event, "contract_recorded", lambda by: f"Retirement contract recorded by {by} (revision "
                     f"{payload['revision']}).")
             elif event.kind == "change_routed":
                 text = ("Removal of new access asked for" if payload["decision"] == "ask_removal"
                         else f"New access referred to {who(payload.get('refer_to'))} for review")
-                add(event.at, "change_routed", f"{text} by {by}.")
+                add(event, "change_routed", lambda by: f"{text} by {by}.", payload.get("note"))
             elif event.kind == "change_approved":
-                add(event.at, "change_approved", f"New access accepted by reviewer {by} until {payload['until']}: "
+                add(event, "change_approved", lambda by: f"New access accepted by {by} until {payload['until']}: "
                     f"{_join(sorted(payload.get('says', payload['paths'])))}. Nothing was granted by this; it "
-                    "records a decision about access a source already listed.")
+                    "records a decision about access a source already listed.", payload.get("note"))
         for record in d.requests.values():
             if record.body["asset_key"] != agent.key:
                 continue
             what = f"Access request ({_join(record.body['operations'])} on " \
                    f"{record.body.get('resource_name') or record.body['resource']})"
             for line in record.history:
-                add(line["at"], f"request_{line['type']}", f"{what}: {line['text']}")
+                lines.append(HistoryEntry(at=line["at"], type=f"request_{line['type']}", evidence=[], kind="decision",
+                                          text=f"{what}: {line['text']}", who=base.who(tenant, line["by"])))
         return lines
 
     def _asset_in_register(self, view: View, asset_id) -> Agent:
@@ -1551,7 +1644,8 @@ class WorkspaceService:
 
     @staticmethod
     def _gates(view: View, plan: ExitPlan) -> list[Gate]:
-        """What the evidence would allow. The plan a workspace is on is reported beside it and changes nothing."""
+        """What the evidence would allow, and by which checks it is blocked. ``in_plan`` says whether the
+        workspace's plan includes the capability; no sentence about plans is written into a system's record."""
         reasons = [GateReason(text=c.text, status=c.status, source=c.source,
                               responsible=c.responsible or "IT generalist", as_of=c.as_of)
                    for c in plan.checks if c.status != "met"]
@@ -1567,13 +1661,8 @@ class WorkspaceService:
         gates = []
         for action in ("verified_quarantine", "destroy"):
             included = entitlements.includes(view.tenant.edition, action)
-            if included:
-                note = f"Included in the {view.tenant.edition} plan. The plan does not change what the evidence says."
-            else:
-                note = (f"{labels[action]} is a {entitlements.FEATURES[action]} capability. It would be blocked here on any plan, "
-                        "for the reasons listed.") if reasons else f"{labels[action]} is a {entitlements.FEATURES[action]} capability."
             gates.append(Gate(action=action, label=labels[action], status=status, available=False, in_plan=included,
-                              plan_note=note, text=texts[action], reasons=reasons))
+                              plan_note="", text=texts[action], reasons=reasons))
         return gates
 
     # -- people and the departure preview --
@@ -1710,14 +1799,18 @@ class WorkspaceService:
             return Headline(asset=ref, confirmed=0, total=0, next_action=step.text, responsible=step.responsible,
                             blocker=f"{person.display_name} is tied to {_plural(len(assets), 'asset')}{when}. "
                                     f"{name} needs a new accountable owner first.")
-        met = sum(c.status == "met" for c in checks)
+        # A check met only because no source lists anything is not a confirmation, and is not counted as one.
+        met = sum(c.status == "met" and not c.nothing_known for c in checks)
         still = [c.short for c in checks if c.status == "open"]
         unknown = [c.short for c in checks if c.status == "unverified"]
+        absent = [c.short for c in checks if c.nothing_known]
         blocker = f"{met} of {len(checks)} checks confirmed for {name}."
         if still:
             blocker += " Still in place: " + "; ".join(still) + "."
         if unknown:
             blocker += " Not confirmed: " + "; ".join(unknown) + "."
+        if absent:
+            blocker += " Nothing known, which is not the same as off: " + "; ".join(absent) + "."
         return Headline(asset=ref, confirmed=met, total=len(checks), blocker=blocker, next_action=step.text,
                         responsible=step.responsible)
 
@@ -1768,6 +1861,7 @@ class WorkspaceService:
                             "and assigned to none.")
         actions = [self._go("open_asset", f"Open {a.asset.display_name or a.asset.key}", "asset_get",
                             f"/#/asset/{a.asset.id}", a.asset.id) for a in assets]
+        signs_in = self.ext("record").signed_in_as(view, person)
         return OwnerImpact(
             context=self._context(view, f"/#/owners/{person.id}", unknowns, actions), preview=True,
             headline=self._headline(an, person, assets),
@@ -1775,7 +1869,8 @@ class WorkspaceService:
             possible_matches=sorted(possible, key=lambda m: (m.asset.key or "", m.role)),
             shared_identities=sorted(shared.values(), key=lambda s: s.identity.native.id),
             unattributed_activity=[reviews[key] for key in sorted(reviews)],
-            totals=Totals(**Counter(a.recommended for a in assets)))
+            totals=Totals(**Counter(a.recommended for a in assets)),
+            signs_in_as=signs_in.model_dump(mode="json") if signs_in is not None else None)
 
     # -- products --
 
@@ -2120,6 +2215,8 @@ class WorkspaceService:
             # What the choice left out is read from the request itself, never from what a browser says it left out.
             self.ext("setup").after_import(ctx, scope.key, format_id, run_id, typed, at,
                                            left=[row for row, _ in parsed if id(row) not in kept])
+        # Gap package ``record``: who brought this file in, where the entry above does not already say.
+        self.ext("record").imported(ctx, scope.key, run_id, at, coverage is None and report.status == "imported")
 
         complete_runs = [r for r in self.inv.store.runs(ctx.tenant_id) if r.scope_key == scope.key and r.complete]
         first = min(complete_runs, key=lambda r: (r.ended_at, r.run_id), default=None)

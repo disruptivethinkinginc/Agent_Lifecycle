@@ -44,6 +44,14 @@ class Subject(BaseModel):
     name: str | None
 
 
+class Decider(BaseModel):
+    """Who decides an item: a named person, or a role nobody has put a name to."""
+
+    says: str
+    named: bool
+    role: str | None                 # the membership role that decides by default; None for a person someone chose
+
+
 class Finding(BaseModel):
     id: str
     rule: str
@@ -64,6 +72,13 @@ class Finding(BaseModel):
     evidence: list[str]
     unknowns: list[str]
     next_actions: list[NextAction]
+    # Who decides, by when and for how long it has been open. Filled in by the workspace service, which knows the
+    # members and what they set; a rule knows only the evidence.
+    decider: Decider | None = None
+    due_basis: str | None = None     # evidence: the date follows from a source | set: a member chose it
+    due_says: str = "No date set"
+    open_days: int | None = None     # whole days since it was first seen
+    action: str = ""                 # what the button on its card says: the next step, not where it leads
 
 
 def material(capability: CapabilityView) -> bool:

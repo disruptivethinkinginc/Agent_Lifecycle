@@ -23,6 +23,7 @@ from . import cursor as cursors
 from .authz import AuthContext
 from .domain import (ESTABLISHING, ID_PATTERN, Presence, ScopeStatus, SourceScopeConfig, TenantConfig, iso,
                      parse_timestamp)
+from .known import Known, Provenance
 from .errors import Forbidden, InvalidRequest, NotFound, ServiceError
 from .projection import (Agent, Deployment, Edge, EvidenceRecord, Node, Projection, Review, ScopeFacts, project)
 from .store import Store
@@ -340,6 +341,8 @@ class EvidenceView(BaseModel):
     payload_digest: str
     redaction: Redaction
     source_reference: SourceReference
+    provenance: Provenance | None = None     # which extract it came from and who brought it in (gap G-047)
+    known: Known | None = None               # how firmly: a system's own answer, or a file somebody uploaded
 
 
 # --- source state -------------------------------------------------------------------
@@ -650,7 +653,10 @@ class View:
         return None
 
     def evidence(self, record: EvidenceRecord) -> EvidenceView:
-        may_trace = self.ctx.allows("evidence.source")
+        # Tracing a record back to its source is for audit and compliance: a member whose role carries the
+        # permission, or the sample sign-in that stands for one of those two roles.
+        stands_for = next((p.role for p in self.tenant.principals if p.key == self.ctx.principal), None)
+        may_trace = self.ctx.allows("evidence.source") or stands_for in ("auditor", "compliance")
         return EvidenceView(
             id=record.id, kind=record.kind, basis=record.basis, source=self.source(record.scope_key),
             occurred_at=record.occurred_at, occurred_at_source=record.occurred_at_source,
@@ -852,4 +858,6 @@ class InventoryService:
         record = view.p.evidence.get(evidence_id)
         if record is None or not view.evidence_visible(record):
             raise NotFound()
-        return view.evidence(record)
+        said = self.workspace.ext("record")
+        return view.evidence(record).model_copy(update={
+            "provenance": said.provenance(view, record), "known": said.known_of(view, [record.id])})

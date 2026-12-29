@@ -15,6 +15,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from .domain import AssertionClass, Capability, Predicate, Presence, ResourceKind, normalize_name, parse_timestamp
+from .known import SYSTEM_CONNECTORS, Known
 from .exposure import ACTION, ACTION_NAME, DELEGATION, IDENTITY, STARTS, Path, Reach, certainty, configured, reach, removed
 from .projection import Agent, Deployment, Edge, Node, Person
 from .service import Consumer, DeploymentView, ResourceRef, ResourceView, ReviewView, View, Window
@@ -81,6 +82,7 @@ class TriggerView(BaseModel):
     state: str | None
     current: bool
     evidence: list[str]
+    known: Known | None = None       # how firmly it is known, on the one scale; filled where a system's record is drawn
 
 
 class IdentityView(BaseModel):
@@ -91,6 +93,7 @@ class IdentityView(BaseModel):
     certainty: str
     current: bool
     evidence: list[str]
+    known: Known | None = None       # how firmly it is known, on the one scale; filled where a system's record is drawn
 
 
 class CapabilityView(BaseModel):
@@ -110,6 +113,7 @@ class CapabilityView(BaseModel):
     label: str = "Potential access"  # what it could do; " · observed in use" is added only on evidence of use
     deployment_id: str
     evidence: list[str]
+    known: Known | None = None       # how firmly it is known, on the one scale; filled where a system's record is drawn
 
 
 class ObservedOperation(BaseModel):
@@ -161,6 +165,8 @@ class ExitCheck(BaseModel):
     responsible: str | None          # who can produce that evidence or make that change
     as_of: str | None                # how far that source's last complete report reaches
     evidence: list[str]
+    known: str = "unknown"           # how firmly: system | file | open | unknown (see ``known.SCALE``)
+    nothing_known: bool = False      # met only because no source lists anything: never worded "confirmed"
 
 
 class Step(BaseModel):
@@ -498,8 +504,14 @@ class Analysis:
         gaps = self.relation_gaps()
 
         def check(obligation: str, status: str, text: str, node: Node | None = None, evidence=(), *,
-                  edge: Edge | None = None, short: str | None = None) -> None:
+                  edge: Edge | None = None, short: str | None = None, absent: bool = False) -> None:
             scopes = (self.config_scopes(edge) if edge else []) or (list(node.scope_keys) if node else [])
+            # How firmly: a check nothing answers is not known, one that cannot be made is not confirmed, and the
+            # rest are as firm as the source that would show them: a system's own answer, or a file somebody uploaded.
+            answered = scopes or [key for key, cfg in v.scope_cfg.items() if cfg.has(Capability.RELATIONS)]
+            firm = ("unknown" if absent or not answered else "open" if status == "unverified" else
+                    "system" if all(v.scope_cfg[k].connector.startswith(SYSTEM_CONNECTORS) for k in answered)
+                    else "file")
             source, owner = self._source_of(edge, node) if scopes else (None, None)
             if owner is None and status != "met":
                 # No single source answers this one. Whoever owns the sources that are not current comes next.
@@ -511,7 +523,7 @@ class Analysis:
                 obligation=obligation, status=status, text=text, short=short or text.rstrip("."),
                 resource=v.resource_ref(node) if node else None, source=source, responsible=owner,
                 as_of=min(reached, key=parse_timestamp) if reached and all(reached) else None,
-                evidence=list(evidence)))
+                evidence=list(evidence), known=firm, nothing_known=absent))
 
         def step(kind: str, text: str, edge: Edge | None = None, node: Node | None = None, *,
                  responsible: str | None = None) -> None:
@@ -588,7 +600,8 @@ class Analysis:
                     check("execution", "unverified", "No trigger is known, but these sources cannot be checked: "
                           + ", ".join(gaps) + ".", short="whether anything starts it")
                 else:
-                    check("execution", "met", "No trigger is known in current sources.", short="what starts it")
+                    check("execution", "met", "No trigger is known in current sources.", short="what starts it",
+                          absent=True)
 
             # The runtime record itself.
             evidence = v.evidence_ids(runtime.evidence[:1])
@@ -674,7 +687,8 @@ class Analysis:
                     check("access", "unverified", "No binding or grant is known, but these sources cannot be "
                           "checked: " + ", ".join(gaps) + ".", short="whether it has any access")
                 else:
-                    check("access", "met", "No binding or grant is known in current sources.", short="its access")
+                    check("access", "met", "No binding or grant is known in current sources.", short="its access",
+                          absent=True)
 
             # Anything on its reach that others also depend on.
             for path in self.reach(runtime.id).paths:

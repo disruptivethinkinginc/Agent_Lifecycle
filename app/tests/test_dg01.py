@@ -604,8 +604,7 @@ def test_dg01_10_every_screen_the_console_links_to_renders_and_offers_no_dead_co
     assert set(crawl["buttons"]) == {"Clear preview", "Close preview", "Compare imports", "Download digest (text)",
                                      "Download inventory (CSV)", "Create workspace", "Got it", "Waiting on you",
                                      "Waiting on others", "Everything", "For you to read", "Map", "Table",
-                                     "Print or save as PDF", "Show", "Overview", "Connections", "Passport", "History",
-                                     "All"} | pins.buttons()
+                                     "Print or save as PDF", "Show", "Overview", "Connections", "History"} | pins.buttons()
     assert seen["writes_in_sample"] == [] and seen["requests_elsewhere"] == [] and seen["console_errors"] == []
 
 

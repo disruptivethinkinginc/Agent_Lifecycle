@@ -1,1 +1,79 @@
-/* DeputyGuard console: styles of gap package "record". Tokens come from style.css. */
+/* DeputyGuard console: gap package "record". One system's record: its verdict, its rail, what each statement rests on. */
+
+/* The one verdict line: stage · how firmly known · what remains. */
+.verdict-line { margin: 10px 0 6px; padding: 10px 14px; background: var(--surface); border: 1px solid var(--line); border-left: 5px solid var(--action); border-radius: var(--radius-control); font-size: 1.03rem; max-width: 96ch; }
+.verdict-line.disputed { border-left-color: var(--danger); }
+.verdict-line .verdict-clash { color: var(--danger); }
+.verdict-line .verdict-known, .verdict-line .verdict-remains { color: var(--muted); }
+.verdict-line .verdict-sep { color: var(--control); }
+
+/* How firmly a thing is known: a chip with a mark and words, never a colour alone. */
+.basis { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 1px 9px 1px 7px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); font-size: 0.82rem; line-height: 1.5; max-width: 100%; }
+.basis-mark { width: 9px; height: 9px; border-radius: 50%; background: var(--control); align-self: center; flex: none; }
+.basis-says { font-weight: 650; }
+.basis-detail { color: var(--muted); }
+.basis-detail::before { content: "· "; color: var(--control); }
+.basis-system .basis-mark { background: var(--success); }
+.basis-file .basis-mark { background: var(--action); border-radius: 2px; }
+.basis-person .basis-mark { background: var(--safety); border-radius: 2px; transform: rotate(45deg); }
+.basis-asked .basis-mark { background: transparent; border: 2px solid var(--progress); }
+.basis-open .basis-mark { background: transparent; border: 2px solid var(--safety-ink); }
+.basis-unknown .basis-mark { background: transparent; border: 2px dashed var(--control); }
+.basis-person, .basis-open { background: var(--safety-bg); border-color: #E8C592; }
+.basis-asked { background: var(--progress-bg); border-color: #A9D3D9; }
+.basis-unknown { background: var(--sunken); }
+.tag.unknown { background: var(--sunken); color: var(--ink); border: 1px dashed var(--control); }
+
+/* The lifecycle rail: six stages, each with a mark of its own and a word for its state. */
+.rail.rail-six { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.rail-six .stage-name { font-size: 0.9rem; overflow-wrap: anywhere; }
+.stage.none .stage-dot { border-style: dashed; }
+.stage.done .stage-dot::after { content: ""; position: absolute; left: 3px; top: 0; width: 4px; height: 8px; border: solid var(--surface); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.stage.disputed::before { background: repeating-linear-gradient(90deg, var(--danger) 0 6px, var(--line) 6px 12px); }
+.stage.disputed .stage-dot { border-color: var(--danger); background: var(--danger-bg); border-radius: 3px; transform: rotate(45deg); }
+.stage.disputed .stage-word { color: var(--danger); }
+.rail-card .readings { margin: 6px 0 0; padding-left: 18px; }
+.rail-card .readings li { margin: 2px 0; }
+.rail-card .remains { margin-top: 12px; }
+.rail-card .remains summary { cursor: pointer; font-weight: 650; }
+@media (max-width: 1100px) {
+  .rail.rail-six { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 14px; }
+}
+@media (max-width: 760px) {
+  .rail.rail-six { grid-template-columns: 1fr; row-gap: 0; }
+  .stage.disputed::before { background: repeating-linear-gradient(180deg, var(--danger) 0 6px, var(--line) 6px 12px); }
+}
+
+/* The same six stages in the width of a table cell. */
+.mini-rail { display: inline-flex; gap: 3px; align-items: center; vertical-align: middle; }
+.mini-seg { width: 11px; height: 11px; border-radius: 50%; border: 2px solid var(--line-strong); background: var(--surface); box-sizing: border-box; }
+.mini-seg.done { background: var(--success); border-color: var(--success); }
+.mini-seg.now { border-color: #C9741A; background: linear-gradient(90deg, var(--safety) 0 50%, var(--surface) 50% 100%); }
+.mini-seg.open { border-color: #C9741A; }
+.mini-seg.none { border-style: dashed; }
+.mini-seg.disputed { border-color: var(--danger); background: var(--danger-bg); border-radius: 2px; transform: rotate(45deg) scale(0.85); }
+.row-verdict { margin-top: 3px; white-space: nowrap; }
+
+/* Evidence by source and date. */
+.evidence-named li { margin: 3px 0; }
+.evidence-named .evidence-says { color: var(--muted); font-size: 0.87rem; }
+
+/* What stops if a system is switched off: said first. */
+.what-stops { border-left: 5px solid var(--safety); }
+.what-stops.on-record { border-left-color: var(--action); }
+.stops-sentence { font-size: 1.03rem; max-width: 86ch; margin-top: 0; }
+
+/* Who decides, by when, and how long it has been open. */
+.q-who { margin: 6px 0 0; font-size: 0.92rem; }
+.plan-form { margin-top: 8px; }
+.asked-first { border-left: 3px solid var(--progress); padding-left: 10px; }
+
+/* The owner's own block on Today, and their page. */
+.owner-today { border-left: 5px solid var(--action); }
+.owner-today h2 { margin-top: 0; }
+.ask h3 { margin-top: 0; }
+
+@media print {
+  .offboarding .toolbar, .offboarding #off-form, .mine .toolbar, .mine .answer { display: none; }
+  .offboarding .graph-table[hidden] { display: block; }
+}

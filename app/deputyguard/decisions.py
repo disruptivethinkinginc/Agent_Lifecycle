@@ -10,7 +10,7 @@ after the fact: a later event can only add to what an earlier one said.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 
 from .domain import iso
@@ -40,6 +40,8 @@ class Proposal:
     responded_by: str | None = None
     said: str | None = None          # how the answer was confirmed, as the member typed it
     next_review: str | None = None
+    own: bool = False                # the proposed person answered for themselves, signed in as a business owner
+    question: dict | None = None     # {text, at, by}: what they asked before answering; the proposal stays open
 
 
 @dataclass(frozen=True)
@@ -175,12 +177,19 @@ def build(store, tenant_id: str, now: datetime) -> Decisions:
                 continue                # an answer always follows the proposal it answers
             answered = Proposal(role=role, person_ref=proposal.person_ref, at=proposal.at, by=proposal.by,
                                 response=payload["response"], responded_at=event.at, responded_by=event.actor,
-                                said=payload.get("note"), next_review=payload.get("next_review"))
+                                said=payload.get("note"), next_review=payload.get("next_review"),
+                                own=bool(payload.get("own")), question=proposal.question)
             out.proposals[(key, role)] = answered
             if answered.response == "accept":
                 out.accepted[(key, role)] = answered
                 if answered.next_review:
                     out.reviews[key] = Review(answered.next_review, event.at, event.actor)
+        elif kind == "owner_asked":
+            proposal = out.proposals.get((key, payload["role"]))
+            if proposal is None or proposal.response is not None:
+                continue                # a question is about a proposal that is still waiting
+            out.proposals[(key, payload["role"])] = replace(proposal, question={
+                "text": payload["text"], "at": iso(event.at), "by": event.actor})
         elif kind == "asset_kept":
             out.reviews[key] = Review(payload["next_review"], event.at, event.actor)
             out.kept[key] = event.at
@@ -195,8 +204,8 @@ def build(store, tenant_id: str, now: datetime) -> Decisions:
             out.routed.pop(key, None)       # the review that was asked for has happened; what comes later is new
             for path in payload["paths"]:
                 out._cover(key, path, payload["until"])
-        if kind in ("owner_assigned", "owner_responded", "asset_kept", "contract_recorded", "change_routed",
-                    "change_approved") and key:
+        if kind in ("owner_assigned", "owner_responded", "owner_asked", "asset_kept", "contract_recorded",
+                    "change_routed", "change_approved") and key:
             out.log.setdefault(key, []).append(event)
     out.requests = fold_requests(events)
     for record in out.requests.values():
