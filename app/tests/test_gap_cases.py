@@ -1021,8 +1021,10 @@ def _phase(script, phase: str) -> dict:
 
 @pytest.fixture(scope="module")
 def console():
+    from deputyguard import regulated_fixture as rf
     from test_dg02 import asset_id, create, op_world, person_id
     from test_dg03 import W1, accept, register, roster
+    from test_dg07 import paired
 
     if not (NODE and CHROME):
         pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
@@ -1061,6 +1063,17 @@ def console():
         seen["pages"] = _phase(script, "pages")
         seen["case_after"] = case(a, case_id)
         seen["title"] = TITLE
+        at(a, 120)
+        paired(a)                                     # two sources connected, each with one report to give
+        seen["sources"] = _phase(script, "sources")
+        # The insurer's sources in an operator's own workspace: one system there runs as two deployments.
+        c = op_world()
+        c.ws = create(c, name="Tidewater practice")
+        plan(c, c.ws, "Professional")
+        rf.seed_workspace(c.store, c.ws, c.clock())
+        server, thread, script = _served(c)
+        servers.append((server, thread))
+        seen["scope"] = _phase(script, "scope")
         server, thread, script = _served(b)
         servers.append((server, thread))
         seen["requests"] = _phase(script, "requests")
@@ -1229,3 +1242,24 @@ def test_g115_console_a_rule_about_one_operation_is_set_and_its_violation_is_kep
     assert any(head.startswith("Policy violations (") for head in seen["rule"]["headings"])
     assert any(head.startswith("Could do, not seen doing (") for head in seen["rule"]["headings"])
     assert seen["sample"]["buttons"] == [] and seen["sample"]["controls"] == []
+
+
+def test_g104_console_asking_can_read_the_connected_sources_and_says_what_it_read(console):
+    seen = console["sources"]
+    _clean(seen)
+    assert seen["offered"] is True
+    assert seen["note"].startswith("Read 2 reports from Job scheduler and Access authority.")
+    assert "Scheduler reported paused" in seen["row"] and "Read from Scheduler by a connected source" in seen["row"]
+    assert "read from the governing system by a connected source" in seen["count"]
+    assert seen["writes"] == ["POST /v1/quarantines/{id}/rechecks/sources"]
+
+
+def test_g109_console_a_case_is_drafted_for_one_deployment_and_says_what_is_outside_it(console):
+    seen = console["scope"]
+    _clean(seen)
+    assert seen["choices"] == ["The whole system", "Only D8", "Only D8b"]
+    assert seen["says"].startswith("A source tells these deployments apart, so a case can cover one of them.")
+    assert seen["made"]["says"] == "This case covers one deployment: D8. Outside it: D8b."
+    assert seen["made"]["rows"] == 3 and seen["made"]["state"] == "Draft" and seen["made"]["count"].startswith("0 of 3 checks")
+    assert "One deployment: D8" in seen["listed"]
+    assert seen["writes"] == ["POST /v1/assets/{id}/deployment-cases"]

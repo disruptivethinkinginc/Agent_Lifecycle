@@ -128,6 +128,43 @@ export function phases(t) {
       return d.finish();
     },
 
+    // G-104: asking for fresh reports can also read the sources that are connected, and says what it read.
+    sources: async () => {
+      const out = { dead_controls: [] };
+      const d = t.driver(out);
+      await begin();
+      const opened = (await api("/v1/quarantines")).cases[0];
+      const ready = 'document.getElementById("case-headline") && document.getElementById("holds-here")';
+      await d.fresh(`#/quarantine/${opened.id}?as=operator`, ready, "the case with two sources connected");
+      out.offered = await has("#ask-sources");
+      await d.record("ask-sources", `${ready} && document.getElementById("case-note")`, "the case after the connected sources were read");
+      out.note = await text("#case-note");
+      out.row = await js('Array.from(document.querySelectorAll("#case-checks tbody tr")).map((r) => r.textContent.replace(/\\s+/g, " ")).find((x) => x.startsWith("C1"))');
+      out.count = await text("#count-says");
+      return d.finish();
+    },
+
+    // G-109: where a source tells two deployments apart, a case can cover one of them.
+    scope: async () => {
+      const out = { dead_controls: [] };
+      const d = t.driver(out);
+      await begin();
+      const system = (await api("/v1/agents?limit=200")).agents.find((a) => a.key === "UW-08");
+      await d.fresh(`#/quarantine/new/${system.id}?as=operator`, 'document.getElementById("case-form")', "a new case for a system with two deployments");
+      out.choices = await d.texts("#case-deployment option");
+      out.says = await text("#deployment-says");
+      await d.pick("case-deployment", "Only D8");
+      await d.set("case-reason", "This deployment answers brokers on its own");
+      await js('(() => { const s = document.getElementById("case-owner"); if (s.options.length > 1) s.selectedIndex = 1; return true; })()');
+      await js('(window.__before = document.querySelector("#main > *"), document.getElementById("save-case").click(), true)');
+      await until('document.querySelector("#main > *") !== window.__before && document.getElementById("case-headline")', "the case for one deployment");
+      await d.scan();
+      out.made = { says: await text("#case-deployment-says"), rows: await count("#case-checks tbody tr"), state: await text("#case-state"), count: await text("#count-says") };
+      await d.fresh("#/requests/service?as=operator", 'document.querySelector("#panel-service:not([hidden])")', "the out-of-service list");
+      out.listed = await text("#panel-service tbody tr");
+      return d.finish();
+    },
+
     // G-117 and the reviewer's desk: who an access request waits on, its two proofs and a renewal.
     requests: async () => {
       const out = { dead_controls: [] };
