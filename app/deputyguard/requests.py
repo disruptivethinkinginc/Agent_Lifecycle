@@ -24,7 +24,7 @@ from pydantic import BaseModel
 from .analysis import SENSITIVE, Analysis, CapabilityView
 from .authz import AuthContext
 from .decisions import OPERATIONS, PENDING, RequestRecord, path_key
-from .domain import Capability, ResourceKind, canonical_json, make_id, sha256
+from .domain import Capability, ResourceKind, canonical_json, iso, make_id, sha256
 from .errors import (ApprovalInvalidated, CaseRefused, InvalidRequest, KeyConflict, NotFound, NotPending, OwnerRequired,
                      SelfApproval, StaleRevision)
 from .findings import Finding, material, paths_revision
@@ -115,6 +115,8 @@ class Can(BaseModel):
     submit: bool
     decide: bool
     withdraw: bool
+    put_in_place: bool = False       # record an administrator's word that approved access was put in place
+    renew: bool = False              # draft the same access again until a later date
 
 
 class RequestView(BaseModel):
@@ -139,6 +141,11 @@ class RequestView(BaseModel):
     invalidated: Invalidation | None
     history: list[HistoryLine]
     can: Can
+    asks: dict = {}                  # who is asked: reviewers by name, and the owner of the resource where a source names one
+    handoff_text: str | None = None  # the message for the administrator once it is approved. A person sends it
+    proofs: dict = {}                # two proofs kept apart: an administrator's word, and a source's own listing
+    renewal: dict | None = None      # where this draft renews an earlier request: which, and what differs
+    renewed_by: list[dict] = []      # later drafts that renew this one
 
 
 class RequestRow(BaseModel):
@@ -231,6 +238,135 @@ class Requests:
         return ResourceName(ref=body["resource"], name=named or body.get("resource_name") or body["resource"],
                             known=bool(nodes), external=any(n.kind is ResourceKind.EXTERNAL_PARTY for n in nodes)
                             ), sorted(shared)
+
+    # -- who is asked, what the administrator is told, and the two proofs --
+
+    def _side(self, view: View) -> dict:
+        """What is recorded beside the requests themselves: an administrator's word, and which draft renews which."""
+        found = view.__dict__.get("_request_side")
+        if found is None:
+            found = {"in_place": {}, "renews": {}, "renewed_by": {}}
+            for event in self.inv.store.events(view.tenant.id):
+                if event.kind == "request_put_in_place":
+                    found["in_place"].setdefault(event.subject, []).append(event)
+                elif event.kind == "request_renewal":
+                    found["renews"][event.subject] = event.payload["of"]
+                    found["renewed_by"].setdefault(event.payload["of"], []).append(event.subject)
+            view.__dict__["_request_side"] = found
+        return found
+
+    def _asks(self, view: View, an: Analysis, record: RequestRecord, state: str, resource: ResourceName,
+              says) -> dict:
+        """Who decides this request and who owns what it asks for, by name where one is known."""
+        from .authz import ROLE_PERMISSIONS, permissions_for
+
+        base = self.ws.ext("base")
+        known = base._known(view.tenant.id)                                 # noqa: SLF001
+        reviewers = [{"key": key, "says": base.person(view.tenant.id, key, known=known).says}
+                     for key, (_, role) in sorted(known.items())
+                     if role in ROLE_PERMISSIONS and "requests.decide" in permissions_for(role) and key != record.by]
+        nodes = [n for n in view.p.nodes.values()
+                 if n.native.id == record.body["resource"] and n.kind not in NOT_A_RESOURCE and view.node_visible(n.id)]
+        ref = next((n.owner_ref for n in nodes if n.owner_ref is not None), None)
+        person = an.people_by_ref.get(ref.id) if ref is not None else None
+        if person is not None:
+            owner = {"named": True, "name": person.display_name, "id": person.id,
+                     "says": f"{person.display_name}, named by the source that lists {resource.name}"}
+        elif ref is not None:
+            owner = {"named": False, "name": None, "id": None,
+                     "says": f"The source that lists {resource.name} names {ref.type.replace('_', ' ')} {ref.id} as "
+                             "its owner. That is not a person on the roster."}
+        else:
+            owner = {"named": False, "name": None, "id": None,
+                     "says": f"No source names an owner for {resource.name}. Ask who looks after it before it is "
+                             "approved."}
+        who = _join([r["says"] for r in reviewers])
+        if state == "draft":
+            text = ("Nobody has been asked yet. " + (
+                f"When you send it for review, it goes to {who}." if reviewers else
+                "When you send it for review it waits for a reviewer, and nobody in this workspace holds that role "
+                "yet: add one under People."))
+        elif state == "in_review":
+            text = (f"Waiting on {who}." if reviewers else
+                    "Waiting for a reviewer, and nobody in this workspace holds that role: add one under People.")
+        elif state == "approved":
+            text = "Approved. The administrator of the granting system is asked next, by a person: nothing was sent."
+        else:
+            text = "Nobody is being asked: this request is " + state.replace("_", " ") + "."
+        return {"reviewers": reviewers, "resource_owner": owner, "says": text,
+                "note": "Someone other than the person who asked decides it. DeputyGuard notifies nobody: a reviewer "
+                        "sees it on their own page."}
+
+    def _handoff(self, record: RequestRecord, decision: dict | None, asset: str, resource: ResourceName,
+                 verifier: PersonName, says) -> str | None:
+        """The message for the administrator of the granting system. Only an approval that stands has one."""
+        if decision is None:
+            return None
+        body = record.body
+        return "\n".join([
+            f"To: the administrator of the system that grants access to {resource.name}",
+            f"About: access for {asset}",
+            f"Please allow {asset} to {_join(sorted(decision['operations']))} {resource.name} ({resource.ref}), "
+            f"until {body['expires_on']} and no longer.",
+            f"Why: {body['purpose']}",
+            f"Approved by {says(decision['by'])} on {decision['at'][:10]}. Asked for by {says(record.by)}.",
+            f"When it ends: {body['exit_action']}",
+            f"Who checks it: {verifier.name or 'the verifier named on the request'}. Tell them when it is done; the "
+            "next access export is what shows it in place.",
+            "DeputyGuard sent nothing and changed nothing. This message is for a person to send.",
+        ])
+
+    def _proofs(self, view: View, record: RequestRecord, actual: Actual, says) -> dict:
+        """Putting access in place and seeing it in place are two things, and are never merged."""
+        words = [{"administrator": e.payload["administrator"], "note": e.payload.get("note"),
+                  "at": iso(e.at), "by": e.actor,
+                  "entered_by": says(e.actor, e.actor_name),
+                  "says": f"{e.payload['administrator']} says it was put in place. Entered by "
+                          f"{says(e.actor, e.actor_name)}, not verified."}
+                 for e in self._side(view)["in_place"].get(record.id, [])]
+        seen = record.seen_in_place_at
+        listed = actual.status in ("in_place", "broader_than_approved", "partly_in_place")
+        verified = {"state": "listed" if listed else "not_listed" if actual.current else "unknown",
+                    "source": actual.source, "as_of": actual.as_of,
+                    "first_seen_at": iso(seen) if seen else None,
+                    "evidence": actual.evidence, "says": actual.statement}
+        return {"put_in_place": words[-1] if words else None, "put_in_place_all": words, "verified": verified,
+                "says": "Two separate things. An administrator's word that access was put in place is a person's "
+                        "statement. Only the granting system's own listing shows that it is in place."}
+
+    def _renewal(self, view: View, an: Analysis, record: RequestRecord) -> tuple[dict | None, list[dict]]:
+        side = self._side(view)
+        later = [{"id": rid, "state": an.decisions.requests[rid].effective_state(an.today),
+                  "expires_on": an.decisions.requests[rid].body["expires_on"]}
+                 for rid in side["renewed_by"].get(record.id, []) if rid in an.decisions.requests]
+        original = an.decisions.requests.get(side["renews"].get(record.id) or "")
+        if original is None:
+            return None, later
+        was, now = original.body, record.body
+        differs = []
+        if was["expires_on"] != now["expires_on"]:
+            differs.append({"field": "expires_on", "was": was["expires_on"], "now": now["expires_on"],
+                            "says": f"Ends {now['expires_on']}, where the original ended {was['expires_on']}."})
+        if was["operations"] != now["operations"]:
+            more, less = sorted(set(now["operations"]) - set(was["operations"])), sorted(
+                set(was["operations"]) - set(now["operations"]))
+            differs.append({"field": "operations", "was": was["operations"], "now": now["operations"],
+                            "says": _join([*(f"adds {m}" for m in more), *(f"drops {x}" for x in less)]).capitalize()
+                                    + "."})
+        for name, title in (("purpose", "Purpose"), ("exit_action", "What happens when it ends"),
+                            ("data_sensitivity", "Data sensitivity")):
+            if was[name] != now[name]:
+                differs.append({"field": name, "was": was[name], "now": now[name], "says": f"{title} was reworded."})
+        approved = original.approved_operations
+        beyond = sorted(set(now["operations"]) - set(approved)) if approved else []
+        return {"of": original.id, "original_state": original.effective_state(an.today),
+                "original_approved": approved, "original_expires_on": was["expires_on"], "differs": differs,
+                "same_access": was["operations"] == now["operations"] and was["resource"] == now["resource"],
+                "says": ("A renewal of an earlier request. " + (
+                    "It asks for the same access. " if was["operations"] == now["operations"] else "")
+                    + (f"It asks for more than was approved then: {_join(beyond)}. " if beyond else "")
+                    + "A renewal is reviewed like any other request: nothing carries over from the earlier "
+                      "approval.")}, later
 
     def _foreign(self, an: Analysis, agent: Agent | None, record: RequestRecord) -> list[CapabilityView]:
         """Material paths the asset has now that were neither there when the request was sent for review nor
@@ -326,22 +462,38 @@ class Requests:
             notes.append("No reason is given why narrower access would not do.")
         if not resource.known:
             notes.append("No connected source lists this resource yet, so who else uses it is not known.")
+        for rule in self.ws.ext("cases").prohibited(view, an, agent, sorted(requested), body["resource"]):
+            notes.append(f"A rule in force prohibits this: {rule['says']} Set by {rule['set_by_says']} on "
+                         f"{rule['set_at'][:10]}. A person decides; the rule refuses nothing by itself.")
         decision = record.decision if record.decision and record.decision["decision"] == "approve" else None
         plan = self.inv.plan_allows(ctx, "approvals")
+        base = self.ws.ext("base")
+        known = view.__dict__.get("_request_known")
+        if known is None:
+            known = view.__dict__["_request_known"] = base._known(view.tenant.id)        # noqa: SLF001
+        says = lambda key, name=None: base.person(view.tenant.id, key, name=name, known=known).says   # noqa: E731
+        asset_name = (agent.display_name or agent.key) if agent else body["asset_key"]
+        actual = self._actual(view, an, agent, record, state)
+        verifier = self._person(an, body["verifier_ref"])
+        renewal, renewed_by = self._renewal(view, an, record)
         return RequestView(
+            asks=self._asks(view, an, record, state, resource, says),
+            handoff_text=self._handoff(record, decision if state == "approved" else None, asset_name, resource,
+                                       verifier, says),
+            proofs=self._proofs(view, record, actual, says), renewal=renewal, renewed_by=renewed_by,
             context=self.ws._context(view, f"/#/requests/{record.id}"), id=record.id, state=state,
             revision=record.revision, replayed=replayed,
             asset=AssetName(id=agent.id if agent else None,
                             name=(agent.display_name or agent.key) if agent else body["asset_key"]),
             resource=resource, purpose=body["purpose"], data_sensitivity=body["data_sensitivity"],
             narrower_reason=body.get("narrower_reason"), owner=self._person(an, body.get("owner_ref")),
-            backup=self._person(an, body.get("backup_ref")), verifier=self._person(an, body["verifier_ref"]),
+            backup=self._person(an, body.get("backup_ref")), verifier=verifier,
             exit_action=body["exit_action"],
             requested=Requested(operations=sorted(requested), expires_on=body["expires_on"], by=record.by,
                                 client=record.client, at=record.history[0]["at"]),
             approved=Approved(operations=sorted(decision["operations"]), by=decision["by"], at=decision["at"],
                               until=body["expires_on"], note=decision.get("note")) if decision else None,
-            actual=self._actual(view, an, agent, record, state),
+            actual=actual,
             evaluation=Evaluation(additional=additional, already_held=sorted(requested & held), shared_with=shared,
                                   material=is_material, needs=NEEDS, notes=notes),
             invalidated=Invalidation(at=record.invalidated["at"], reasons=record.invalidated["reasons"])
@@ -351,7 +503,11 @@ class Requests:
                     decide=plan and state == "in_review" and ctx.allows("requests.decide")
                     and ctx.principal != record.by,
                     withdraw=ctx.allows("requests.propose")
-                    and record.state not in ("withdrawn", "rejected")))
+                    and record.state not in ("withdrawn", "rejected"),
+                    put_in_place=plan and state == "approved" and ctx.allows("requests.propose")
+                    and not view.tenant.synthetic,
+                    renew=plan and state in ("approved", "expired") and ctx.allows("requests.propose")
+                    and not view.tenant.synthetic))
 
     # -- reads --
 
@@ -541,6 +697,49 @@ class Requests:
         self.inv.store.append_event(view.tenant.id, "request_withdrawn", subject=record.id, actor=ctx.principal,
                                     at=self.inv.clock())
         return self.request_get(ctx, request_id)
+
+    def in_place(self, ctx: AuthContext, request_id: str, administrator: str, note: str | None = None) -> RequestView:
+        """Record a person's word that the administrator put approved access in place.
+
+        Entered by a person, not verified. It is never read as evidence that access is in place: only a
+        source's own listing says that, and the two are kept as separate proofs."""
+        view, an = self.ws._open(ctx, "requests.propose")
+        record = self._record(an, request_id)
+        who = self.ws.typed_text(administrator, "administrator", 120)
+        said = self.ws.typed_text(note, "note", 300, required=False)
+        if record.effective_state(an.today) != "approved":
+            raise NotPending("Only an approval that stands can be put in place.")
+        self.inv.store.append_event(view.tenant.id, "request_put_in_place", subject=record.id, actor=ctx.principal,
+                                    at=self.inv.clock(),
+                                    payload={"administrator": who, **({"note": said} if said else {})})
+        return self.request_get(ctx, request_id)
+
+    def renew(self, ctx: AuthContext, request_id: str, operation_key: str, expires_on: str,
+              purpose: str | None = None) -> RequestView:
+        """Draft the same access again until a later date, linked to the original and compared with it.
+
+        A draft like any other: it asks nobody for anything until it is sent for review, and nothing carries
+        over from the earlier approval."""
+        view, an = self.ws._open(ctx, "requests.propose")
+        original = self._record(an, request_id)
+        agent = self._agent(view, original)
+        if agent is None:
+            raise NotFound()
+        body = original.body
+        ids = {p.person_id: p.id for p in view.p.people.values()}
+        made = self.propose(
+            ctx, operation_key=operation_key, asset_id=agent.id, resource=body["resource"],
+            resource_name=body.get("resource_name"), operations=list(body["operations"]),
+            purpose=purpose if purpose is not None else body["purpose"], data_sensitivity=body["data_sensitivity"],
+            expires_on=expires_on, exit_action=body["exit_action"], narrower_reason=body.get("narrower_reason"),
+            owner_id=ids.get(body.get("owner_ref") or ""), backup_id=ids.get(body.get("backup_ref") or ""),
+            verifier_id=ids.get(body["verifier_ref"]))
+        if made.id == original.id:
+            raise InvalidRequest("A renewal takes an operation key of its own.")
+        if self._side(view)["renews"].get(made.id) is None:
+            self.inv.store.append_event(view.tenant.id, "request_renewal", subject=made.id, actor=ctx.principal,
+                                        at=self.inv.clock(), payload={"of": original.id})
+        return self.request_get(ctx, made.id)
 
     def after_import(self, ctx: AuthContext) -> None:
         """Weigh every pending request against what the sources now list. Called once per import.
