@@ -719,14 +719,16 @@ def test_console_inventory_rows_and_cases_carry_the_same_rail(console):
 def test_console_a_today_card_says_the_next_step_and_its_task_is_first_on_the_record(console):
     sample = console["sample"]
     assert "Start offboarding" in sample["today"]["buttons"] and "Open the passport" not in sample["today"]["buttons"]
-    assert all(line.startswith("Who decides: ") and " · By when: " in line and " · Open: " in line
-               for line in sample["today"]["who"])
+    # Today is one queue in one format: who it waits on, by when, and how long it has been open.
+    assert all(line.startswith(("Waiting on you", "Waiting on: ", "Nobody named")) for line in sample["today"]["who"])
+    assert all("No date set" in line or "Due " in line for line in sample["today"]["who"])
     task = sample["task"]
     assert task["heading"] == "What you came here to do" and task["first_in_pane"] == "task-first"
     assert task["href"].endswith(f"task={task['first']}") and task["self_links"] == 0
     plan = console["local"]["plan"]
-    assert plan["who_before"].startswith("Who decides: Dana Whitfield, IT operator · By when: No date set")
-    assert plan["who_after"].startswith("Who decides: Cy Okoro · By when: Due 2027-01-08, in 11 days (a member set the date)")
+    assert plan["who_before"].startswith("Waiting on: the proposed owner") and "No date set" in plan["who_before"]
+    assert plan["who_after"].startswith("Waiting on: Cy Okoro")
+    assert "Due 2027-01-08, in 11 days (a member set the date)" in plan["who_after"]
 
 
 def test_console_a_sample_offers_nothing_that_writes_and_no_dead_control(console):
@@ -775,7 +777,8 @@ def test_console_one_offboarding_record_is_opened_assigned_ticked_and_not_closed
     assert "Ana Ruiz, Business owner is this person" in local["person"]["sign_in_after"]
     assert off["title"] == "Offboarding: Ana Ruiz" and off["lede"] == "Last day 2027-01-15. 0 of 4 tasks ticked."
     assert off["tasks"] == 4 and off["picture_nodes"] >= 3 and off["table_rows"] >= 1   # a table for the picture
-    assert off["buttons"] == ["Print or save as PDF", "Copy as text"] and "Nothing was sent" in off["note"]
+    # The message goes through the outbox: text to copy, and a place to record what a person did with it.
+    assert off["buttons"] == ["Print or save as PDF", "Copy message", "Record this"] and "Nothing was sent" in off["note"]
     assert "Cy Okoro" in off["ticked"] and "2027-01-10" in off["ticked"] and "Agreed with Cy by phone" in off["ticked"]
     assert off["lede_after"].endswith("1 of 4 tasks ticked.") and "Tasks are still open" in off["close_refused"]
     assert only(off["listed"]).startswith("Ana Ruiz2027-01-15Open1 of 4")
@@ -786,7 +789,7 @@ def test_console_a_business_owner_is_asked_on_today_and_answers_for_themselves(c
     local = console["local"]
     owner = local["owner"]
     assert owner["today"].startswith("For you, Ana Ruiz1 question is waiting for your own answer.")
-    assert owner["shortcut"] == ["My systems"] and owner["ask"] == "Will you be accountable for Timesheet reminder?"
+    assert "My systems" in owner["shortcut"] and owner["ask"] == "Will you be accountable for Timesheet reminder?"
     assert "recorded as your own answer" in owner["decline_asks"]
     assert owner["systems_before"] == ["Invoice assistant"]
     assert owner["systems_after"] == ["Invoice assistant", "Timesheet reminder"]

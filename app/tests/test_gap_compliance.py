@@ -1060,7 +1060,7 @@ def test_g048_console_a_trace_has_an_approval_step_drawn_as_missing_when_no_reco
     # The step is shown and counted apart: it does not turn a complete chain into an incomplete one.
     assert trace["verdict"] == "Cannot reconstruct" and console["practice"]["lookup"]["before"] == "On record"
     source = (WEB / "ext-compliance.js").read_text(encoding="utf-8")
-    assert 'kit.slot("approval", t.system.id)' in source
+    assert 'kit.slot("approval", t.system.id)' in source and 'offered.state === "on_record"' in source
 
 
 def test_g076_console_a_trace_says_where_each_record_is_kept_and_what_a_person_looked_up(console):

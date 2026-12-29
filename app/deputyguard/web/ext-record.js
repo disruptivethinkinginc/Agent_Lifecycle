@@ -125,6 +125,7 @@ export function verdictLine(verdict, id = "verdict-line") {
   if (!K || !verdict) return null;
   const { h } = K;
   return h("p", { class: `verdict-line${verdict.disagrees ? " disputed" : ""}`, id },
+    verdict.not_assessed ? [h("strong", { class: "verdict-outside" }, String(verdict.not_assessed)), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
     verdict.disagrees ? [h("strong", { class: "verdict-clash" }, verdict.disagrees.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
     h("strong", { class: "verdict-stage" }, verdict.stage_says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
     h("span", { class: "verdict-known" }, verdict.known.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),

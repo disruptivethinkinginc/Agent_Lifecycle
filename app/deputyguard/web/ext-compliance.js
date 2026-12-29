@@ -571,7 +571,9 @@ export async function viewDecision(x, id) {
   const space = await kit.workspace().catch(() => null);
   const whole = t.reconstruction === "complete";
   // Who approved the issuing system, from the package that keeps approvals. Nothing offered is drawn as Missing.
-  const approval = t.system ? await kit.slot("approval", t.system.id) : null;
+  // The record package answers for every system: "on_record" with who, when and which version, or "not_on_record".
+  const offered = t.system ? await kit.slot("approval", t.system.id) : null;
+  const approval = offered && offered.state === "on_record" ? offered : null;
   const approved = approval ? `${kit.cap(kit.words(approval.state || "recorded"))}${approval.approver ? ` by ${approval.approver}` : ""}${approval.at ? `, ${kit.day(approval.at)}` : ""}` : "Missing";
   const name = (l) => x.CHAIN[l.link] || kit.cap(kit.words(l.link));
   const review = t.reviews[0] || null;

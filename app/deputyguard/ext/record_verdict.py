@@ -328,6 +328,10 @@ class Verdicts:
                                "which is not the same as switched off")
         if STAGE_ORDER[stage] >= STAGE_ORDER["out_of_service"] and reached and declared == "active":
             remains.append(f"{register_name} still lists it as in use: update it there and bring it in again")
+        # A part of the organisation a named person left out of this workspace: said first, and never as clear.
+        outside = self._outside(view).get(agent.id)
+        if outside is not None:
+            remains.insert(0, f"{outside['says']}. What is shown here is not a finding that it is clear")
         remains_says = ("Nothing open" if not remains else remains[0] if len(remains) == 1
                         else f"{remains[0]}, and {len(remains) - 1} more")
 
@@ -352,10 +356,20 @@ class Verdicts:
         rail = [RailStage(key=key, name=done, state=states[key], mark=MARK[states[key]], says=says[key],
                           ref=links[key][0] if key in links else None, href=links[key][1] if key in links else None)
                 for key, done, _ in STAGES]
-        line = " · ".join(([disagrees.says] if disagrees is not None else []) + [stage_says, firm.says, remains_says])
+        line = " · ".join(([outside["says"]] if outside is not None else [])
+                          + ([disagrees.says] if disagrees is not None else []) + [stage_says, firm.says, remains_says])
         return Verdict(asset=SystemName(id=agent.id, name=name), stage=stage, stage_says=stage_says, known=firm,
                        remains=remains, remains_says=remains_says, line=line, disagrees=disagrees, cases=cases,
-                       rail=rail, as_of=view.now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+                       rail=rail, as_of=view.now.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                       not_assessed=outside["says"] if outside is not None else None)
+
+    def _outside(self, view) -> dict:
+        """What the organisation's stated boundary leaves out, read once for a view and kept while it is in hand."""
+        held = getattr(self, "_outside_for", None)
+        if held is None or held[0] is not view:
+            held = (view, self.ws.ext("industry").outside(view.tenant.id))
+            self._outside_for = held
+        return held[1]
 
     def _case_known(self, view, kind: str, case, at: str | None) -> Known:
         """A stage a case has reached rests on the reports somebody brought in for it."""

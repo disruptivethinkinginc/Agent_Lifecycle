@@ -353,6 +353,18 @@ class Service:
                                    "state_words": STATES[p["state"]][0], "recorded": recorded.model_dump(mode="json")})
         return parts
 
+    def outside(self, tenant_id: str) -> dict[str, dict]:
+        """Per system: the part it sits in that a named person stated is not assessed here. Read by the verdict."""
+        out: dict[str, dict] = {}
+        for row in self._parts(tenant_id).values():
+            if row["state"] == "in_scope":
+                continue
+            words = STATES[row["state"]][0]
+            for asset_id in row["asset_ids"]:
+                out.setdefault(asset_id, {"part": row["label"], "state": row["state"], "words": words,
+                                          "says": f"{words}: it is inside \"{row['label']}\""})
+        return out
+
     def boundary_get(self, ctx: AuthContext) -> BoundaryPage:
         self.inv.require(ctx, "inventory.read")
         view = self.inv.view(ctx)

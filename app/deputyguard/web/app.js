@@ -314,8 +314,8 @@ function head(title, lede, crumbs) {
 function asOf(context) {
   state.context = context;                           // the bar above the page says how old this answer is
   const stale = context.sources.filter((s) => s.status !== "fresh");
-  return `As of ${when(context.generated_at)} · ${context.sources.length - stale.length} of ${context.sources.length} sources current`
-    + (stale.length ? ` · not current: ${stale.map((s) => s.label).join(", ")}` : "");
+  return `As of ${when(context.generated_at)} · ${context.sources.length - stale.length} of ${context.sources.length} connected sources up to date`
+    + (stale.length ? ` · out of date: ${stale.map((s) => s.label).join(", ")}` : "");
 }
 
 function about(context) {
@@ -788,6 +788,10 @@ function firstPictures(page, products, agents) {
 const QUEUE_KIND = { decide: "Decision", baseline: "First import", acceptance: "Waiting on acceptance", review: "Waiting on a review",
   requests: "Access request", quarantine: "Out of service", sources: "Source", destruction: "Disposal", retirement: "Retirement",
   due: "Review due", role: "Notice", evidence: "Evidence", more: "To do" };
+// What a card handed over by another part of the product is called. A kind not listed here is shown in plain words.
+const HANDED_KIND = { access_request: "Access request", access_draft: "Access request", release_plan: "Out of service", draft_case: "Out of service",
+  overdue_review: "Out of service", case_changed: "Out of service", evidence: "Evidence", retest: "Retest", setup: "Setting up", ownership: "Ownership",
+  exit_plan_item: "Exit plan", owner_missing: "Owner missing" };
 // Each kind's first card keeps the anchor its section had when Today was a stack of sections.
 const QUEUE_ANCHOR = { acceptance: "awaiting", review: "reviewing", requests: "request-notes", quarantine: "quarantine-cases", sources: "source-tasks-today",
   destruction: "destruction-cases", retirement: "retirement-cases", due: "reviews-due", work: "role-work", named: "named-work" };
@@ -913,20 +917,31 @@ async function viewToday() {
     mine: item.mine === undefined ? mineKeys.has(key) : item.mine,
     who: item.who === undefined ? waitsOn(QUEUE_ROLE[key] || "technician") : item.who });
   const action = (f) => f.next_actions.find((a) => fromConsole(a.console));
+  const me = folks.get(state.principal);
   const finding = (key, f, extra = {}) => {
     const next = action(f);
-    add(key, { title: f.title, detail: f.detail, consequence: f.consequence, due: f.due, since: f.first_seen, step: f.next_step,
+    // Who decides and by when, where a member set either: a person somebody chose is named on the card, and the
+    // date says whether a member set it or a source gave it. Otherwise the card waits on the role that decides.
+    const chosen = f.decider && f.decider.named && f.decider.role === null ? f.decider : null;
+    const planned = chosen ? { who: { key: null, says: chosen.says }, mine: Boolean(me && me.name && me.name === chosen.says) } : {};
+    const dueSays = f.due && f.due_says && f.due_says !== "No date set"
+      ? `${f.due_says}${f.due_basis === "evidence" ? " (the date comes from a source)" : f.due_basis === "set" ? " (a member set the date)" : ""}` : null;
+    const rests = f.unknowns.length || f.evidence.length ? h("details", { class: "q-more" }, h("summary", {}, `What this rests on (${count(f.supporting_records, "supporting record")})`),
+      f.unknowns.length ? h("ul", { class: "unknowns" }, f.unknowns.map((u) => h("li", {}, u))) : null, evidence(f.evidence)) : null;
+    const plan = space.operations.includes("decision_plan") && ID.test(f.id) ? extRecord.planForm(f) : null;
+    add(key, { title: f.title, detail: f.detail, consequence: f.consequence, due: f.due, dueSays, since: f.first_seen, step: f.next_step,
       held: f.subject.type === "asset" && heldAssets.has(f.subject.id),
-      href: next ? fromConsole(next.console) : null, action: next ? next.label : null,
+      // A card that leads to a system's record says which task it led there for, so that the record puts it first.
+      href: !next ? null : /^\/asset\//.test(CONSOLE_PATH.exec(next.console)[1]) && ID.test(f.id) ? link(CONSOLE_PATH.exec(next.console)[1], { task: f.id }) : fromConsole(next.console),
+      action: next ? f.action || next.label : null,                // the next step, not where the button leads
       chips: [tag(`${cap(f.consequence)} consequence`, f.consequence === "low" ? "" : f.consequence),
         f.status === "cannot_recheck" ? tag("Cannot recheck: source not current", "medium")
           : f.status === "awaiting_acceptance" ? tag("Owner proposed, not yet accepted", "medium")
             : f.status === "awaiting_removal" ? tag("Removal asked for, not yet shown by a source", "medium")
               : f.status === "referred" ? tag("Referred for review, not yet decided", "medium")
                 : tag(CONFIDENCE[f.confidence] || words(f.confidence), "plain")],
-      extra: f.unknowns.length || f.evidence.length ? h("details", { class: "q-more" }, h("summary", {}, `What this rests on (${count(f.supporting_records, "supporting record")})`),
-        f.unknowns.length ? h("ul", { class: "unknowns" }, f.unknowns.map((u) => h("li", {}, u))) : null, evidence(f.evidence)) : null,
-      ...extra });
+      extra: rests || plan ? [rests, plan] : null,
+      ...extra, ...planned });
   };
   for (const f of page.needs_decision) finding("decide", f);
   if (base) {
@@ -935,7 +950,13 @@ async function viewToday() {
   }
   for (const f of page.awaiting_acceptance) finding("acceptance", f, { who: { key: null, says: "the proposed owner, whose answer is recorded on the system's record" }, mine: mineKeys.has("acceptance") });
   for (const f of page.awaiting_review) finding("review", f);
+  // What other parts of the product hand to the queue. Read first: where one of them names the reader's own next
+  // step on a case or a request, that card stands for it, and the general note about the same screen is not
+  // drawn a second time.
+  const handed = (await kit.collect("queue", { space, role, asOf })).filter((item) => item && item.title);
+  const handedTo = new Set(handed.filter((item) => item.mine && item.href).map((item) => item.href));
   const note = (key, n, map, label, whoRole) => {
+    if (handedTo.has(fromConsole(n.console))) return;
     const [words_, kind] = pair(map, n.state);
     add(key, { title: n.title, detail: n.detail, step: n.next_step, consequence: kind === "high" ? "high" : kind === "ok" ? "low" : "medium",
       held: Boolean(n.asset && heldAssets.has(n.asset.id)), href: fromConsole(n.console), action: label, chips: [tag(words_, kind)], who: waitsOn(whoRole),
@@ -969,10 +990,7 @@ async function viewToday() {
   }
   for (const w of page.waiting_for_evidence) add("evidence", { title: w.boundary, detail: w.detail, step: w.next_step, since: w.last_success_at, consequence: "medium",
     who: { key: null, says: w.owner }, href: link("/sources"), action: "See sources", chips: [tag(SOURCE[w.status] || words(w.status), "medium")] });
-  // What other parts of the product hand to the queue.
-  for (const item of await kit.collect("queue", { space, role, asOf })) {
-    if (item && item.title) add("more", { kind: item.kind || "To do", ...item, mine: Boolean(item.mine), who: item.who || null });
-  }
+  for (const item of handed) add("more", { ...item, kind: HANDED_KIND[item.kind] || cap(words(String(item.kind || "To do"))), mine: Boolean(item.mine), who: item.who || null });
   items.sort(queueOrder);
 
   const seenKeys = new Set();
@@ -1009,7 +1027,9 @@ async function viewToday() {
 
   const hello = helloCard(role, space, desk, mine);
   const audit = role === "auditor" ? h("div", { class: "card", id: "can-cannot" }, h("div", { class: "can-cannot" },
-    h("div", {}, h("h3", {}, "You can"), h("ul", {}, h("li", {}, "Read every review, sample, decision trace and the evidence behind it"), h("li", {}, space.principal.permissions.includes("audit.sample") ? "Freeze a sample of your own. A review reports its latest sample, so a new one changes the result shown." : "Read frozen samples"), h("li", {}, "Read the dates that are running and the incidents behind them"), h("li", {}, "Read the workspace log: who asked for what, and what was refused"))),
+    h("div", {}, h("h3", {}, "You can"), h("ul", {}, h("li", {}, "Read every review, sample, decision trace and the evidence behind it"), h("li", {}, space.principal.permissions.includes("audit.sample") ? "Freeze a sample of your own. Every sample is kept beside the others, and a review's result changes only when a compliance officer marks another sample as the one relied on. A working sample is private to you." : "Read frozen samples"),
+      space.principal.permissions.includes("audit.retest") ? h("li", {}, "Record the retest of a closed exception case you had no part in") : null,
+      h("li", {}, "Read the dates that are running and the incidents behind them"), h("li", {}, "Read the workspace log: who asked for what, and what was refused"))),
     h("div", {}, h("h3", {}, "You cannot"), h("ul", {}, h("li", {}, "Edit, decide, import or assign anything"), h("li", {}, "See matter titles: those are counsel's"))))) : null;
   const sources = page.context.sources;
   const fresh = sources.filter((src) => src.status === "fresh").length;
@@ -6093,9 +6113,10 @@ async function render() {
   if (path === "/") space = null;
   document.getElementById("workspace-name").textContent = space ? space.workspace.label : path === "/" ? "No workspace open" : several ? "No workspace chosen yet" : none ? "No workspace yet" : "Workspace not available";
   document.getElementById("workspace-plan").textContent = space ? `${space.plan.edition} plan${space.workspace.synthetic ? " · sample, read-only" : ""}` : path === "/" ? "Create one, or look around a sample" : "";
-  const [waiting, folks, mine] = await Promise.all([
+  const [waiting, folks, mine, counted] = await Promise.all([
     space ? get("/v1/me/attention").then((w) => w.items.filter((i) => !i.acknowledged).length).catch(() => 0) : 0,
-    space ? people().catch(() => null) : null, account().catch(() => null)]);
+    space ? people().catch(() => null) : null, account().catch(() => null),
+    space ? kit.slot("sourceCount") : null]);
   if (ticket !== state.ticket) return;
   shell(area, space, waiting, path, { folks, mine });
   crumbs(area, node);
@@ -6107,10 +6128,15 @@ async function render() {
   const chip = document.getElementById("as-of");
   const answer = state.context;
   if (space) {
+    // One count of sources for every screen: the sources expected, and how many of them are up to date. A source
+    // that is expected and not connected counts as not up to date. Without that count, the answer's own sources.
+    const shared = counted && Number.isInteger(counted.expected) && Number.isInteger(counted.current) ? counted : null;
     const known = answer ? answer.sources : null;
-    const fresh = known ? known.filter((s) => s.status === "fresh").length : 0;
-    chip.textContent = `As of ${when(answer ? answer.generated_at : space.as_of)}${known ? (known.length ? ` · ${fresh} of ${known.length} sources up to date` : " · no source connected") : ""}`;
-    chip.className = `as-of${known && fresh < known.length ? " behind" : ""}`;
+    const of = shared ? shared.expected : known ? known.length : null;
+    const fresh = shared ? shared.current : known ? known.filter((s) => s.status === "fresh").length : 0;
+    chip.textContent = `As of ${when(answer ? answer.generated_at : space.as_of)}${of === null ? "" : of ? ` · ${fresh} of ${of} sources up to date` : " · no source connected"}`;
+    chip.className = `as-of${of !== null && fresh < of ? " behind" : ""}`;
+    if (shared && typeof shared.says === "string") chip.setAttribute("title", shared.says); else chip.removeAttribute("title");
     chip.setAttribute("href", link(state.lens === "board" ? "/brief" : "/sources"));
   }
   chip.hidden = !space;

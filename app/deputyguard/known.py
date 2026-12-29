@@ -126,6 +126,9 @@ class Verdict(BaseModel):
     cases: list[CaseLine]
     rail: list[RailStage]
     as_of: str
+    # Set when a named person stated that the part of the organisation this system sits in is not assessed here.
+    # It leads the line, and a verdict that carries it never reads as nothing open.
+    not_assessed: str | None = None
 
 
 class VerdictRow(BaseModel):

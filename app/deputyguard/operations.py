@@ -1410,15 +1410,19 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="report_preview", path="/v1/reports/previews", permission="compliance.manage", method="POST",
         feature="compliance", title="Draw a report preview",
-        description="Draw a preview for a named person to review: the AI governance evidence appendix for an "
-                    "examination, or the deadline record of one incident. It is a snapshot of what DeputyGuard "
-                    "holds, with what it does not hold said plainly. Never a filing, a signed certification or a "
-                    "conclusion about compliance, and nothing is sent to anyone.",
+        description="Draw a preview for a named person to review. For one examination: the AI governance evidence "
+                    "appendix, the examiner package or the annual review. For one incident: the deadline record. "
+                    "For the workspace as a whole: the service provider accountability report or the records and "
+                    "disposition manifest. It is a snapshot of what DeputyGuard holds, with what it does not hold "
+                    "said plainly. Never a filing, a signed certification or a conclusion about compliance, and "
+                    "nothing is sent to anyone.",
         call=lambda service, ctx, **a: service.workspace.reports.report_preview(ctx, **a),
         params=(
-            Param("kind", "ai_governance_appendix or deadline_record.", required=True, max_length=32),
+            Param("kind", "ai_governance_appendix, examiner_package, annual_review, deadline_record, "
+                          "provider_accountability or records_disposition.", required=True, max_length=32),
             Param("reviewer_id", "The person named to review it, from owners_list.", required=True, max_length=64),
-            Param("exam_id", "For the appendix: the examination, from exams_list.", max_length=64),
+            Param("exam_id", "For the appendix, the examiner package and the annual review: the examination, from "
+                             "exams_list.", max_length=64),
             Param("incident_id", "For the deadline record: the incident.", max_length=64),
             Param("redaction", "working or board.", max_length=12),
         )),
