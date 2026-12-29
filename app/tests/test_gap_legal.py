@@ -423,3 +423,208 @@ def test_the_packages_routes_are_the_ones_it_pins_and_every_write_is_in_the_cons
         if "post" in methods:
             sample = re.sub(r"\{(\w+)_id\}", lambda m: {"matter": "mtr", "incident": "inc", "asset": "agt"}[m.group(1)] + "_" + "0" * 20, path)
             assert any(p.fullmatch(sample) for p in patterns), path
+
+
+# --- G-092, G-094: an incident that says what happened, opened by the security lead, from a case -----------------
+
+def report(world, who: str = SEC, **over):
+    body = {"title": "Invoice assistant sent files outside (synthetic)",
+            "what_happened": "The assistant emailed three invoices to an outside address on Monday.", **over}
+    return send(world, "/v1/incident-reports", body, who)
+
+
+def test_g092_an_incident_says_what_happened_and_records_a_providers_incident_in_plain_terms(r):
+    made = ok(report(r, provider="Indexa", provider_told_at=t(-90), asset_ids=[r.a1, r.a2],
+                     client_information="not_known", sender_id=r.cy))
+    account = made["account"]
+    assert account["what_happened"].startswith("The assistant emailed three invoices")
+    assert (account["provider"], account["provider_told_at"]) == ("Indexa", t(-90))
+    assert [s["id"] for s in account["systems"]] == [r.a1, r.a2] and account["sender"]["id"] == r.cy
+    assert (account["client_information"], account["client_information_words"]) == ("not_known", "Not known")
+    assert account["recorded"]["by"] == SEC and "not verified" in account["says"]
+    # With no rule set it is a plain record: no clocks, and it says so without claiming nothing is due.
+    assert made["pack"] is None and made["clocks"] == [] and made["next"] is None
+    assert "no rule set" in made["no_rule_set"] and "not a statement that nothing is due" in made["no_rule_set"]
+    assert made["can"]["account"] is True and made["can"]["record"] is False
+    assert err(send(r, f"/v1/incidents/{made['id']}/record",
+                    {"expected_revision": made["revision"], "reason": "x", "event": "breach"}, SEC)) == (409, "no_rule_set")
+    assert read(r, "/v1/deadlines", SEC)["clocks"] == []
+    # A correction keeps what was not restated, and the earlier account stays in the chronology.
+    fixed = ok(send(r, f"/v1/incidents/{made['id']}/account", {"client_information": "yes"}, SEC))
+    assert fixed["account"]["client_information_words"] == "Yes" and fixed["account"]["provider"] == "Indexa"
+    assert len([row for row in fixed["chronology"] if "account of what happened" in row["text"]]) == 2
+    # Who may: the incident team. IT is not on it and reads none of it; a bad answer and a foreign system are refused.
+    assert err(report(r, OP)) == (403, "forbidden")
+    assert status(r, f"/v1/incidents/{made['id']}", OP) == (403, "forbidden")
+    assert err(report(r, client_information="probably")) == (400, "invalid_request")
+    assert err(report(r, asset_ids=["agt_" + "0" * 20])) == (404, "not_found")
+    assert err(report(r, what_happened="")) == (400, "invalid_request")
+    assert err(report(r, event="breach")) == (400, "invalid_request")
+    assert err(report(r, pack="clinic-example")) == (409, "pack_not_active")
+
+
+def test_g092_the_page_carries_the_next_date_its_owner_and_the_named_sender_once_a_rule_set_applies(r):
+    from test_dg03c import clock, fact, ready, record
+    made = ok(report(r, sender_id=r.cy))
+    ready(r, "adviser", "adviser-example")
+    r.clock.set("2026-12-28T17:00:00Z")
+    under = ok(send(r, f"/v1/incidents/{made['id']}/account", {"pack": "adviser-example"}, SEC))
+    assert under["pack"] == "adviser-example" and under["no_rule_set"] is None and under["can"]["record"] is True
+    assert err(send(r, f"/v1/incidents/{made['id']}/account", {"pack": "adviser-example"}, SEC)) == (409, "has_rule_set")
+    seen = ok(record(r, under, "From the provider's notice", SEC, event="unauthorized_access",
+                     facts=[fact("provider_aware", "2026-12-28T09:00:00-05:00", source="Provider notice")]))
+    first = clock(seen, "provider-notice")
+    assert seen["next"]["due_utc"] == first["legal_due_utc"] == "2026-12-31T14:00:00Z"
+    assert seen["next"]["sender"] == seen["account"]["sender"]["name"] and seen["next"]["owner"] == first["owner"]["name"]
+    assert seen["next"]["overdue"] is False
+
+
+def test_g094_the_security_lead_opens_an_incident_from_a_quarantine_case_and_it_remembers_where_it_came_from(r):
+    from test_dg04 import opened as quarantined
+    case_id = quarantined(r)
+    made = ok(report(r, from_kind="quarantine", from_case_id=case_id, asset_ids=[r.a1]))
+    assert made["origin"] == {"kind": "quarantine", "words": "an out of service (quarantine) case", "case_id": case_id,
+                              "href": f"/quarantine/{case_id}", "asset_id": None}
+    first = made["chronology"][0]
+    assert first["kind"] == "decision" and "from an out of service (quarantine) case" in first["text"]
+    assert first["href"] == f"/quarantine/{case_id}"
+    # A case that is not there, or of another kind, opens nothing.
+    assert err(report(r, from_kind="quarantine", from_case_id="qtn_" + "0" * 20)) == (404, "not_found")
+    assert err(report(r, from_kind="retirement", from_case_id=case_id)) == (404, "not_found")
+    assert err(report(r, from_kind="memo", from_case_id=case_id)) == (404, "not_found")
+    assert [i["number"] for i in read(r, "/v1/incidents", SEC)["incidents"]] == ["INC-0001"]
+    assert read(r, "/v1/incidents", SEC)["can"]["report"] is True and read(r, "/v1/incidents", AUD)["can"]["report"] is False
+
+
+# --- G-093: what happened, in order --------------------------------------------------------------------------------
+
+def test_g093_an_incidents_chronology_has_each_fact_record_decision_and_due_date_in_order_with_who_recorded_it(r):
+    from test_dg03c import confirm, fact, incident, ready, record
+    ready(r, "adviser", "adviser-example")
+    r.clock.set("2026-12-28T17:00:00Z")
+    opened = incident(r, "adviser-example", event="unauthorized_access")
+    ok(record(r, opened, "From the provider's notice and our own ticket", facts=[
+        fact("provider_aware", "2026-12-28T09:00:00-05:00", source="Provider notice"),
+        fact("institution_aware", "2026-12-28T11:00:00-05:00", source="Service desk ticket", confirmed=False)]))
+    seen = ok(confirm(r, opened))
+    rows = seen["chronology"]
+    assert rows == sorted(rows, key=lambda row: row["at"]) and seen["as_of"] == "2026-12-28T17:00:00Z"
+    kinds = [(row["kind"], row["text"]) for row in rows]
+    facts = [text for kind, text in kinds if kind == "fact"]
+    assert any(text.startswith("The provider became aware") or "provider" in text.lower() for text in facts)
+    assert any("(not confirmed)" in text for text in facts)
+    assert any(kind == "evidence" and "calculation 1" in text.lower() for kind, text in kinds)
+    assert any(kind == "decision" and "confirmed on review" in text for kind, text in kinds)
+    # Facts sit at the time they happened; the record of them carries who stored it and when.
+    aware = only(row for row in rows if row["at"] == "2026-12-28T14:00:00Z")
+    assert aware["source"] == "Provider notice" and aware["who"] and aware["recorded_at"]
+    # What is still to come: the workspace's own target, marked as not a legal date, then the legal due time.
+    later = [row for row in rows if row["at"] > seen["as_of"]]
+    assert later and all(row["kind"] == "due" for row in later)
+    assert any(row["text"].startswith("Internal target") and "Not a legal date" in row["text"] for row in later)
+    assert any(row["text"].startswith("Legal due") for row in later)
+    assert [row for row in rows if row["at"] <= seen["as_of"]][0]["text"].startswith(("The provider", "Incident", "The"))
+
+
+# --- G-088: the next legal date, for every role, without its content --------------------------------------------
+
+def test_g088_every_role_is_told_that_a_legal_date_exists_and_when_and_nothing_about_what_it_concerns(r):
+    from test_dg03c import fact, incident, ready, record
+    for who in (OP, REV, LEGAL, CCO, AUD, SEC):
+        none = read(r, "/v1/legal-dates/next", who)
+        assert none["exists"] is False and none["due_utc"] is None and "not a statement that nothing is due" in none["says"]
+    ready(r, "adviser", "adviser-example")
+    r.clock.set("2026-12-28T17:00:00Z")
+    opened = incident(r, "adviser-example", event="unauthorized_access", title="Referral leak (synthetic)")
+    ok(record(r, opened, "From the provider's notice", facts=[fact("provider_aware", "2026-12-28T09:00:00-05:00")]))
+    answers = {who: read(r, "/v1/legal-dates/next", who) for who in (OP, REV, LEGAL, CCO, AUD, SEC)}
+    first = answers[OP]
+    assert all(a == first for a in answers.values())                  # identical for every role
+    assert (first["exists"], first["due_utc"], first["overdue"]) == (True, "2026-12-31T14:00:00Z", False)
+    assert first["due_local"].startswith("2026-12-31T09:00:00") and first["zone"] == "America/New_York"
+    assert first["owner"] and first["running"] >= 1
+    text = json.dumps(first)
+    for secret in ("INC-", "Referral leak", opened["id"], "provider", "notice to", "unauthorized"):
+        assert secret.lower() not in text.lower(), secret
+    assert set(first) == {"workspace", "as_of", "exists", "due_utc", "due_local", "zone", "overdue", "owner", "running", "says"}
+    # IT still cannot open the incident or the deadlines list: the line is all it is given.
+    assert status(r, "/v1/deadlines", OP) == (403, "forbidden") and status(r, f"/v1/incidents/{opened['id']}", OP) == (403, "forbidden")
+    # Once it has passed with nothing recorded, the line says so.
+    r.clock.set("2026-12-31T15:00:00Z")
+    late = read(r, "/v1/legal-dates/next", OP)
+    assert late["overdue"] is True and late["says"].startswith("A legal date has passed")
+
+
+# --- G-089, G-098: what a notice says ------------------------------------------------------------------------------
+
+def test_g098_a_notice_says_in_plain_words_what_it_is_where_it_went_and_who_has_seen_it(r):
+    ok(routes(r, TEAMS, SLACK)) and ok(trial(r, "primary")) and ok(trial(r, "fallback"))
+    sinks(r)["teams"].uninstall(TEAMS["conversation_ref"])
+    opened = matter(r)
+    ok(hold(r, opened["id"], r.a1))
+    mine = only(i for i in attention(r, OP) if i["event"] == "preservation_restriction")
+    assert mine["kind_words"] == "Preservation required" and mine["priority_words"] == "High"
+    assert mine["channel_state"] == "Notice delivered to Slack (backup; Teams failed). Simulated: nothing was sent."
+    assert (mine["state_words"], mine["seen_by"], mine["seen_at"]) == ("Not yet marked as seen", None, None)
+    seen = only(i for i in ok(send(r, f"/v1/me/attention/{mine['id']}/acknowledge", {}))["items"] if i["id"] == mine["id"])
+    assert seen["state_words"].startswith("Seen by ") and seen["seen_by"] and seen["seen_at"] == t()
+    assert "IT operator" in seen["state_words"]
+    listed = only(n for n in notices(r) if n["id"] == mine["id"])
+    assert listed["state_words"].startswith("Seen by ") and "Simulated: nothing was sent." in listed["state_words"]
+    assert listed["kind_words"] == "Preservation required" and listed["audience_words"] == "IT"
+    # Counsel's own task names the system and what is waiting. It is never handed to a route, and says so.
+    task = only(i for i in attention(r, LEGAL) if i["event"] == "restricted_task")
+    assert task["text"] == "Hold on Invoice assistant: 2 of 2 custodians have not been told yet. Open the matter."
+    assert task["kind_words"] == "A hold needs you" and "never handed to a route" in task["channel_state"]
+    assert TITLE not in json.dumps(task) and "restricted task" not in task["text"].lower() and "console" not in task["text"]
+    assert not [m for sink in sinks(r).values() for m in sink.received if "Hold on" in m["text"]]
+    assert "Marking a notice as seen" in read(r, "/v1/me/attention", OP)["says"]
+    for item in attention(r, OP) + attention(r, LEGAL) + attention(r, SEC) + attention(r, CCO):
+        assert item["kind_words"] and item["state_words"] and "accepted by" not in item["channel_state"]
+
+
+def test_g089_a_notice_about_a_legal_deadline_is_never_tagged_normal(r):
+    from test_dg03c import fact, incident, ready, record
+    ready(r, "adviser", "adviser-example")
+    r.clock.set("2026-12-28T17:00:00Z")
+    opened = incident(r, "adviser-example", event="unauthorized_access")
+    ok(record(r, opened, "Our own ticket", facts=[fact("institution_aware", "2026-12-28T11:00:00-05:00")]))
+    mine = [i for i in attention(r, CCO) if i["event"] == "deadline"]
+    assert mine and all(i["priority"] != "normal" and i["priority_words"] != "Normal" for i in mine)
+    running = only(i for i in mine if i["priority"] == "legal_deadline")
+    assert running["priority_words"] == "Legal deadline" and running["kind_words"] == "Legal deadline" and running["deadline"]
+    # It is listed above an ordinary notice and below an urgent one.
+    order = [i["priority"] for i in attention(r, CCO) if not i["acknowledged"]]
+    rank = {"immediate": 0, "high": 1, "legal_deadline": 2, "normal": 3}
+    assert order == sorted(order, key=rank.get)
+    # The delivery list keeps the routing urgency, which is a different thing and says nothing to a reader.
+    assert only(n for n in notices(r, CCO) if n["id"] == running["id"])["urgency"] == "normal"
+
+
+# --- G-095: everyday notices, kept for a digest unless the workspace chooses otherwise ---------------------------
+
+def test_g095_everyday_events_raise_a_notice_that_names_the_system_and_is_kept_for_a_digest(r):
+    ok(routes(r, SLACK, None)) and ok(trial(r, "primary"))
+    kinds = {e["event"]: e for e in read(r, "/v1/notifications/routes")["events"]}
+    for kind in ("review_due", "quarantine_review", "source_stale", "access_changed", "request_waiting",
+                 "handoff_waiting", "disposal_case"):
+        assert kinds[kind]["everyday"] is True, kind
+    # A source goes out of date: IT gets a notice that names it. It is kept in DeputyGuard for the daily digest.
+    at(r, 60 * 24 * 20)
+    ok(send(r, "/v1/notifications/dispatch", {}))
+    stale = [i for i in attention(r, OP) if i["event"] == "source_stale"]
+    assert stale and all(i["everyday"] and i["priority"] == "normal" for i in stale)
+    assert all("daily digest" in i["channel_state"] and "no digest is sent" in i["channel_state"] for i in stale)
+    assert all(i["kind_words"] == "Source out of date" for i in stale)
+    listed = [n for n in notices(r) if n["event"] == "source_stale"]
+    assert listed and all((n["state"], n["attempts"], n["sent"]) == ("digest", [], False) for n in listed)
+    assert len(sinks(r)["slack"].received) == 1                       # the route's own test and nothing else
+    # The workspace chooses to have each one handed to its routes. It is still a stand-in: nothing is sent.
+    ok(send(r, "/v1/settings", {"notice_everyday": "each"}))
+    ok(send(r, "/v1/notifications/dispatch", {}))
+    after = [n for n in notices(r) if n["event"] == "source_stale"]
+    assert all(n["state"] == "accepted" and n["sent"] is False for n in after)
+    assert len(sinks(r)["slack"].received) == 1 + len(after)
+    # Marking one as seen works as for any notice, and it stays everyday.
+    seen = ok(send(r, f"/v1/me/attention/{stale[0]['id']}/acknowledge", {}))
+    assert only(i for i in seen["items"] if i["id"] == stale[0]["id"])["acknowledged"] is True

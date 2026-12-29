@@ -17,6 +17,11 @@ starts from the one fact its version names, and from no other.
 * A decision to notify, or not to, is counsel's. That something was done is a person's record of where the receipt
   is kept. An action recorded late stays late, whatever a later calculation says.
 
+An incident can also be a plain record with no rule set at all: what happened, in a person's words, the provider
+whose incident it is, the systems affected and whether client information was involved. Such an incident has no
+clock, because a clock exists only under requirements a named approver activated, and it says so. A rule set
+that is active can be attached later. An incident may record the case it was opened from.
+
 The rules come from synthetic example packs. The internal targets are example policy. No output here is a legal
 conclusion, and DeputyGuard notifies nobody outside the company and files nothing.
 """
@@ -38,6 +43,14 @@ UTC = timezone.utc
 SHORT = timedelta(hours=24)                 # a clock this short, or an uncertain one, is escalated at once
 OPEN = ("running", "precautionary", "overdue")
 MAX_PEOPLE = 50_000_000
+# Whether client or customer information was involved. "Not known" is an answer; it is never read as "no".
+CLIENT_INFORMATION = {"yes": "Yes", "no": "No", "not_known": "Not known"}
+# The cases an incident can be opened from, by the prefix of the case's identifier.
+ORIGINS = {"quarantine": ("qtn", "an out of service (quarantine) case", "/quarantine/"),
+           "retirement": ("ret", "a retirement case", "/retirement/"),
+           "destruction": ("dst", "a disposal case", "/destruction/")}
+NO_RULE_SET = ("This incident has no rule set, so it has no clocks. A clock exists only under requirements a named "
+               "approver activated. That is not a statement that nothing is due.")
 SAYS = ("Due times worked out from facts a person recorded and from example rules a named approver activated. "
         "Not a legal conclusion: a qualified person reviews each classification and each count. DeputyGuard "
         "notifies nobody outside the company and files nothing.")
@@ -270,7 +283,7 @@ class IncidentRow(BaseModel):
     id: str
     number: str
     title: str
-    pack: str
+    pack: str | None                 # None: a plain record with no rule set, and so no clocks
     event: str | None
     event_words: str | None
     zone: str
@@ -293,6 +306,29 @@ class IncidentView(IncidentRow):
     calculations: list[CalculationView]
     clocks: list[ClockView]
     can: dict[str, bool]
+    says: str
+    account: dict | None = None      # what happened, the provider, the systems, client information, the sender
+    origin: dict | None = None       # the case it was opened from: {kind, words, case_id, href}
+    opened: dict | None = None       # who opened it and when this computer stored it
+    next: dict | None = None         # the next legal date of this incident: {due_utc, due_local, zone, title, owner}
+    chronology: list[dict] = []
+    client_information: list[dict] = []
+    rule_sets: list[dict] = []       # the active rule sets it could be put under, while it has none
+    no_rule_set: str | None = None
+
+
+class NextLegalDate(BaseModel):
+    """What every member may know: that a legal date is running and when. Nothing about what it concerns."""
+
+    workspace: dict
+    as_of: str
+    exists: bool
+    due_utc: str | None
+    due_local: str | None
+    zone: str | None
+    overdue: bool
+    owner: str | None                # the person named to see it done, or None where nobody is named
+    running: int
     says: str
 
 
@@ -326,12 +362,20 @@ def incidents(store, tenant_id: str) -> dict[str, dict]:
             found[event.subject] = {
                 "id": event.subject, "number": p["number"], "title": p["title"], "pack": p["pack"], "zone": p["zone"],
                 "event": p["event"], "opened_at": event.at, "opened_by": event.actor, "facts": {}, "population": None,
-                "calculations": [], "decisions": {}, "receipts": {}, "revision": 0}
+                "calculations": [], "decisions": {}, "receipts": {}, "revision": 0, "account": None,
+                "origin": p.get("origin"), "log": [event]}
             continue
         inc = found.get(p.get("incident") if isinstance(p, dict) else None) or found.get(event.subject)
         if inc is None:
             continue
-        if event.kind == "incident_recorded":
+        if event.kind in ("incident_recorded", "calculation_reviewed", "clock_decided", "clock_receipt",
+                          "incident_account"):
+            inc["log"].append(event)
+        if event.kind == "incident_account":
+            inc["account"] = {**p["account"], "event": event}
+            if p.get("pack"):
+                inc["pack"] = p["pack"]
+        elif event.kind == "incident_recorded":
             inc["facts"], inc["population"], inc["event"] = p["facts"], p["population"], p["event"]
             inc["calculations"].append({**p, "number": len(inc["calculations"]) + 1, "at": event.at, "by": event.actor,
                                         "review": None})
@@ -457,7 +501,7 @@ class Clocks:
             decision=decision, receipt=receipt, covers_year=None, says=says)
 
     def _incident_clocks(self, tenant_id: str, inc: dict, now: datetime) -> list[ClockView]:
-        live = ob.active(self.store, tenant_id, inc["pack"])
+        live = ob.active(self.store, tenant_id, inc["pack"]) if inc["pack"] else None
         if live is None:
             return []
         return [self._clock(tenant_id, inc, rule, live, now) for rule in live["obligations"]
@@ -532,7 +576,7 @@ class Clocks:
     def _row(self, tenant_id: str, inc: dict, now: datetime) -> dict:
         clocks = self._incident_clocks(tenant_id, inc, now)
         running = sorted((c for c in clocks if c.status in OPEN), key=lambda c: c.legal_due_utc)
-        events = ob.CATALOGUE[inc["pack"]]["events"]
+        events = ob.CATALOGUE[inc["pack"]]["events"] if inc["pack"] else {}
         live = [c for c in inc["calculations"] if not (c["review"] and c["review"]["outcome"] == "returned")]
         return {"id": inc["id"], "number": inc["number"], "title": inc["title"], "pack": inc["pack"],
                 "event": inc["event"], "event_words": events.get(inc["event"]), "zone": inc["zone"],
@@ -556,7 +600,9 @@ class Clocks:
             incidents=[IncidentRow(**{k: v for k, v in row.items() if k != "clocks"})
                        for row in sorted(rows, key=lambda r: r["number"], reverse=True)],
             packs=packs, zone=ob.profile(self.store, tenant_id)["zone"],
-            can={"open": ctx.allows("incidents.manage") and included and not view.tenant.synthetic and bool(packs)},
+            can={"open": ctx.allows("incidents.manage") and included and not view.tenant.synthetic and bool(packs),
+                 # A plain record of what happened needs no rule set and no plan: it has no clocks.
+                 "report": ctx.allows("incidents.manage") and not view.tenant.synthetic},
             plan_note=None if included else entitlements.FEATURE_SAYS["compliance"],
             says="Events a person recorded, each with the facts that start its clocks. A title stays in this "
                  "console: it is never put in a notice or given to an assistant.")
@@ -585,10 +631,25 @@ class Clocks:
                 superseded=bool(confirmed and calc["number"] < confirmed[-1]), clocks=calc["clocks"]))
         people = inc["population"]
         own = not view.tenant.synthetic
+        base = self.ws.ext("base")
+        running = sorted((c for c in row["clocks"] if c.status in OPEN), key=lambda c: c.legal_due_utc)
+        sender = (inc["account"] or {}).get("sender")
         return IncidentView(
             **{k: v for k, v in row.items() if k != "clocks"}, workspace=self.ws._workspace(view),
+            account=self._account(view, inc), origin=self._origin(inc),
+            opened=base.recorded(tenant_id, inc["log"][0]).model_dump(),
+            next=None if not running else {
+                "due_utc": running[0].legal_due_utc, "due_local": running[0].legal_due_local, "zone": running[0].zone,
+                "title": running[0].obligation["title"], "owner": running[0].owner.name,
+                "sender": sender["name"] if sender else None, "overdue": running[0].status == "overdue"},
+            chronology=self._chronology(view, inc, row["clocks"]),
+            client_information=[{"key": k, "words": w} for k, w in CLIENT_INFORMATION.items()],
+            rule_sets=[] if inc["pack"] else [{"id": pack_id, "title": ob.CATALOGUE[pack_id]["title"]}
+                                              for pack_id in ob.activations(self.store, tenant_id)],
+            no_rule_set=None if inc["pack"] else NO_RULE_SET,
             revision=inc["revision"], as_of=iso(view.now),
-            events=[{"event": e, "words": w} for e, w in ob.CATALOGUE[inc["pack"]]["events"].items()],
+            events=[{"event": e, "words": w} for e, w in
+                    (ob.CATALOGUE[inc["pack"]]["events"] if inc["pack"] else {}).items()],
             fact_names=[{"fact": name, "words": words.capitalize()} for name, words in ob.FACTS.items()],
             facts=sorted(inc["facts"].values(), key=lambda f: (f["utc"], f["fact"])),
             population=None if people is None else {
@@ -596,9 +657,134 @@ class Clocks:
                 else people["potential"] - people["attributable"],
                 "largest_state": people["by_state"][0] if people["by_state"] else None, "says": _people_says(people)},
             calculations=calcs, clocks=row["clocks"],
-            can={"record": own and ctx.allows("incidents.manage"), "review": own and ctx.allows("clocks.review"),
-                 "decide": own and ctx.allows("clocks.review"), "receipt": own and ctx.allows("incidents.manage")},
+            can={"record": own and ctx.allows("incidents.manage") and bool(inc["pack"]),
+                 "review": own and ctx.allows("clocks.review"),
+                 "decide": own and ctx.allows("clocks.review"), "receipt": own and ctx.allows("incidents.manage"),
+                 "account": own and ctx.allows("incidents.manage")},
             says=SAYS)
+
+    # -- the account of an incident, where it came from, and what happened in order --
+
+    def _account(self, view, inc: dict) -> dict | None:
+        kept = inc["account"]
+        if kept is None:
+            return None
+        systems = []
+        for asset_id in kept["asset_ids"]:
+            agent = view.p.agents.get(asset_id)
+            if agent is not None and view.agent_visible(agent):
+                systems.append({"id": agent.id, "name": agent.display_name or agent.key})
+        recorded = self.ws.ext("base").recorded(view.tenant.id, kept["event"]).model_dump()
+        return {"what_happened": kept["what_happened"], "provider": kept["provider"],
+                "provider_told_at": kept["provider_told_at"], "systems": systems,
+                "systems_outside_view": len(kept["asset_ids"]) - len(systems),
+                "client_information": kept["client_information"],
+                "client_information_words": CLIENT_INFORMATION[kept["client_information"]],
+                "sender": kept["sender"], "recorded": recorded,
+                "says": f"Entered by {recorded['by_says']}, not verified. It is that person's account and no "
+                        "finding of fact."}
+
+    @staticmethod
+    def _origin(inc: dict) -> dict | None:
+        origin = inc["origin"]
+        if not origin:
+            return None
+        _, words, path = ORIGINS[origin["kind"]]
+        return {"kind": origin["kind"], "words": words, "case_id": origin["case_id"], "href": path + origin["case_id"],
+                "asset_id": origin.get("asset_id")}
+
+    def _chronology(self, view, inc: dict, clocks: list[ClockView]) -> list[dict]:
+        """What happened on an incident, in order: facts at the time they happened, records at the time they were
+        made, and what is still due. Every row says who recorded it and when this computer stored it."""
+        base, tenant_id = self.ws.ext("base"), view.tenant.id
+        titles = {c.id: c.obligation["title"] for c in clocks}
+        rows, placed = [], set()
+        for event in inc["log"]:
+            p = event.payload
+            recorded = base.recorded(tenant_id, event).model_dump()
+            row = {"at": recorded["at"], "who": recorded["by_says"], "recorded_at": recorded["recorded_at"],
+                   "source": None, "href": None}
+            if event.kind == "incident_opened":
+                origin = self._origin(inc)
+                rows.append({**row, "kind": "decision", "href": origin["href"] if origin else None,
+                             "text": f"Incident {inc['number']} opened" +
+                                     (f" from {origin['words']}." if origin else ".")})
+            elif event.kind == "incident_account":
+                account = p["account"]
+                rows.append({**row, "kind": "fact", "source": "a person's account",
+                             "text": "An account of what happened was recorded. Entered by a person, not verified."})
+                if account["provider_told_at"] and ("told", account["provider_told_at"]) not in placed:
+                    placed.add(("told", account["provider_told_at"]))
+                    rows.append({**row, "at": account["provider_told_at"], "kind": "fact",
+                                 "source": account["provider"] or "the provider",
+                                 "text": f"{account['provider'] or 'The provider'} told this organisation of its "
+                                         "incident, as a person recorded it."})
+                if p.get("pack"):
+                    rows.append({**row, "kind": "decision",
+                                 "text": f"Put under the rule set {ob.CATALOGUE[p['pack']]['title']}."})
+            elif event.kind == "incident_recorded":
+                number = sum(1 for e in inc["log"] if e.kind == "incident_recorded" and e.seq <= event.seq)
+                for name, fact in p["facts"].items():
+                    if (name, fact["utc"]) in placed:
+                        continue
+                    placed.add((name, fact["utc"]))
+                    rows.append({**row, "at": fact["utc"], "kind": "fact", "source": fact["source"],
+                                 "text": f"{ob.FACTS[name].capitalize()}"
+                                         f"{'' if fact['confirmed'] else ' (not confirmed)'}"
+                                         f"{' (a date, with no time of day)' if fact['precision'] == 'date' else ''}."})
+                rows.append({**row, "kind": "evidence", "source": f"calculation {number}",
+                             "text": f"Due times worked out (calculation {number}). Reason given: {p['reason']}"})
+            elif event.kind == "calculation_reviewed":
+                rows.append({**row, "kind": "decision",
+                             "text": f"Calculation {p['calculation']} {'confirmed' if p['outcome'] == 'confirmed' else 'returned'} "
+                                     "on review."})
+            elif event.kind == "clock_decided":
+                title = titles.get(event.subject, "a requirement")
+                rows.append({**row, "kind": "decision",
+                             "text": (f"Decided that a notice is to be given: {title}." if p["decision"] == "notice"
+                                      else f"Decided that no notice is required: {title}.")})
+            elif event.kind == "clock_receipt":
+                receipt = p["receipt"]
+                rows.append({**row, "at": receipt["done_at_utc"], "kind": "evidence", "source": "a person's record",
+                             "text": f"Recorded as done{' late' if receipt['late'] else ''}: "
+                                     f"{titles.get(event.subject, 'a requirement')}. DeputyGuard submitted nothing."})
+        for clock in clocks:
+            if clock.status not in OPEN:
+                continue
+            if clock.internal_target_utc:
+                rows.append({"at": clock.internal_target_utc, "kind": "due", "who": None, "recorded_at": None,
+                             "source": "this workspace's own target", "href": None,
+                             "text": f"Internal target: {clock.obligation['title']}. Not a legal date."})
+            rows.append({"at": clock.legal_due_utc, "kind": "due", "who": None, "recorded_at": None,
+                         "source": f"calculation {clock.calculation}", "href": None,
+                         "text": f"Legal due: {clock.obligation['title']}"
+                                 f"{' (not confirmed by counsel)' if clock.review != 'confirmed' else ''}."})
+        rows.sort(key=lambda r: _moment(r["at"]))
+        return rows
+
+    def legal_date_next(self, ctx: AuthContext) -> NextLegalDate:
+        """That a legal date is running, and when. For every member, whatever their role: no incident, no title,
+        no requirement and no count of people is in the answer."""
+        view = self.inv.view(ctx)
+        tenant = view.tenant
+        running = sorted((c for c in self.rows(tenant.id, view.now) if c.status in OPEN and c.legal_due_utc),
+                         key=lambda c: c.legal_due_utc)
+        first = running[0] if running else None
+        owner = first.owner.name if first else None
+        if first is None:
+            says = ("No legal date is running in this workspace's records. That is what the records hold, not a "
+                    "statement that nothing is due.")
+        else:
+            says = (("A legal date has passed with nothing recorded as done. " if first.status == "overdue" else
+                     "A legal date is running in this workspace. ") +
+                    f"{'Owner: ' + owner if owner else 'Nobody is named as its owner'}. This line says that a date "
+                    "exists and when, and nothing about what it concerns. If you are asked for something for it, "
+                    "it comes first.")
+        return NextLegalDate(
+            workspace={"id": tenant.id, "label": tenant.label, "synthetic": tenant.synthetic}, as_of=iso(view.now),
+            exists=first is not None, due_utc=first.legal_due_utc if first else None,
+            due_local=first.legal_due_local if first else None, zone=first.zone if first else None,
+            overdue=bool(first and first.status == "overdue"), owner=owner, running=len(running), says=says)
 
     def incident_get(self, ctx: AuthContext, incident_id: str) -> IncidentView:
         self.inv.require(ctx, "incidents.read")
@@ -648,6 +834,110 @@ class Clocks:
                                     "event": event, "zone": where})
         return self.incident_get(ctx, incident_id)
 
+    def _account_body(self, view, an, what_happened, provider, provider_told_at, asset_ids, client_information,
+                      sender_id, before: dict | None) -> dict:
+        """Check an account. What is left out keeps what was recorded before."""
+        before = before or {"what_happened": None, "provider": None, "provider_told_at": None, "asset_ids": [],
+                            "client_information": "not_known", "sender": None}
+        said = self.ws.typed_text(what_happened, "what_happened", 600, required=False) or before["what_happened"]
+        if not said:
+            raise InvalidRequest("Say what happened, in a sentence or two.")
+        told = before["provider_told_at"]
+        if provider_told_at not in (None, ""):
+            try:
+                moment = datetime.fromisoformat(provider_told_at.replace("Z", "+00:00"))
+                assert moment.tzinfo is not None
+            except (ValueError, AttributeError, AssertionError):
+                raise InvalidRequest("provider_told_at must be an ISO 8601 timestamp with a timezone.") from None
+            if moment > view.now:
+                raise InvalidRequest("provider_told_at is after now.")
+            told = iso(moment)
+        systems = before["asset_ids"]
+        if asset_ids is not None:
+            if not isinstance(asset_ids, list) or len(asset_ids) > 12:
+                raise InvalidRequest("asset_ids must be a list of at most twelve systems.")
+            systems = list(dict.fromkeys(self.ws._agent(view, asset_id).id for asset_id in asset_ids))
+        involved = client_information if client_information is not None else before["client_information"]
+        if involved not in CLIENT_INFORMATION:
+            raise InvalidRequest("client_information must be yes, no or not_known.")
+        sender = before["sender"]
+        if sender_id not in (None, ""):
+            person = self.ws.person_on_roster(view, an, sender_id)
+            sender = {"id": person.id, "name": person.display_name}
+        return {"what_happened": said,
+                "provider": self.ws.typed_text(provider, "provider", 120, required=False) or before["provider"],
+                "provider_told_at": told, "asset_ids": systems, "client_information": involved, "sender": sender}
+
+    def incident_report(self, ctx: AuthContext, title: str, what_happened: str, pack: str | None = None,
+                        event: str | None = None, zone: str | None = None, provider: str | None = None,
+                        provider_told_at: str | None = None, asset_ids: list | None = None,
+                        client_information: str | None = None, sender_id: str | None = None,
+                        from_kind: str | None = None, from_case_id: str | None = None) -> IncidentView:
+        """Open an incident with an account of what happened. With no rule set it is a plain record and has no
+        clocks; with an active one it is the incident the clocks hang from. Nobody is notified by this."""
+        self.inv.require(ctx, "incidents.manage")
+        view, an = self.ws._open(ctx)
+        tenant_id = view.tenant.id
+        if pack is not None:
+            if pack not in ob.CATALOGUE:
+                raise NotFound()
+            from . import entitlements
+            if not entitlements.includes(view.tenant.edition, "compliance") or ob.active(self.store, tenant_id, pack) is None:
+                raise CaseRefused("pack_not_active", "That rule set is not active in this workspace. A clock exists "
+                                                     "only under requirements a named approver activated. Leave "
+                                                     "it out to record the incident without one.")
+            if event is not None and event not in ob.CATALOGUE[pack]["events"]:
+                raise InvalidRequest(f"event must be one of: {', '.join(ob.CATALOGUE[pack]['events'])}.")
+        elif event is not None:
+            raise InvalidRequest("An event is classified under a rule set. Name one, or leave the event out.")
+        origin = None
+        if from_kind is not None or from_case_id is not None:
+            if from_kind not in ORIGINS or not valid_id(from_case_id, ORIGINS[from_kind][0]) \
+                    or not any(e.subject == from_case_id for e in self.store.events(tenant_id)):
+                raise NotFound()                      # no such case here: missing and foreign look the same
+            origin = {"kind": from_kind, "case_id": from_case_id}
+        account = self._account_body(view, an, what_happened, provider, provider_told_at, asset_ids,
+                                     client_information, sender_id, None)
+        where = ob.zone_name(zone if zone is not None else (ob.profile(self.store, tenant_id)["zone"] or "UTC"))
+        number = f"INC-{len(incidents(self.store, tenant_id)) + 1:04d}"
+        incident_id = make_id("inc", tenant_id, number)
+        now = self.inv.clock()
+        self.store.append_event(tenant_id, "incident_opened", subject=incident_id, actor=ctx.principal, at=now,
+                                payload={"number": number, "title": self.ws.typed_text(title, "title", 160),
+                                         "pack": pack, "event": event, "zone": where, "origin": origin})
+        self.store.append_event(tenant_id, "incident_account", subject=incident_id, actor=ctx.principal, at=now,
+                                payload={"account": account})
+        return self.incident_get(ctx, incident_id)
+
+    def incident_account(self, ctx: AuthContext, incident_id: str, what_happened: str | None = None,
+                         provider: str | None = None, provider_told_at: str | None = None,
+                         asset_ids: list | None = None, client_information: str | None = None,
+                         sender_id: str | None = None, pack: str | None = None) -> IncidentView:
+        """Record or correct the account of an incident: what happened, the provider, the systems, whether client
+        information was involved, who will send any notice. The earlier account stays in the chronology. An
+        incident with no rule set can be put under an active one here; one that has a rule set keeps it."""
+        self.inv.require(ctx, "incidents.manage")
+        view, an = self.ws._open(ctx)
+        inc = self._incident(view, incident_id)
+        before = inc["account"]
+        account = self._account_body(view, an, what_happened, provider, provider_told_at, asset_ids,
+                                     client_information, sender_id, before)
+        chosen = None
+        if pack is not None:
+            from . import entitlements
+            if inc["pack"]:
+                raise CaseRefused("has_rule_set", "This incident is already under a rule set. Its calculations "
+                                                  "were worked out under that one.")
+            if pack not in ob.CATALOGUE:
+                raise NotFound()
+            if not entitlements.includes(view.tenant.edition, "compliance") \
+                    or ob.active(self.store, view.tenant.id, pack) is None:
+                raise CaseRefused("pack_not_active", "That rule set is not active in this workspace.")
+            chosen = pack
+        self.store.append_event(view.tenant.id, "incident_account", subject=incident_id, actor=ctx.principal,
+                                at=self.inv.clock(), payload={"account": account, "pack": chosen})
+        return self.incident_get(ctx, incident_id)
+
     def _fact(self, row, inc: dict, now: datetime) -> dict:
         allowed = {"fact", "at", "zone", "precision", "confirmed", "source"}
         if not isinstance(row, dict) or not set(row) <= allowed or row.get("fact") not in ob.FACTS:
@@ -676,6 +966,8 @@ class Clocks:
         inc = self._incident(view, incident_id)
         if expected_revision != inc["revision"]:
             raise StaleRevision()
+        if not inc["pack"]:
+            raise CaseRefused("no_rule_set", NO_RULE_SET + " Put it under an active rule set first.")
         live = ob.active(self.store, tenant_id, inc["pack"])
         events = ob.CATALOGUE[inc["pack"]]["events"]
         if event is not None and event not in events:

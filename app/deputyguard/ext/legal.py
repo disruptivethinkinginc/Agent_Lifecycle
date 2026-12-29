@@ -343,6 +343,10 @@ def _preservation(name: str):
     return lambda inventory, ctx, /, **a: getattr(inventory.workspace.preservation, name)(ctx, **a)
 
 
+def _clocks(name: str):
+    return lambda inventory, ctx, /, **a: getattr(inventory.workspace.clocks, name)(ctx, **a)
+
+
 def _notify(name: str):
     return lambda inventory, ctx, /, **a: getattr(inventory.workspace.notify, name)(ctx, **a)
 
@@ -444,6 +448,49 @@ OPERATIONS: tuple[Operation, ...] = (
         description="Counsel only. Everyone else sees one sentence and a reference on the system.",
         call=_preservation("asset_matters"),
         params=(Param("asset_id", "The system.", required=True, in_path=True),)),
+    # -- G-088, G-092 to G-094: incidents and the next legal date --
+    Operation(
+        name="legal_date_next", path="/v1/legal-dates/next", permission=None,
+        title="Say whether a legal date is running, and when",
+        description="For every member, whatever their role: that a legal date is running in this workspace, when "
+                    "it falls and who is named to see it done. Nothing about the incident or requirement it "
+                    "belongs to.",
+        call=_clocks("legal_date_next")),
+    Operation(
+        name="incident_report", path="/v1/incident-reports", permission="incidents.manage", method="POST",
+        title="Open an incident with an account of what happened",
+        description="Opens an incident from a person's account: what happened, a provider's name, the systems "
+                    "affected, whether client information was involved, and the case it came from. Without a "
+                    "rule set it is a plain record with no clocks. Nobody is notified.",
+        call=_clocks("incident_report"),
+        params=(Param("title", "A short title. It stays in DeputyGuard.", required=True, max_length=160),
+                Param("what_happened", "What happened, in a sentence or two.", required=True, max_length=600),
+                Param("pack", "An active rule set to open it under. Left out: no rule set and no clocks.",
+                      max_length=40),
+                Param("event", "The kind of event, under that rule set.", max_length=40),
+                Param("zone", "The time zone its times are read in.", max_length=64),
+                Param("provider", "The provider whose incident this is, if it is one.", max_length=120),
+                Param("provider_told_at", "When the provider told you: an ISO 8601 timestamp with a timezone."),
+                Param("asset_ids", "The systems affected.", type="list", maximum=12),
+                Param("client_information", "Whether client information was involved: yes, no or not_known."),
+                Param("sender_id", "The person who would send any notice.", max_length=64),
+                Param("from_kind", "The kind of case it is opened from: quarantine, retirement or destruction."),
+                Param("from_case_id", "That case.", max_length=64))),
+    Operation(
+        name="incident_account", path="/v1/incidents/{incident_id}/account", permission="incidents.manage",
+        method="POST", title="Record or correct the account of an incident",
+        description="What happened, the provider, the systems, whether client information was involved and who "
+                    "would send any notice. What is left out keeps what was recorded. An incident with no rule "
+                    "set can be put under an active one.",
+        call=_clocks("incident_account"),
+        params=(Param("incident_id", "The incident.", required=True, in_path=True),
+                Param("what_happened", "What happened, in a sentence or two.", max_length=600),
+                Param("provider", "The provider whose incident this is.", max_length=120),
+                Param("provider_told_at", "When the provider told you: an ISO 8601 timestamp with a timezone."),
+                Param("asset_ids", "The systems affected.", type="list", maximum=12),
+                Param("client_information", "yes, no or not_known."),
+                Param("sender_id", "The person who would send any notice.", max_length=64),
+                Param("pack", "An active rule set to put it under, if it has none.", max_length=40))),
     # -- G-096, G-097: routes --
     Operation(
         name="audience_route_save", path="/v1/notifications/audience-routes", permission="routes.manage",

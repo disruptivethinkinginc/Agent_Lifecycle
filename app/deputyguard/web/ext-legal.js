@@ -16,6 +16,7 @@ export const WRITES = [
   /^\/v1\/matters\/mtr_[0-9a-f]{20}\/custodian-steps$/, /^\/v1\/matters\/mtr_[0-9a-f]{20}\/scoped-holds$/,
   /^\/v1\/matters\/mtr_[0-9a-f]{20}\/reports$/, /^\/v1\/matters\/mtr_[0-9a-f]{20}\/details$/,
   /^\/v1\/matters\/mtr_[0-9a-f]{20}\/links$/,
+  /^\/v1\/incident-reports$/, /^\/v1\/incidents\/inc_[0-9a-f]{20}\/account$/,
   /^\/v1\/notifications\/audience-routes$/, /^\/v1\/notifications\/audience-routes\/test$/,
   /^\/v1\/notifications\/route-names$/,
 ];
