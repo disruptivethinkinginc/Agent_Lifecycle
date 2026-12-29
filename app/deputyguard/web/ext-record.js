@@ -11,11 +11,12 @@
 
 // The paths this package's own records are written through. Each is a record of this workspace and nothing else.
 export const WRITES = [
-  /^\/v1\/assets\/agt_[0-9a-f]{20}\/(?:approval|purpose|versions|lineage|work)$/,
-  /^\/v1\/assets\/agt_[0-9a-f]{20}\/owner\/answer$/,
+  /^\/v1\/assets\/agt_[0-9a-f]{20}\/approval$/, /^\/v1\/assets\/agt_[0-9a-f]{20}\/purpose$/,
+  /^\/v1\/assets\/agt_[0-9a-f]{20}\/versions$/, /^\/v1\/assets\/agt_[0-9a-f]{20}\/lineage$/,
+  /^\/v1\/assets\/agt_[0-9a-f]{20}\/work$/, /^\/v1\/assets\/agt_[0-9a-f]{20}\/owner\/answer$/,
   /^\/v1\/findings\/fnd_[0-9a-f]{20}\/plan$/,
-  /^\/v1\/owners\/per_[0-9a-f]{20}\/(?:sign-in|offboarding)$/,
-  /^\/v1\/offboardings\/off_[0-9a-f]{20}\/(?:tasks|closure)$/,
+  /^\/v1\/owners\/per_[0-9a-f]{20}\/sign-in$/, /^\/v1\/owners\/per_[0-9a-f]{20}\/offboarding$/,
+  /^\/v1\/offboardings\/off_[0-9a-f]{20}\/tasks$/, /^\/v1\/offboardings\/off_[0-9a-f]{20}\/closure$/,
 ];
 
 // The kit, kept at install. The system page in app.js calls the builders exported below.
