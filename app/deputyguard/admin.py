@@ -8,10 +8,11 @@
     python -m deputyguard.admin source <workspace-id> <connector> <file.json>
 
 A reviewer reads the workspace and decides what someone else asked for. A reviewer takes none of
-the plan's places, so a one-person workspace can have one. These are the only way a plan or a
-membership changes. No REST route and no MCP tool reaches them,
-so nothing a caller sends can choose a plan or add a person to a workspace. Plans are synthetic
-records: nothing is charged, and a plan change deletes, hides and rewrites nothing.
+the plan's places, so a one-person workspace can have one. This is the only way a plan changes: no
+REST route and no MCP tool reaches it, so nothing a caller sends can choose a plan. A membership
+also changes from the console, where a workspace's own IT operator adds or removes a local stand-in
+on the People page: the same record, held to the same plan limit, and nothing is sent to anybody.
+Plans are synthetic records: nothing is charged, and a plan change deletes, hides and rewrites nothing.
 
 ``practice`` loads invented practice sources into an empty operator workspace, so that its own people can
 practise the workflows. It loads what the workspace said it is (a studio, an insurer, an investment adviser, a

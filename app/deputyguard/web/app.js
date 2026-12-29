@@ -109,7 +109,7 @@ const state = {
   principal: DEFAULT_PRINCIPAL, ticket: 0, statics: null, preview: null, lastPath: null,
   current: null, previous: null, clicked: null, opener: null, focus: null, workspaces: {}, query: new URLSearchParams(),
   space: null, accounts: {}, lens: null, greeted: {}, recordTab: {}, queue: "mine", adding: null, found: null,
-  people: {}, settings: {}, zone: null,
+  people: {}, settings: {}, zone: null, hello: false, switched: null, context: null,
 };
 // A workspace identifier as the server makes them. Anything else in the address is ignored.
 const WORKSPACE_ID = /^ws-[0-9a-f]{16}$/;
@@ -318,6 +318,7 @@ function head(title, lede, crumbs) {
 }
 
 function asOf(context) {
+  state.context = context;                           // the bar above the page says how old this answer is
   const stale = context.sources.filter((s) => s.status !== "fresh");
   return `As of ${when(context.generated_at)} · ${context.sources.length - stale.length} of ${context.sources.length} sources current`
     + (stale.length ? ` · not current: ${stale.map((s) => s.label).join(", ")}` : "");
@@ -364,7 +365,11 @@ function createForm(after) {
     try {
       // Making a workspace from a sample view changes who is acting: say so before anything is stored.
       const switched = state.principal !== OPERATOR && !(state.principal in ADDED) && state.principal !== "operator-2";
-      if (switched) { state.principal = OPERATOR; state.space = null; }
+      if (switched) {
+        state.principal = OPERATOR;
+        state.space = null;
+        state.switched = "You are now viewing as the IT operator stand-in of this computer, in the workspace you just made. The sample you were looking at is as it was.";
+      }
       // A name is kept first, so that the very first entry of the new workspace can carry it.
       if (person.value.trim()) await send("/v1/account/name", { name: person.value });
       const made = await send("/v1/workspaces", { name: input.value });
@@ -396,6 +401,8 @@ async function viewWelcome() {
   const mine = await call("/v1/account", { who: OPERATOR, space: null }).then((a) => a.workspaces).catch(() => []);
   const sample = await call("/v1/findings", { who: DEFAULT_PRINCIPAL, space: null }).catch(() => null);
   const s = sample ? sample.summary : null;
+  // Opening a workspace of your own from a sample view changes who is acting. The next screen says so, once.
+  const leaving = () => { if (state.principal !== OPERATOR) state.switched = "You are now viewing as the IT operator stand-in of this computer, in a workspace of your own. The sample you were looking at is as it was."; };
   return h("div", { class: "start" },
     h("div", {},
       h("p", { class: "kicker" }, "Simulation build. Runs on this computer."),
@@ -406,8 +413,9 @@ async function viewWelcome() {
           h("h3", {}, mine.length === 1 ? "Your workspace is here" : "Your workspaces are here"),
           h("p", { class: "muted" }, "Kept in a file on this computer. It holds only what you imported."),
           h("div", { class: "row" }, mine.length === 1
-            ? h("a", { class: "next big", id: "open-own", href: `#/today?as=${OPERATOR}` }, `Open ${mine[0].label}`)
-            : h("a", { class: "next big", id: "open-own", href: `#/workspaces?as=${OPERATOR}` }, "Choose a workspace")))
+            ? h("a", { class: "next big", id: "open-own", href: `#/today?as=${OPERATOR}`, click: leaving }, `Open ${mine[0].label}${state.principal === OPERATOR ? "" : " as its IT operator"}`)
+            : h("a", { class: "next big", id: "open-own", href: `#/workspaces?as=${OPERATOR}`, click: leaving }, "Choose a workspace")),
+          state.principal === OPERATOR ? null : h("p", { class: "muted small", id: "open-own-as" }, "Opening it switches you from the sample to the IT operator stand-in of this computer. The screen says so once."))
         : createForm("/add"),
       h("div", { class: "row", id: "start-actions" }, h("a", { class: "next quiet", id: "look-around", href: link("/today") }, "Try sample workspace"),
         h("a", { class: "next quiet", id: "preview-first", href: link("/preview") }, "Preview inventory file")),
@@ -467,73 +475,85 @@ const NOTICE = {
 };
 const PRIORITY = { immediate: ["Immediate", "high"], high: ["High", "high"], normal: ["Normal", "plain"] };
 
-// What is waiting for the signed-in person's role. Acknowledging says "seen" and does nothing else.
-function attentionCard(page, elsewhere = 0) {
-  return h("div", { id: "attention" },
-    h("h2", {}, "Notices for your role"),
-    page.items.length ? h("ul", { class: "queue plain" }, page.items.map((item) => {
-      const open = toScreen(item.destination);
-      return h("li", { class: item.priority === "normal" ? "medium" : "high" },
-        h("div", { class: "q-body" },
-          h("div", { class: "q-title" }, item.text),
-          h("div", { class: "row" }, tag(...pair(PRIORITY, item.priority)), tag(NOTICE[item.event] || cap(words(item.event)), "plain"),
-            h("span", { class: `tag ${item.acknowledged ? "ok" : "medium"} attention-state` }, item.acknowledged ? "Acknowledged" : "Not acknowledged"),
-            h("span", { class: "muted small" }, `${cap(item.channel_state)}${item.deadline ? ` · due ${day(item.deadline)}` : ""}`)),
-          item.can_acknowledge && !item.acknowledged
-            ? h("div", { class: "row" }, recorder(`ack-${item.id}`, "Acknowledge", false, () => ({}), `/v1/me/attention/${item.id}/acknowledge`)) : null),
-        open ? h("a", { class: "next quiet q-next", href: open }, "Open") : null);
-    })) : h("p", { class: "empty" }, elsewhere ? `No notice has been routed to your role. ${count(elsewhere, "open item")} found in the records ${elsewhere === 1 ? "is" : "are"} listed below.` : "No notice has been routed to your role."),
-    h("p", { class: "muted small" }, page.says));
-}
-
 // --- One-page brief -------------------------------------------------------------------------------
-// What a person who will never open this console needs: one page, counted from what was imported, that
-// says what it does not show. Printed by the browser. Nothing is produced or sent by the service.
+// What a person who will never open this console needs: one page, counted by the server from what this reader
+// may see, that says what it does not show. A reader who holds only the brief gets the copy without staff names.
+// Printed by the browser. Nothing is produced or sent by the service.
 async function viewBrief() {
-  const [page, space] = await Promise.all([get("/v1/findings"), workspace()]);
-  const [agents, products] = await Promise.all([get("/v1/agents", { limit: 200 }).then((x) => x.agents).catch(() => []),
-    get("/v1/products").then((x) => x.products).catch(() => [])]);
-  const held = await restrictions(agents);
-  const s = page.summary;
-  const tools = products.filter((p) => p.ai_capable).sort((a, b) => b.installations.count - a.installations.count);
-  const unowned = agents.filter((a) => !a.owners.business);
-  const byOwner = new Map();
-  for (const a of agents.filter((x) => x.owners.business)) byOwner.set(a.owners.business, [...(byOwner.get(a.owners.business) || []), a]);
-  const sources = page.context.sources;
-  const most = Math.max(1, s.devices_managed || 0, ...tools.map((t) => t.installations.count));
+  const asked = state.query.get("copy") === "board";
+  const [page, space] = await Promise.all([get("/v1/brief", asked ? { copy: "board" } : undefined), workspace()]);
+  const reads = space.principal.permissions.includes("inventory.read");
+  const role = state.lens || "viewer";
+  const [held, trend, desk, more] = await Promise.all([reads ? restrictions(null) : [], get("/v1/trend").catch(() => null),
+    role === "board" ? get("/v1/me/desk").catch(() => null) : null, kit.collect("brief", { space, role, board: page.board_copy })]);
+  const added = (part) => more.filter((item) => item && item.part === part && item.text);
+  const c = page.coverage;
+  const most = Math.max(1, c.devices_managed || 0, ...page.tools.map((t) => t.computers));
   const printIt = h("button", { type: "button", class: "primary", id: "print-brief" }, "Print or save as PDF");
   printIt.addEventListener("click", () => print());
+  // The same page with staff given by role. A reader who may see names chooses; one who may not is not offered them.
+  const swap = reads ? h("button", { type: "button", id: "board-copy" }, page.board_copy ? "Full copy, with names" : "Board copy, without staff names") : null;
+  if (swap) swap.addEventListener("click", () => { location.hash = link("/brief", page.board_copy ? {} : { copy: "board" }); });
+  const dueWords = (d) => `${localWords(d.legal_due_local, true)}${d.zone ? `, ${d.zone.replace(/_/g, " ")} time` : ""}`;
+  const left = (hours) => (hours < 0 ? `overdue by ${-hours} h` : hours < 72 ? `in ${hours} h` : `in ${Math.floor(hours / 24)} days`);
   return h("div", {},
-    h("div", { class: "row no-print", id: "brief-bar" }, head("One-page brief", "For someone who will not open this console. Your browser prints it. Nothing is sent."), printIt),
+    role === "board" ? helloCard(role, space, desk, null) : null,
+    h("div", { class: "row no-print", id: "brief-bar" }, head("One-page brief", "For someone who will not open this console. Your browser prints it. Nothing is sent."), printIt, swap),
     h("article", { class: "brief", id: "brief" },
-      h("p", { class: "kicker" }, `DeputyGuard brief · as of ${when(space.as_of)}`),
+      h("p", { class: "kicker" }, `DeputyGuard brief · as of ${when(page.as_of)} · ${page.read_as}`),
       h("h2", { class: "brief-name" }, space.workspace.label),
       space.workspace.synthetic ? h("p", {}, tag("Sample data", "medium"), " An invented organisation. Not a real record of anything.") : null,
-      h("p", { class: "display", id: "brief-headline" }, s.last_import_at === null ? "No list has been imported yet, so there is nothing to summarise."
-        : `${count(s.ai_tools, "AI tool")} found${s.devices_managed ? ` across ${count(s.devices_managed, "computer")}` : ""}. ${count(agents.length, "automation or agent", "automations and agents")} on the list, ${unowned.length} with no accountable owner.`),
-      h("div", { class: "statline" },
-        h("div", { class: "stat" }, h("span", { class: "stat-figure" }, String(s.ai_tools)), h("span", { class: "stat-says" }, "AI tools found")),
-        h("div", { class: `stat ${unowned.length ? "medium" : "ok"}` }, h("span", { class: "stat-figure" }, String(unowned.length)), h("span", { class: "stat-says" }, "with no accountable owner")),
-        h("div", { class: `stat ${page.needs_decision.length ? "medium" : "ok"}` }, h("span", { class: "stat-figure" }, String(page.needs_decision.length)), h("span", { class: "stat-says" }, "waiting for a decision"))),
+      page.board_copy ? h("p", { id: "brief-copy" }, tag("Board copy", "plain"), " Staff are given by role, not by name.") : null,
+      h("p", { class: "display", id: "brief-headline" }, page.headline),
+      tiles(page, "brief-tiles"),
+      added("tile").length ? h("ul", { class: "brief-list", id: "brief-more-tiles" }, added("tile").map((item) => h("li", {}, item.figure !== undefined && item.figure !== null ? h("strong", {}, `${item.figure}${item.of ? ` of ${item.of}` : ""} `) : null, item.text))) : null,
+      c.sources || c.systems ? h("div", { class: "graph-scroll plain" }, bars({ label: "What is covered, as counted from the connected sources", rows: [
+        ...(c.sources ? [{ label: "Sources up to date", value: c.sources_fresh, of: c.sources, tone: c.sources_fresh === c.sources ? "ok" : "warn", note: `${c.sources_fresh} of ${c.sources} connected` }] : []),
+        ...(c.devices_managed ? [{ label: "Computers that reported", value: c.devices_reporting, of: c.devices_managed, tone: c.devices_reporting === c.devices_managed ? "ok" : "warn", note: `${c.devices_reporting} of ${c.devices_managed} listed` }] : []),
+        ...(c.systems ? [{ label: "Systems with an accountable owner", value: c.systems - c.unowned, of: c.systems, tone: c.unowned ? "warn" : "ok", note: `${c.systems - c.unowned} of ${c.systems} on the list` }] : [])] })) : null,
+      h("p", { class: "small", id: "brief-not-assessed" }, h("strong", {}, "Not assessed against a rule set: "), page.not_assessed.says),
+
       h("h2", {}, "Needs a decision first"),
-      page.needs_decision.length ? h("ol", { class: "brief-list", id: "brief-decisions" }, page.needs_decision.slice(0, 5).map((f) => h("li", {}, h("strong", {}, f.title), f.next_step ? `. Next: ${f.next_step}.` : ".")),
-        page.needs_decision.length > 5 ? h("li", { class: "muted" }, `and ${page.needs_decision.length - 5} more`) : null)
-        : h("p", { class: "muted" }, "Nothing needs a decision from what the connected sources show."),
+      page.decisions.length || added("decision").length ? h("ol", { class: "brief-list", id: "brief-decisions" },
+        page.decisions.map((d) => h("li", {}, h("strong", {}, d.title), d.next_step ? `. Next: ${d.next_step}` : ".",
+          h("div", { class: "brief-who" }, `Decides: ${d.decider} · ${d.due ? `due ${d.due}` : "No date set"}${d.open_days === null || d.open_days === undefined ? "" : d.open_days ? ` · open for ${count(d.open_days, "day")}` : " · opened today"}`))),
+        added("decision").map((item) => h("li", {}, h("strong", {}, item.text), h("div", { class: "brief-who" }, `Decides: ${item.who || "nobody named"} · ${item.due ? `due ${item.due}` : "No date set"}`))),
+        page.more_decisions ? h("li", { class: "muted" }, `and ${page.more_decisions} more`) : null)
+        : h("p", { class: "muted", id: "brief-decisions" }, "Nothing needs a decision from what the connected sources show."),
+
+      h("h2", {}, "Legal dates"),
+      page.dates.length || added("date").length ? h("ul", { class: "due-strip", id: "brief-dates" },
+        page.dates.map((d) => h("li", { class: `due ${d.hours_left < 24 ? "high" : d.hours_left < 72 ? "medium" : ""}` },
+          h("div", {}, h("div", { class: "due-when" }, dueWords(d)), h("div", { class: "due-left" }, left(d.hours_left))),
+          h("div", { class: "due-what" }, h("div", { class: "due-kind" }, d.incident ? `Legal due · ${d.incident}` : "Legal due"), d.title),
+          h("div", { class: "small" }, d.who))),
+        added("date").map((item) => h("li", { class: "due" }, h("div", { class: "due-when" }, item.due || "No date set"), h("div", { class: "due-what" }, item.text), h("div", { class: "small" }, item.who || "Nobody named"))))
+        : null,
+      h("p", { class: "muted small", id: "brief-dates-says" }, page.dates_says),
+
+      h("h2", {}, "Changed this period"),
+      page.changed.length || added("changed").length ? h("ul", { class: "brief-list", id: "brief-changed" },
+        page.changed.map((x) => h("li", {}, `${day(x.at)}: ${x.text}`, x.material ? [" ", tag("Needs a look", "medium")] : null)),
+        added("changed").map((item) => h("li", {}, item.text))) : null,
+      h("p", { class: "muted small", id: "brief-changed-says" }, page.changed_says),
+      trend && trend.says.length ? h("ul", { class: "brief-list", id: "brief-trend" }, trend.says.slice(0, 4).map((line) => h("li", {}, line))) : null,
+
       h("h2", {}, "Who answers for what"),
-      agents.length ? h("ul", { class: "brief-list", id: "brief-owners" },
-        unowned.length ? h("li", {}, h("strong", {}, "Nobody named: "), unowned.map((a) => a.display_name || a.key).join(", ")) : null,
-        [...byOwner].sort((a, b) => a[0].localeCompare(b[0])).map(([who, own]) => h("li", {}, h("strong", {}, `${who}: `), own.map((a) => a.display_name || a.key).join(", "))))
+      page.owners.length ? h("ul", { class: "brief-list", id: "brief-owners" },
+        page.owners.map((o) => h("li", {}, h("strong", {}, `${o.who}: `), o.systems.join(", "))))
         : h("p", { class: "muted" }, "No automation or agent is on the list."),
-      tools.length ? [h("h2", {}, "AI tools found"), h("div", { class: "graph-scroll plain" }, bars({ label: "AI tools found, by computers", rows: tools.slice(0, 6).map((t) => ({ label: t.name, value: t.installations.count, of: most,
-        tone: t.approval.status === "approved" ? "ok" : "warn", note: `${count(t.installations.count, "computer")} · ${words(t.approval.status)}` })) })),
-        tools.length > 6 ? h("p", { class: "muted small" }, `and ${tools.length - 6} more`) : null] : null,
-      held.length ? [h("h2", {}, "Restrictions in force"), h("ul", { class: "brief-list", id: "brief-held" }, held.map(({ a, c }) => h("li", {}, h("strong", {}, a.display_name || a.key), `: ${c.reasons.map((r) => `${r.text}${r.reference ? ` (${r.reference})` : ""}`).join(" ")}`)))] : null,
+      page.tools.length ? [h("h2", {}, "AI tools found"), h("div", { class: "graph-scroll plain" }, bars({ label: "AI tools found, by computers", rows: page.tools.map((t) => ({ label: t.name, value: t.computers, of: most,
+        tone: t.approval === "approved" ? "ok" : "warn", note: `${count(t.computers, "computer")} · ${words(t.approval)}` })) }))] : null,
+      held.length ? [h("h2", {}, "Restrictions in force"), h("ul", { class: "brief-list", id: "brief-held" }, held.map(({ a, c: limits }) => h("li", {}, h("strong", {}, a.display_name || a.key), `: ${limits.reasons.map((r) => `${r.text}${r.reference ? ` (${r.reference})` : ""}`).join(" ")}`)))] : null,
+
       h("h2", {}, "What this is counted from"),
-      sources.length ? h("ul", { class: "brief-list", id: "brief-sources" }, sources.map((src) => h("li", {}, `${src.label}: ${src.status === "fresh" ? "up to date" : words(src.status)}, last read ${day(src.last_observed_at) || "not known"}`)))
-        : h("p", { class: "muted" }, "No source is connected."),
-      h("p", { class: "small" }, s.coverage_note || "No device-level source has listed a device, so nothing here says how many devices are covered."),
-      h("p", { class: "muted small", id: "brief-limits" }, "Personal and unmanaged devices are not covered. Installed is not the same as used. This is a summary of imported lists, not a certificate, an audit opinion or legal advice.")),
-    h("p", { class: "no-print" }, h("a", { class: "next quiet", href: link("/today") }, "Back to Today")));
+      page.sources.length ? h("ul", { class: "brief-list", id: "brief-sources" }, page.sources.map((src) => h("li", {}, `${src.label}: ${src.status === "fresh" ? "up to date" : words(src.status)}, last read ${day(src.last_observed_at) || "not known"}`)))
+        : h("p", { class: "muted", id: "brief-sources" }, "No source is connected."),
+      h("p", { class: "small" }, c.note),
+      h("h2", {}, "What this does not show"),
+      h("ul", { class: "brief-list small", id: "brief-limits" }, page.limits.map((line) => h("li", {}, line)), added("limit").map((item) => h("li", {}, item.text)))),
+    h("p", { class: "no-print" }, role === "board" ? h("a", { class: "next quiet", href: link("/trend") }, "Compare with earlier periods")
+      : [h("a", { class: "next quiet", href: link("/today") }, "Back to Today"), " ", h("a", { class: "next quiet", href: link("/trend") }, "Compare with earlier periods")]));
 }
 
 // --- Today: built for whoever is looking --------------------------------------------------------
@@ -547,6 +567,12 @@ const MINE = {
   compliance: ["role", "work"],
   legal: ["role", "work"],
   auditor: ["role"],
+  owner: ["role", "acceptance", "work"],
+  records: ["role", "work"],
+  privacy: ["role", "work"],
+  risk: ["role", "work"],
+  steward: ["role", "work"],
+  viewer: ["role"],
 };
 const HELLO = {
   technician: ["You run this workspace", ["You add lists, name owners and open and work cases.", "DeputyGuard records and checks. It changes nothing in any other system."]],
@@ -555,8 +581,16 @@ const HELLO = {
   compliance: ["You assemble the record here", ["You open reviews, freeze samples, record incidents and decide which rule sets apply.", "You decide nothing legal here, and nothing is filed for you."]],
   legal: ["You are counsel here", ["Only you see matter titles. Everyone else sees a reference and is told to contact Legal.", "DeputyGuard preserves nothing itself and cannot stop deletion in another system."]],
   auditor: ["You read and sample here", ["You can read every review and the evidence behind it, and freeze a sample of your own.", "You cannot edit, decide or import. Notices reach you to read, not to act on."]],
+  owner: ["You answer for the systems you are named on", ["You can read the inventory and each system's record.", "You do not add lists, open cases or decide requests."]],
+  board: ["You read the one-page brief", ["It holds counts, dates and who decides, with staff given by role and not by name.", "You cannot open a record, a case or a list. Ask the IT operator for anything behind a figure."]],
+  records: ["You look after retention and disposal here", ["You read the inventory and review a retirement or disposal plan that someone else asked for.", "DeputyGuard deletes nothing itself."]],
+  privacy: ["You are the privacy officer here", ["You read the compliance record and record an incident's facts.", "Nothing is filed for you, and nothing here is a legal conclusion."]],
+  risk: ["You are a risk owner here", ["You read the compliance record, with each exception case and who accepted its risk.", "An accepted risk is a decision. It is never a passed check."]],
+  steward: ["You are a data steward here", ["You read the inventory and the evidence behind it.", "You do not open cases or decide requests."]],
+  viewer: ["You read this workspace", ["You can read the inventory and the evidence behind it.", "You cannot record anything."]],
 };
-const ROLE_NAME = { technician: "IT operator", reviewer: "Reviewer", security: "Security lead", compliance: "Compliance officer", legal: "Counsel", auditor: "Internal audit" };
+const ROLE_NAME = { technician: "IT operator", reviewer: "Reviewer", security: "Security lead", compliance: "Compliance officer", legal: "Counsel", auditor: "Internal audit",
+  viewer: "Viewer", owner: "Business owner", board: "Board or committee reader", records: "Records manager", privacy: "Privacy officer", risk: "Risk owner", steward: "Data steward" };
 const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 // "Wed 30 Dec, 09:30" from a local timestamp as the service wrote it, without moving it to this browser's zone.
@@ -603,7 +637,8 @@ async function roleWork(role, space) {
   for (const c of (out.clocks || []).filter((x) => x.status === "running")) {
     const [left, tone] = until(c.legal_due_utc, out.asOf);
     out.items.push({ kind: "Deadline", tone: tone || "plain", title: `${c.obligation.title}${c.incident ? ` · ${c.incident.number}` : ""}`,
-      detail: `Legal due ${localWords(c.legal_due_local, true)}${c.zone ? `, ${c.zone.replace(/_/g, " ")} time` : ""}, ${left}.`, who: c.owner && c.owner.name ? c.owner.name : null,
+      detail: `To: ${c.recipient || "not recorded"}.${c.internal_target_local ? ` Internal target ${localWords(c.internal_target_local, true)}.` : ""}`,
+      due: `Legal due ${localWords(c.legal_due_local, true)}${c.zone ? `, ${c.zone.replace(/_/g, " ")} time` : ""}, ${left}`, who: c.owner && c.owner.name ? c.owner.name : null,
       href: c.incident ? link(`/incident/${c.incident.id}`) : link("/deadlines"), sort: c.legal_due_utc, open: "Open" });
   }
   if (can("compliance.read") && role !== "legal") {
@@ -684,6 +719,8 @@ function headline(role, page, work, mine) {
     return open.length ? `${count(open.length, "containment")} ${open.length === 1 ? "is" : "are"} open. ${open[0].title.replace(/^DG-\d+ · /, "")}.` : "No containment is open.";
   }
   if (role === "reviewer") return mine ? `${count(mine, "item")} ${mine === 1 ? "is" : "are"} waiting on you.` : "Nothing is waiting on your decision.";
+  // A role that reads or answers, and runs nothing: what waits on it, and never an invitation to import.
+  if (role !== "technician") return mine ? `${count(mine, "thing")} ${mine === 1 ? "is" : "are"} waiting on you.` : "Nothing is waiting on you from what this workspace holds.";
   if (s.last_import_at === null && !page.needs_decision.length) return "Nothing is here yet. Add a list to see what you have.";
   const top = page.needs_decision[0];
   return page.needs_decision.length ? `${count(page.needs_decision.length, "thing")} ${page.needs_decision.length === 1 ? "needs" : "need"} a decision. First: ${top.title}.`
@@ -742,8 +779,107 @@ function firstPictures(page, products, agents) {
       h("p", { class: "muted small" }, h("a", { href: link("/inventory/map") }, "Open the connection map"), " to see what each can reach.")));
 }
 
+// One card for every kind of work. What it is, one line of detail, two chips at most, who it waits on, when it
+// is due and how long it has been open, and the next step as its one action.
+const QUEUE_KIND = { decide: "Decision", baseline: "First import", acceptance: "Waiting on acceptance", review: "Waiting on a review",
+  requests: "Access request", quarantine: "Out of service", sources: "Source", destruction: "Disposal", retirement: "Retirement",
+  due: "Review due", role: "Notice", evidence: "Evidence", more: "To do" };
+// Each kind's first card keeps the anchor its section had when Today was a stack of sections.
+const QUEUE_ANCHOR = { acceptance: "awaiting", review: "reviewing", requests: "request-notes", quarantine: "quarantine-cases", sources: "source-tasks-today",
+  destruction: "destruction-cases", retirement: "retirement-cases", due: "reviews-due", work: "role-work", named: "named-work" };
+// Whose move each kind is, when nobody is named on the item itself.
+const QUEUE_ROLE = { decide: "technician", baseline: "technician", review: "reviewer", sources: "technician", destruction: "technician",
+  retirement: "technician", due: "technician", evidence: "technician" };
+const CONSEQUENCE_RANK = { high: 0, medium: 1, low: 2 };
+
+function openFor(since, asOf) {
+  const days = Math.floor((Date.parse(asOf) - Date.parse(since)) / 86400000);
+  if (!since || Number.isNaN(days) || days < 0) return null;
+  return days === 0 ? "Opened today" : `Open for ${count(days, "day")}`;
+}
+
+// Legal due time first, then anything a hold touches, then consequence, then the nearer due date, then age.
+function queueOrder(a, b) {
+  const legal = (x) => (x.legal && x.due ? 0 : 1);
+  const stamp = (value) => (value && !Number.isNaN(Date.parse(value)) ? Date.parse(value) : Number.MAX_SAFE_INTEGER);
+  return (a.done - b.done) || legal(a) - legal(b) || (legal(a) === 0 ? stamp(a.due) - stamp(b.due) : 0)
+    || (a.held ? 0 : 1) - (b.held ? 0 : 1)
+    || (CONSEQUENCE_RANK[a.consequence] ?? 1) - (CONSEQUENCE_RANK[b.consequence] ?? 1)
+    || stamp(a.due) - stamp(b.due) || stamp(a.since) - stamp(b.since);
+}
+
+function queueCard(item, asOf, firstOfKey) {
+  const tone = item.tone || (item.held ? "hold" : item.consequence === "high" ? "high" : item.consequence === "low" ? "" : "medium");
+  const due = item.dueSays ? item.dueSays : item.due ? (item.legal ? `Legal due ${/T/.test(item.due) ? when(item.due) : item.due}${until(item.due, asOf)[0] ? `, ${until(item.due, asOf)[0]}` : ""}` : `Due ${/T/.test(item.due) ? when(item.due) : item.due}`) : "No date set";
+  const age = openFor(item.since, asOf);
+  const who = item.mine ? [tag("Waiting on you", "yours")]
+    : item.who && item.who.says ? [h("span", {}, `Waiting on: ${item.who.says}`)]
+      : [tag("Nobody named", "medium")];
+  return h("li", { class: `today-group q-card ${tone}`, "data-key": item.key, "data-mine": String(Boolean(item.mine)) },
+    h("div", { class: "q-body" },
+      h("div", { class: "q-kind", id: firstOfKey ? QUEUE_ANCHOR[item.key] || null : null }, item.kind),
+      h("div", { class: "q-title" }, item.href ? h("a", { href: item.href }, item.title) : item.title),
+      item.detail ? h("p", { class: "q-detail" }, item.detail) : null,
+      (item.chips || []).length ? h("div", { class: "row q-chips" }, item.chips.slice(0, 2)) : null,
+      h("div", { class: "q-who" }, who, h("span", { class: "q-due" }, due), age ? h("span", { class: "q-age" }, age) : null),
+      item.step ? h("p", { class: "q-step" }, h("strong", {}, "Next: "), item.step) : null,
+      item.extra || null),
+    item.href ? h("a", { class: `next ${item.mine ? "" : "quiet "}q-next`, href: item.href }, item.action || "Open") : null);
+}
+
+// Since you last looked, and the weekly check: tied to the person, kept on the server for a member of a workspace.
+function sinceCard(desk) {
+  if (!desk) return null;
+  const entries = desk.since.entries.slice(0, 6);
+  return h("div", { class: "card", id: "since-looked" },
+    h("h3", {}, desk.looked ? `Since you last looked, ${when(desk.looked.at)}` : "Since you last looked"),
+    desk.can_mark
+      ? [h("p", {}, entries.length ? `${count(desk.since.total, "entry", "entries")} by other people: ${list(entries.map((x) => `${x.count} ${x.says}`))}.` : "Nobody else has recorded anything.",
+        h("span", { class: "muted small" }, ` ${desk.since.says}`)),
+      h("p", { class: "muted small", id: "weekly-check" }, desk.weekly_check ? recordedLine(desk.weekly_check, "Weekly check marked done") : "No weekly check has been marked done by you in this workspace.", ` ${desk.week.says}`),
+      h("div", { class: "row" }, recorder("mark-looked", "Mark as looked at", false, () => ({ mark: "looked" }), "/v1/me/marks"),
+        recorder("mark-weekly", "Weekly check done", false, () => ({ mark: "weekly_check" }), "/v1/me/marks")),
+      h("p", { class: "muted small" }, "This will record: that you looked, with your name and the time. A weekly check also keeps this period's figures for the trend. Recorded here only.")]
+      : [h("p", { class: "muted" }, desk.week.says), h("p", { class: "muted small" }, "A sample is read-only, so it keeps no mark of who looked. In a workspace of your own this card says what other people recorded since you last looked, and you can mark a weekly check as done.")],
+    h("p", { class: "small" }, h("a", { href: link("/trend") }, "Compare with earlier periods")));
+}
+
+// The three figures a reader asks for first: what is not covered, what waits for a decision, and the next legal
+// date as this role may see it. Counted by the server, on Today and on the brief alike.
+function tiles(page, id) {
+  if (!page || !page.tiles || !page.tiles.length) return null;
+  return h("div", { class: "statline tiles", id }, page.tiles.map((t) => h("div", { class: `stat tile ${t.tone === "plain" ? "" : t.tone}`, "data-key": t.key },
+    h("span", { class: "stat-figure" }, t.key === "next_legal_date" && t.zone ? localWords(t.figure) : t.figure, t.of ? h("span", { class: "stat-of" }, ` of ${t.of}`) : null),
+    h("span", { class: "stat-says" }, t.label, t.key === "next_legal_date" && t.zone ? ` · ${t.zone.replace(/_/g, " ")} time · ${t.hours_left < 0 ? `overdue by ${-t.hours_left} h` : t.hours_left < 72 ? `in ${t.hours_left} h` : `in ${Math.floor(t.hours_left / 24)} days`}` : ""),
+    h("span", { class: "stat-from" }, t.from))));
+}
+
+// Said once to each person in each role they hold: who they are here and what they can do. "Got it" is kept on the
+// server for a member of a workspace; a sample keeps it while the page stays open. "Viewing as" shows it again.
+function helloCard(role, space, desk, mine) {
+  const [helloTitle, helloLines] = HELLO[role] || HELLO.viewer;
+  const greetKey = `${state.principal}|${space.workspace.id}|${role}`;
+  const greeted = !state.hello && (state.greeted[greetKey] || Boolean(desk && desk.greeted.includes(role)));
+  state.hello = false;
+  if (greeted) return null;
+  const got = h("button", { type: "button", id: "hello-got-it" }, "Got it");
+  got.addEventListener("click", () => {
+    state.greeted[greetKey] = true;
+    got.closest(".hello").remove();
+    if (desk && desk.can_mark) send("/v1/me/marks", { mark: "greeted" }).catch(() => null);
+  });
+  return h("div", { class: "hello no-print", id: "hello" },
+    h("div", {}, h("strong", {}, helloTitle), " ", tag(ROLE_NAME[role] || cap(words(role)), "yours"),
+      h("ul", {}, helloLines.map((line) => h("li", {}, line)),
+        space.workspace.synthetic ? h("li", {}, "This is a read-only sample, so nothing can be recorded in it.") : null,
+        mine === null ? null : h("li", {}, role === "auditor" ? `${count(mine, "notice")} routed to audit to read.`
+          : mine ? `${count(mine, "thing")} ${mine === 1 ? "is" : "are"} waiting on you now.` : "Nothing is waiting on you now."))),
+    got);
+}
+
 async function viewToday() {
-  const [page, space, waiting] = await Promise.all([get("/v1/findings"), workspace(), get("/v1/me/attention")]);
+  const [page, space, waiting, desk, folks] = await Promise.all([get("/v1/findings"), workspace(), get("/v1/me/attention"),
+    get("/v1/me/desk").catch(() => null), people()]);
   const s = page.summary;
   const base = page.baseline_review;
   const empty = !page.needs_decision.length && !base && s.last_import_at === null;
@@ -752,190 +888,121 @@ async function viewToday() {
   const [work, products, agents] = await Promise.all([roleWork(role, space),
     technician ? get("/v1/products").then((x) => x.products).catch(() => []) : [],
     technician ? get("/v1/agents", { limit: 200 }).then((x) => x.agents).catch(() => []) : []]);
-  const strip = await everyoneStrip(work.clocks, work.asOf, await restrictions(technician ? agents : null));
+  const held = await restrictions(technician ? agents : null);
+  const strip = await everyoneStrip(work.clocks, work.asOf, held);
+  const heldAssets = new Set(held.filter(({ c }) => legalHold(c)).map(({ a }) => a.id));
   const found = state.found && state.found.space === space.workspace.id ? state.found : null;
   state.found = null;
+  const asOf = space.as_of;
 
-  const unnamed = work.items.filter((item) => item.yours || !item.who);
-  const named = work.items.filter((item) => !item.yours && item.who);
-  const workList = (items) => h("ul", { class: "queue plain" }, items.map((item) => h("li", { class: item.tone },
-    h("div", { class: "q-body" }, h("div", { class: "q-kind" }, item.kind), h("div", { class: "q-title" }, h("a", { href: item.href }, item.title)),
-      h("div", { class: "q-detail" }, item.detail),
-      h("div", { class: "q-who" }, item.yours ? tag("Waiting on you", "yours") : item.who ? h("span", {}, `Waiting on: ${item.who}`) : tag("Nobody named", "medium"))),
-    h("a", { class: "next quiet q-next", href: item.href }, item.open))));
-  // Every list below is one section. A section is "waiting on you" when it is this role's to act on.
-  const mineKeys = new Set(MINE[role] || MINE.technician);
-  const groups = [];
-  const sec = (key, n, ...children) => {
-    const el = h("section", { class: "today-group", "data-key": key }, children);
-    groups.push({ el, n, mine: mineKeys.has(key) });
-    return el;
+  // Who a kind of work waits on: the people who hold that role here, by name where one was given.
+  const holders = (wanted) => folks.list.filter((p) => p.role === wanted);
+  const roleWho = (wanted) => {
+    const found_ = holders(wanted);
+    if (!found_.length) return null;
+    return { key: found_[0].key, says: found_.length === 1 ? found_[0].says : `${found_[0].says} and ${count(found_.length - 1, "other")}` };
   };
-  const sections = [
-    sec("decide", page.needs_decision.length, h("h2", {}, "Needs a decision"),
-    page.needs_decision.length
-      ? h("ol", { class: "queue" }, page.needs_decision.map(findingItem))
-      : h("p", { class: "empty" }, empty
-        ? (space.imports.allowed
-          ? "Nothing has been imported into this workspace yet, so there is nothing to decide. Import a file to start."
-          : "Nothing has been received for this sample workspace, so there is nothing to decide. It is read-only; the other sample workspace shows this page with evidence.")
-        : "Nothing needs a decision from current evidence. That is a statement about connected sources only.")),
+  const waitsOn = (wanted) => roleWho(wanted) || { key: null, says: `the ${ROLE_WORDS[wanted] || wanted} role, which nobody holds here` };
+  const mineKeys = new Set(MINE[role] || MINE.viewer);
+  const items = [];
+  const add = (key, item) => items.push({ key, kind: QUEUE_KIND[key] || item.kind, done: 0, ...item,
+    mine: item.mine === undefined ? mineKeys.has(key) : item.mine,
+    who: item.who === undefined ? waitsOn(QUEUE_ROLE[key] || "technician") : item.who });
+  const action = (f) => f.next_actions.find((a) => fromConsole(a.console));
+  const finding = (key, f, extra = {}) => {
+    const next = action(f);
+    add(key, { title: f.title, detail: f.detail, consequence: f.consequence, due: f.due, since: f.first_seen, step: f.next_step,
+      held: f.subject.type === "asset" && heldAssets.has(f.subject.id),
+      href: next ? fromConsole(next.console) : null, action: next ? next.label : null,
+      chips: [tag(`${cap(f.consequence)} consequence`, f.consequence === "low" ? "" : f.consequence),
+        f.status === "cannot_recheck" ? tag("Cannot recheck: source not current", "medium")
+          : f.status === "awaiting_acceptance" ? tag("Owner proposed, not yet accepted", "medium")
+            : f.status === "awaiting_removal" ? tag("Removal asked for, not yet shown by a source", "medium")
+              : f.status === "referred" ? tag("Referred for review, not yet decided", "medium")
+                : tag(CONFIDENCE[f.confidence] || words(f.confidence), "plain")],
+      extra: f.unknowns.length || f.evidence.length ? h("details", { class: "q-more" }, h("summary", {}, `What this rests on (${count(f.supporting_records, "supporting record")})`),
+        f.unknowns.length ? h("ul", { class: "unknowns" }, f.unknowns.map((u) => h("li", {}, u))) : null, evidence(f.evidence)) : null,
+      ...extra });
+  };
+  for (const f of page.needs_decision) finding("decide", f);
+  if (base) {
+    add("baseline", { title: base.title, detail: "These were already here at the first import, so they are not reported as changes. Unreviewed does not mean prohibited.",
+      consequence: "low", step: base.next_step, extra: h("details", { class: "q-more" }, h("summary", {}, `Show all ${base.findings.length}`), h("ul", { class: "queue plain" }, base.findings.map(findingItem))) });
+  }
+  for (const f of page.awaiting_acceptance) finding("acceptance", f, { who: { key: null, says: "the proposed owner, whose answer is recorded on the system's record" }, mine: mineKeys.has("acceptance") });
+  for (const f of page.awaiting_review) finding("review", f);
+  const note = (key, n, map, label, whoRole) => {
+    const [words_, kind] = pair(map, n.state);
+    add(key, { title: n.title, detail: n.detail, step: n.next_step, consequence: kind === "high" ? "high" : kind === "ok" ? "low" : "medium",
+      held: Boolean(n.asset && heldAssets.has(n.asset.id)), href: fromConsole(n.console), action: label, chips: [tag(words_, kind)], who: waitsOn(whoRole),
+      mine: n.state === "in_review" ? role === "reviewer" : mineKeys.has(key) });
+  };
+  for (const n of page.access_requests) note("requests", n, REQUEST_NOTE, "Open the request", n.state === "in_review" ? "reviewer" : "technician");
+  for (const n of page.quarantines) note("quarantine", n, CASE_NOTE, "Open the case", holders("security").length ? "security" : "technician");
+  for (const t of page.source_tasks || []) add("sources", { title: t.title, step: t.next_step, since: t.since, consequence: "medium", href: link("/sources"), action: "Open sources",
+    chips: [tag("A read did not finish", "medium")], detail: "What it read before is kept with its own date, and nothing is treated as gone." });
+  for (const n of page.destructions) note("destruction", n, DESTROY_DECISION, "Open the case", "technician");
+  for (const n of page.retirements) note("retirement", n, RETIRE_NOTE, "Open the case", "technician");
+  for (const d of page.reviews_due) add("due", { title: `${d.asset.name || "A system"}: its review date has passed`, due: d.next_review, since: d.next_review, consequence: "medium",
+    detail: `That date was recorded on ${day(d.recorded_at)} by ${d.recorded_by}. Nothing is changed, paused or released when a date passes.`,
+    step: "Ask the accountable owner whether it is still needed, then record a keep decision with a new date or plan its retirement.",
+    href: fromConsole(d.console), action: "Open the record", held: Boolean(d.asset.id && heldAssets.has(d.asset.id)) });
+  for (const item of waiting.items) {
+    add("role", { title: item.text, kind: NOTICE[item.event] ? `Notice · ${NOTICE[item.event]}` : "Notice", due: item.deadline, legal: Boolean(item.deadline) && /clock|deadline/.test(item.event),
+      consequence: item.priority === "normal" ? "medium" : "high", tone: item.acknowledged ? "" : item.priority === "normal" ? "medium" : "high", done: item.acknowledged ? 1 : 0,
+      mine: true, who: null, href: toScreen(item.destination), action: "Open",
+      chips: [tag(...pair(PRIORITY, item.priority)), h("span", { class: `tag ${item.acknowledged ? "ok" : "medium"} attention-state` }, item.acknowledged ? "Acknowledged" : "Not acknowledged")],
+      extra: item.can_acknowledge && !item.acknowledged ? h("div", { class: "row" }, recorder(`ack-${item.id}`, "Acknowledge", false, () => ({}), `/v1/me/attention/${item.id}/acknowledge`)) : null });
+  }
+  for (const item of work.items) {
+    const yours = item.yours || !item.who;
+    add(yours ? "work" : "named", { kind: item.kind, title: item.title, detail: item.detail, tone: item.tone === "plain" ? "" : item.tone, legal: item.kind === "Deadline",
+      due: item.kind === "Deadline" ? item.sort : null, dueSays: item.due || null, held: item.kind === "Hold", consequence: item.tone === "high" ? "high" : "medium",
+      mine: Boolean(item.yours) || (!item.who && mineKeys.has("work")), who: item.who ? { key: null, says: item.who } : null, href: item.href, action: item.open });
+  }
+  for (const w of page.waiting_for_evidence) add("evidence", { title: w.boundary, detail: w.detail, step: w.next_step, since: w.last_success_at, consequence: "medium",
+    who: { key: null, says: w.owner }, href: link("/sources"), action: "See sources", chips: [tag(SOURCE[w.status] || words(w.status), "medium")] });
+  // What other parts of the product hand to the queue.
+  for (const item of await kit.collect("queue", { space, role, asOf })) {
+    if (item && item.title) add("more", { kind: item.kind || "To do", ...item, mine: Boolean(item.mine), who: item.who || null });
+  }
+  items.sort(queueOrder);
 
-    base ? sec("baseline", base.findings.length, [
-      h("h2", {}, "Baseline review"),
-      h("details", { class: "card section" },
-        h("summary", {}, base.title, h("span", { class: "hint" }, base.next_step)),
-        h("p", { class: "muted" }, "These were already here at the first import, so they are not reported as changes. Unreviewed does not mean prohibited."),
-        h("ul", { class: "queue plain" }, base.findings.map(findingItem))),
-    ]) : null,
-
-    empty && space.imports.allowed ? h("p", {}, h("a", { class: "next big", id: "add-first", href: link("/add") }, "Add your lists")) : null,
-
-    page.awaiting_acceptance.length ? sec("acceptance", page.awaiting_acceptance.length, [
-      h("h2", { id: "awaiting" }, "Waiting on acceptance"),
-      h("p", { class: "muted small" }, "An owner has been proposed for each of these. They stay open until that person's answer is recorded on the asset's passport. A proposal grants and restores no access."),
-      h("ol", { class: "queue" }, page.awaiting_acceptance.map(findingItem)),
-    ]) : null,
-
-    page.awaiting_review.length ? sec("review", page.awaiting_review.length, [
-      h("h2", { id: "reviewing" }, "Waiting on a review"),
-      h("p", { class: "muted small" }, "New access that someone was asked to remove or to review. Asking closes nothing: each stays open until a source shows the access gone or a reviewer accepts it for a stated time."),
-      h("ol", { class: "queue" }, page.awaiting_review.map(findingItem)),
-    ]) : null,
-
-    page.access_requests.length ? sec("requests", page.access_requests.length, [
-      h("h2", { id: "request-notes" }, "Access requests"),
-      h("p", { class: "muted small" }, "Requests waiting for a reviewer, invalidated by a change, or not matching what a source lists. An approval is a record of a decision, never evidence that access is in place."),
-      h("ul", { class: "queue plain" }, page.access_requests.map((n) => {
-        const target = fromConsole(n.console);
-        return h("li", { class: REQUEST_NOTE[n.state] ? REQUEST_NOTE[n.state][1] : "medium" },
-          h("div", { class: "q-body" },
-            h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
-            h("p", { class: "q-detail" }, n.detail),
-            h("div", { class: "row" }, tag(REQUEST_NOTE[n.state] ? REQUEST_NOTE[n.state][0] : words(n.state), REQUEST_NOTE[n.state] ? REQUEST_NOTE[n.state][1] : "")),
-            h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
-          target ? h("a", { class: "next quiet q-next", href: target }, "Open the request") : null);
-      })),
-    ]) : null,
-
-    page.quarantines.length ? sec("quarantine", page.quarantines.length, [
-      h("h2", { id: "quarantine-cases" }, "Quarantine cases"),
-      h("p", { class: "muted small" }, "Cases still being worked. A date passing releases, retires and removes nothing: it asks a named person to decide."),
-      h("ul", { class: "queue plain" }, page.quarantines.map((n) => {
-        const target = fromConsole(n.console);
-        const [label, kind] = pair(CASE_NOTE, n.state);
-        return h("li", { class: kind === "ok" ? "" : kind || "medium" },
-          h("div", { class: "q-body" },
-            h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
-            h("p", { class: "q-detail" }, n.detail),
-            h("div", { class: "row" }, tag(label, kind)),
-            h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
-          target ? h("a", { class: "next quiet q-next", href: target }, "Open the case") : null);
-      })),
-    ]) : null,
-
-    (page.source_tasks || []).length ? sec("sources", page.source_tasks.length, [
-      h("h2", { id: "source-tasks-today" }, "Source tasks"),
-      h("p", { class: "muted small" }, "A connected source did not read to the end. What it read before is kept with its own date, and nothing is treated as gone."),
-      h("ul", { class: "queue plain" }, page.source_tasks.map((t) => h("li", { class: "medium" },
-        h("div", { class: "q-body" },
-          h("div", { class: "q-title" }, h("a", { href: link("/sources") }, t.title)),
-          h("div", { class: "row" }, tag("Source task", "medium"), h("span", { class: "muted small" }, `Since ${when(t.since)} · ${t.who}`)),
-          h("p", { class: "q-step" }, h("strong", {}, "Next: "), t.next_step)),
-        h("a", { class: "next quiet q-next", href: link("/sources") }, "Open sources")))),
-    ]) : null,
-
-    page.destructions.length ? sec("destruction", page.destructions.length, [
-      h("h2", { id: "destruction-cases" }, "Destruction cases"),
-      h("p", { class: "muted small" }, "Cases that still need someone. A date passing disposes of nothing and proves nothing: it asks for a current receipt."),
-      h("ul", { class: "queue plain" }, page.destructions.map((n) => {
-        const target = fromConsole(n.console);
-        const [label, kind] = pair(DESTROY_DECISION, n.state);
-        return h("li", { class: kind === "ok" ? "" : kind || "medium" },
-          h("div", { class: "q-body" },
-            h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
-            h("p", { class: "q-detail" }, n.detail),
-            h("div", { class: "row" }, tag(label, kind)),
-            h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
-          target ? h("a", { class: "next quiet q-next", href: target }, "Open the case") : null);
-      })),
-    ]) : null,
-
-    page.retirements.length ? sec("retirement", page.retirements.length, [
-      h("h2", { id: "retirement-cases" }, "Retirement cases"),
-      h("p", { class: "muted small" }, "Cases that are not signed off. A date passing retires, removes and accepts nothing: it asks a named person to decide."),
-      h("ul", { class: "queue plain" }, page.retirements.map((n) => {
-        const target = fromConsole(n.console);
-        const [label, kind] = pair(RETIRE_NOTE, n.state);
-        return h("li", { class: kind === "ok" ? "" : kind || "medium" },
-          h("div", { class: "q-body" },
-            h("div", { class: "q-title" }, target ? h("a", { href: target }, n.title) : n.title),
-            h("p", { class: "q-detail" }, n.detail),
-            h("div", { class: "row" }, tag(label, kind)),
-            h("p", { class: "q-step" }, h("strong", {}, "Next: "), n.next_step)),
-          target ? h("a", { class: "next quiet q-next", href: target }, "Open the case") : null);
-      })),
-    ]) : null,
-
-    page.reviews_due.length ? sec("due", page.reviews_due.length, [
-      h("h2", { id: "reviews-due" }, "Reviews due"),
-      h("p", { class: "muted small" }, "The date someone recorded for the next review has passed. Nothing is changed, paused or released when a date passes."),
-      h("ul", { class: "queue plain" }, page.reviews_due.map((d) => {
-        const target = fromConsole(d.console);
-        return h("li", { class: "medium" },
-          h("div", { class: "q-body" },
-            h("div", { class: "q-title" }, target ? h("a", { href: target }, d.asset.name || "An asset") : (d.asset.name || "An asset")),
-            h("p", { class: "q-detail" }, `Its review was due on ${d.next_review}. That date was recorded on ${day(d.recorded_at)} by ${d.recorded_by}.`),
-            h("p", { class: "q-step" }, h("strong", {}, "Next: "), "Ask the accountable owner whether it is still needed, then record a keep decision with a new date or plan its retirement.")),
-          target ? h("a", { class: "next quiet q-next", href: target }, "Open the passport") : null);
-      })),
-    ]) : null,
-
-    sec("role", waiting.items.filter((i) => !i.acknowledged).length, attentionCard(waiting, work.items.length)),
-    unnamed.length ? sec("work", unnamed.length, h("h2", { id: "role-work" }, "Open in the records, with nobody else named"),
-      h("p", { class: "muted small" }, "Read from the reviews, dates and holds themselves, so that work without a notice is still listed."),
-      workList(unnamed)) : null,
-    named.length ? sec("named", named.length, h("h2", { id: "named-work" }, "Open in the records, waiting on a named person"),
-      h("p", { class: "muted small" }, "A sign-in here is a role, not a person, so work that names a person is listed as theirs."),
-      workList(named)) : null,
-
-    sec("evidence", page.waiting_for_evidence.length, h("h2", {}, "Waiting for evidence"),
-    page.waiting_for_evidence.length
-      ? h("ul", { class: "queue plain" }, page.waiting_for_evidence.map((w) => h("li", { class: "medium" },
-        h("div", { class: "q-body" },
-          h("div", { class: "q-title" }, w.boundary),
-          h("p", { class: "q-detail" }, w.detail),
-          h("div", { class: "row" }, tag(SOURCE[w.status] || words(w.status), "medium"), h("span", { class: "muted small" }, `Next: ${w.next_step} · ${w.owner}`))),
-        h("a", { class: "next quiet q-next", href: link("/sources") }, "See sources"))))
-      : h("p", { class: "empty" }, page.context.sources.length ? "Every connected source is current." : "No source is connected yet, so there is nothing to wait for.")),
-
-  ];
-  const mine = groups.filter((g) => g.mine).reduce((sum, g) => sum + g.n, 0);
-  const others = groups.filter((g) => !g.mine).reduce((sum, g) => sum + g.n, 0);
+  const seenKeys = new Set();
+  const cards = items.map((item) => { const first = !seenKeys.has(item.key); seenKeys.add(item.key); return { item, el: queueCard(item, asOf, first) }; });
+  // Said in words where a list is empty, so that an empty list is never read as "no work".
+  const noteLine = (key, mine, text, extra) => ({ item: { key, mine }, note: true, el: h("li", { class: "today-group q-note", "data-key": key, "data-mine": String(mine) }, h("p", { class: "empty" }, text), extra || null) });
+  const notes = [];
+  if (!page.needs_decision.length) {
+    notes.push(noteLine("decide", mineKeys.has("decide"), empty
+      ? (space.imports.allowed ? "Nothing has been imported into this workspace yet, so there is nothing to decide. Import a file to start."
+        : "Nothing has been received for this sample workspace, so there is nothing to decide. It is read-only; the other sample workspace shows this page with evidence.")
+      : "Nothing needs a decision from current evidence. That is a statement about connected sources only.",
+    empty && space.imports.allowed ? h("p", {}, h("a", { class: "next big", id: "add-first", href: link("/add") }, "Add your lists")) : null));
+  }
+  if (!waiting.items.length) notes.push(noteLine("role", true, work.items.length ? `No notice has been routed to your role. ${count(work.items.length, "open item")} found in the records ${work.items.length === 1 ? "is" : "are"} in this queue.` : "No notice has been routed to your role."));
+  if (!page.waiting_for_evidence.length) notes.push(noteLine("evidence", mineKeys.has("evidence"), page.context.sources.length ? "Every connected source is current." : "No source is connected yet, so there is nothing to wait for."));
+  const all = [...cards, ...notes];
+  const mine = cards.filter((c) => c.item.mine && !c.item.done).length;
+  const others = cards.filter((c) => !c.item.mine).length;
   const nothingMine = h("p", { class: "empty", id: "nothing-mine" }, role === "auditor" ? "Audit reads. Nothing is assigned to it. The other tab shows what the people who run this workspace have open."
     : "Nothing is waiting on you from what this workspace holds. The other tab shows what is waiting on other people.");
-  const tabs = [["mine", `${role === "auditor" ? "For you to read" : "Waiting on you"} (${mine})`], ["others", `Waiting on others (${others})`], ["all", `Everything (${mine + others})`]].map(([key, label]) => {
+  const tabs = [["mine", `${role === "auditor" ? "For you to read" : "Waiting on you"} (${mine})`], ["others", `Waiting on others (${others})`], ["all", `Everything (${cards.length})`]].map(([key, label]) => {
     const button = h("button", { type: "button", class: "seg", id: `queue-${key}` }, label);
     button.addEventListener("click", () => { state.queue = key; show(); });
     return [key, button];
   });
   const show = () => {
     const which = state.queue;
-    for (const g of groups) g.el.hidden = !(which === "all" || (which === "mine") === g.mine);
-    nothingMine.hidden = !(which === "mine" && !groups.some((g) => g.mine && g.n));
+    for (const c of all) c.el.hidden = !(which === "all" || (which === "mine") === Boolean(c.item.mine));
+    nothingMine.hidden = !(which === "mine" && !cards.some((c) => c.item.mine));
     for (const [key, button] of tabs) button.setAttribute("aria-pressed", String(key === which));
   };
   show();
-  const [helloTitle, helloLines] = HELLO[role] || HELLO.technician;
-  const hello = state.greeted[`${state.principal}|${role}`] ? null : h("div", { class: "hello", id: "hello" },
-    h("div", {}, h("strong", {}, helloTitle), " ", tag(ROLE_NAME[role], "yours"),
-      h("ul", {}, helloLines.map((line) => h("li", {}, line)),
-        space.workspace.synthetic ? h("li", {}, "This is a read-only sample, so nothing can be recorded in it.") : null,
-        h("li", {}, role === "auditor" ? `${count(mine, "notice")} routed to audit to read.`
-          : mine ? `${count(mine, "thing")} ${mine === 1 ? "is" : "are"} waiting on you now.` : "Nothing is waiting on you now."))),
-    (() => { const got = h("button", { type: "button", id: "hello-got-it" }, "Got it"); got.addEventListener("click", () => { state.greeted[`${state.principal}|${role}`] = true; got.closest(".hello").remove(); }); return got; })());
+
+  const hello = helloCard(role, space, desk, mine);
   const audit = role === "auditor" ? h("div", { class: "card", id: "can-cannot" }, h("div", { class: "can-cannot" },
-    h("div", {}, h("h3", {}, "You can"), h("ul", {}, h("li", {}, "Read every review, sample, decision trace and the evidence behind it"), h("li", {}, space.principal.permissions.includes("audit.sample") ? "Freeze a sample of your own. A review reports its latest sample, so a new one changes the result shown." : "Read frozen samples"), h("li", {}, "Read the dates that are running and the incidents behind them"))),
+    h("div", {}, h("h3", {}, "You can"), h("ul", {}, h("li", {}, "Read every review, sample, decision trace and the evidence behind it"), h("li", {}, space.principal.permissions.includes("audit.sample") ? "Freeze a sample of your own. A review reports its latest sample, so a new one changes the result shown." : "Read frozen samples"), h("li", {}, "Read the dates that are running and the incidents behind them"), h("li", {}, "Read the workspace log: who asked for what, and what was refused"))),
     h("div", {}, h("h3", {}, "You cannot"), h("ul", {}, h("li", {}, "Edit, decide, import or assign anything"), h("li", {}, "See matter titles: those are counsel's"))))) : null;
   const sources = page.context.sources;
   const fresh = sources.filter((src) => src.status === "fresh").length;
@@ -945,6 +1012,7 @@ async function viewToday() {
     found ? foundPanel(found, page, space, products, agents) : null,
     head("Today", `${page.context.workspace.label}. Last import: ${when(s.last_import_at)}.`),
     h("p", { class: "display", id: "today-headline" }, headline(role, page, work, mine)),
+    tiles(desk, "today-tiles"),
     strip,
     audit,
     (role === "compliance" || role === "legal") && work.clocks ? [h("h2", {}, "Dates that are running"), dueStrip(work.clocks, work.asOf, "today-dates"),
@@ -958,8 +1026,11 @@ async function viewToday() {
         h("p", { class: "muted small" }, `Scope: ${gaps.scope}. Counts only: no rate, score or conclusion is given.`)]
         : h("p", { class: "muted" }, "No sample is frozen for this review yet.")))] : null,
     h("div", { class: "row", id: "queue-switch" }, h("h2", {}, "Your queue"), h("div", { class: "segs", role: "group", "aria-label": "Which work to show" }, tabs.map(([, button]) => button))),
+    h("p", { class: "muted small", id: "queue-order" }, "One list, in this order: a legal due time, then anything a hold touches, then consequence, then the nearer date, then the oldest."),
     nothingMine,
-    sections,
+    h("ol", { class: "queue ranked", id: "queue" }, all.map((c) => c.el)),
+    h("p", { class: "muted small", id: "attention-says" }, waiting.says),
+    sinceCard(desk),
     technician && (products.length || agents.length) ? [h("h2", {}, "What is here"), firstPictures(page, products, agents)] : null,
     h("h2", {}, "What we can and cannot see"),
     h("div", { class: "card", id: "coverage-card" },
@@ -982,6 +1053,7 @@ async function viewToday() {
     h("h2", {}, "More"),
     h("div", { class: "row" },
       h("a", { class: "next quiet", href: link("/inventory/changes") }, "See what changed"),
+      h("a", { class: "next quiet", href: link("/brief") }, "Open the one-page brief"),
       h("a", { class: "next quiet", href: link("/reports") }, "Export the inventory")),
     about(page.context));
 }
@@ -5064,53 +5136,93 @@ async function viewCreate() {
 const stepper = (now) => h("ol", { class: "stepper", "aria-label": "Setting up" }, ["Create", "Add your lists", "See what we found"].map((label, i) =>
   h("li", { class: i + 1 < now ? "done" : i + 1 === now ? "now" : null, "aria-current": i + 1 === now ? "step" : null }, h("span", { class: "step-n" }, i + 1 < now ? "\u2713" : String(i + 1)), label)));
 
-// Someone who works in several workspaces chooses one. Each card says what that workspace needs, read as a
-// member of it, so the choice can be made without opening each in turn. Nothing is shared between them.
-async function viewChoose() {
-  const who = await account();
-  const cards = await Promise.all(who.workspaces.map(async (w) => {
-    const today = await call("/v1/findings", { space: w.id }).catch(() => null);
-    const waiting = await call("/v1/me/attention", { space: w.id }).catch(() => null);
-    return { w, today, waiting };
-  }));
-  const weight = (c) => (c.today ? c.today.needs_decision.length : 0) + (c.waiting ? c.waiting.items.filter((i) => !i.acknowledged).length : 0);
-  cards.sort((a, b) => weight(b) - weight(a) || a.w.label.localeCompare(b.w.label));
-  document.title = `Choose a workspace · ${PRODUCT}`;
-  return h("div", { id: "choose-workspace" },
-    h("h1", {}, "Which workspace?"),
-    h("p", { class: "lede" }, `${who.account.label} works in ${count(who.workspaces.length, "workspace")}. They are kept apart: what you do in one never reaches another, and the one you are in is named at the top of every screen.`),
-    h("div", { class: "space-grid" }, cards.map(({ w, today, waiting }) => {
-      const decisions = today ? today.needs_decision.length : null;
-      const mine = waiting ? waiting.items.filter((i) => !i.acknowledged).length : null;
-      const stale = today ? today.summary.sources_overdue : null;
-      const busy = (decisions || 0) + (mine || 0) > 0;
-      return h("a", { class: `space-card ${busy ? "medium" : "ok"}`, href: link("/today", { ws: w.id }), id: `open-${w.id}` },
-        h("span", { class: "space-name" }, w.label),
-        h("span", { class: "muted small" }, `${w.edition} plan · you are its ${ROLE_WORDS[w.role] || w.role}`),
-        today ? h("span", { class: "space-facts" },
-          tag(decisions ? `${count(decisions, "item")} need${decisions === 1 ? "s" : ""} a decision` : "Nothing needs a decision", decisions ? "medium" : "ok"),
-          mine ? tag(`${mine} waiting for you`, "medium") : null,
-          stale ? tag(`${count(stale, "source")} not current`, "medium") : null)
-          : h("span", { class: "muted small" }, "Its queue could not be read just now."),
-        h("span", { class: "space-open" }, "Open this workspace"));
-    })));
+// A mark a person leaves in a workspace that is not necessarily the one in view.
+function markIn(space, mark) {
+  const before = state.space;
+  state.space = space;
+  try { return send("/v1/me/marks", { mark }); } finally { state.space = before; }
 }
 
+// Every workspace a person works in, on one board. Counts only, each read as a member of that workspace and under
+// that workspace's own permissions: nothing is added up across them and nothing is shared between them. Someone
+// who works in several chooses here, and is never dropped into one by a guess.
+async function viewChoose(asked) {
+  const who = await account();
+  const target = typeof asked === "string" && asked !== "/workspaces" ? asked : "/today";
+  const cards = await Promise.all(who.workspaces.map(async (w) => ({ w, desk: await call("/v1/me/desk", { space: w.id }).catch(() => null) })));
+  const weight = ({ desk }) => (desk ? (desk.high_decisions || 0) * 1000 + (desk.waiting_on_you || 0) * 100 + (desk.decisions || 0) * 10 + (desk.sources_out_of_date || 0) + (desk.failed_notices || 0) : -1);
+  cards.sort((a, b) => weight(b) - weight(a) || a.w.label.localeCompare(b.w.label));
+  const many = who.workspaces.length > 1;
+  document.title = `${many ? "Your workspaces" : "Your workspace"} · ${PRODUCT}`;
+  // A figure this role may not read in a workspace is left out. It is never shown as nought.
+  const fact = (n, one, plural, tone) => (n === null || n === undefined ? null : tag(n ? `${n} ${n === 1 ? one : plural}` : `No ${plural}`, n ? tone : "ok"));
+  const weekly = (w) => {
+    const status = h("span", { class: "muted small", role: "status" });
+    const button = h("button", { type: "button", id: `weekly-${w.id}` }, "Weekly check done");
+    button.addEventListener("click", async () => {
+      status.textContent = "Recording.";
+      try { await markIn(w.id, "weekly_check"); render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+    });
+    return [button, status];
+  };
+  const grid = h("div", { class: "space-grid", id: "clients-board" }, cards.map(({ w, desk }) => {
+    const busy = desk && (desk.decisions || 0) + (desk.waiting_on_you || 0) > 0;
+    const open = link(target, { ws: w.id });
+    return h("div", { class: `space-card board-card ${!desk ? "" : busy ? "medium" : "ok"}`, "data-name": w.label.toLowerCase(), id: `card-${w.id}` },
+      h("span", { class: `swatch sw-${[...w.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 6}`, "aria-hidden": "true" }, initialsOf(w.label)),
+      h("div", { class: "board-body" },
+        h("a", { class: "space-name", href: open, id: `open-${w.id}` }, w.label),
+        h("span", { class: "muted small" }, `${w.edition} plan · you are its ${ROLE_WORDS[w.role] || w.role}${w.synthetic ? " · read-only" : ""}`),
+        desk ? [h("span", { class: "space-facts" },
+          fact(desk.waiting_on_you, "notice waiting on you", "notices waiting on you", "medium"),
+          fact(desk.decisions, "open decision", "open decisions", "medium"),
+          desk.high_decisions ? tag(`${desk.high_decisions} of high consequence`, "high") : null,
+          fact(desk.sources_out_of_date, "source out of date", "sources out of date", "medium"),
+          desk.failed_notices ? tag(`${count(desk.failed_notices, "notice")} not delivered`, "high") : null),
+        h("span", { class: "small" }, desk.oldest_other ? `Oldest item waiting on someone else: ${desk.oldest_other.title}${desk.oldest_other.days === null || desk.oldest_other.days === undefined ? "" : `, open for ${count(desk.oldest_other.days, "day")}`}.`
+          : "Nothing is waiting on someone else."),
+        h("span", { class: "muted small" }, `Last import: ${when(desk.last_import_at)}. ${desk.weekly_check ? `Your weekly check: done ${when(desk.weekly_check.at)}.` : "Your weekly check: not marked done."}`),
+        desk.can_mark ? h("span", { class: "row" }, weekly(w)) : null]
+          : h("span", { class: "muted small" }, "Its figures could not be read just now."),
+        h("a", { class: "space-open", href: open }, "Open this workspace")));
+  }));
+  const search = cards.length > 3 ? h("input", { type: "search", id: "board-search", placeholder: "Find a workspace", autocomplete: "off", "aria-label": "Find a workspace" }) : null;
+  if (search) search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); for (const card of grid.children) card.hidden = Boolean(q) && !card.getAttribute("data-name").includes(q); });
+  return h("div", { id: "choose-workspace" },
+    h("h1", {}, many ? "Which workspace?" : "Your workspace"),
+    h("p", { class: "lede" }, `${who.account.name || who.account.label} works in ${count(who.workspaces.length, "workspace")}. They are kept apart: what you do in one never reaches another, and the one you are in is named at the top of every screen.`),
+    many ? h("p", { class: "muted small", id: "board-says" }, "The one that needs you most is first. Each card holds counts only, read as you in that workspace: a figure your role may not read there is left out, never shown as nought.") : null,
+    search,
+    grid,
+    many ? h("details", { class: "card section", id: "weekly-list" }, h("summary", {}, "A weekly pass through several workspaces"),
+      h("ol", { class: "steps" },
+        h("li", {}, "Open each workspace that has a notice waiting on you, starting at the top of this board."),
+        h("li", {}, "Decide or route what is of high consequence. Leave the rest in its queue with a name on it."),
+        h("li", {}, "Where a source is out of date, ask for a fresh export. An old list cannot show that something is gone."),
+        h("li", {}, "Press \"Weekly check done\" on its card. That keeps the period's figures, so that next week can be compared with this one."))) : null);
+}
+
+const ROLE_DOES = {
+  reviewer: "A reviewer reads the workspace and decides requests. A reviewer takes none of the plan's places, and can never decide a request they made themselves.",
+  compliance: "A compliance officer reads the same evidence for a review: opens reviews, assigns evidence gaps and assembles document requests. They operate nothing.",
+  legal: "Counsel alone opens a matter, places a hold and releases it. Everyone else is told only that preservation is required.",
+  auditor: "An auditor reads the record and freezes a sample. They edit nothing that operations own.",
+  security: "A security lead works containment: quarantine cases and what needs a responder at once.",
+  owner: "A business owner answers for the systems they are named on, and reads the inventory to do it.",
+  board: "A board or committee reader opens the one-page brief, without staff names, and nothing else.",
+  records: "A records manager keeps the retention record and reviews a retirement or disposal plan someone else asked for.",
+  privacy: "A privacy officer reads the compliance record and records an incident's facts.",
+  risk: "A risk owner reads the compliance record, with each exception case and who accepted its risk.",
+  steward: "A data steward reads the inventory and keeps the retention record.",
+};
 function viewNotAdded() {
   const role = ADDED[state.principal];
-  const does = {
-    reviewer: "A reviewer reads the workspace and decides requests. A reviewer takes none of the plan's places, and can never decide a request they made themselves.",
-    compliance: "A compliance officer reads the same evidence for a review: opens examinations, assigns evidence gaps and assembles document requests. They operate nothing.",
-    legal: "Counsel alone opens a matter, places a hold and releases it. Everyone else is told only that preservation is required.",
-    auditor: "An auditor reads the record and freezes a sample. They edit nothing that operations own.",
-    security: "A security lead works containment: quarantine cases and what needs a responder at once.",
-  }[role];
   return h("div", {},
-    head("Not added to a workspace yet", "This sign-in works in someone else's workspace, once it has been added there."),
-    h("div", { class: "card" },
-      h("p", {}, "This sign-in has not been added to a workspace. Membership changes only through a command run on the computer that holds the data, never through this page:"),
-      h("pre", { class: "sample" }, `uv run --frozen python -m deputyguard.admin workspaces\nuv run --frozen python -m deputyguard.admin grant <workspace-id> ${state.principal} ${role}`),
-      h("p", { class: "muted small" }, does)));
+    head("Not added to a workspace yet", "This stand-in works in someone else's workspace, once it has been added there."),
+    h("div", { class: "card", id: "not-added" },
+      h("p", {}, `Ask the IT operator of the workspace to add this stand-in on its People screen, as ${ROLE_WORDS[role] || role}. In the list there it is called "${(PRINCIPALS.find((p) => p.key === state.principal) || {}).says || state.principal}".`),
+      h("p", { class: "muted small" }, ROLE_DOES[role] || ""),
+      h("p", { class: "muted small" }, "Nothing is sent when a person is added: no invitation, no email and no password exist in this build. A stand-in is a local record of who is meant to work where, and whoever adds you tells you themselves.")));
 }
 
 // --- routing -----------------------------------------------------------------------------------
@@ -5174,9 +5286,14 @@ const ROUTES = [
   [/^\/preview$/, viewPreview, "preview", "preview"],
   [/^\/add$/, viewAdd, "preview", "add"],
 ];
-const ROLE_WORDS = { technician: "IT operator", reviewer: "reviewer", compliance: "compliance officer", legal: "counsel", auditor: "internal auditor", security: "security lead", sample: "sample reader" };
+const ROLE_WORDS = { technician: "IT operator", reviewer: "reviewer", compliance: "compliance officer", legal: "counsel", auditor: "internal auditor", security: "security lead", sample: "sample reader",
+  viewer: "viewer", owner: "business owner", board: "board or committee reader", records: "records manager", privacy: "privacy officer", risk: "risk owner", steward: "data steward" };
 const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventory"], ["requests", "Requests", "/requests"], ["reports", "Reports", "/reports"],
   ["preview", "Add information", "/add"], ["groups", "Groups", "/groups"], ["settings", "Settings", "/sources"]];
+// A board or committee reader holds the brief and nothing else, so that is all its menu offers.
+const BOARD_NAV = [["today", "Brief", "/brief"], ["reports", "Trend", "/trend"]];
+// The glossary ("words") holds nothing of a workspace, so it stays open to them where a package offers it.
+const BOARD_PLACES = new Set(["welcome", "choose", "brief", "trend", "words"]);
 
 // The rail, the foot bar on a narrow screen and the workspace block. Drawn once when a screen is asked for,
 // and again when the workspace it belongs to is known, so that a name is shown only for data that loaded.
@@ -5188,36 +5305,120 @@ const SHORTCUTS = {
   reviewer: [["Approvals", "/requests", "requests"]],
   technician: [["Connection map", "/inventory/map", "inventory"], ["One-page brief", "/brief", "reports"]],
   sample: [["Connection map", "/inventory/map", "inventory"], ["One-page brief", "/brief", "reports"]],
+  owner: [["Owners", "/inventory/owners", "inventory"], ["One-page brief", "/brief", "reports"]],
+  records: [["Cases", "/requests", "requests"]],
+  privacy: [["Deadlines", "/deadlines", "reports"]],
+  risk: [["Reviews and samples", "/reports", "reports"]],
 };
-function shell(area, space, waiting, path) {
+const initialsOf = (text) => String(text || "").replace(/\(.*?\)/g, "").split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
+
+// The two panels of the rail: who the screen is read as, and which workspace is open.
+const popovers = () => [[document.getElementById("principal"), document.getElementById("viewing-as")],
+  [document.getElementById("space-toggle"), document.getElementById("switcher")]];
+function shutPopovers(focus = false) {
+  for (const [button, box] of popovers()) {
+    if (!box.hidden && focus) button.focus();
+    box.hidden = true;
+    button.setAttribute("aria-expanded", "false");
+  }
+}
+
+function shell(area, space, waiting, path, known) {
+  const role = space ? state.lens : null;
+  const board = role === "board";
   const entry = (key, label, target, glyph, extra) => h("a", { href: link(target), "aria-current": key === area && !extra ? "page" : null, class: extra ? "nav-short" : null },
     icon(glyph), h("span", {}, label), key === "today" && waiting ? h("span", { class: "nav-count", title: `${waiting} waiting on you` }, String(waiting)) : null);
-  const main = NAV.filter(([key]) => MAIN_NAV.has(key));
-  const role = space ? state.lens : null;
+  const main = board ? BOARD_NAV : NAV.filter(([key]) => MAIN_NAV.has(key));
   const shortcuts = (SHORTCUTS[role] || []).filter(([, target]) => target !== path);
-  const rest = NAV.filter(([key]) => !MAIN_NAV.has(key) && (key !== "groups" || !space || space.plan.includes.groups));
+  const rest = board ? [] : NAV.filter(([key]) => !MAIN_NAV.has(key) && (key !== "groups" || !space || space.plan.includes.groups));
   document.getElementById("nav").replaceChildren(
     ...main.map(([key, label, target]) => entry(key, label, target, key)),
     ...(shortcuts.length ? [h("span", { class: "nav-head" }, "Your shortcuts"), ...shortcuts.map(([label, target, key]) => entry(key, label, target, "shortcut", true))] : []),
     h("span", { class: "nav-gap" }),
-    ...rest.map(([key, label, target]) => entry(key, label, target, key === "preview" ? "add" : key)));
+    ...rest.map(([key, label, target]) => entry(key, label, target, key === "preview" ? "add" : key === "people" ? "groups" : key)));
   document.getElementById("tabbar").replaceChildren(...main.map(([key, label, target]) => h("a", { href: link(target), "aria-current": key === area ? "page" : null }, icon(key), label)));
   const swatch = document.getElementById("space-swatch");
-  const label = space ? space.workspace.label : "";
-  const letters = label.replace(/\(.*?\)/g, "").split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
-  swatch.textContent = letters || "?";
+  swatch.textContent = space ? initialsOf(space.workspace.label) : "?";
   swatch.className = `swatch ${space ? `sw-${[...space.workspace.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 6}` : ""}`;
   document.getElementById("space-switch").setAttribute("href", link("/workspaces", { ws: "" }));
+  if (!known) return;                                    // the first pass draws the menu only
+
+  // Who the screen is read as: a name where one was given, the role held here, and that it is a stand-in.
+  const standIn = PRINCIPALS.find((p) => p.key === state.principal);
+  const person = known.folks ? known.folks.get(state.principal) : null;
+  const name = (person && person.name) || (known.mine && known.mine.account.name) || (standIn && standIn.person) || null;
+  const seat = role ? ROLE_NAME[role] || cap(words(role)) : standIn ? standIn.label.split(" · ")[0] : "Stand-in";
+  const sample = !LOCAL_SIGN_INS.has(state.principal);
+  document.getElementById("who-initials").textContent = initialsOf(name || seat);
+  document.getElementById("who-name").textContent = name || "No name given";
+  document.getElementById("who-role").textContent = `${seat}${sample ? " · sample, read-only" : ""}`;
+
+  // Viewing as: the people of the open workspace, two ways of reading it, and every other stand-in of this build.
+  const here = space && known.folks ? known.folks.list.filter((p) => PRINCIPALS.some((s) => s.key === p.key)) : [];
+  const as = (key, target = "/today") => `#${target}?as=${key}${space && !space.workspace.synthetic && here.some((p) => p.key === key) ? `&ws=${space.workspace.id}` : ""}`;
+  const again = h("button", { type: "button", class: "quiet-button", id: "hello-again" }, "Show the first-visit card again");
+  again.addEventListener("click", () => {
+    state.hello = true;
+    shutPopovers();
+    const target = link(board ? "/brief" : "/today");
+    if (location.hash === target) render(); else location.hash = target;
+  });
+  const groups = [...new Set(PRINCIPALS.map((p) => p.group))];
+  fill(document.getElementById("viewing-as"),
+    h("p", { class: "pop-head" }, "Viewing as"),
+    h("p", { class: "muted small" }, "You pick a stand-in for a person. That is not a sign-in and it proves nothing about who you are. What a stand-in may read or record is decided by the server."),
+    here.length ? [h("p", { class: "pop-sub" }, space.workspace.synthetic ? "People of this sample" : "People of this workspace"),
+      h("ul", { class: "pop-list", id: "viewing-as-people" }, here.map((p) => h("li", {}, h("a", { href: as(p.key), "aria-current": p.key === state.principal ? "true" : null },
+        h("span", { class: "who-initials small", "aria-hidden": "true" }, initialsOf(p.name || p.title || p.key)),
+        h("span", { class: "pop-lines" }, h("strong", {}, p.name || "No name given"), h("span", { class: "muted small" }, p.title || "No role")),
+        p.key === state.principal ? tag("Now", "yours") : null))))] : null,
+    space ? [h("p", { class: "pop-sub" }, "Read it another way"),
+      h("ul", { class: "pop-list", id: "viewing-as-lenses" },
+        h("li", {}, h("a", { href: link("/brief") }, "One-page brief")),
+        board ? null : h("li", {}, h("a", { href: link("/brief", { copy: "board" }) }, "Board copy, without staff names")),
+        space.principal.permissions.includes("inventory.read") ? h("li", {}, h("a", { href: link("/inventory/owners") }, "Owner brief: choose an owner")) : null),
+      h("p", {}, again),
+      board ? null : h("p", { class: "small" }, h("a", { id: "viewing-as-people-link", href: link("/people") }, "Who is in this workspace, and in which role"))] : null,
+    h("details", { id: "other-stand-ins" }, h("summary", {}, "Every stand-in of this build"),
+      groups.map((g) => [h("p", { class: "pop-sub" }, g), h("ul", { class: "pop-list" }, PRINCIPALS.filter((p) => p.group === g).map((p) =>
+        h("li", {}, h("a", { href: `#/today?as=${p.key}`, "aria-current": p.key === state.principal ? "true" : null }, p.person ? `${p.label} · ${p.person}` : p.label))))])));
+
+  // The switcher: the workspaces this person works in, the read-only samples, and making one. Each opens the
+  // section now in view, so that comparing two workspaces does not start again from Today.
+  const section = (NAV.find(([key]) => key === area) || [null, null, "/today"])[2];
+  const own = known.mine && known.mine.account.kind !== "sample" ? known.mine.workspaces : [];
+  const samples = PRINCIPALS.filter((p) => p.workspace && p.role === "technician");
+  const row = (href, label, note, current) => h("li", { "data-name": label.toLowerCase() }, h("a", { href, "aria-current": current ? "true" : null },
+    h("span", { class: "pop-lines" }, h("strong", {}, label), note ? h("span", { class: "muted small" }, note) : null), current ? tag("Open", "yours") : null));
+  const rows = [
+    ...own.map((w) => row(`#${section}?as=${state.principal}&ws=${w.id}`, w.label, `${w.edition} plan · you are its ${ROLE_WORDS[w.role] || w.role}`, Boolean(space) && space.workspace.id === w.id)),
+    ...samples.map((p) => row(`#${section}?as=${p.key}`, p.workspace, "Sample, read-only", Boolean(space) && space.workspace.label === p.workspace))];
+  const search = rows.length > 6 ? h("input", { type: "search", id: "switcher-search", placeholder: "Find a workspace", autocomplete: "off", "aria-label": "Find a workspace" }) : null;
+  if (search) search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); for (const item of rows) item.hidden = Boolean(q) && !item.getAttribute("data-name").includes(q); });
+  fill(document.getElementById("switcher-body"),
+    h("p", { class: "pop-head" }, "Switch workspace"),
+    search,
+    own.length ? [h("p", { class: "pop-sub" }, "Your workspaces"), h("ul", { class: "pop-list", id: "switch-own" }, rows.slice(0, own.length))] : null,
+    samples.length ? [h("p", { class: "pop-sub" }, "Samples, read-only"), h("ul", { class: "pop-list", id: "switch-samples" }, rows.slice(own.length))] : null,
+    own.length ? null : h("p", {}, h("a", { class: "next quiet", id: "switch-create", href: `#/?as=${OPERATOR}` }, "Create a workspace of your own")),
+    h("p", { class: "muted small" }, "Workspaces are kept apart. What you do in one never reaches another."));
 }
 const MAIN_NAV = new Set(["today", "inventory", "requests", "reports"]);
 
-// Where this screen sits: the section, then the page's own title.
+// Where this screen sits: the section, every level between, then the page's own title.
 function crumbs(area, node) {
   const title = node.querySelector ? node.querySelector("h1") : null;
   const section = NAV.find(([key]) => key === area);
   const here = title ? title.textContent.trim() : "";
+  const sep = () => h("span", { class: "crumb-sep", "aria-hidden": "true" }, "›");
   const parts = [];
-  if (section && section[1] !== here) parts.push(h("a", { href: link(section[2]) }, section[1]), h("span", { class: "crumb-sep", "aria-hidden": "true" }, "›"));
+  // A nested page states its own path. The bar shows that path in full, once, in place of the line on the page.
+  const trail = node.querySelector ? node.querySelector(":scope > p.crumbs") : null;
+  const steps = trail ? Array.from(trail.querySelectorAll("a")) : [];
+  if (section && steps.length && steps[0].textContent.trim() === section[1]) {
+    for (const step of steps) parts.push(step, sep());
+    trail.remove();
+  } else if (section && section[1] !== here) parts.push(h("a", { href: link(section[2]) }, section[1]), sep());
   if (here) parts.push(h("span", { class: "crumb-here" }, here.length > 60 ? `${here.slice(0, 59)}…` : here));
   document.getElementById("crumbs").replaceChildren(...parts);
 }
@@ -5246,6 +5447,7 @@ async function render() {
   const chosen = state.query.get("ws");
   state.space = chosen && WORKSPACE_ID.test(chosen) ? chosen : null;
   document.getElementById("principal").value = state.principal;
+  shutPopovers();
 
   if (hash !== state.current) { state.previous = state.current; state.current = hash; }
   // Remember where a departure preview was opened from, so that closing it returns there.
@@ -5261,6 +5463,7 @@ async function render() {
   document.getElementById("brand").setAttribute("href", link("/"));
   document.getElementById("notice").open = false;
   shell(area, null, null, path);
+  state.context = null;
 
   let node;
   let space = null;
@@ -5273,8 +5476,14 @@ async function render() {
     space = await workspace().catch((error) => { none = error.code === "no_workspace"; several = error.code === "workspace_required"; return null; });
     state.lens = space ? await lens(space) : null;
     state.zone = space ? await settings().then((page) => page.settings.time_zone || null).catch(() => null) : null;
-    // A reviewer is added to someone else's workspace by a local command. They are never sent to create one.
-    node = several && area !== "" && area !== "preview" ? await viewChoose()
+    // A board or committee reader holds the brief and nothing else: any other screen it asks for opens the brief.
+    if (space && state.lens === "board" && !BOARD_PLACES.has(route[3])) {
+      if (ticket === state.ticket) location.replace(link("/brief"));
+      return;
+    }
+    // A person added to someone else's workspace is never sent to create one. Someone with several workspaces is
+    // asked which before any screen that would store something, adding lists included. A preview stores nothing.
+    node = several && path !== "/" && path !== "/preview" ? await viewChoose(path)
       : none && area !== "" && area !== "preview" ? await (state.principal in ADDED ? viewNotAdded() : viewCreate())
       : await decorate(route, await route[1](...route[0].exec(path).slice(1)), route[0].exec(path).slice(1), space);
   } catch (error) {
@@ -5287,15 +5496,37 @@ async function render() {
   if (path === "/") space = null;
   document.getElementById("workspace-name").textContent = space ? space.workspace.label : path === "/" ? "No workspace open" : several ? "No workspace chosen yet" : none ? "No workspace yet" : "Workspace not available";
   document.getElementById("workspace-plan").textContent = space ? `${space.plan.edition} plan${space.workspace.synthetic ? " · sample, read-only" : ""}` : path === "/" ? "Create one, or look around a sample" : "";
-  const waiting = space ? await get("/v1/me/attention").then((w) => w.items.filter((i) => !i.acknowledged).length).catch(() => 0) : 0;
+  const [waiting, folks, mine] = await Promise.all([
+    space ? get("/v1/me/attention").then((w) => w.items.filter((i) => !i.acknowledged).length).catch(() => 0) : 0,
+    space ? people().catch(() => null) : null, account().catch(() => null)]);
   if (ticket !== state.ticket) return;
-  shell(area, space, waiting, path);
+  shell(area, space, waiting, path, { folks, mine });
   crumbs(area, node);
+  // The browser tab names the workspace too, so that two tabs on two workspaces can be told apart.
+  if (space && document.title.endsWith(` · ${PRODUCT}`) && !document.title.startsWith("Not available") && !document.title.includes(` · ${space.workspace.label} · `)) {
+    document.title = `${document.title.slice(0, -PRODUCT.length)}${space.workspace.label} · ${PRODUCT}`;
+  }
+  // How old the answer on this screen is, and how many of its sources are up to date, where the answer says so.
+  const chip = document.getElementById("as-of");
+  const answer = state.context;
+  if (space) {
+    const known = answer ? answer.sources : null;
+    const fresh = known ? known.filter((s) => s.status === "fresh").length : 0;
+    chip.textContent = `As of ${when(answer ? answer.generated_at : space.as_of)}${known ? (known.length ? ` · ${fresh} of ${known.length} sources up to date` : " · no source connected") : ""}`;
+    chip.className = `as-of${known && fresh < known.length ? " behind" : ""}`;
+    chip.setAttribute("href", link(state.lens === "board" ? "/brief" : "/sources"));
+  }
+  chip.hidden = !space;
   // Say what the data in view is, and where it is kept. A workspace the operator made is not sample data.
   document.getElementById("notice-tag").textContent = own ? "Local workspace" : "Sample data";
   document.getElementById("notice-text").textContent = own
     ? "The sign-in is a local stand-in, not authentication. This workspace holds only what you import, kept in a file on this computer. Nothing here changes any other system."
     : "The sample sign-in is not authentication. Sample workspaces are read-only and rebuilt at each start. Nothing here changes any system.";
+  // Said once, on the first screen after the person acting changed without their choosing a stand-in themselves.
+  if (state.switched && path !== "/" && node.prepend) {
+    node.prepend(h("p", { class: "notice-plain", id: "switched-note", role: "status" }, state.switched));
+    state.switched = null;
+  }
   main.replaceChildren(node);
 
   let returned = null;
@@ -5476,32 +5707,53 @@ for (const module of PACKAGES) module.install(kit);
 function start() {
   // The diagram module draws in the namespace of an SVG element this page already holds.
   useNamespace(document.querySelector(".foot-mark").namespaceURI);
-  const select = document.getElementById("principal");
-  const listStandIns = () => {
-    const groups = [...new Set(PRINCIPALS.map((p) => p.group))];
-    select.replaceChildren(...groups.map((g) => h("optgroup", { label: g }, PRINCIPALS.filter((p) => p.group === g).map((p) => h("option", { value: p.key }, p.label)))));
-    select.value = state.principal;
-  };
-  listStandIns();
   // On a narrow screen the rail is a drawer under the Menu button. It closes when a destination is chosen.
   const side = document.getElementById("side");
   const menu = document.getElementById("menu-button");
   const drawer = (open) => { side.classList.toggle("open", open); menu.setAttribute("aria-expanded", String(open)); };
   menu.addEventListener("click", () => drawer(!side.classList.contains("open")));
   side.addEventListener("click", (event) => { if (event.target instanceof Element && event.target.closest("a")) drawer(false); });
+  // "Viewing as" and the workspace switcher open as panels beside their buttons. One is open at a time, and a
+  // press anywhere else, a choice inside one or the Escape key closes it.
+  for (const [button, box] of popovers()) {
+    button.addEventListener("click", () => {
+      const open = box.hidden;
+      shutPopovers();
+      box.hidden = !open;
+      button.setAttribute("aria-expanded", String(open));
+      const first = open ? box.querySelector("input, a, button") : null;
+      if (first) first.focus();
+    });
+  }
+  document.addEventListener("click", (event) => {
+    const at = event.target instanceof Element ? event.target : null;
+    if (!at || !at.closest(".popover, #principal, #space-toggle") || at.closest(".popover a")) shutPopovers();
+  });
   document.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return;
+    shutPopovers(true);
     if (side.classList.contains("open")) { drawer(false); menu.focus(); }
     const notice = document.getElementById("notice");
     if (notice.open) { notice.open = false; notice.querySelector("summary").focus(); }
   });
-  select.addEventListener("change", () => {
-    state.principal = select.value;
-    state.space = null;                              // a workspace chosen as one person is not carried to another
-    state.preview = null;
-    state.opener = null;
-    const target = link("/today");
-    if (location.hash === target) render(); else location.hash = target;
+  // In a picture, the arrow keys move between its boxes: to the nearest one in the direction pressed.
+  document.addEventListener("keydown", (event) => {
+    const step = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] }[event.key];
+    const from = step && document.activeElement instanceof Element ? document.activeElement.closest("svg.graph a, svg.graph [tabindex]") : null;
+    if (!from) return;
+    const centre = (el) => { const r = el.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+    const [x, y] = centre(from);
+    let best = null;
+    for (const el of from.closest("svg.graph").querySelectorAll("a, [tabindex]")) {
+      if (el === from || el.contains(from) || from.contains(el)) continue;
+      const [ex, ey] = centre(el);
+      const along = (ex - x) * step[0] + (ey - y) * step[1];
+      const across = Math.abs((ex - x) * step[1]) + Math.abs((ey - y) * step[0]);
+      if (along <= 4) continue;
+      const cost = along + across * 2;
+      if (!best || cost < best.cost) best = { el, cost };
+    }
+    if (best) { event.preventDefault(); best.el.focus(); }
   });
   // Which link was used, so that focus can go back to it when a preview is closed.
   document.addEventListener("click", (event) => {
@@ -5513,17 +5765,30 @@ function start() {
     if (event.key === "Escape" && OWNER_ROUTE.test(pathOf(location.hash))) { event.preventDefault(); closePreview(); }
   });
   addEventListener("hashchange", render);
+  // On a narrow screen a table is read one record at a time. Every table a screen draws, now or later, gets its
+  // column's name on each cell, and the style sheet stacks the cells under 720 pixels.
+  const main = document.getElementById("main");
+  const labelTables = () => {
+    for (const grid of main.querySelectorAll("table")) {
+      const heads = Array.from(grid.querySelectorAll(":scope > thead > tr > th")).map((th) => th.textContent.trim());
+      if (!heads.length) continue;
+      grid.classList.add("stack");
+      for (const row of grid.querySelectorAll(":scope > tbody > tr")) {
+        Array.from(row.cells).forEach((cell, i) => { if (cell.tagName === "TD" && heads[i] && !cell.hasAttribute("data-label")) cell.setAttribute("data-label", heads[i]); });
+      }
+    }
+  };
+  new MutationObserver(labelTables).observe(main, { childList: true, subtree: true });
   // The server says which stand-ins this build has. One this page does not already describe is added to the
   // list as the server describes it, so that a new sample can be opened without a change here.
   call("/v1/stand-ins", { signed: false }).then((page) => {
     for (const found of page.stand_ins) {
       const known = PRINCIPALS.find((p) => p.key === found.key);
-      if (known) { known.person = found.person; known.role = found.role; continue; }
+      if (known) { known.person = found.person; known.role = found.role; known.workspace = found.workspace; known.says = found.label; continue; }
       PRINCIPALS.push({ key: found.key, group: found.kind === "sample" ? `${found.group}, read-only` : "People added to a workspace",
-        label: found.person ? `${found.label} · ${found.person}` : found.label, person: found.person, role: found.role });
+        label: found.label, says: found.label, person: found.person, role: found.role, workspace: found.workspace });
       if (found.kind === "operator") LOCAL_SIGN_INS.add(found.key);
     }
-    listStandIns();
   }).catch(() => null).finally(render);
 }
 

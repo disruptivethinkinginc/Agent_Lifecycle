@@ -181,7 +181,8 @@ def test_workspace_get_names_the_active_workspace_and_what_the_caller_may_do(dem
                                        "guided_release": False, "case_tools": False, "verified_quarantine": False,
                                        "verified_retirement": False, "compliance": False, "routes": False,
                                        "destroy": False, "connectors": False}
-    assert acct["principal"]["permissions"] == ["evidence.read", "inventory.read"]
+    # The sample's IT operator also reads the workspace log (gap package people): a read, like the other two.
+    assert acct["principal"]["permissions"] == ["evidence.read", "inventory.read", "log.read"]
     # Every sample workspace is read-only: no sample sign-in is offered an import or any other write.
     assert acct["imports"] == lab["imports"] == {"allowed": False, "sources": []}
     for info in (acct, lab):

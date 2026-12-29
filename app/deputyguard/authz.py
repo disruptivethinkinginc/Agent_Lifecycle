@@ -101,13 +101,21 @@ class Identity:
     name: str | None = None   # what the person typed about themselves, or a sample's invented person
 
 
+def sample_reads(role: str | None) -> frozenset[str]:
+    """Reads a gap package adds for a role are also held by a sample's invented person of that role. A named list
+    of reads and nothing else: no sample sign-in ever holds a permission that writes."""
+    from .ext import people          # imported late: the packages build on this module
+
+    return permissions_for(role) & people.SAMPLE_READS if role in ROLE_PERMISSIONS else frozenset()
+
+
 def _sample(found, client: str, workspace: str | None) -> AuthContext:
     tenant, principal = found
     if workspace is not None and workspace != tenant.id:
         raise NotFound()      # a sample sign-in has one workspace and cannot name another
     return AuthContext(
         tenant_id=tenant.id, principal=principal.key, client=client,
-        permissions=frozenset(principal.permissions),
+        permissions=frozenset(principal.permissions) | sample_reads(principal.role),
         environments=frozenset(e for e in principal.environments if e != "*"),
         all_environments="*" in principal.environments)      # role stays None: a sample sign-in is no member
 
