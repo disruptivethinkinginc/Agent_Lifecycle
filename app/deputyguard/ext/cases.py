@@ -74,20 +74,59 @@ class Answer(BaseModel):
     model_config = ConfigDict(extra="allow")
 
 
-def use_of(operation: str, *, completed: bool = False, items: int | None = None, cache_hit: bool = False) -> dict:
-    """Whether one signal of one operation counts as use, by the fixed rules. Never by what a caller claims."""
-    if cache_hit:
-        return {"counts": False, "kind": "served_from_cache",
-                "says": "A cache hit: a response served again, not a fresh computation."}
-    if operation == "embeddings":
-        if completed and isinstance(items, int) and not isinstance(items, bool) and items > 0:
-            return {"counts": True, "kind": "use",
-                    "says": f"Counts as use: completed, {items} item{'' if items == 1 else 's'} embedded."}
-        return {"counts": False, "kind": "not_shown",
-                "says": "Not counted: an embeddings call counts only on completion with a positive item count."}
-    if completed:
-        return {"counts": True, "kind": "use", "says": "Counts as use: the provider reports it completed."}
-    return {"counts": False, "kind": "not_shown", "says": "Not counted: nothing shows that it completed."}
+def operation_use(events) -> dict:
+    """What a run of signals may be read as, with two rules the signal reader does not have.
+
+    An embeddings call counts once for each logical call, and only on a final, successful report with a positive
+    whole count of items, a logical identifier, a scope and a tenant. A response served from a cache is a cache
+    hit: it is counted apart and never as a completed generation. Whether an event is trusted is decided before
+    it arrives here; an event that is not trusted counts for nothing."""
+    from .. import signals
+
+    seen: list[str] = []
+    generations, embeddings, cache_hits = set(), set(), set()
+
+    def note(label: str) -> None:
+        if label not in seen:
+            seen.append(label)
+
+    for event in events:
+        if event.get("trusted") is not True:
+            note("unverified")
+            continue
+        kind = event.get("kind")
+        key = ((event["tenant"], event["scope"], event["logical_id"])
+               if event.get("tenant") and event.get("scope") and event.get("logical_id") else None)
+        done = event.get("final") is True and event.get("success") is True and key is not None
+        if kind == "embedding":
+            if done and signals._whole(event.get("items")) and event["items"] > 0:     # noqa: SLF001
+                embeddings.add(key)
+                note("embedding")
+            else:
+                note("unresolved")
+        elif kind == "response" and event.get("cache_hit") is True:
+            if done:
+                cache_hits.add(key)
+                note("cache_hit")
+            else:
+                note("unresolved")
+        elif kind == "response":
+            found = signals.completion(event)
+            if found is None:
+                note("unresolved")
+            else:
+                generations.add(found)
+                note("generation")
+        else:
+            note(signals.RULES.get(kind, "unknown"))
+    # One logical call is one thing: a call first served fresh and later from a cache is still one generation.
+    cache_only = cache_hits - generations
+    return {"observations": seen, "generations": len(generations), "embeddings": len(embeddings),
+            "cache_hits": len(cache_only),
+            "says": (f"{len(generations)} completed generation{'' if len(generations) == 1 else 's'}, "
+                     f"{len(embeddings)} completed embeddings call{'' if len(embeddings) == 1 else 's'}, "
+                     f"{len(cache_only)} served from a cache. A cache hit is not a fresh computation and is never "
+                     "counted as one.")}
 
 
 class Service:
@@ -716,7 +755,7 @@ class Service:
                 for k in v.checks:
                     if k["state"] in ("verified", "reported") or v.state != "open":
                         continue
-                    named = k["who"]["name"] if k["who"] else None
+                    named = k["person"]
                     handoffs.append({"case": v.id, "number": v.number, "check": k["ref"], "label": k["label"],
                                      "who": named, "who_says": k["who_says"], "named": named is not None,
                                      "since": (k["who"] or k["asked"] or {}).get("since") or (k["asked"] or {}).get("at"),
@@ -814,7 +853,7 @@ class Service:
                   "status": finding.status, "detail": finding.detail} if finding is not None else None,
             asked=asked, accepted=accepted,
             can={"refuse": finding is not None and plan and ctx.allows("requests.decide")
-                 and not view.tenant.synthetic},
+                 and not view.tenant.synthetic and not (asked and asked["current"] and asked["refused"])},
             says="Refusing records a decision and asks for removal. It removes nothing: the item stays open until a "
                  "source shows the access gone.")
 
@@ -828,7 +867,7 @@ class Service:
         self.inv.store.append_event(
             view.tenant.id, "change_routed", subject=agent.key, actor=ctx.principal, at=self.inv.clock(),
             payload={"decision": "ask_removal", "revision": finding.revision, "refused": True,
-                     "note": f"Refused by a reviewer: {said}"})
+                     "note": f"Refused by a reviewer: {said}" + ("" if said[-1] in ".!?" else ".")})
         return self.access_review(ctx, agent.id)
 
     # -- G-115: rules at the level of one operation --
@@ -863,15 +902,17 @@ class Service:
 
     def prohibited(self, view, an, agent, operations, resource: str) -> list[dict]:
         """The rules in force that one requested operation on one resource would break."""
-        if agent is None:
-            return []
-        external = any(n.native.id == resource and str(n.kind).endswith("EXTERNAL_PARTY") or
-                       (n.native.id == resource and getattr(n.kind, "name", "") == "EXTERNAL_PARTY")
+        from ..domain import ResourceKind
+
+        external = any(n.native.id == resource and n.kind is ResourceKind.EXTERNAL_PARTY
                        for n in view.p.nodes.values())
         names = {resource.casefold()} | {(n.display_name or "").casefold() for n in view.p.nodes.values()
                                          if n.native.id == resource}
         found = []
-        for rule in self._rules(view.tenant.id):
+        rules = view.__dict__.get("_operation_rules")
+        if rules is None:
+            rules = view.__dict__["_operation_rules"] = self._rules(view.tenant.id)     # one read for the page
+        for rule in rules:
             if rule["state"] != "in_force" or rule["operation"] not in operations:
                 continue
             if (rule["resource"] and rule["resource"].casefold() in names) or (
@@ -903,10 +944,14 @@ class Service:
                                  "rule in force prohibits. No use is on record, so this is not a violation on this "
                                  "evidence: ask for the access to be removed.")})
         violations.sort(key=lambda x: (x["state"] != "policy_violation", x["asset"]["name"], x["resource"]))
+        base = {"trusted": True, "tenant": "example", "scope": "example", "final": True, "success": True}
         examples = [
-            {"signal": "An embeddings call that completed with 12 items", **use_of("embeddings", completed=True, items=12)},
-            {"signal": "An embeddings call that was sent, with no completion",  **use_of("embeddings")},
-            {"signal": "A cache hit", **use_of("chat", completed=True, cache_hit=True)},
+            {"signal": "An embeddings call reported complete, with 12 items",
+             **operation_use([{**base, "kind": "embedding", "logical_id": "e-1", "items": 12}])},
+            {"signal": "An embeddings call that was sent, with no completion",
+             **operation_use([{**base, "kind": "embedding", "logical_id": "e-2", "final": False}])},
+            {"signal": "A response served from a cache",
+             **operation_use([{**base, "kind": "response", "logical_id": "r-1", "tokens": 40, "cache_hit": True}])},
         ]
         return Answer(
             as_of=iso(view.now), rules=rules, violations=violations, fixed=[dict(r) for r in FIXED_RULES],
@@ -1081,7 +1126,7 @@ OPERATIONS: tuple[Operation, ...] = (
                               "attributed, item}.", type="list", required=True, maximum=500),
                 Param("file_name", "The name of the file they came from. No path.", required=True, max_length=120))),
     Operation(
-        name="quarantine_recheck_read", path="/v1/quarantines/{case_id}/rechecks/collection",
+        name="quarantine_recheck_read", path="/v1/quarantines/{case_id}/rechecks/sources",
         permission="quarantine.manage", method="POST", feature="connectors",
         title="Ask for fresh reports and read the connected sources",
         description="Record that fresh reports were asked for on every open check, then read each connected source "

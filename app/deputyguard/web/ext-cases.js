@@ -10,7 +10,7 @@ export const WRITES = [
   /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/assignments$/,
   /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/tasks\/all$/,
   /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/reports$/,
-  /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/rechecks\/collection$/,
+  /^\/v1\/quarantines\/qtn_[0-9a-f]{20}\/rechecks\/sources$/,
   /^\/v1\/assets\/agt_[0-9a-f]{20}\/hold-questions$/,
   /^\/v1\/hold-questions\/hqn_[0-9a-f]{20}\/answer$/,
   /^\/v1\/findings\/fnd_[0-9a-f]{20}\/refusal$/,

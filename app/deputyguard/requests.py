@@ -460,6 +460,9 @@ class Requests:
             notes.append("No reason is given why narrower access would not do.")
         if not resource.known:
             notes.append("No connected source lists this resource yet, so who else uses it is not known.")
+        for rule in self.ws.ext("cases").prohibited(view, an, agent, sorted(requested), body["resource"]):
+            notes.append(f"A rule in force prohibits this: {rule['says']} Set by {rule['set_by_says']} on "
+                         f"{rule['set_at'][:10]}. A person decides; the rule refuses nothing by itself.")
         decision = record.decision if record.decision and record.decision["decision"] == "approve" else None
         plan = self.inv.plan_allows(ctx, "approvals")
         base = self.ws.ext("base")

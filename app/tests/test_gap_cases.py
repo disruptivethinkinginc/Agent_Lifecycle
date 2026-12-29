@@ -504,7 +504,7 @@ def test_g104_a_recheck_reads_the_connected_sources_and_says_what_it_read_and_wh
 
     case_id = opened(q)
     at(q, 120)
-    path = f"/v1/quarantines/{case_id}/rechecks/collection"
+    path = f"/v1/quarantines/{case_id}/rechecks/sources"
     # With nothing connected the recheck is still recorded as asked, and the answer says nothing was read.
     alone = ok(send(q, path, {}))
     assert alone["connected"] is False and alone["read"] == 0 and len(alone["asked"]) == 7
@@ -546,7 +546,7 @@ def test_g104_after_a_release_is_approved_the_connected_sources_are_read_beside_
     at(q, 180)
     script(q, "scheduler", frame([[{"kind": "schedule", "id": "SCH-2291", "asset": "A-1", "state": "enabled",
                                     "observed_at": t(175)}]], 170))
-    got = ok(send(q, f"/v1/quarantines/{case_id}/rechecks/collection", {}))
+    got = ok(send(q, f"/v1/quarantines/{case_id}/rechecks/sources", {}))
 
     release = got["release"]
     assert release["state"] == "approved" and release["checks"] == {
@@ -730,3 +730,260 @@ def test_g111_a_clearance_given_with_no_out_of_service_case_says_so(w):  # noqa:
     assert joined["checkpoint"]["state"] == "none"
     assert only(joined["clearances"])["checkpoint_then"] == "no_case"
     assert only(joined["clearances"])["says"] == "No out-of-service case was open when this was given."
+
+
+# --- G-025, G-044: a reviewer refuses new access, and what was asked is said in place ------------------------------------
+
+def changed(world) -> dict:
+    """The open item about new access on the first system, after an export lists an outside send path."""
+    from test_dg02 import today
+
+    ok(access(world, FOLDER + [SEND_OUT], W2))
+    return only(f for f in today(world)["needs_decision"] if f["rule"] == "material_access_change")
+
+
+def test_g025_a_reviewer_can_refuse_new_access_and_ask_for_its_removal(owned):  # noqa: F811
+    name(owned, REV, "Maria Okafor")
+    item = changed(owned)
+    before = read(owned, f"/v1/assets/{owned.a1}/access-review", REV)
+    assert before["open"]["finding_id"] == item["id"] and before["asked"] is None and before["can"]["refuse"] is True
+    assert read(owned, f"/v1/assets/{owned.a1}/access-review")["can"]["refuse"] is False     # not the operator's to refuse
+
+    path = f"/v1/findings/{item['id']}/refusal"
+    assert send(owned, path, {"expected": item["revision"]}, REV).status_code == 400           # a refusal says why
+    assert err(send(owned, path, {"expected": "0" * 16, "note": "No."}, REV)) == (409, "stale_revision")
+    assert err(send(owned, path, {"expected": item["revision"], "note": "No."})) == (403, "forbidden")
+    after = ok(send(owned, path, {"expected": item["revision"], "note": "Nobody asked for an outside send path"}, REV))
+
+    asked = after["asked"]
+    assert asked["refused"] is True and asked["decision"] == "ask_removal" and asked["current"] is True
+    assert asked["says"] == ("Refused by Maria Okafor, Reviewer on 2026-12-28, and removal asked for. It stays open "
+                             "until a source shows the access gone.")
+    assert after["open"]["status"] == "awaiting_removal" and after["can"]["refuse"] is False
+    # Nothing was removed by it: the source still lists the access, and the item stays open until it does not.
+    card = read(owned, f"/v1/assets/{owned.a1}")
+    assert [c for c in card["can_do"] if c["action"] == "send"]
+    assert "removes nothing" in after["says"]
+    stored = only(events(owned, owned.ws, "change_routed"))
+    assert stored.actor == REV and stored.payload["refused"] is True
+    assert stored.payload["note"] == "Refused by a reviewer: Nobody asked for an outside send path."
+
+
+def test_g044_removal_already_asked_for_is_said_in_place_with_who_and_when(owned):  # noqa: F811
+    name(owned, OP, DANA)
+    item = changed(owned)
+    ok(send(owned, f"/v1/findings/{item['id']}/route", {"decision": "ask_removal", "expected": item["revision"]}))
+    review = read(owned, f"/v1/assets/{owned.a1}/access-review")
+
+    assert review["asked"]["refused"] is False and review["asked"]["current"] is True
+    assert review["asked"]["says"] == (f"Removal was asked for by {DANA}, IT operator on 2026-12-28. It stays open "
+                                       "until a source shows the access gone.")
+    # The access changes again: what was asked no longer covers it, and the read says so.
+    ok(access(owned, FOLDER + [SEND_OUT, LEDGER_WRITE], "2026-12-27T08:00:00Z"))
+    later = read(owned, f"/v1/assets/{owned.a1}/access-review")
+    assert later["asked"]["current"] is False and later["asked"]["says"].endswith(
+        "The access has changed since, so this no longer covers it.")
+
+
+# --- G-117: an access request says who is asked, what to tell the administrator, and keeps two proofs apart ----------------
+
+def test_g117_a_request_says_who_is_asked_and_keeps_an_administrators_word_apart_from_a_sources_listing(owned):  # noqa: F811
+    from test_dg03 import decide, get, propose, submit
+
+    name(owned, OP, DANA)
+    name(owned, REV, "Maria Okafor")
+    made = ok(propose(owned))
+    assert made["asks"]["says"] == ("Nobody has been asked yet. When you send it for review, it goes to Maria Okafor, "
+                                    "Reviewer.")
+    assert made["asks"]["reviewers"] == [{"key": REV, "says": "Maria Okafor, Reviewer"}]
+    assert made["asks"]["resource_owner"]["named"] is False
+    assert made["asks"]["resource_owner"]["says"].startswith("No source names an owner for Accounts ledger.")
+    assert made["handoff_text"] is None and made["proofs"]["put_in_place"] is None
+    path = f"/v1/access-requests/{made['id']}/put-in-place"
+    assert err(send(owned, path, {"administrator": "Lee Park"})) == (409, "not_pending")       # nothing is approved yet
+
+    ok(submit(owned, made["id"]))
+    assert get(owned, made["id"])["asks"]["says"] == "Waiting on Maria Okafor, Reviewer."
+    view = ok(decide(owned, made["id"]))
+    text = view["handoff_text"].splitlines()
+    assert text[0] == "To: the administrator of the system that grants access to Accounts ledger"
+    assert "Please allow Invoice matcher to write Accounts ledger (ledger), until 2027-03-31 and no longer." in text
+    assert f"Approved by Maria Okafor, Reviewer on 2026-12-28. Asked for by {DANA}, IT operator." in text
+    assert text[-1] == "DeputyGuard sent nothing and changed nothing. This message is for a person to send."
+
+    # An administrator's word is a person's statement: entered by, not verified, and never the same as listed.
+    said = ok(send(owned, path, {"administrator": "Lee Park", "note": "Done this morning"}))["proofs"]
+    assert said["put_in_place"]["says"] == (f"Lee Park says it was put in place. Entered by {DANA}, IT operator, not "
+                                            "verified.")
+    assert said["verified"]["state"] == "not_listed" and get(owned, made["id"])["actual"]["status"] == "not_in_place"
+    assert err(send(owned, path, {"administrator": "Lee Park"}, REV)) == (403, "forbidden")
+    # Only the source's own listing shows it in place, and the two proofs stay two.
+    ok(access(owned, FOLDER + [LEDGER_WRITE], W2))
+    proofs = get(owned, made["id"])["proofs"]
+    assert proofs["verified"]["state"] == "listed" and proofs["verified"]["source"] == "Access export"
+    assert proofs["verified"]["evidence"] and proofs["put_in_place"]["administrator"] == "Lee Park"
+
+
+def test_g117_a_renewal_is_a_new_draft_linked_to_the_original_and_compared_with_it(owned):  # noqa: F811
+    from test_dg03 import get
+
+    first = request_approved(owned)
+    path = f"/v1/access-requests/{first}/renewal"
+    renewed = ok(send(owned, path, {"operation_key": "k1-again", "expires_on": "2027-06-30"}))
+
+    assert renewed["id"] != first and renewed["state"] == "draft"          # reviewed like any other: nothing carries over
+    link = renewed["renewal"]
+    assert link["of"] == first and link["same_access"] is True and link["original_approved"] == ["write"]
+    assert only(link["differs"])["says"] == "Ends 2027-06-30, where the original ended 2027-03-31."
+    assert "nothing carries over from the earlier approval" in link["says"]
+    assert get(owned, first)["renewed_by"] == [{"id": renewed["id"], "state": "draft", "expires_on": "2027-06-30"}]
+    assert get(owned, first)["state"] == "approved"                        # the original is untouched
+    # A retry is the same draft, and a renewal needs a key of its own and a date ahead.
+    assert ok(send(owned, path, {"operation_key": "k1-again", "expires_on": "2027-06-30"}))["id"] == renewed["id"]
+    assert len(events(owned, owned.ws, "request_renewal")) == 1
+    assert send(owned, path, {"operation_key": "k1", "expires_on": "2027-06-30"}).status_code in (400, 409)
+    assert send(owned, path, {"operation_key": "k9", "expires_on": "2020-01-01"}).status_code == 400
+    assert err(send(owned, path, {"operation_key": "k8", "expires_on": "2027-06-30"}, REV)) == (403, "forbidden")
+
+
+# --- G-115: rules at the level of one operation ------------------------------------------------------------------------------
+
+def test_g115_a_prohibited_operation_is_reported_and_is_a_violation_only_when_it_was_used(owned):  # noqa: F811
+    from test_dg03 import propose
+
+    name(owned, OP, DANA)
+    changed(owned)                                                # the first system can now send outside the company
+    empty = read(owned, "/v1/operation-rules")
+    assert empty["rules"] == [] and empty["violations"] == [] and empty["can"]["manage"] is True
+
+    page = ok(send(owned, "/v1/operation-rules",
+                   {"operation": "send", "where": "outside", "note": "No automation sends outside the firm"}))
+    rule = only(page["rules"])
+    assert rule["says"] == "No system may send outside the company." and rule["set_by_says"] == f"{DANA}, IT operator"
+    found = only(page["violations"])
+    # Listed and not seen doing is reported apart. It is not called a violation on this evidence.
+    assert (found["state"], found["state_says"]) == ("could_do_not_seen_doing", "Could do, not seen doing")
+    assert found["asset"]["name"] == "Invoice matcher" and found["resource"] == "Outside recipients"
+    assert "not a violation on this evidence" in found["says"] and found["evidence"]
+    # A request that asks for a prohibited operation says so to the person who decides it.
+    asks = ok(propose(owned, "k-send", resource="mail-out", resource_name="Outside recipients", operations=["send"],
+                      purpose="Send statements to clients", exit_action="Remove the send permission"))
+    assert any(n.startswith("A rule in force prohibits this: No system may send outside the company.")
+               for n in asks["evaluation"]["notes"])
+    # The same rule again records nothing new. A rule about one resource is its own rule.
+    ok(send(owned, "/v1/operation-rules", {"operation": "send", "where": "outside", "note": "Again"}))
+    assert len(events(owned, owned.ws, "operation_rule_set")) == 1
+    named = ok(send(owned, "/v1/operation-rules",
+                    {"operation": "read", "resource": "Invoices folder", "note": "Under review"}))
+    assert sorted(v["asset"]["name"] for v in named["violations"] if v["operation"] == "read") == [
+        "Invoice matcher", "Timesheet reminder"]
+    # Withdrawn rules stay on record and report nothing.
+    done = ok(send(owned, f"/v1/operation-rules/{rule['id']}/withdrawal", {"note": "Replaced by the mail gateway"}))
+    old = only(r for r in done["rules"] if r["id"] == rule["id"])
+    assert old["state"] == "withdrawn" and old["withdrawn"]["note"] == "Replaced by the mail gateway"
+    assert not [v for v in done["violations"] if v["operation"] == "send"]
+    assert err(send(owned, f"/v1/operation-rules/{rule['id']}/withdrawal", {"note": "Twice"})) == (409, "not_pending")
+    # Who may set one, and what one may say.
+    assert err(send(owned, "/v1/operation-rules", {"operation": "send", "note": "x"}, REV)) == (403, "forbidden")
+    for bad in ({"operation": "embed", "note": "x"}, {"operation": "send", "where": "everywhere", "note": "x"},
+                {"operation": "send", "resource": "mail-out", "where": "outside", "note": "x"}, {"operation": "send"}):
+        assert send(owned, "/v1/operation-rules", bad).status_code == 400, bad
+    assert status(owned, f"/v1/operation-rules/opr_{'0' * 20}/withdrawal") [0] in (404, 405)
+
+
+def test_g115_an_embeddings_call_counts_only_when_complete_and_a_cache_hit_is_never_a_fresh_run(owned):  # noqa: F811
+    ok_event = {"trusted": True, "tenant": "t", "scope": "s", "final": True, "success": True}
+    events_ = [
+        {**ok_event, "kind": "embedding", "logical_id": "e1", "items": 12},
+        {**ok_event, "kind": "embedding", "logical_id": "e1", "items": 12},          # reported twice: one call
+        {**ok_event, "kind": "embedding", "logical_id": "e2", "items": 0},           # nothing embedded
+        {**ok_event, "kind": "embedding", "logical_id": "e3", "items": True},        # a truth value is not a count
+        {**ok_event, "kind": "embedding", "logical_id": "e4", "items": 4, "final": False},
+        {**ok_event, "kind": "embedding", "logical_id": "e5", "items": 4, "trusted": False},
+        {**ok_event, "kind": "response", "logical_id": "r1", "tokens": 40},
+        {**ok_event, "kind": "response", "logical_id": "r1", "tokens": 40, "cache_hit": True},   # the same call again
+        {**ok_event, "kind": "response", "logical_id": "r2", "tokens": 40, "cache_hit": True},
+        {**ok_event, "kind": "response", "logical_id": "r3", "tokens": 40, "cache_hit": "yes"},  # not a real flag
+    ]
+    read_as = pkg.operation_use(events_)
+    assert (read_as["embeddings"], read_as["generations"], read_as["cache_hits"]) == (1, 2, 1)
+    assert read_as["observations"] == ["embedding", "unresolved", "unverified", "generation", "cache_hit"]
+    assert "never counted as one" in read_as["says"]
+    # The same rules are stated on the page a person reads, with worked examples.
+    page = read(owned, "/v1/operation-rules")
+    assert [r["operation"] for r in page["fixed"]] == ["embeddings", "cache_hit"]
+    assert [(e["embeddings"], e["generations"], e["cache_hits"]) for e in page["examples"]] == [
+        (1, 0, 0), (0, 0, 0), (0, 0, 1)]
+
+
+# --- G-024, G-128: what waits on you, what you have cleared, and what still exists ----------------------------------------------
+
+def test_g024_a_reviewer_reads_what_waits_on_them_what_they_cleared_and_which_copies_still_exist(w):  # noqa: F811
+    import test_dg06 as d6
+    from test_dg03 import in_review
+
+    world = build(w, "Premium")
+    name(world, REV, "Maria Okafor")
+    assert read(world, "/v1/cases/desk", REV)["counts"] == {
+        "waiting": 0, "given": 0, "copies": 0, "handoffs_named": 0, "handoffs_unnamed": 0}
+
+    request_id = in_review(world, resource="share-invoices", resource_name="Invoices folder", operations=["write"],
+                           purpose="Mark matched invoices", exit_action="Remove the write permission")
+    made = ok(r_draft(world))
+    ok(r_receipts(world, made["id"], things(stamp(world))))
+    desk = read(world, "/v1/cases/desk", REV)
+    waiting = {i["kind"]: i for i in desk["waiting"]}
+    assert sorted(waiting) == ["access_request", "retirement_plan"] and desk["counts"]["waiting"] == 2
+    assert waiting["access_request"]["href"] == f"/#/requests/{request_id}"
+    assert waiting["retirement_plan"]["title"] == (
+        f"{made['number']}: approve the retirement plan for Invoice assistant")
+    assert all(i["action"] and i["detail"] for i in desk["waiting"])
+    # The person who asked sees neither as theirs to decide.
+    assert [i["kind"] for i in read(world, "/v1/cases/desk")["waiting"]] == []
+
+    ok(r_approve(world, made["id"]))
+    given = only(read(world, "/v1/cases/desk", REV)["given"])
+    assert given["kind"] == "retirement_approval" and given["state"] == "stands" and given["lapsed"] is False
+    assert given["at"] == t(0) and given["lapses_on"] == "2027-01-04T14:00:00Z"            # the day it lapses
+
+    # A disposal clearance waits for the reviewer, then is listed as given, with the copy that still exists.
+    other = build(__import__("test_dg02").op_world(), "Premium")
+    name(other, REV, "Maria Okafor")
+    other.retirement = d6.backed_up(other)
+    asked = ok(d6.request(other))
+    waiting = only(i for i in read(other, "/v1/cases/desk", REV)["waiting"] if i["kind"] == "disposal_clearance")
+    assert waiting["number"] == asked["number"] and "lapses" in waiting["detail"]
+    ok(d6.clear(other, asked["id"]))
+    after = read(other, "/v1/cases/desk", REV)
+    assert [g["kind"] for g in after["given"]] == ["disposal_clearance", "retirement_approval"]
+    assert all(g["lapses_on"] for g in after["given"])
+    assert not [i for i in after["waiting"] if i["kind"] == "disposal_clearance"]
+    at(other, 60 * 24 * 9)
+    lapsed = read(other, "/v1/cases/desk", REV)["given"]
+    assert all(g["lapsed"] is True for g in lapsed)                 # nine days on: both have lapsed, and it says so
+
+
+def test_g024_hand_offs_are_listed_with_the_person_named_and_those_with_nobody_named(q):
+    name(q, OP, DANA)
+    name(q, OP2, "Cy Okoro")
+    accounts.grant(q.store, q.ws, OP2, "technician", actor="fixture", now=q.clock())
+    case_id = opened(q)
+    ok(send(q, f"/v1/quarantines/{case_id}/assignments", {"control": "C2", "person_id": q.cy, "due_on": "2026-12-30"}))
+    ok(readings(q, case_id, [{"source": "Backup system", "kind": "residual", "item": "Backup of its memory",
+                              "result": "Isolated", "occurred_at": t(0), "until": "2027-01-16"}]))
+
+    mine = read(q, "/v1/cases/desk", OP2)
+    assert mine["counts"]["handoffs_named"] == 3 and mine["counts"]["handoffs_unnamed"] == 4
+    first = mine["handoffs"][0]
+    assert first["mine"] is True and first["who"] == "Cy Okoro" and first["check"] == "C2"
+    assert first["due_on"] == "2026-12-30" and first["href"] == f"/#/quarantine/{case_id}"
+    assert [h["check"] for h in mine["handoffs"] if h["mine"]] == ["C2", "C7"]
+    assert "a match of names, not a verified identity" in mine["says"]
+    unnamed = [h for h in mine["handoffs"] if not h["named"]]
+    assert [h["check"] for h in unnamed] == ["C1", "C4", "C5", "C6"] and all(h["who"] is None for h in unnamed)
+    # A copy that still exists is listed with who holds it and until when.
+    copy = only(mine["copies"])
+    assert (copy["item"], copy["holder"], copy["until"], copy["case"]) == (
+        "Backup of its memory", "Backup system", "2027-01-16", "DG-1042")
+    # Dana is not named on any of them.
+    assert not [h for h in read(q, "/v1/cases/desk")["handoffs"] if h["mine"]]

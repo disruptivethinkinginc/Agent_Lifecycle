@@ -16,7 +16,7 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/quarantines/{case_id}/assignments": ("post",),
     "/v1/quarantines/{case_id}/tasks/all": ("post",),
     "/v1/quarantines/{case_id}/reports": ("post",),
-    "/v1/quarantines/{case_id}/rechecks/collection": ("post",),
+    "/v1/quarantines/{case_id}/rechecks/sources": ("post",),
     "/v1/assets/{asset_id}/hold-questions": ("post",),
     "/v1/hold-questions/{question_id}/answer": ("post",),
     "/v1/findings/{finding_id}/refusal": ("post",),

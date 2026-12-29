@@ -1116,6 +1116,7 @@ class Quarantines:
             k["asked"] = {"state": asked["state"], "at": asked["at"],
                           "by_says": says(asked["by"], asked["name"])} if asked else None
             role = "IT operator" if k["administrator"] == NOBODY else k["administrator"]
+            k["person"] = given["person"] if given else k["administrator"] if k["administrator"] in roster else None
             if given:
                 k["who_says"] = f"{given['person']}, named on {given['at'][:10]}" + (
                     f", due {given['due_on']}" if given["due_on"] else "")
