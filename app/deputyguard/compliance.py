@@ -9,9 +9,12 @@ What these answers are, and are not:
   called complete while a source is missing or out of date.
 * A sample answer says how many sampled decisions have every reference that was asked for, and names what each of
   the others is missing. It is not a rate, a score or a finding about compliance, and nothing is supplied where
-  the record holds nothing.
+  the record holds nothing. It is always the answer for the sample the review relies on: the first one frozen,
+  until a compliance officer marks another. Freezing a new sample changes no answer.
 * A decision trace is a chain of references to where each supporting record is kept. The reason's words, a score
-  and a person's name are not held here, so they cannot be shown or composed.
+  and a person's name are not held here, so they cannot be shown or composed. What a person looked up in the
+  business system and typed in is shown beside the link as entered by that person, not verified: it never turns
+  a missing link into one that is on record.
 * A restriction is reported to everyone in the same neutral words, with one routing reference. The matter behind
   it is for counsel alone: its title, its count and its contents are not derivable from any other answer.
 
@@ -25,7 +28,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from .authz import AuthContext
-from .domain import Capability, iso, make_id
+from .domain import Capability, canonical_json, iso, make_id, sha256
 from .errors import NotFound
 from .projection import Agent
 from .service import View, valid_id
@@ -143,9 +146,11 @@ class ExamRow(ExamRef):
     period_end: str
     sampled: int
     method: str
-    snapshot: str | None             # the newest frozen sample, if one was frozen
+    snapshot: str | None             # the frozen sample the review relies on, if one was frozen
     sample_id: str | None
     opened_at: str
+    revisions: int = 0               # how many samples have been frozen for it, all of them kept
+    relied_how: str | None = None    # marked | first_frozen
 
 
 class ExamsPage(BaseModel):
@@ -204,6 +209,8 @@ class SampledDecision(BaseModel):
     next_step: str | None
     exception: dict | None           # {id, state} of the case this gap was assigned to, if any
     evidence: list[str]
+    assigned: dict | None = None     # the named person the gap is with: {name, since, due, case, case_id, state}
+    references: dict = {}            # every reference of the chain: a value, "missing" or "does not apply"
 
 
 class GapsView(BaseModel):
@@ -241,6 +248,8 @@ class Link(BaseModel):
     system: SystemRef | None = None
     historical: bool | None = None
     revision: str | None = None
+    kept_in: str | None = None       # the system that keeps the record this link points to
+    lookup: dict | None = None       # what a person looked up there and typed in: entered, not verified
 
 
 class TraceView(BaseModel):
@@ -254,6 +263,11 @@ class TraceView(BaseModel):
     reconstruction: str              # complete | cannot_reconstruct
     statement: str
     source: str
+    system: SystemRef | None = None  # the system that issued it, as the register now describes it
+    reviews: list[dict] = []         # the reviews whose relied-on sample holds this decision: {id, ref, title}
+    inputs: list[dict] = []          # what the decision rested on, as far as the source says
+    sheet: list[str] = []            # the same facts as plain sentences, for a one-page hand-out
+    digest: str = ""                 # a fingerprint of the chain as shown
 
 
 # --- server-side fixture functions ------------------------------------------------------------------------------
@@ -404,13 +418,23 @@ class Compliance:
         found = self._exams(view.tenant.id).get(exam_id) if valid_id(exam_id, "exm") else None
         if found is None:
             raise NotFound()
+        # A sign-in that was let in through an audit room reads the review it was opened for, until its date.
+        self.ws.ext("compliance").room_admits(view.ctx, view.now, exam_id)
         return ExamRef(id=exam_id, ref=found[0]["ref"], title=found[0]["title"]), found[0]
 
+    def _relied(self, tenant_id: str, exam_id: str, frozen: list[dict]) -> int:
+        from .examinations import relied_index
+        return relied_index(self.store, tenant_id, exam_id, frozen)
+
     def _sampled(self, tenant_id: str, exam_id: str, payload: dict) -> tuple[list[str], str, str, int]:
-        """The decisions under review, how they were chosen, and which frozen sample that is."""
+        """The decisions under review, how they were chosen, and which frozen sample that is.
+
+        It is the sample the review relies on, never simply the newest: freezing another changes nothing here.
+        """
         frozen = self._frozen(tenant_id, exam_id)
         if frozen:
-            return frozen[-1]["selected"], frozen[-1]["method"], f"{payload['ref']}:r{len(frozen)}", len(frozen)
+            index = self._relied(tenant_id, exam_id, frozen)
+            return frozen[index]["selected"], frozen[index]["method"], f"{payload['ref']}:r{index + 1}", len(frozen)
         return payload["sample"], payload["method"], f"{payload['ref']}:r1", 0
 
     def _frozen(self, tenant_id: str, exam_id: str) -> list[dict]:
@@ -419,14 +443,23 @@ class Compliance:
 
     def exams_list(self, ctx: AuthContext) -> ExamsPage:
         view = self._view(ctx, "compliance.read")
+        from .examinations import marks
         rows = []
+        rooms = self.ws.ext("compliance")
+        marked = marks(self.store, view.tenant.id)
         for exam_id, (p, at) in self._exams(view.tenant.id).items():
+            if not rooms.room_allows(ctx, view.now, exam_id):
+                continue                             # outside this sign-in's audit room: not listed at all
             refs, method, label, frozen = self._sampled(view.tenant.id, exam_id, p)
+            snaps = self._frozen(view.tenant.id, exam_id)
+            relied = snaps[self._relied(view.tenant.id, exam_id, snaps)] if snaps else None
             rows.append(ExamRow(id=exam_id, ref=p["ref"], title=p["title"], period_start=p["period_start"],
                                 period_end=p["period_end"], sampled=len(refs), method=method,
-                                snapshot=label if frozen else None,
-                                sample_id=self._frozen(view.tenant.id, exam_id)[-1]["id"] if frozen else None,
-                                opened_at=at))
+                                snapshot=label if frozen else None, sample_id=relied["id"] if relied else None,
+                                opened_at=at, revisions=frozen,
+                                relied_how=None if not relied else "marked" if any(
+                                    m["sample_id"] == relied["id"] for m in marked.get(exam_id, [])[-1:])
+                                else "first_frozen"))
         own = not view.tenant.synthetic
         return ExamsPage(workspace=self.ws._workspace(view), exams=sorted(rows, key=lambda r: r.opened_at, reverse=True),
                          can={"open": own and ctx.allows("compliance.manage"),
@@ -530,12 +563,15 @@ class Compliance:
         ]
         return chain
 
-    def evidence_gaps(self, ctx: AuthContext, exam_id: str) -> GapsView:
-        view = self._view(ctx, "compliance.read")
-        from .examinations import by_gap
-        exam, payload = self._exam(view, exam_id)
-        refs, _, label, _ = self._sampled(view.tenant.id, exam.id, payload)
-        assigned = by_gap(self.store, view.tenant.id, view.now.date())
+    def _references(self, chain: list[Link]) -> dict:
+        """Every reference of a decision's chain as one row of a table: a value, or that it is missing."""
+        return {link.link: ((link.system.key or link.system.name) if link.system else link.reference)
+                if link.state == "on_record" else "missing" if link.state == "missing" else "does not apply"
+                for link in chain}
+
+    def _support(self, view: View, refs: list[str], assigned: dict | None = None):
+        """What is on record for each of these decisions. Used for the sample a review relies on and for any other."""
+        assigned = assigned or {}
         known = self._decisions(view)
         rows, missing_refs, tally, accepted = [], [], dict.fromkeys(GAP_ORDER, 0), 0
         for ref in refs:
@@ -557,7 +593,20 @@ class Compliance:
                 system=agent.display_name if agent else None, supported=not missing, missing=missing,
                 responsible=NEXT_STEP[first][0] if first else None, next_step=NEXT_STEP[first][1] if first else None,
                 exception={"id": case["id"], "state": case["state"]} if case else None,
-                evidence=view.evidence_ids([record.id])))
+                evidence=view.evidence_ids([record.id]),
+                # The person the gap is with, when a case names one. A role alone is nobody to telephone.
+                assigned={"name": case["owner_name"], "since": iso(case["at"]), "due": case["due"],
+                          "case": case["number"], "case_id": case["id"], "state": case["state"]} if case else None,
+                references=self._references(chain)))
+        return rows, missing_refs, tally, accepted
+
+    def evidence_gaps(self, ctx: AuthContext, exam_id: str) -> GapsView:
+        view = self._view(ctx, "compliance.read")
+        from .examinations import by_gap
+        exam, payload = self._exam(view, exam_id)
+        refs, _, label, _ = self._sampled(view.tenant.id, exam.id, payload)
+        rows, missing_refs, tally, accepted = self._support(
+            view, refs, by_gap(self.store, view.tenant.id, view.now.date()))
         supported = sum(1 for r in rows if r.supported)
         sampled = len(refs)
         gaps = [GapCount(type=name, count=n) for name, n in tally.items() if n]
@@ -589,6 +638,20 @@ class Compliance:
             allowed_next=["evidence_request_draft"] if ctx.allows("compliance.manage") else [],
             destination=f"/exam/{exam.id}", disposition="human review required", statement=statement)
 
+    def _kept_in(self, view: View, record, link: Link) -> str | None:
+        """The system that keeps what a link points to. DeputyGuard keeps the reference, never the record."""
+        if link.state == "not_applicable":
+            return None
+        source = view.scope_cfg[record.scope_key]
+        business = f"the business system behind {source.label or source.key}"
+        if link.link == "deployment":
+            return "the register that lists the system"
+        if link.link == "vendor_revision":
+            return f"the score's provider ({record.details.get('score_source')})"
+        if link.link == "model_revision":
+            return "the model's own release record"
+        return business
+
     def decision_trace(self, ctx: AuthContext, decision_id: str) -> TraceView:
         view = self._view(ctx, "compliance.read")
         entry = next((e for e in self._decisions(view).values() if e["id"] == decision_id), None) \
@@ -596,7 +659,13 @@ class Compliance:
         if entry is None:
             raise NotFound()
         record = entry["record"]
-        chain = self._chain(view, record)
+        package = self.ws.ext("compliance")
+        # A sign-in in an audit room reads a decision only if it falls in the period of the room's review.
+        package.room_admits_decision(view, record.occurred_at[:10])
+        looked_up = package.lookups(view.tenant.id).get(entry["id"], {})
+        chain = [link.model_copy(update={"kept_in": self._kept_in(view, record, link),
+                                         "lookup": looked_up.get(link.link)})
+                 for link in self._chain(view, record)]
         unresolved = [link.link for link in chain if link.state == "missing"]
         names = {"vendor_revision": "the outside score's revision", "notice_reference": "the notice reference",
                  "model_revision": "the model revision", "human_review": "the review record",
@@ -608,8 +677,46 @@ class Compliance:
         else:
             statement = ("Every link that applies to this decision is on record, as a reference to where each "
                          "record is kept.")
+        agent, revision = self._issuer(view, record)
+        d = record.details
+        inputs = [{"name": "The model that issued it", "state": "on_record" if d.get("model_revision") else "missing",
+                   "value": d.get("model_revision"), "kept_in": "the model's own release record"}]
+        if d.get("score_source"):
+            inputs.append({"name": f"A score from outside the company ({d['score_source']})",
+                           "state": "on_record" if d.get("score_revision") else "missing",
+                           "value": d.get("score_revision"), "kept_in": f"the score's provider ({d['score_source']})"})
+        else:
+            inputs.append({"name": "A score from outside the company", "state": "not_applicable", "value": None,
+                           "kept_in": None})
+        inputs.append({"name": "The application or record the decision was about", "state": "not_held",
+                       "value": None, "kept_in": f"the business system behind "
+                                                 f"{view.scope_cfg[record.scope_key].label or record.scope_key}"})
+        reviews = []
+        for exam_id, (payload, _) in self._exams(view.tenant.id).items():
+            if package.room_allows(ctx, view.now, exam_id) and \
+                    entry["ref"] in self._sampled(view.tenant.id, exam_id, payload)[0]:
+                reviews.append({"id": exam_id, "ref": payload["ref"], "title": payload["title"]})
+        system = self._system(agent) if agent else None
+        said = {"on_record": "is on record as a reference", "missing": "is missing",
+                "not_applicable": "does not apply to this decision"}
+        sheet = [f"Decision {entry['ref']} was {record.result} on {record.occurred_at[:10]}."]
+        sheet.append((f"It was issued by {system.name}" + (f", version {revision}" if revision else "") + "."
+                      + (" That system has since been retired." if chain[0].historical else ""))
+                     if system else "The system that issued it cannot be tied to a system in the register.")
+        for link in chain[1:]:
+            line = f"{names[link.link][0].upper()}{names[link.link][1:]} {said[link.state]}"
+            if link.state == "on_record":
+                line += f" ({link.reference}), and the record itself is kept in {link.kept_in}"
+            sheet.append(line + ".")
+            if link.lookup:
+                sheet.append(f"Looked up there and typed in by {link.lookup['by_says']}, not verified: "
+                             f"{link.lookup['found']}")
+        sheet.append("DeputyGuard keeps references to where each record is kept. It does not hold the reason's "
+                     "words, a score or the application, and it has filled nothing in.")
         return TraceView(
             id=entry["id"], ref=entry["ref"], outcome=record.result, decided_at=record.occurred_at,
             as_of=iso(view.now), chain=chain, unresolved=unresolved,
             reconstruction="cannot_reconstruct" if unresolved else "complete", statement=statement,
-            source=view.scope_cfg[record.scope_key].label or record.scope_key)
+            source=view.scope_cfg[record.scope_key].label or record.scope_key, system=system, reviews=reviews,
+            inputs=inputs, sheet=sheet,
+            digest="sha256:" + sha256(canonical_json([link.model_dump(mode="json") for link in chain])))
