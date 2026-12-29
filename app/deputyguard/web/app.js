@@ -878,8 +878,8 @@ async function viewToday() {
           : mine ? `${count(mine, "thing")} ${mine === 1 ? "is" : "are"} waiting on you now.` : "Nothing is waiting on you now."))),
     (() => { const got = h("button", { type: "button", id: "hello-got-it" }, "Got it"); got.addEventListener("click", () => { state.greeted[`${state.principal}|${role}`] = true; got.closest(".hello").remove(); }); return got; })());
   const audit = role === "auditor" ? h("div", { class: "card", id: "can-cannot" }, h("div", { class: "can-cannot" },
-    h("div", {}, h("h3", {}, "You can"), h("ul", {}, h("li", {}, "Read every review, sample, decision trace and the evidence behind it"), h("li", {}, space.principal.permissions.includes("audit.sample") ? "Freeze a sample of your own" : "Read frozen samples"), h("li", {}, "Read the dates that are running and the incidents behind them"))),
-    h("div", {}, h("h3", {}, "You cannot"), h("ul", {}, h("li", {}, "Edit, decide, import or assign anything"), h("li", {}, "See matter titles: those are counsel's"), h("li", {}, "Change what another role recorded"))))) : null;
+    h("div", {}, h("h3", {}, "You can"), h("ul", {}, h("li", {}, "Read every review, sample, decision trace and the evidence behind it"), h("li", {}, space.principal.permissions.includes("audit.sample") ? "Freeze a sample of your own. A review reports its latest sample, so a new one changes the result shown." : "Read frozen samples"), h("li", {}, "Read the dates that are running and the incidents behind them"))),
+    h("div", {}, h("h3", {}, "You cannot"), h("ul", {}, h("li", {}, "Edit, decide, import or assign anything"), h("li", {}, "See matter titles: those are counsel's"))))) : null;
   const sources = page.context.sources;
   const fresh = sources.filter((src) => src.status === "fresh").length;
 

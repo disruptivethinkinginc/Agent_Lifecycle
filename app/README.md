@@ -875,7 +875,9 @@ to sample. It creates no examination, matter or route. Then, in the console:
    backup, for example Teams `9f3c1a52-7b1e-4a0e-9a55-0c2d6e7f8a91` / `19:finance-ops@thread.v2`
    and Slack `T04DEPUTY01` / `C07ONCALL22`, and test each.
 2. **Counsel → Reports → Legal matters and holds.** Open a matter, then place a hold on an asset
-   and name its custodians. Record an acknowledgement, then a reading, and watch the two differ.
+   and name its custodians. Record an acknowledgement, then import a reading from a CSV file
+   with the columns `source`, `result` and `occurred at`, and watch the two differ. The console
+   takes a reading only from a file: a custodian is never confirmed by a choice made on screen.
 3. **Local operator.** The asset's passport reads *Preservation required. Contact Legal.*; the
    matter's page answers *Not available*; Today asks for an acknowledgement.
 4. **Compliance officer → Reports → Open an examination.** Then as the **auditor**, freeze a
@@ -1278,7 +1280,7 @@ node endpoint-fixtures.mjs
 | Today, Inventory, agent passport, departure preview, evidence drill-down | Built |
 | Inventory CSV export | Built, on every plan |
 | Browser-local file preview | Built, five layouts |
-| Operator workspaces kept on disk, with explicit revocable memberships | Built. One workspace per sign-in; plans and memberships change by local command only. |
+| Operator workspaces kept on disk, with explicit revocable memberships | Built. A sign-in creates one workspace. One that has been added to several by local command is asked in the console which to open. Plans and memberships change by local command only. |
 | Importing a file into your own workspace | Built: explicit, repeatable, replay-safe. A late file cannot rewrite what a newer one established. |
 | Free limits (25 managed devices, 5 tracked agents, one inventory source, one person) | Built. Applied when importing, never when reading. Above a limit you are shown totals and choose a subset; nothing is cut silently, and what was left out is reported as not assessed. |
 | Plan checks | Built on REST, MCP and the console. Sample records only: nothing is charged. A downgrade pauses new use of what the plan lacks and deletes or hides nothing. |
