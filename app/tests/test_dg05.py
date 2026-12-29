@@ -1000,7 +1000,7 @@ def test_dg05_the_readme_walkthrough_runs_on_the_sample_files_from_quarantine_to
                                "recoverable backup remain.")
     assert [(o["item"], o["kind"], o["custodian"], o["review_on"]) for o in view["obligations"]] == [
         ("Invoice run history", "hold", "Records authority", "2027-03-15"),
-        ("Backup copy of its configuration", "recoverable", "Backup administrator", "2027-01-27")]
+        ("Backup copy of its configuration", "recoverable", "Backup administrator", "2027-01-16")]
     assert only(view["records"])["kind"] == "retirement_evidence_record" and view["certificate_issued"] is False
 
     at(w, 240)                                                   # started again at 18:00
@@ -1022,7 +1022,7 @@ def test_dg05_what_a_quarantine_case_keeps_is_shown_before_retirement_so_it_is_d
         {"source": "Records custodian", "kind": "hold", "item": "Agent memory and transcripts",
          "result": "Kept for the year-end review", "occurred_at": stamp(r), "until": "2027-03-31"},
         {"source": "Backup system", "kind": "residual", "item": "Backup copy of its configuration",
-         "result": "recoverable until the backup expires", "occurred_at": stamp(r), "until": "2027-01-27"}]))
+         "result": "recoverable until the backup expires", "occurred_at": stamp(r), "until": "2027-01-16"}]))
     number = q_case(r, quarantine)["number"]
     preview = read(r, f"/v1/assets/{r.a1}/retirement-preview")
     assert preview["quarantine"]["number"] == number

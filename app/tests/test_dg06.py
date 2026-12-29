@@ -726,7 +726,9 @@ def test_dg06_the_mcp_tools_preview_draft_and_read_and_none_clears_hands_off_imp
     ours = [op for op in OPERATIONS if op.path.startswith("/v1/destructions") or "destruction" in op.path]
     writes = {op.name for op in ours if op.method == "POST"}
     assert writes == {"destruction_request", "destruction_decide", "destruction_task", "destruction_receipts",
-                      "destruction_sign", "destruction_cancel"}
+                      "destruction_sign", "destruction_cancel",
+                      # Gap package disposal: a clearance in part, refused or withdrawn, and collected reports.
+                      "destruction_clearance", "destruction_collect"}
     assert writes & set(MCP_TOOLS) == {"destruction_request"}
     assert only(op for op in ours if op.name == "destruction_decide").permission == "destruction.review"
     assert only(op for op in ours if op.name == "destruction_sign").permission == "destruction.review"
@@ -856,7 +858,7 @@ def test_dg06_the_readme_walkthrough_runs_on_the_sample_files_to_day_19_and_the_
     seen = preview(world)
     assert [m["label"] for m in seen["preserve"]][:1] == ["Invoice run history"]           # under a hold
     assert only(m for m in seen["destroy"] if m["label"] == "Backup copy of its configuration")["retirement"] == (
-        "recoverable until 2027-01-27")
+        "recoverable until 2027-01-16")
     made = ok(request(world))
     assert made["number"] == "DG-1044" and made["checkpoint"]["basis"] == "quarantine_case"
     ok(clear(world, made["id"]))

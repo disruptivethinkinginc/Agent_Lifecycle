@@ -603,7 +603,7 @@ def operator_samples() -> dict[str, str]:
             f"C4,Resource owner,state,contained,{at_2},{at_2},,,{at_2}",
             f"C7,Timesheet reminder owner,state,healthy,{at_2},,,,{at_2}",
             f",Records authority,hold,Kept for the year-end review,{at_2},,2027-03-31,Invoice run history,{at_2}",
-            f",Backup system,residual,recoverable until the backup expires,{at_2},,2027-01-27,"
+            f",Backup system,residual,recoverable until the backup expires,{at_2},,2027-01-16,"
             f"Backup copy of its configuration,{at_2}"]),
         # Receipts for the retirement walkthrough, on the same asset after its quarantine. The first file declares
         # what it leaves behind, which no connected source lists. The second is what each system reported about its
@@ -629,7 +629,7 @@ def operator_samples() -> dict[str, str]:
             f"Year-end review,{at_4}",
             f"R8,Records authority,state,held,{at_4},,,,,{at_4}",
             f"R9,Backup system,state,recoverable,{at_4},,,,,{at_4}",
-            f"R9,Backup system,residual,Expires with the backup rotation,{at_4},,2027-01-27,Backup administrator,"
+            f"R9,Backup system,residual,Expires with the backup rotation,{at_4},,2027-01-16,Backup administrator,"
             f"Backup rotation,{at_4}"]),
         "workspace-15-retirement-activity.csv": text([
             "Check,Source,Kind,Result,Occurred at,Attributed,Collected at",

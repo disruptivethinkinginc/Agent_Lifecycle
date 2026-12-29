@@ -38,6 +38,7 @@ from .preservation import PRESERVE_TEXT
 from .projection import Agent
 from .quarantines import KEY, _line, _names, _Pending, _stamp, next_number
 from .redaction import screen
+from .retirements import MORE_THINGS, one_date, plan_sentence
 from .service import View, valid_id
 from .workspace import AssetName, CaseBrief, CaseNote, Context
 
@@ -117,6 +118,7 @@ class DestructionPreview(BaseModel):
     plan_note: str | None
     never_done_here: list[str]
     changes_nothing: bool
+    plan_sentence: str = ""
     simulation: str
 
 
@@ -181,6 +183,13 @@ class DestructionView(BaseModel):
     can: dict[str, bool]
     offers: list[str]
     status_report: str
+    plan_sentence: str                   # the one thing a case says about the subscription
+    plain: dict                          # what has happened and what has not, in order, in plain sentences
+    clearances: list[dict]               # every decision on the list: who, when, the list they saw, any condition
+    people: dict                         # who asked, who cleared, who signed: by name
+    retention: list[dict]                # records this system leaves that a retention rule still keeps
+    outside_copies: list[dict]           # copies a vendor or an AI provider holds: outside this list
+    chronology: list[dict]               # in order of when each thing happened, with when it was stored
     simulation: str
 
 
@@ -236,6 +245,8 @@ class _Run:
     edition: str
     approvals: list = field(default_factory=list)
     cleared_at: datetime | None = None   # the first clearance of this generation
+    cleared_full: datetime | None = None  # when the whole list was first cleared, this generation
+    cleared_part: dict = field(default_factory=dict)   # item key -> when it was first cleared on its own
     tasks: dict = field(default_factory=dict)
     keys: dict = field(default_factory=dict)
     handoffs: list = field(default_factory=list)
@@ -256,6 +267,11 @@ class _Run:
 
     def certified(self) -> bool:
         return self.signed is not None and self.signed["generation"] == self.generation
+
+    def since(self, key: str | None) -> datetime | None:
+        """When work on one item was cleared to begin, or None. A clearance of part of the list covers that part."""
+        times = [t for t in (self.cleared_full, self.cleared_part.get(key)) if t is not None]
+        return min(times) if times else None
 
 
 def _last(items):
@@ -332,7 +348,8 @@ class Destructions:
                     label = label[:-len(suffix)]
             row = {"ref": f"M{n}", "key": key, "label": label, "kind": kind, "authority": spec["authority"],
                    "custodian": (residuals.get(key) or {}).get("custodian") or spec["administrator"],
-                   "entries": None, "retirement": self._recorded(spec, state, residuals.get(key)), "hold": None}
+                   "entries": None, "retirement": self._recorded(spec, state, residuals.get(key)), "hold": None,
+                   "residual": residuals.get(key), "name": spec.get("name")}
             if spec.get("survivor"):
                 thing = spec["survivor"]
                 row.update(label=thing, cls="preserve", expects="healthy", method=None,
@@ -355,6 +372,11 @@ class Destructions:
                 row.update(cls="revoke_or_detach", expects="revoked",
                            method="Revoke it at its issuer. Its value is never copied, recorded or archived.",
                            why="A reference only. The secret itself is never read here.")
+            elif kind in MORE_THINGS and spec["path"] == "access":
+                # A declared way in: an app registration, a role, a membership, a tool. Its use ends; nothing
+                # that others share is disposed of.
+                row.update(cls="revoke_or_detach", expects=spec["desired"], method=spec["native_action"],
+                           why="Only this system's own use ends. Whatever it reached stays where it is.")
             else:
                 row.update(cls="destroy", expects="disposed", why=None,
                            method=f"Dispose of it through {spec['authority']}'s own process, and report its "
@@ -529,7 +551,7 @@ class Destructions:
             can_request=(ctx.allows("destruction.manage") and premium and bool(agent.key) and not blockers
                          and open_case is None),
             plan_note=self._plan_note(view), never_done_here=list(NEVER_DONE_HERE), changes_nothing=True,
-            simulation=SIMULATION)
+            plan_sentence=plan_sentence(view.tenant.edition), simulation=SIMULATION)
 
     # -- the log, and one case replayed from it --
 
@@ -574,6 +596,7 @@ class Destructions:
         run.previous.append(run.generation)
         run.generation += 1
         run.floor, run.row_floor, run.tasks, run.cleared_at, run.signed = floor, {}, {}, None, None
+        run.cleared_full, run.cleared_part = None, {}
         run.reopened = {"kind": kind, "text": text, "at": _stamp(at), "superseded": superseded}
         run.notices.append({"kind": "alert", "to": run.record.body["owner_name"], "at": _stamp(at), "sent": False,
                             "text": f"{run.record.number} was reopened" + (
@@ -596,10 +619,21 @@ class Destructions:
             run.ended_at = at if (had and not has) else None if has else run.ended_at
         elif kind == "destruction_decided":
             run.approvals.append({"decision": p["decision"], "digest": p["digest"], "by": event.actor, "at": at,
-                                  "generation": run.generation, "note": p.get("note")})
+                                  "generation": run.generation, "note": p.get("note"), "items": p.get("items"),
+                                  "condition": p.get("condition"), "seen": p.get("seen"),
+                                  "name": getattr(event, "actor_name", None),
+                                  "recorded_at": getattr(event, "recorded_at", None)})
             if p["decision"] == "approve":
                 run.cleared_at = run.cleared_at or at
+                if p.get("items"):
+                    for key in p["items"]:
+                        run.cleared_part.setdefault(key, at)
+                else:
+                    run.cleared_full = run.cleared_full or at
                 run.reopened = None
+            elif p["decision"] == "withdraw":
+                # Withdrawn before any work started: nothing was handed off under it, so nothing counts from it.
+                run.cleared_at, run.cleared_full, run.cleared_part = None, None, {}
         elif kind == "destruction_task":
             run.tasks[p["item"]] = "requested"
             run.keys[p["key"]] = p["item"]
@@ -608,8 +642,12 @@ class Destructions:
                                  "generation": run.generation})
         elif kind == "destruction_receipts":
             collected = parse_timestamp(p["collected_at"])
+            first = len(run.receipts)
             for row in p["rows"]:
                 self._ingest(run, row, collected, at)
+            for entry in run.receipts[first:]:      # who brought it in, and when that was stored
+                entry.update(by=event.actor, by_name=getattr(event, "actor_name", None), recorded_at=_stamp(at),
+                             via=p.get("via"))
         elif kind == "destruction_signed":
             run.signed = {"by": event.actor, "at": _stamp(at), "note": p["note"], "generation": run.generation}
             run.records.append({**p["certificate"], "validity": "current"})
@@ -631,6 +669,8 @@ class Destructions:
 
         if kind in ON_A_ROW:
             authority = row["authority"]
+            # Something that is kept is read after any cleared work; a target only once it was itself cleared.
+            since = run.cleared_at if row.get("cls") == "preserve" else run.since(key)
             if row.get("evidence") == "attestation":
                 uncounted(f"{row.get('attested_by')} attests to it. A statement is not a receipt from {authority}.")
             elif source.casefold() != (authority or "").casefold():
@@ -640,7 +680,10 @@ class Destructions:
             elif run.cleared_at is None:
                 uncounted("Nothing was cleared to begin when this was brought in. It can show what was there, not "
                           "what the work did.")
-            elif occurred < run.cleared_at:
+            elif since is None:
+                uncounted("This item was not in the part of the list that was cleared when this was brought in. It "
+                          "can show what was there, not what the work did.")
+            elif occurred < since:
                 uncounted("It was read before the work was cleared to begin, so it cannot show what the work did.")
             elif at - collected > FRESH:
                 uncounted("It was taken more than a day before it was brought in. A current receipt is needed.")
@@ -702,7 +745,8 @@ class Destructions:
     def _state(self, run: _Run, row: dict, today: date, last_change: int) -> dict:
         key, cls, authority = row["key"], row["cls"], row["authority"]
         out = {"state": "pending", "reason": None, "receipt": None, "until": None, "days_remaining": None,
-               "task": run.tasks.get(key, "not_started"), "manifest": None, "latest": None, "recovered_until": None}
+               "task": run.tasks.get(key, "not_started"), "manifest": None, "latest": None, "recovered_until": None,
+               "dated": None}
         if cls == "excluded":
             out.update(state="excluded", reason=row["why"])
             return out
@@ -715,7 +759,8 @@ class Destructions:
         latest = _last(counted)
         out["latest"] = latest["seq"] if latest else None
         earlier = _last(x for x in counted if x["kind"] == "state" and x["result"] == "recoverable" and x.get("until"))
-        out["recovered_until"] = earlier["until"] if earlier else None
+        was = self._dated(run, row, earlier) if earlier else None
+        out["recovered_until"] = was["date"] if was else None
 
         def proof(reading: dict) -> dict:
             return {"ref": reading.get("ref"), "source": reading["source"], "observed_at": reading["occurred_at"],
@@ -784,8 +829,9 @@ class Destructions:
         if result == "disposed":
             out.update(state="disposed", receipt=proof(latest))
         elif result == "recoverable":
-            until = latest.get("until")
-            out.update(state="recoverable", receipt=proof(latest), until=until)
+            dated = self._dated(run, row, latest)
+            until = dated["date"] if dated else None
+            out.update(state="recoverable", receipt=proof(latest), until=until, dated=dated)
             if until:
                 left = (date.fromisoformat(until) - today).days
                 out["days_remaining"] = max(left, 0)
@@ -793,6 +839,9 @@ class Destructions:
                     out.update(state="recheck_due",
                                reason=f"It could be recovered until {until}. The date passing proves nothing: "
                                       f"{authority} has to report it gone.")
+                elif dated["disagree"]:
+                    out["reason"] = (f"{authority} reports it can still be recovered. {dated['says']} A soft "
+                                     "delete is not a disposal.")
                 else:
                     out["reason"] = (f"{authority} reports it can still be recovered until {until}. A soft delete "
                                      "is not a disposal.")
@@ -805,6 +854,41 @@ class Destructions:
                               f"{run.record.body['retirement_number']}.")
         else:
             out.update(state="contradicted", receipt=proof(latest), reason=f"{authority} reports {result}.")
+        return out
+
+    @staticmethod
+    def _dated(run: _Run, row: dict, reading: dict | None) -> dict | None:
+        """The one recoverable-until date for a copy: what the retirement case recorded and what its own system
+        reported here, each with its source. Where they differ, the later date governs."""
+        reports = []
+        kept = row.get("residual")
+        if kept and kept.get("review_on"):
+            reports.append({"date": kept["review_on"], "source": kept["placed_by"],
+                            "where": run.record.body["retirement_number"]})
+        if reading and reading.get("until"):
+            reports.append({"date": reading["until"], "source": reading["source"], "where": run.record.number})
+        return one_date(reports)
+
+    def until_reports(self, view: View, retirement_id: str) -> dict[str, list[dict]]:
+        """What the disposal case planned from a retirement case was told about each copy that can still be
+        recovered: item key -> reports. The retirement case shows the same one date from it."""
+        cases, plans = self._log(view.tenant.id)
+        out: dict[str, list[dict]] = {}
+        for record in sorted(cases.values(), key=lambda r: r.seq):
+            if record.body["retirement_id"] != retirement_id:
+                continue
+            run = self._replay(view, record, plans)
+            if run.stopped and run.stopped["disposition"] == "cancelled":
+                continue
+            latest: dict[str, dict] = {}
+            for x in run.receipts:
+                key = x.get("key")
+                if key and x["counted"] and x["kind"] in ON_A_ROW and x["seq"] >= max(run.floor,
+                                                                                     run.row_floor.get(key, 0)):
+                    latest[key] = x
+            out = {key: [{"date": x["until"], "source": x["source"], "where": record.number}]
+                   for key, x in latest.items() if x["kind"] == "state" and x["result"] == "recoverable"
+                   and x.get("until")}
         return out
 
     def _weigh(self, view: View, an, record: CaseRecord, run: _Run) -> dict:
@@ -826,16 +910,43 @@ class Destructions:
         states = {r["key"]: self._state(run, r, now.date(), last_change) for r in plan["rows"]}
         digest = plan["digest"]
         a = _last(run.approvals)
+        covered: dict[str, dict] = {}        # item key -> the clearance that covers it, as the list stands now
+        for x in run.approvals:
+            if x["generation"] != run.generation:
+                continue
+            if x["decision"] != "approve":
+                covered = {}
+            elif x["digest"] == digest:
+                covered.update({key: x for key in (x.get("items") or keys)})
         if a is None:
             approval = {"state": "none", "by": None, "at": None, "expires_at": None, "digest": None,
-                        "generation": None, "note": None}
+                        "generation": None, "note": None, "partial": False, "cleared": [], "not_cleared": [],
+                        "condition": None, "name": None}
+            covered = {}
         else:
             expires = a["at"] + APPROVAL_LIFE
-            state = ("rejected" if a["decision"] != "approve" else
+            state = ("rejected" if a["decision"] == "reject" else "withdrawn" if a["decision"] == "withdraw" else
                      "stale" if (a["digest"] != digest or a["generation"] != run.generation) else
                      "expired" if now > expires else "current")
+            if state != "current":
+                covered = {}
             approval = {"state": state, "by": a["by"], "at": _stamp(a["at"]), "expires_at": _stamp(expires),
-                        "digest": a["digest"], "generation": a["generation"], "note": a["note"]}
+                        "digest": a["digest"], "generation": a["generation"], "note": a["note"],
+                        "partial": state == "current" and any(r["key"] not in covered for r in targets),
+                        "cleared": [r["ref"] for r in targets if r["key"] in covered],
+                        "not_cleared": [r["ref"] for r in targets if r["key"] not in covered] if state == "current"
+                        else [], "condition": a.get("condition") if state == "current" else None,
+                        "name": a.get("name")}
+        # Records a retention rule still keeps: a named rule and a date, or a date nobody knows. Never a guess.
+        kept_records = self.ws.ext("disposal").kept(view.tenant.id, record.body["asset_key"], now.date())
+        retention = []
+        for row in plan["rows"]:
+            if row["cls"] != "destroy" or states[row["key"]]["state"] == "disposed":
+                continue
+            names = {row["label"].casefold(), (row.get("name") or "").casefold()}
+            for item in kept_records:
+                if item["blocks"] and item["kept_in"].casefold() in names:
+                    retention.append({**item, "item": row["ref"], "label": row["label"], "key": row["key"]})
         retired = ret is not None and ret[2].decision in RETIRED
         preserved = self.ws.preservation.restricted(view.tenant.id, agent.id if agent else None)
         collateral = []
@@ -855,6 +966,11 @@ class Destructions:
         waiting = [r for r in open_rows if states[r["key"]]["state"] in ("recoverable", "recheck_due")]
         recovery = [{"item": r["label"], "ref": r["ref"], "custodian": r["custodian"], "authority": r["authority"],
                      "until": states[r["key"]]["until"], "days_remaining": states[r["key"]]["days_remaining"],
+                     "source": (states[r["key"]]["dated"] or {}).get("source"),
+                     "sources": (states[r["key"]]["dated"] or {}).get("sources", []),
+                     "disagree": bool((states[r["key"]]["dated"] or {}).get("disagree")),
+                     "says": (states[r["key"]]["dated"] or {}).get("says")
+                     or "It can still be recovered and no system has given a date. Ask when it ages out.",
                      "recheck": ("undated" if not states[r["key"]]["until"] else
                                  "due" if states[r["key"]]["state"] == "recheck_due" else "scheduled")}
                     for r in waiting]
@@ -883,13 +999,18 @@ class Destructions:
                                 "it." if s["state"] == "recoverable" else f"{row['label']}: {s['reason']}")
             else:
                 withheld.append(f"{row['label']}: {s['reason']}")
+        withheld += [f"{x['label']} is blocked by retention. {x['says']}" for x in retention]
         blocked = bool(withheld)
         if not blocked and not run.certified():
             if approval["state"] != "current":
                 withheld.append({"none": "The manifest has not been cleared.",
                                  "stale": "The manifest changed after it was cleared.",
                                  "expired": "The clearance has lapsed. It is given again before anyone signs.",
-                                 "rejected": "The manifest was rejected."}[approval["state"]])
+                                 "rejected": "The manifest was rejected.",
+                                 "withdrawn": "The clearance was withdrawn before any work started."}[approval["state"]])
+            elif approval["partial"]:
+                withheld.append("Only part of the list is cleared. Not cleared: "
+                                + _names(approval["not_cleared"]) + ".")
             else:
                 withheld.append("No independent sign-off is recorded yet.")
         if run.stopped:
@@ -900,13 +1021,14 @@ class Destructions:
             decision = "reopened"
         elif not run.approvals and run.generation == 1:
             decision = "draft"
-        elif collateral or holds or preserved or not retired or any(
+        elif collateral or holds or preserved or not retired or retention or any(
                 states[r["key"]]["state"] == "conflict" for r in plan["rows"]):
             decision = "blocked"
         elif waiting and len(waiting) == len(open_rows):
             decision = "recheck_due" if any(w["recheck"] == "due" for w in recovery) else "awaiting_recovery_window"
         elif not open_rows:
-            decision = "ready_for_sign_off" if approval["state"] == "current" else "blocked"
+            decision = ("ready_for_sign_off" if approval["state"] == "current" and not approval["partial"]
+                        else "blocked")
         elif approval["state"] != "current":
             decision = "blocked"
         else:
@@ -915,11 +1037,16 @@ class Destructions:
         return {"agent": agent, "ret": ret, "plan": plan, "states": states, "digest": digest, "approval": approval,
                 "retired": retired, "preserved": preserved, "collateral": collateral, "holds": holds,
                 "open_rows": open_rows, "waiting": waiting, "recovery": recovery, "reviewer": reviewer,
-                "withheld": withheld, "certifiable": not blocked, "decision": decision, "targets": targets}
+                "withheld": withheld, "certifiable": not blocked, "decision": decision, "targets": targets,
+                "covered": covered, "retention": retention, "kept_records": kept_records}
 
     # -- the view --
 
-    def _sample(self, record: CaseRecord, run: _Run, w: dict, by: str, at: datetime) -> dict:
+    def _who(self, tenant_id: str, key: str | None, name: str | None = None) -> str | None:
+        """A person by name and title, or the role with no person recorded. Never a bare sign-in key."""
+        return self.ws.ext("base").who(tenant_id, key, name) if key else None
+
+    def _sample(self, record: CaseRecord, run: _Run, w: dict, by: str, at: datetime, tenant_id: str) -> dict:
         """The sample document, as it is frozen when an independent reviewer signs."""
         plan, states = w["plan"], w["states"]
         targets = []
@@ -942,7 +1069,13 @@ class Destructions:
         exclusions = [f"{r['label']}: {r['why']}" for r in plan["rows"]
                       if r["cls"] in ("excluded", "hold") or (r["cls"] == "preserve" and not r["authority"])]
         exclusions += [f"{c['label']}: {c['why']}" for c in plan["cannot"]]
-        approvals = [{"by": a["by"], "at": _stamp(a["at"]), "digest": a["digest"]} for a in run.approvals
+        exclusions += [f"{c['what']}, held by {c['holder']}: outside this list. {c['says']}"
+                       for c in self.ws.ext("disposal").outside(tenant_id, record.body["asset_key"])]
+        approvals = [{"by": a["by"], "at": _stamp(a["at"]), "digest": a["digest"],
+                      "by_says": self._who(tenant_id, a["by"], a.get("name")), "condition": a.get("condition"),
+                      "items": ([r["ref"] for r in w["targets"] if r["key"] in a["items"]] if a.get("items")
+                                else None)}
+                     for a in run.approvals
                      if a["decision"] == "approve" and a["generation"] == run.generation and a["digest"] == w["digest"]]
         name = record.body["asset_name"]
         return {"kind": "sample_agent_destruction_certificate", "synthetic": True, "label": f"SAMPLE ONLY: {name}",
@@ -950,6 +1083,8 @@ class Destructions:
                 "asset": name, "manifest_digest": w["digest"], "policy": POLICY,
                 "retirement": record.body["retirement_number"], "checkpoint": dict(record.checkpoint),
                 "requested_by": record.by, "approvals": approvals, "signed_by": by, "signed_at": _stamp(at),
+                "requested_by_says": self._who(tenant_id, record.by, getattr(record.events[0], "actor_name", None)),
+                "signed_by_says": self._who(tenant_id, by),
                 "as_of": _stamp(at), "targets": targets, "survivors": survivors, "recovery_checks": checks,
                 "exclusions": exclusions, "issued_on": run.edition, "statement": STATEMENT}
 
@@ -963,9 +1098,11 @@ class Destructions:
                  f"Validity: {sample['validity']} as of {sample['as_of']}",
                  f"Retirement case {sample['retirement']} · checkpoint: {sample['checkpoint']['basis']} "
                  f"({sample['checkpoint']['case']})",
-                 f"Requested by {sample['requested_by']} · cleared by "
-                 f"{_names(sorted({a['by'] for a in sample['approvals']}))} · signed by {sample['signed_by']} at "
-                 f"{sample['signed_at']}", "", "TARGETS"]
+                 f"Requested by {sample.get('requested_by_says') or sample['requested_by']} · cleared by "
+                 f"{_names(sorted({a.get('by_says') or a['by'] for a in sample['approvals']}))} · signed by "
+                 f"{sample.get('signed_by_says') or sample['signed_by']} at {sample['signed_at']}"]
+        lines += [f"Condition of the clearance: {a['condition']}" for a in sample["approvals"] if a.get("condition")]
+        lines += ["", "TARGETS"]
         for t in sample["targets"]:
             extra = (f" · {t['entries']['removed']} of its own removed, {t['entries']['others_intact']} of others "
                      "intact, compared by identifier") if t["entries"] else ""
@@ -991,9 +1128,11 @@ class Destructions:
         ended = _stamp(run.ended_at) if run.ended_at and not active else None
         text = ("Tracked on this plan. Each time the case is read it is worked out again from the receipts on record."
                 if active else
-                f"Monitoring ended{' at ' + ended if ended else ''} when the plan changed. What is shown is the last "
-                "state the receipts on record support. Nothing was lifted: holds and warnings stay, a receipt can "
-                "still be brought in, and one that contradicts the record still reopens the case.")
+                f"Tracking of this case ended{' at ' + ended if ended else ''}, when this workspace's subscription "
+                f"moved to the {view.tenant.edition} plan. That is the subscription, not the retirement plan, which "
+                "did not change. What is shown is the last state the receipts on record support. Nothing was "
+                "lifted: holds and warnings stay, a receipt can still be brought in, and one that contradicts the "
+                "record still reopens the case.")
         return {"active": active, "ended_at": ended, "text": text}
 
     def _headline(self, record: CaseRecord, run: _Run, w: dict) -> str:
@@ -1025,6 +1164,10 @@ class Destructions:
                 return f"Blocked · {w['holds'][0]['label']} is under a hold and cannot be disposed of"
             if w["preserved"]:
                 return "Blocked · preservation required · contact Legal"
+            if w["retention"]:
+                x = w["retention"][0]
+                return (f"Blocked · {x['label']} holds records kept until {x['keep_until']}" if x["keep_until"]
+                        else f"Blocked · nobody has said how long the records in {x['label']} are kept")
             if not w["retired"]:
                 return f"Blocked · {record.body['retirement_number']} is no longer retired within its checked scope"
             conflict = next((r for r in plan["rows"] if states[r["key"]]["state"] == "conflict"), None)
@@ -1032,6 +1175,7 @@ class Destructions:
                 return f"Blocked · {conflict['label']} was reported disposed of while under a hold"
             return {"stale": "Blocked · the manifest changed after it was cleared",
                     "expired": "Blocked · the clearance has lapsed",
+                    "withdrawn": "Blocked · the clearance was withdrawn before any work started",
                     "rejected": "Blocked · the manifest was rejected"}.get(w["approval"]["state"], "Blocked")
         if decision == "awaiting_recovery_window":
             first = min((x for x in w["recovery"] if x["until"]), key=lambda x: x["until"], default=None)
@@ -1044,6 +1188,9 @@ class Destructions:
         if decision == "ready_for_sign_off":
             return "Every target has its receipt · waiting for an independent sign-off"
         if decision == "cleared":
+            if w["approval"]["partial"]:
+                return (f"Cleared in part · {len(w['approval']['cleared'])} of {len(w['targets'])} items · nothing "
+                        "is disposed of yet")
             return "Cleared to begin · nothing is disposed of yet"
         done = sum(1 for r in w["targets"] if states[r["key"]]["state"] in ("disposed", "confirmed"))
         return f"Disposal in progress · {done} of {len(w['targets'])} targets have a receipt"
@@ -1052,12 +1199,21 @@ class Destructions:
         w = self._weigh(view, an, record, run)
         now, plan, states, decision, approval = view.now, w["plan"], w["states"], w["decision"], w["approval"]
         premium = entitlements.includes(view.tenant.edition, "destroy")
+        tid = view.tenant.id
+        names = {e.actor: e.actor_name for e in record.events if getattr(e, "actor_name", None)}
+
+        def says(key: str | None) -> str | None:
+            return self._who(tid, key, names.get(key))
+
         rows = []
         for row in plan["rows"]:
             s = states[row["key"]]
             rows.append({**self._public(row), "state": s["state"], "task": s["task"], "reason": s["reason"],
                          "receipt": ({k: v for k, v in s["receipt"].items() if k != "id"} if s["receipt"] else None),
-                         "until": s["until"], "days_remaining": s["days_remaining"], "comparison": s["manifest"]})
+                         "until": s["until"], "days_remaining": s["days_remaining"], "comparison": s["manifest"],
+                         "recoverable_until": s["dated"], "says": self._row_says(run, row, s, w["covered"]),
+                         "cleared": row["key"] in w["covered"],
+                         "retention": [x["says"] for x in w["retention"] if x["key"] == row["key"]]})
         ret = w["ret"]
         retirement = {"id": record.body["retirement_id"], "number": record.body["retirement_number"],
                       "decision": ret[2].decision if ret else None, "retired": w["retired"],
@@ -1074,9 +1230,14 @@ class Destructions:
         if live and w["preserved"]:
             blocked.append({"reason": f"{PRESERVE_TEXT} Nothing of this asset's is handed off for disposal.",
                             "resolver": "Legal"})
-        if live and approval["state"] in ("stale", "expired", "rejected"):
+        if live:
+            blocked += [{"reason": f"{x['label']} is blocked by retention. {x['says']}",
+                         "resolver": x["holder"] or "Whoever keeps the records"} for x in w["retention"]]
+        if live and approval["state"] in ("stale", "expired", "rejected", "withdrawn"):
             blocked.append({"reason": {"stale": "The manifest, or the retirement case under it, changed after this "
                                                 "was cleared. It is cleared again as it stands now.",
+                                       "withdrawn": "The clearance was withdrawn before any work started. Nothing "
+                                                    "is handed off until the list is cleared again.",
                                        "expired": "The clearance has lapsed. It is given again before anything "
                                                   "more is handed off or signed.",
                                        "rejected": "The manifest was rejected."}[approval["state"]],
@@ -1109,11 +1270,49 @@ class Destructions:
                                             "for a current receipt. The date passing confirms nothing."})
         labels = {r["key"]: r for r in plan["rows"]}
         public = ("id", "source", "kind", "result", "occurred_at", "collected_at", "ref", "until", "evidence",
-                  "attested_by", "excludes", "attributed", "counted", "why", "generation")
+                  "attested_by", "excludes", "attributed", "counted", "why", "generation", "via", "recorded_at")
         receipts = [{**{k: r.get(k) for k in public},
                      "item": labels[r["key"]]["ref"] if r.get("key") in labels else None, "label": r.get("label"),
                      "entries": len(r["items"]) if r.get("items") is not None else None} for r in run.receipts]
-        history = [{"at": iso(e.at), "type": e.kind, "by": e.actor, "text": self._told(e)} for e in record.events]
+        base = self.ws.ext("base")
+        history = []
+        for e in record.events:
+            made = base.recorded(tid, e)
+            history.append({"at": iso(e.at), "type": e.kind, "by": e.actor, "by_says": made.by_says,
+                            "recorded_at": made.recorded_at, "text": self._told(e),
+                            "rows": ([self._receipt_says(r, labels) for r in e.payload["rows"]]
+                                     if e.kind == "destruction_receipts" else [])})
+        refs = {r["key"]: r["ref"] for r in plan["rows"]}
+        last = _last(run.approvals) or {}
+        approval = {**{k: v for k, v in approval.items() if k != "name"},
+                    "by_says": self._who(tid, approval["by"], approval["name"]), "fingerprint": approval["digest"],
+                    "list": last.get("seen")}
+        clearances = [{
+            "decision": {"approve": "cleared_in_part" if a.get("items") else "cleared", "reject": "refused",
+                         "withdraw": "withdrawn"}[a["decision"]],
+            "by": a["by"], "by_says": self._who(tid, a["by"], a.get("name")), "at": _stamp(a["at"]),
+            "recorded_at": iso(a["recorded_at"]) if a.get("recorded_at") else None, "fingerprint": a["digest"],
+            "same_list_as_now": a["digest"] == w["digest"] and a["generation"] == run.generation,
+            "items": [refs.get(k, k) for k in a["items"]] if a.get("items") else None, "list": a.get("seen"),
+            "condition": a.get("condition"), "note": a.get("note"), "generation": a["generation"]}
+            for a in run.approvals]
+        people = {"asked": says(record.by), "cleared": approval["by_says"] if approval["state"] == "current" else None,
+                  "signed": says(run.signed["by"]) if run.signed else None,
+                  "says": "A reviewer clears the list and signs. The reviewer is never the person who asked."}
+        kinds = {"destruction_requested": "fact", "destruction_decided": "decision", "destruction_task": "handoff",
+                 "destruction_signed": "decision", "destruction_cancelled": "decision"}
+        chronology = [{"at": h["at"], "kind": kinds[h["type"]], "text": h["text"], "who": h["by_says"],
+                       "source": None, "recorded_at": h["recorded_at"]} for h in history if h["type"] in kinds]
+        chronology += [{"at": r["occurred_at"], "kind": "evidence", "text": self._receipt_says(r, labels),
+                        "who": says(r.get("by")), "source": r["source"], "recorded_at": r.get("recorded_at")}
+                       for r in run.receipts]
+        chronology += [{"at": f"{x['until']}T00:00:00Z", "kind": "due", "who": None, "source": x["authority"],
+                        "recorded_at": None,
+                        "text": f"Ask {x['authority']} whether {x['item']} is gone. The date passing proves nothing."}
+                       for x in w["recovery"] if x["until"]]
+        chronology.sort(key=lambda r: r["at"])
+        started = bool([h for h in run.handoffs if h["generation"] == run.generation]) or any(
+            x["counted"] and x["seq"] >= run.floor for x in run.receipts)
         monitoring = self._monitoring(view, run)
         records = [{"kind": s["kind"], "case": s["case"], "generation": s["generation"], "validity": s["validity"],
                     "as_of": s["as_of"], "signed_by": s["signed_by"], "manifest_digest": s["manifest_digest"]}
@@ -1123,15 +1322,18 @@ class Destructions:
         ended = decision in ("cancelled", "partial_disposal")
         if manage:
             if premium and live and approval["state"] == "current" and not w["collateral"] and not w["preserved"] \
-                    and w["retired"] and any(states[r["key"]]["state"] == "pending" for r in w["targets"]):
+                    and w["retired"] and any(states[r["key"]]["state"] == "pending" and r["key"] in w["covered"]
+                                             for r in w["targets"]):
                 offers.append("hand_off")
             if decision != "cancelled":
                 offers.append("receipts")
             if live:
                 offers.append("cancel")
         if review and premium and live and ctx.principal != record.by:
-            if approval["state"] != "current" and w["retired"] and not w["preserved"]:
+            if (approval["state"] != "current" or approval["partial"]) and w["retired"] and not w["preserved"]:
                 offers.append("clear")
+            if approval["state"] == "current" and not started and not run.certified():
+                offers.append("withdraw")
             if decision == "ready_for_sign_off":
                 offers.append("sign")
         if ended or decision == "certified_sample":
@@ -1154,7 +1356,7 @@ class Destructions:
             elif decision == "ready_for_sign_off":
                 nexts = ["sign_off"]
             else:
-                nexts = ["hand_off", "request_evidence"]
+                nexts = ["hand_off", "request_evidence"] + (["clear"] if approval["partial"] else [])
             nexts += (["resolve_hold"] if w["holds"] else []) + ["export_status"]
         done = sum(1 for r in w["targets"] if states[r["key"]]["state"] in ("disposed", "confirmed"))
         if decision == "draft":
@@ -1186,6 +1388,11 @@ class Destructions:
                                  for name in ("destroy", "revoke_or_detach", "preserve", "hold", "excluded")}},
             approval=approval, blocked_by=blocked, recovery=[{k: v for k, v in x.items() if k != "authority"}
                                                              for x in w["recovery"]],
+            plan_sentence=plan_sentence(view.tenant.edition), clearances=clearances, people=people,
+            plain=self._plain(record, run, w, approval, says, monitoring),
+            retention=[{**x, "item": next((r["item"] for r in w["retention"] if r["id"] == x["id"]), None)}
+                       for x in w["kept_records"]],
+            outside_copies=self.ws.ext("disposal").outside(tid, record.body["asset_key"]), chronology=chronology,
             collateral_impact=[{"name": h["name"], "item": h["item"], "text": h["text"]} for h in w["collateral"]],
             cannot_verify=[{"label": c["label"], "why": c["why"]} for c in plan["cannot"]],
             never_done_here=list(NEVER_DONE_HERE), withheld_because=[] if run.certified() else w["withheld"],
@@ -1202,18 +1409,133 @@ class Destructions:
         if event.kind == "destruction_requested":
             return f"Drafted: {p['body']['reason']}"
         if event.kind == "destruction_decided":
-            return ("Manifest cleared to begin" if p["decision"] == "approve" else "Manifest rejected") + (
-                f": {p['note']}" if p.get("note") else ".")
+            if p["decision"] == "withdraw":
+                return f"Clearance withdrawn before any work started: {p['note']}"
+            part = f" for {_plural(len(p['items']), 'item', 'items')} of the list" if p.get("items") else ""
+            return (f"Manifest cleared to begin{part}" if p["decision"] == "approve" else "Manifest rejected") + (
+                f": {p['note']}" if p.get("note") else ".") + (
+                f" Condition: {p['condition']}" if p.get("condition") else "")
         if event.kind == "destruction_task":
             return f"Disposal task for \"{p['label']}\" recorded for {p['to']}. Nothing was sent."
         if event.kind == "destruction_receipts":
-            return f"{_plural(len(p['rows']), 'receipt', 'receipts')} imported, taken at {p['collected_at']}."
+            return (f"{_plural(len(p['rows']), 'receipt', 'receipts')} "
+                    f"{'collected through ' + p['via'] if p.get('via') else 'imported'}, taken at "
+                    f"{p['collected_at']}.")
         if event.kind == "destruction_signed":
             return f"Signed: {p['note']}"
         if event.kind == "destruction_cancelled":
             return ("Stopped after part of it was disposed of" if p["disposition"] == "partial_disposal"
                     else "Cancelled") + f": {p['note']}"
         return HISTORY.get(event.kind, event.kind)
+
+    @staticmethod
+    def _row_says(run: _Run, row: dict, s: dict, covered: dict) -> str | None:
+        """Where one item stands, in a sentence that says what is on record and what is not."""
+        state, proof = s["state"], s["receipt"]
+        if state == "disposed":
+            return f"Proof of disposal is on record: {proof['source']} {proof['ref']}, seen {proof['observed_at']}."
+        if state == "confirmed":
+            return (f"{row['expects'].capitalize()}, and its own system said so: {proof['source']} {proof['ref']}, "
+                    f"seen {proof['observed_at']}.")
+        if state == "healthy":
+            return f"Still working: {proof['source']} reported it healthy at {proof['observed_at']}, after the last change."
+        if state == "recoverable":
+            dated = s["dated"]
+            return ((dated["says"] if dated else "It can still be recovered, and no system has given a date.")
+                    + f" It is not disposed of until {row['authority']} reports it gone.")
+        if state == "handed_off":
+            hand = _last(h for h in run.handoffs if h["item"] == row["ref"] and h["generation"] == run.generation)
+            return (f"A task for {row['custodian']} was recorded{' at ' + hand['at'] if hand else ''}. DeputyGuard "
+                    "sent nothing: a person passes it on. No proof of disposal has come back yet.")
+        if state == "pending":
+            return (f"Cleared. Nothing has been asked of {row['custodian']} yet." if row["key"] in covered else
+                    "Not cleared, so nothing can be asked of anyone yet.")
+        return s["reason"]
+
+    @staticmethod
+    def _receipt_says(r: dict, labels: dict) -> str:
+        """One imported row in a sentence: which item, which system, what it said."""
+        row = labels.get(r.get("key"))
+        name = f"{row['ref']} {row['label']}" if row and row["ref"] else (r.get("label") or "The case")
+        if r["kind"] == "inventory":
+            return f"{name}: {r['source']} gave a {r['result']} list of {len(r.get('items') or [])} entries."
+        if r["kind"] == "unobservable":
+            return f"{name}: {r['source']} could not be read ({r['result']})."
+        if r["kind"] == "restored":
+            return f"{name}: {r['source']} reports a copy restored."
+        if r["kind"] in ("succeeded", "denied"):
+            return f"{r['source']} reported activity: {r['result']}."
+        return (f"{name}: checked, and it was {r['result']}"
+                + (f" until {r['until']}" if r.get("until") else "") + f". Reported by {r['source']}"
+                + (f", reference {r['ref']}." if r.get("ref") else ", with no reference of its own."))
+
+    def _plain(self, record: CaseRecord, run: _Run, w: dict, approval: dict, says, monitoring: dict) -> dict:
+        """What has happened on this case and what has not, as one account in order. One stage, never three."""
+        decision, states, targets = w["decision"], w["states"], w["targets"]
+        total = len(targets)
+        proved = sum(1 for r in targets if states[r["key"]]["state"] in ("disposed", "confirmed"))
+        asked = sum(1 for r in targets if states[r["key"]]["task"] != "not_started")
+        account = [f"{says(record.by)} asked for this case at {_stamp(record.at)}."]
+        state, who = approval["state"], approval["by_says"]
+        if state == "none":
+            account.append("Nobody has cleared the list yet, so nothing has been handed to anyone.")
+        elif state == "current" and approval["partial"]:
+            account.append(f"{who} cleared {len(approval['cleared'])} of {total} items at {approval['at']}. "
+                           f"Not cleared: {_names(approval['not_cleared'])}.")
+        elif state == "current":
+            account.append(f"{who} cleared the whole list at {approval['at']}. Clearing it is permission to begin. "
+                           "It is not proof that anything was disposed of.")
+        else:
+            account.append({"rejected": f"{who} refused the list at {approval['at']}: {approval['note']}",
+                            "withdrawn": f"{who} withdrew the clearance at {approval['at']}, before any work "
+                                         f"started: {approval['note']}",
+                            "stale": f"{who} cleared a list at {approval['at']} that has changed since. It has to "
+                                     "be cleared again as it stands now.",
+                            "expired": f"{who} cleared the list at {approval['at']} and that clearance has lapsed. "
+                                       "It is given again before anything more is done."}[state])
+        if state == "current" and approval["condition"]:
+            account.append(f"The clearance carries a condition: {approval['condition']}")
+        if run.cleared_at is not None:
+            account.append(f"{_plural(asked, 'item has', 'items have')} a task recorded for its custodian, out of "
+                           f"{total}. DeputyGuard sent nothing: a person passes each task on.")
+            account.append(f"{_plural(proved, 'item has', 'items have')} proof from the system that governs it, out "
+                           f"of {total}.")
+        for x in w["recovery"]:
+            account.append(f"{x['item']} can still be recovered. {x['says']} It is not disposed of until "
+                           f"{x['authority']} reports it gone.")
+        for row in w["holds"]:
+            account.append(f"{row['label']} is under a hold and is not disposed of.")
+        for x in w["retention"]:
+            account.append(f"{x['label']} is blocked by retention. {x['says']}")
+        if w["preserved"]:
+            account.append(f"{PRESERVE_TEXT} Nothing of this system's is handed off for disposal.")
+        if run.certified():
+            account.append(f"{says(run.signed['by'])} signed at {run.signed['at']}. A sample document was made. It "
+                           "is a sample, not a certificate.")
+        if run.stopped:
+            account.append(f"{says(run.stopped['by'])} stopped the case at {run.stopped['at']}: "
+                           f"{run.stopped['note']}")
+        if not monitoring["active"]:
+            account.append(monitoring["text"])
+        stage = {
+            "draft": "Not cleared yet. Nothing has been handed to anyone.",
+            "cleared": ("Cleared in part. Nothing has been handed to anyone yet." if approval["partial"]
+                        else "Cleared to begin. Nothing has been handed to anyone yet."),
+            "disposing": f"Work is under way: {proved} of {total} items have proof from their own system.",
+            "awaiting_recovery_window": (f"Waiting: {proved} of {total} items have proof, and "
+                                         f"{_plural(len(w['recovery']), 'copy', 'copies')} can still be recovered."),
+            "recheck_due": "A recoverable-until date has passed. Its system has to be asked again; nothing is assumed.",
+            "ready_for_sign_off": "Every item has proof from its own system. It waits for an independent sign-off.",
+            "certified_sample": "Signed. A sample document was made. It is a sample, not a certificate.",
+            "blocked": "Blocked. " + (w["withheld"][0] if w["withheld"] else "See what stands in the way."),
+            "reopened": "Reopened. Nothing counts until every item is read again.",
+            "partial_disposal": "Stopped after part of the list was disposed of.",
+            "cancelled": "Cancelled before anything was disposed of.",
+        }[decision]
+        return {"stage": stage, "account": account,
+                "nothing_done_here": "DeputyGuard disposed of nothing and sent nothing. Each task is a proposal for "
+                                     "a named person, and each proof was brought in by a member.",
+                "why_no_sample": [] if run.certified() else list(w["withheld"])}
 
     @staticmethod
     def _report(v: dict) -> str:
@@ -1233,7 +1555,7 @@ class Destructions:
                              + (f" · {r['reason']}" if r["reason"] and r["state"] not in ("preserved",) else ""))
         lines += ["CANNOT VERIFY"] + [f"  {c['label']}: {c['why']}" for c in v["cannot_verify"]]
         if v["withheld_because"]:
-            lines += ["", "NO SAMPLE IS DRAWN BECAUSE"] + [f"  {text}" for text in v["withheld_because"]]
+            lines += ["", "NO SAMPLE DOCUMENT CAN BE MADE YET BECAUSE"] + [f"  {text}" for text in v["withheld_because"]]
         lines += ["", "NEXT: " + " | ".join(NEXT_WORDS.get(a, a.replace("_", " ")) for a in v["next_actions"])]
         if not v["monitoring"]["active"]:
             lines += [v["monitoring"]["text"]]
@@ -1380,17 +1702,32 @@ class Destructions:
                                     at=self.inv.clock(), payload=payload)
         return self.status(ctx, case_id)
 
-    def decide(self, ctx: AuthContext, case_id: str, expected_digest: str, decision: str, note: str | None = None):
-        """A reviewer clears or rejects the exact manifest that was read. Never the requester, never an MCP caller."""
-        if decision not in ("approve", "reject"):
-            raise InvalidRequest("decision must be approve or reject.")
-        said = self.ws.typed_text(note, "note", 300, required=decision == "reject")
+    def decide(self, ctx: AuthContext, case_id: str, expected_digest: str | None, decision: str,
+               note: str | None = None, items: list | None = None, condition: str | None = None):
+        """A reviewer clears the exact list that was read, all of it or the items named, refuses it with a reason,
+        or withdraws a clearance before any work has started. Never the requester, never an MCP caller."""
+        if decision not in ("approve", "reject", "withdraw"):
+            raise InvalidRequest("decision must be approve, reject or withdraw.")
+        said = self.ws.typed_text(note, "note", 300, required=decision in ("reject", "withdraw"))
+        terms = self.ws.typed_text(condition, "condition", 300, required=False) if condition is not None else None
+        if decision != "approve" and (items or terms):
+            raise InvalidRequest("Only a clearance names items or carries a condition.")
 
         def build(view, record, run, w):
             if ctx.principal == record.by:
                 raise SelfApproval("The person who asked for this cannot clear it. Someone else has to.")
             if run.certified():
                 raise NotPending("This generation is already signed.")
+            if decision == "withdraw":
+                if w["approval"]["state"] != "current":
+                    raise NotPending("No clearance is in force, so there is nothing to withdraw.")
+                started = [h["subject"] for h in run.handoffs if h["generation"] == run.generation]
+                if started or any(x["counted"] and x["seq"] >= run.floor for x in run.receipts):
+                    raise CaseRefused("work_started", "Work has started under this clearance"
+                                      + (f": a task for {_names(started[:3])} is with its custodian" if started
+                                         else "") + ". A clearance is withdrawn before work starts. To stop now, "
+                                      "stop the case: what was done stays on the record.")
+                return {"decision": "withdraw", "digest": w["digest"], "note": said}
             if not w["retired"]:
                 raise CaseRefused("retire_first", f"{record.body['retirement_number']} is not retired within its "
                                                   "checked scope. Verify the retirement again first.")
@@ -1399,7 +1736,21 @@ class Destructions:
                                                            "disposal.")
             if expected_digest != w["digest"]:
                 raise StaleRevision()
-            return {"decision": decision, "digest": expected_digest, **({"note": said} if said else {})}
+            chosen = None
+            if items:
+                rows = [self._row(w["plan"], name) for name in items]
+                if any(r is None or r["cls"] not in ("destroy", "revoke_or_detach") for r in rows):
+                    raise InvalidRequest("A clearance in part names items from the two lists of work: what is "
+                                         "disposed of and what is revoked or detached. Use the reference beside "
+                                         "each, such as M3.")
+                chosen = sorted({r["key"] for r in rows})
+                if len(chosen) == len(w["targets"]):
+                    chosen = None                               # every item named: the whole list
+            # What was on the list they read, kept with the decision: the exact list, not a later one.
+            seen = [{"ref": r["ref"], "label": r["label"], "class": r["cls"]} for r in w["plan"]["rows"]]
+            return {"decision": decision, "digest": expected_digest, "seen": seen,
+                    **({"note": said} if said else {}), **({"items": chosen} if chosen else {}),
+                    **({"condition": terms} if terms else {})}
         return self._record_step(ctx, case_id, "destruction.review", "destruction_decided", build)
 
     def task(self, ctx: AuthContext, case_id: str, item: str, operation_key: str) -> DestructionView:
@@ -1432,6 +1783,15 @@ class Destructions:
             if state != "current":
                 raise CaseRefused("not_approved", "Nothing is handed off until someone who did not ask for this has "
                                                   "cleared the manifest as it stands.")
+            if row["key"] not in w["covered"]:
+                raise CaseRefused("not_cleared", f"\"{row['label']}\" is not in the part of the list that was "
+                                                 f"cleared. Cleared: {_names(w['approval']['cleared'])}. Nothing is "
+                                                 "handed off for it until a reviewer clears it too.")
+            kept = next((x for x in w["retention"] if x["key"] == row["key"]), None)
+            if kept:
+                raise CaseRefused("retention_not_passed", f"\"{row['label']}\" is blocked by retention. "
+                                                          f"{kept['says']} Nothing is handed off for it, a retry "
+                                                          "included.")
             if not w["retired"]:
                 raise CaseRefused("retire_first", f"{record.body['retirement_number']} is not retired within its "
                                                   "checked scope. Verify the retirement again first.")
@@ -1529,11 +1889,15 @@ class Destructions:
                      "evidence": evidence if kind in ON_A_ROW else None, "attested_by": attested_by,
                      "excludes": excludes}
             clean["id"] = make_id("rdg", tenant_id, record.id, stamp, canonical_json(clean))
+            clean["cls"] = row["cls"] if row else None
             accepted.append(clean)
         return accepted, rejected
 
-    def receipts(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list) -> DestructionReceipts:
-        """Import what the governing systems reported. Each receipt is weighed by the rules, never taken on trust."""
+    def receipts(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list,
+                 via: str | None = None) -> DestructionReceipts:
+        """Import what the governing systems reported. Each receipt is weighed by the rules, never taken on trust.
+
+        ``via`` says a connected adapter read the source. The service sets it, never a caller."""
         view, an = self.ws._open(ctx, "destruction.manage")
         record, run = self._load(view, case_id)
         if run.stopped and run.stopped["disposition"] == "cancelled":
@@ -1551,6 +1915,8 @@ class Destructions:
         plan = self._manifest(view, an, agent, ret, record.body["asset_name"])
         accepted, rejected = self._clean_rows(record, plan, view.tenant.id, collected, rows)
         payload = {"collected_at": iso(collected), "rows": accepted, "digest": sha256(canonical_json(accepted))}
+        if via is not None:
+            payload["via"] = via
         replayed = any(e.kind == "destruction_receipts" and e.payload["collected_at"] == payload["collected_at"]
                        and e.payload["digest"] == payload["digest"] for e in record.events)
         if accepted and not replayed:
@@ -1583,8 +1949,12 @@ class Destructions:
                                                       "signs.")
             if state != "current":
                 raise CaseRefused("not_approved", "The manifest as it stands has not been cleared.")
+            if w["approval"]["partial"]:
+                raise CaseRefused("not_approved", "Only part of the list is cleared. Not cleared: "
+                                  + _names(w["approval"]["not_cleared"]) + ".")
             return {"note": said, "digest": expected_digest,
-                    "certificate": self._sample(record, run, w, ctx.principal, self.inv.clock())}
+                    "certificate": self._sample(record, run, w, ctx.principal, self.inv.clock(),
+                                                view.tenant.id)}
         return self._record_step(ctx, case_id, "destruction.review", "destruction_signed", build)
 
     def cancel(self, ctx: AuthContext, case_id: str, expected_revision: int, note: str) -> DestructionView:
