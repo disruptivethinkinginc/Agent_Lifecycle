@@ -1,1 +1,46 @@
-/* DeputyGuard console: styles of gap package "industry". Tokens come from style.css. */
+/* DeputyGuard console: gap package "industry". The question about the kind of organisation, the samples on the
+   first screen, the statement of what a workspace covers and the healthcare risk assessment. */
+
+.org-ask { border-left: 4px solid var(--action); }
+.org-ask h2 { margin-top: 0; }
+.kind-choices { border: 0; padding: 0; margin: 8px 0 12px; display: grid; gap: 6px; }
+.kind-choices legend { font-size: 0.87rem; font-weight: 600; color: var(--ink); padding: 0; margin-bottom: 4px; }
+.kind-choice { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); cursor: pointer; }
+.kind-choice:hover { border-color: var(--action); }
+.kind-choice:has(input:checked) { border-color: var(--action); box-shadow: inset 0 0 0 1px var(--action); }
+.kind-choice input { flex: none; }
+
+.org-line, .scope-line { margin: 6px 0 10px; }
+.kind-note { margin: 6px 0 12px; padding: 8px 12px; border-left: 3px solid var(--line-strong); background: var(--surface); border-radius: 0 var(--radius-control) var(--radius-control) 0; font-size: 0.93rem; }
+.practice-note { border-left: 4px solid var(--safety); margin-bottom: 12px; }
+.practice-note p, .out-of-scope p, .rule-pointer p:last-child { margin: 0; }
+.practice-note.differs { background: var(--safety-bg); }
+.out-of-scope { border-left: 4px solid var(--safety); margin-bottom: 12px; }
+.rule-pointer { margin-bottom: 12px; }
+.rule-pointer .warning { margin-top: 10px; }
+
+.boundary h2, .assessment h2 { margin-top: 0; }
+.boundary-says { margin: 10px 0 0; padding-left: 18px; color: var(--ink-700); }
+.boundary-says li + li { margin-top: 4px; }
+
+.assessment textarea { width: 100%; min-height: 56px; font: inherit; }
+.assess-form { margin-top: 12px; }
+.assess-form summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }
+.factor-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+.factor-row .field { max-width: none; }
+
+.kind-samples { grid-column: 1 / -1; }
+.kind-samples h3 { margin: 0; }
+.kind-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; margin-top: 10px; }
+.kind-sample { margin: 0; }
+.card + .card.kind-sample { margin-top: 0; }
+.kind-sample h4 { margin: 0 0 4px; }
+.kind-as { display: flex; flex-wrap: wrap; gap: 6px; }
+.kind-as .next { min-height: 32px; padding: 4px 10px; font-size: 0.87rem; }
+
+@media (max-width: 720px) {
+  .factor-row { grid-template-columns: 1fr; }
+}
+@media print {
+  .org-ask, .assess-form, #boundary-edit, #org-kind-settings .row { display: none; }
+}

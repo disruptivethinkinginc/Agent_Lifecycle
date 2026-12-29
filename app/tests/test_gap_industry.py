@@ -359,3 +359,110 @@ def test_industry_adds_reads_and_two_writes_and_no_tool_and_loads_no_fixture_by_
     # Every organisation in the new samples is invented here: none carries a name from the planning documents.
     labels = " ".join(t["label"] for t in fx.tenants())
     assert not re.search(r"Cedar Bay|Harbor Elm|Juniper Ridge|North Basin", labels)
+
+
+# --- the console, in a real browser ----------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def seen():
+    """Both browser phases of this package, against this process on loopback over a disposable store."""
+    import subprocess
+    import threading
+    import time
+
+    import uvicorn
+    from fastapi.testclient import TestClient
+
+    from deputyguard import synthetic as syn
+    from deputyguard.rest import create_app
+
+    from conftest import APP, CHROME, NODE, free_port, seeded_world
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world, port = seeded_world(), free_port()
+    accounts.seed_operators(world.store)
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    script = [NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME]
+
+    def phase(name: str) -> dict:
+        ran = subprocess.run([*script, f"industry:{name}"], capture_output=True, text=True, timeout=300)
+        assert ran.returncode == 0, ran.stderr[-3000:] or ran.stdout[-3000:]
+        return json.loads(ran.stdout)
+
+    try:
+        out = {"samples": phase("samples")}
+        # A clinic's own workspace, set up on the server's side: nothing a browser can send chooses a plan, adds
+        # a person or switches a rule set on without the right to.
+        world.client = TestClient(create_app(world.store, world.service))
+        world.ws = create(world, name="Harbor Line Clinic")
+        plan(world, world.ws, "Professional")
+        staff(world)
+        roster(world)
+        people = [p["id"] for p in read(world, "/v1/owners")["owners"] if p["status"] == "active"]
+        ok(send(world, "/v1/profile", {"expected_revision": 0, "entity": "provider", "zone": "America/Denver"}, CCO))
+        ok(send(world, "/v1/obligations/packs", {"pack": "clinic-example", "version": "2026.2",
+                                                 "approver_id": people[0], "owner_id": people[1]}, LEGAL))
+        ok(send(world, "/v1/incidents", {"pack": "clinic-example", "title": "Practice event (synthetic)",
+                                         "event": "breach"}, CCO))
+        out["kind"] = phase("kind")
+        out["stored"] = {"kind": organisation(world)["kind"], "parts": boundary(world)["parts"],
+                         "events": len(world.store.events(world.ws, "assessment_recorded"))}
+        yield out
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_industry_console_the_first_screen_offers_a_sample_for_each_kind_and_each_reads_as_its_own(seen):
+    s = seen["samples"]
+    assert s["start"]["kinds"] == ["Small business or studio", "Investment adviser", "Healthcare provider", "Electric utility"]
+    assert {"#/today?as=studio-it", "#/today?as=adv-cco", "#/today?as=clinic-privacy", "#/today?as=util-sec"} <= set(s["start"]["links"])
+    assert s["start"]["view_as"] == ["IT", "Compliance", "Counsel", "Internal audit", "A one-page brief"]   # as before
+    assert s["studio"]["line"].startswith("Small business or studio") and s["studio"]["asked"] is False
+    assert "Wren & Tamsin Studio" in s["studio"]["workspace"]
+    assert s["adviser"]["line"].startswith("Investment adviser") and "switched on by counsel" in s["adviser"]["line"]
+    assert "not a regulator's examination" in s["adviser"]["reports"]
+    assert "two separate clocks" in s["adviser"]["deadlines"]
+    clinic = s["clinic"]
+    assert len(clinic["factors"]) == 4 and "not a legal conclusion" in clinic["says"].lower()
+    assert "Odalys Brennan (sample person), Privacy officer" in clinic["recorded"]
+    assert clinic["form"] is False and clinic["disclosures"] is True and "discovery date" in clinic["note"]
+    utility = s["utility"]
+    assert "Not assessed, by choice" in utility["states"] and "In scope" in utility["states"]
+    assert any("not a finding that" in line for line in utility["says"])
+    assert utility["system"].startswith("Not assessed, by choice")
+    assert "Claims · Line of business" in s["insurer"]["parts"] and "not a finding that" in s["insurer"]["claims"]
+    # A sample is read-only: no button, no write, no dead control, nothing fetched from anywhere else.
+    assert s["insurer"]["buttons"] == [] and s["writes"] == [] and s["dead_controls"] == []
+    assert s["requests_elsewhere"] == [] and s["console_errors"] == []
+
+
+def test_industry_console_the_question_is_asked_once_with_nothing_chosen_and_the_answer_is_kept(seen):
+    k = seen["kind"]
+    assert k["asked"]["chosen"] == 0 and k["asked"]["line"] is False and len(k["asked"]["kinds"]) == 7
+    assert "choose one" in k["asked"]["unanswered"]
+    assert k["answered"]["line"].startswith("Healthcare provider") and "not switched on" not in k["answered"]["line"]
+    assert k["answered"]["sample"] == "#/today?as=clinic-it"
+    assert "healthcare provider" in k["settings"]["kind"] and k["settings"]["picked"] == "healthcare"
+    assert seen["stored"]["kind"] == "healthcare"
+    assert any("Imaging network" in row and "Not assessed, by choice" in row for row in k["stated"])
+    assert [p["state"] for p in seen["stored"]["parts"]] == ["out_by_choice"]
+    assert k["dead_controls"] == [] and k["console_errors"] == [] and k["requests_elsewhere"] == []
+
+
+def test_industry_console_a_compliance_officer_records_the_four_factors_on_the_incident_page(seen):
+    k = seen["kind"]
+    assert "No risk assessment has been recorded" in k["before"]["empty"] and len(k["before"]["questions"]) == 4
+    assert "a low probability cannot be shown" in k["after"]["reading"] and "Case file PF-7" in k["after"]["reading"]
+    # The local compliance sign-in gave no name, and the record says exactly that.
+    assert "by the compliance officer role, no person recorded" in k["after"]["recorded"]
+    assert k["after"]["disclosures"] == ["A vendor (synthetic) 2026-12-20 Routing 12"]
+    assert seen["stored"]["events"] == 1
+    assert sorted(set(k["writes"])) == ["POST /v1/boundary", "POST /v1/incidents/{id}/assessment", "POST /v1/settings"]

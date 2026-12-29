@@ -847,7 +847,8 @@ def test_dg03c_nothing_submits_to_a_regulator_and_no_assistant_decides_reviews_o
             "applicability_classify", "applicability_review"} <= names
     new = [op for op in OPERATIONS if any(part in op.path for part in (
         "/v1/profile", "/v1/obligations", "/v1/applicability", "/v1/incidents", "/v1/deadlines", "/v1/reports/"))]
-    assert len(new) == 17
+    from deputyguard import ext                      # what a gap package adds is counted in its own tests
+    assert len([op for op in new if op not in ext.OPERATIONS]) == 17
     for op in new:      # nothing in this slice files, submits, certifies or tells an authority anything
         assert not any(word in op.name for word in ("submit", "certify", "filing", "notify", "send")), op.name
     for op in OPERATIONS:
