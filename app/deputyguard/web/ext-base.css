@@ -49,3 +49,11 @@
   .chrono-time { grid-column: 2; }
   .chrono-mark { grid-row: 1 / span 2; }
 }
+
+/* Words used here */
+.words { margin: 0.75rem 0 0; display: grid; gap: 0.6rem; }
+.word { display: grid; grid-template-columns: minmax(10rem, 16rem) 1fr; gap: 0.25rem 1rem; padding-bottom: 0.6rem; border-bottom: 1px solid #d9e1ea; }
+.word dt { font-weight: 650; }
+.word dd { margin: 0; }
+.unusual-name { font-size: 0.8rem; }
+@media (max-width: 720px) { .word { grid-template-columns: 1fr; } }

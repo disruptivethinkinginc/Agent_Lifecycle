@@ -5,7 +5,11 @@ person typed about themselves, kept so that a record can say who made it.
 """
 from __future__ import annotations
 
+import json
 import re
+import subprocess
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -19,7 +23,7 @@ from deputyguard.operations import OPERATIONS
 from deputyguard.rest import create_app
 from deputyguard.store import Store
 
-from conftest import seeded_world
+from conftest import APP, CHROME, NODE, free_port, seeded_world
 
 WEB = Path(__file__).resolve().parents[1] / "deputyguard" / "web"
 PACKAGES = ('base', 'setup', 'record', 'cases', 'disposal', 'compliance', 'legal', 'people', 'industry')
@@ -200,3 +204,60 @@ def test_an_older_data_file_gains_the_new_columns_and_keeps_its_rows(tmp_path):
     assert (old.kind, old.recorded_at, old.actor_name) == ("plan_set", None, None)     # nothing is invented for the past
     assert new.recorded_at is not None and store.account_by_key("operator").name is None
     store.close()
+
+
+# -- in a browser -------------------------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def seen():
+    """The glossary, a name given at creation and the time zone card, driven in headless Chrome on loopback."""
+    import uvicorn
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world, port = seeded_world(), free_port()
+    accounts.seed_operators(world.store)
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    try:
+        run = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME,
+                              "base:words"], capture_output=True, text=True, timeout=300)
+        assert run.returncode == 0, run.stderr[-3000:] or run.stdout[-3000:]
+        found = json.loads(run.stdout)
+        client = TestClient(create_app(world.store, world.service))
+        found["account"] = client.get("/v1/account", headers=auth("operator")).json()["account"]
+        ws = next(t for t in world.store.tenant_ids() if "operator" in world.store.members(t))
+        found["events"] = [(e.kind, e.actor_name) for e in world.store.events(ws)]
+        yield found
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_words_used_here_explains_the_terms_and_the_reference_numbers(seen):
+    assert seen["title"].startswith("Words used here")
+    for term in ("Record", "First import", "Exit plan", "Out of service (quarantine)", "Disposal case", "Review",
+                 "Rule set", "Hold", "Confirmed", "Not known", "Stand-in"):
+        assert term in seen["terms"], term
+    assert seen["terms"] == sorted(seen["terms"], key=str.casefold) and len(seen["terms"]) >= 25
+    assert seen["filtered"] == ["Out of service (quarantine)"]            # the filter narrows the list
+    assert {"DG-1042", "M-0001", "INC-0001", "EXC-0001"} <= set(seen["references"])
+    assert "Words used here" in seen["nav"]
+    assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
+
+
+def test_a_name_given_at_creation_is_on_the_first_entries_and_the_zone_is_kept_and_named(seen):
+    assert "Shown on what you record" in seen["name_help"]
+    assert seen["account"]["name"] == "Dana Whitfield"
+    assert ("membership_granted", "Dana Whitfield") in seen["events"]      # the very first entry carries the name
+    assert ("setting_set", "Dana Whitfield") in seen["events"]
+    # A sample is told which zone its times are in and can change nothing.
+    assert "this computer's zone (UTC)" in seen["sample_zone"] and seen["sample_zone_controls"] == 0
+    assert "Times are shown in UTC" in seen["zone_before"] and "by Dana Whitfield, IT operator" in seen["zone_before"]
+    assert "Times are shown in London time" in seen["zone_after"] and "stored in UTC" in seen["zone_after"]
+    assert sorted(set(seen["writes"])) == ["POST /v1/account/name", "POST /v1/settings", "POST /v1/workspaces"]
