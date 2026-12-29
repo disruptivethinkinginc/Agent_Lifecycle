@@ -628,10 +628,14 @@ def test_dg02c_the_practice_sources_reach_an_operator_workspace_by_a_local_comma
     ok(imp(first, installs("ChatGPT", range(1, 4)), key=OP2))
     first.store.close()
 
-    assert admin.main(["practice", empty]) == 0
+    # The kind of practice data is named: a workspace that has not said what it is never arrives as an insurer
+    # by a guess (gap G-119).
+    assert admin.main(["practice", empty]) == 1 and "what kind of organisation" in capsys.readouterr().err
+    assert admin.main(["practice", empty, "insurer"]) == 0
     assert "invented" in capsys.readouterr().out
     # Nothing of a workspace's own is replaced, and a sample workspace is nobody's to load into.
-    for refused in (["practice", used], ["practice", "acct"], ["practice", "ws-0000000000000000"]):
+    for refused in (["practice", used, "insurer"], ["practice", "acct", "insurer"],
+                    ["practice", "ws-0000000000000000", "insurer"]):
         assert admin.main(refused) == 1, refused
     assert capsys.readouterr().err.count("Refused:") == 3
 

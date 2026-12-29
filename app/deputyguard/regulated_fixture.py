@@ -340,10 +340,16 @@ def seed_workspace(store, tenant_id: str, at: datetime) -> None:
     records no examination, no matter and no route. Those are for the workspace's own people to create.
     """
     from .domain import TenantConfig
+    from .ext import industry
 
     base = store.tenant(tenant_id)
     if base is None or base.synthetic:
         raise ValueError("not an operator workspace")
+    # A workspace that said what it is does not arrive as something else (G-119).
+    said = industry.kind_of(store, tenant_id)
+    if said not in (None, "insurer"):
+        raise ValueError(f"this workspace says it is {industry.article(said)}. The insurer's practice sources would "
+                         "not be its own. Nothing was loaded")
     if store.observations(tenant_id):
         raise ValueError("this workspace already holds imported records. The practice sources are loaded into an "
                          "empty workspace, so that nothing of its own is replaced")
@@ -354,6 +360,9 @@ def seed_workspace(store, tenant_id: str, at: datetime) -> None:
         "boundaries": layout.boundaries,
         "environments": tuple(sorted(set(base.environments) | set(layout.environments)))}))
     _sources(store, tenant_id, at)
+    # Said wherever the workspace is described: these are an invented insurer's systems, not the operator's own.
+    store.append_event(tenant_id, "practice_loaded", actor="fixture", at=at,
+                       payload={"kind": "insurer", "label": LABEL.replace(" (regulated sample workspace)", "")})
 
 
 def add_decisions(store, tenant_id: str, rows: list[tuple[str, str, str]], at: datetime) -> None:
@@ -408,6 +417,18 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
     at("2026-03-02T15:00:00Z")
     ws.obligations.profile_save(cco, 0, "insurer", "America/New_York", ["US-NY"], people["Imani Castellanos"])
     ws.obligations.pack_activate(counsel, PACK, "2026.1", people["Imani Castellanos"], people["Soren Halvorsen"])
+    # Which lines of business this workspace covers, as the compliance officer stated it (G-122). Claims has no
+    # source connected: the one claims system listed is a proposal, and nothing here says claims is clear.
+    from .ext import industry
+    for label, state, note, keys in (
+            ("Underwriting", "in_scope", "Model registry, release archive and decision references", ()),
+            ("Pricing", "in_scope", "Model registry and decision references", ()),
+            ("Claims", "no_source", "No claims system export has been added. One proposed system is listed.", ("UW-17",)),
+            ("Distribution and broker service", "in_scope", "Model registry", ()),
+            ("Policy servicing", "no_source", "No source has been added for policy servicing", ()),
+            ("Finance and reinsurance", "out_by_choice", "Left out of this workspace for the 2026 review", ())):
+        industry.state_part(store, tenant_id, "fixture-compliance", moment[0], "line", label, state, note,
+                            [systems[key] for key in keys])
     at("2026-03-09T15:00:00Z")
     for key, basis in (("UW-07", "Model register entry UW-07: drafts renewal pricing"),
                        ("UW-12", "Model register entry UW-12: rates by payroll class"),
