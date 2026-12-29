@@ -1595,7 +1595,7 @@ try {
   if (packageName && /^[a-z]+$/.test(packageName)) {
     const added = (await import(`./phase-${packageName}.mjs`)).phases({ base, js, until, go, choose, key, click, textOf, rect, send, sleep, sample, files, driver, crawl, requests, consoleErrors, importFile, work });
     if (!added[packagePhase]) throw new Error(`no phase ${phase}`);
-    phases[phase] = added[packagePhase];
+    phases[phase] = async () => { await connect(); return added[packagePhase](); };
   }
   console.log(JSON.stringify(await (phases[phase] || run)(), null, 2));
 } catch (error) {

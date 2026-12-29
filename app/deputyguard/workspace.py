@@ -35,6 +35,8 @@ from .exposure import ACTION, DELEGATION, IDENTITY, configured, removed
 from .findings import Finding, NextAction, Subject, evaluate
 from .redaction import screen
 from .ingest import ImportRejected, import_run
+from .known import Known, Verdict
+from .known import known as how_known
 from .projection import Agent, Person, Product
 from .service import AgentSummary, Consumer, DeploymentView, ResourceRef, ReviewView, SourceRef, View, valid_id
 
@@ -178,6 +180,7 @@ class Statement(BaseModel):
     certainty: str                   # confirmed | declared | potential | unknown
     as_of: str | None
     evidence: list[str]
+    known: Known                     # how firmly, on the one scale: a system, a file, a person's word, or not known
 
 
 class IdentitySection(BaseModel):
@@ -320,6 +323,7 @@ class AssetCard(BaseModel):
     retirement: CaseBrief | None     # its retirement case, if it has one that was not cancelled
     destruction: CaseBrief | None = None   # its destruction case, if one was drafted and not simply cancelled
     people: list[OwnerChoice]        # who can be proposed: people on the current roster
+    verdict: Verdict                 # where it stands: the one verdict, made in ``ext.record_verdict`` and nowhere else
 
 
 class PersonView(BaseModel):
@@ -586,6 +590,9 @@ _DESTROY = ("Destroy Agent", "Opens a case with the manifest of what would be de
                              "second person clears the manifest before anything starts and signs it at the end. A "
                              "simulation: DeputyGuard disposes of nothing in any other system. Planning one is "
                              "part of the Premium plan; the preview is on every plan.")
+# How a person's answer about what starts a system reads inside a sentence.
+STARTED_BY = {"schedule": "a schedule", "person": "a person", "event": "an event or a message",
+              "another_system": "another system"}
 AWAITING_NOTE = ("Recorded as the proposed owner. The item stays open until their acceptance is recorded. An "
                  "ownership change does not restore or grant any access.")
 LAPSED_NOTE = "The proposed owner has left or is leaving, so this proposal no longer holds. Choose someone else."
@@ -1191,10 +1198,19 @@ class WorkspaceService:
             times = [p.evidence[e].occurred_at for e in evidence if e in p.evidence]
             return max(times, key=parse_timestamp) if times else None
 
-        def statement(topic, text, evidence, basis, certainty) -> Statement:
+        record = self.ext("record")
+
+        def statement(topic, text, evidence, basis, certainty, known: Known | None = None) -> Statement:
             evidence = list(dict.fromkeys(evidence))[:20]
             return Statement(topic=topic, text=text, basis=sorted(set(basis)), certainty=certainty,
-                             as_of=as_of(evidence), evidence=evidence)
+                             as_of=as_of(evidence), evidence=evidence,
+                             known=known or record.known_of(v, evidence, certainty))
+
+        # What a person answered where no source says. It is said as their answer, never as a source's.
+        answers = (an.decisions.contracts.get(agent.key) if an.decisions is not None and agent.key else None) or {}
+        answered = (how_known("person", source="The exit plan recorded here",
+                              by=self.ext("base").who(v.tenant.id, answers["by"]), at=answers["at"])
+                    if answers else None)
 
         out = []
         if agent.declared_lifecycle == "removed":
@@ -1211,6 +1227,11 @@ class WorkspaceService:
             out.append(statement("schedule", f"{name} is started by {_join(parts)}.{stale}",
                                  [e for t in triggers for e in t.evidence], [b for t in triggers for b in t.basis],
                                  _worst(t.certainty for t in triggers)))
+        elif answers.get("starts") in STARTED_BY:
+            out.append(statement(
+                "schedule", f"No connected source lists what starts {name}. {answered.by} recorded that "
+                f"{STARTED_BY[answers['starts']]} starts it. That is a person's answer, not a source's.",
+                [], ["declared"], "declared", answered))
         else:
             gaps = an.relation_gaps()
             out.append(statement("schedule", f"Nothing is known to start {name}."
@@ -1247,8 +1268,14 @@ class WorkspaceService:
         if business.roster_status == "unassigned" and slots["technical"].name:
             text += f" {slots['technical'].name} is named as technical owner, which is not the same thing."
         text += f" Deputy: {backup.name}." if backup.name else " No deputy is named."
+        # The register names the owner, unless an acceptance recorded here stands in front of it.
+        held = an.decisions.accepted.get((agent.key, "business")) if an.decisions is not None and agent.key else None
+        named = (how_known("person", source="An acceptance recorded here",
+                           by=self.ext("base").who(v.tenant.id, held.responded_by), at=iso(held.responded_at))
+                 if business.basis == "accepted" and held is not None and held.responded_by else
+                 record.known_of(v, agent.evidence[:1], "declared"))
         out.append(statement("owner", text, agent.evidence[:1] + business.evidence + backup.evidence, ["declared"],
-                             "declared"))
+                             "declared", named))
 
         shared = [i for run in runs for i in run.identities if i.shared]
         if shared:
@@ -1259,6 +1286,17 @@ class WorkspaceService:
                 f"({first.resource.display_name or first.resource.native.id}). Turning that identity off would "
                 "affect them.", [e for i in shared for e in i.evidence], ["authorized"],
                 _worst(i.certainty for i in shared)))
+        elif not [i for run in runs for i in run.identities] and answers.get("runs_as"):
+            account = answers["runs_as"]
+            same = sorted({other.display_name or other.key for other in self._registered(v)
+                           if other.id != agent.id and other.key and normalize_name(
+                               (an.decisions.contracts.get(other.key) or {}).get("runs_as") or "") == normalize_name(account)})
+            text = f"No connected source lists the account it runs as. {answered.by} recorded that it runs as {account}."
+            text += (f" {_join(same)} {'is' if len(same) == 1 else 'are'} recorded as running as the same account, so "
+                     f"switching that account off would affect {'it' if len(same) == 1 else 'them'} too."
+                     if same else " No other system is recorded as running as it.")
+            out.append(statement("shared", text + " That is a person's answer, not a source's.", [], ["declared"],
+                                 "declared", answered))
         else:
             identities = [i for run in runs for i in run.identities]
             text = ("No other automation is known to use its identity." if identities
@@ -1333,7 +1371,8 @@ class WorkspaceService:
             retirement=self.retirements.brief(view, an, agent) if agent.key else None,
             destruction=(self.destructions.brief(view, an, agent)
                          if agent.key and self.destructions.has_cases(view.tenant.id) else None),
-            people=self._choices(view, an) if ctx.allows("ownership.assign") else [])
+            people=self._choices(view, an) if ctx.allows("ownership.assign") else [],
+            verdict=self.ext("record").verdict_of(view, an, agent))
 
     def _choices(self, view: View, an: Analysis) -> list[OwnerChoice]:
         """People who can be proposed for a role: on the current roster, and neither gone nor going."""
@@ -1688,14 +1727,18 @@ class WorkspaceService:
             return Headline(asset=ref, confirmed=0, total=0, next_action=step.text, responsible=step.responsible,
                             blocker=f"{person.display_name} is tied to {_plural(len(assets), 'asset')}{when}. "
                                     f"{name} needs a new accountable owner first.")
-        met = sum(c.status == "met" for c in checks)
+        # A check met only because no source lists anything is not a confirmation, and is not counted as one.
+        met = sum(c.status == "met" and not c.nothing_known for c in checks)
         still = [c.short for c in checks if c.status == "open"]
         unknown = [c.short for c in checks if c.status == "unverified"]
+        absent = [c.short for c in checks if c.nothing_known]
         blocker = f"{met} of {len(checks)} checks confirmed for {name}."
         if still:
             blocker += " Still in place: " + "; ".join(still) + "."
         if unknown:
             blocker += " Not confirmed: " + "; ".join(unknown) + "."
+        if absent:
+            blocker += " Nothing known, which is not the same as off: " + "; ".join(absent) + "."
         return Headline(asset=ref, confirmed=met, total=len(checks), blocker=blocker, next_action=step.text,
                         responsible=step.responsible)
 
@@ -2064,6 +2107,8 @@ class WorkspaceService:
             self.inv.store.append_event(tenant.id, "import_coverage", subject=scope.key, actor=ctx.principal, at=now,
                                         payload={"run_id": run_id, "scope": scope.key, "measure": measure,
                                                  "in_file": in_file, "kept": kept_count, "collected_at": at})
+        # Gap package ``record``: who brought this file in, where the entry above does not already say.
+        self.ext("record").imported(ctx, scope.key, run_id, at, coverage is None and report.status == "imported")
 
         complete_runs = [r for r in self.inv.store.runs(ctx.tenant_id) if r.scope_key == scope.key and r.complete]
         first = min(complete_runs, key=lambda r: (r.ended_at, r.run_id), default=None)
