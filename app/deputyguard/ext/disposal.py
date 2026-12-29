@@ -641,7 +641,7 @@ class Service:
                              "not a certificate and not a legal conclusion or a regulatory filing.",
                   "It says nothing about copies or backups nobody declared, or about what a shared model learned.",
                   "Names typed by a member are shown as entered and are not verified."]
-        return self._document(ctx, view, f"/#/retirement/record/{v.id}", "retirement_evidence_record",
+        return self._document(ctx, view, f"/#/retention/record/{v.id}", "retirement_evidence_record",
                               "Retirement Evidence Record", "SYNTHETIC RECORD · made from fixtures · not a certificate",
                               shown is not None, why_not, sections, limits, case=v.number, system=v.asset.name)
 
@@ -722,7 +722,7 @@ class Service:
                   "vendor or an AI provider holds, or about what a shared model learned.",
                   "Names typed by a member are shown as entered and are not verified."]
         return self._document(
-            ctx, view, f"/#/destruction/proof/{v.id}", "sample_proof_of_disposal", "Sample proof-of-disposal document",
+            ctx, view, f"/#/retention/proof/{v.id}", "sample_proof_of_disposal", "Sample proof-of-disposal document",
             "SAMPLE ONLY · not an actual certificate · this prototype disposes of nothing", sample is not None,
             [] if sample is not None else ["No sample document can be made yet.", *answer.withheld_because],
             sections, limits, case=v.number, system=v.asset.name, list_fingerprint=v.manifest["digest"])
@@ -741,13 +741,16 @@ class Service:
                 if r["class"] == "preserve":
                     continue
                 state = r["state"]
+                dated = r["recoverable_until"] or {}
+                # A copy its holder can still bring back is listed as that, whether or not work on it has begun.
                 kind = ("disposed" if state in ("disposed", "confirmed") else "held" if r["class"] == "hold"
                         else "transferred" if r["class"] == "excluded" else
-                        "recoverable" if state in ("recoverable", "recheck_due") else "not_yet")
+                        "recoverable" if state in ("recoverable", "recheck_due") or dated.get("date") else "not_yet")
                 rows.append({"system": v.asset.name, "case": v.number, "case_kind": "disposal",
                              "console": f"/#/destruction/{v.id}", "item": r["label"], "disposition": kind,
-                             "holder": r["custodian"], "until": r["until"],
-                             "says": r["says"] or r["reason"] or r["why"]})
+                             "holder": r["custodian"], "until": r["until"] or dated.get("date"),
+                             "says": (dated.get("says") if kind == "recoverable" and state == "pending" else None)
+                                     or r["says"] or r["reason"] or r["why"]})
         for v in ws.retirements._rows(ctx, view, an):
             if v.decision == "cancelled" or v.id in planned:
                 continue
@@ -852,7 +855,7 @@ class Service:
                      if drills else " No restore drill is recorded.")
         if plan is not None:
             plan = {k: x for k, x in plan.items() if k not in ("seq", "by")}
-        return Recovery(context=self.ws._context(view, f"/#/retirement/{v.id}"), case=v.number, needed=needed, why=why,
+        return Recovery(context=self.ws._context(view, f"/#/retention/recovery/{v.id}"), case=v.number, needed=needed, why=why,
                         plan=plan, drills=drills, standing=standing,
                         can={"write": ctx.allows("retirement.manage") and not view.tenant.synthetic,
                              "review": ctx.allows("retirement.review") and not view.tenant.synthetic},
@@ -1007,11 +1010,11 @@ class Service:
                 reasons.append(f"it has the same technical owner, {agent.technical_owner}")
             if len(reasons) >= 2:
                 suggestions.append({"id": other.id, "name": other.display_name or other.key,
-                                    "console": f"/#/assets/{other.id}", "score": len(reasons),
+                                    "console": f"/#/asset/{other.id}", "score": len(reasons),
                                     "because": "Suggested because " + _names(reasons) + "."})
         suggestions.sort(key=lambda s: (-s["score"], s["name"].casefold()))
         return Replacements(
-            context=self.ws._context(view, f"/#/assets/{agent.id}"),
+            context=self.ws._context(view, f"/#/asset/{agent.id}"),
             asset=AssetName(id=agent.id, name=agent.display_name or agent.key or "Unnamed system"),
             recorded=recorded, suggestions=suggestions[:5],
             says="A suggestion is worked out from what the sources list about owners, products and kinds. It is "

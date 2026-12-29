@@ -22,4 +22,6 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/retirements/{case_id}/recovery-drills": ("post",),
     "/v1/retirements/{case_id}/replacement": ("post",),
 }
-BUTTONS: set[str] = set()
+# What a sample sign-in is offered on this package's screens. Each prints the page or saves what is on it as a file,
+# in the browser. The two document pages belong to a case, and no sample workspace holds one.
+BUTTONS: set[str] = {"Print or save as PDF", "Download the disposition log (CSV)", "Download a sample file (CSV)"}

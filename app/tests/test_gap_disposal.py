@@ -7,8 +7,11 @@ a clearance is permission to begin, a typed statement is never proof, and a samp
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
+
+import pins_disposal
 
 from deputyguard import accounts
 from deputyguard import smb_fixture as fx
@@ -705,3 +708,224 @@ def test_the_package_adds_no_tool_for_an_assistant_and_every_write_needs_a_permi
     assert len(mine) == 22 and not {o.name for o in mine} & set(MCP_TOOLS)
     assert all(o.permission for o in mine if o.method == "POST")
     assert pkg.GRANTS == {"technician": frozenset({"records.manage"})}
+
+
+# --- the console, in a real browser -------------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def shown():
+    """The screens of this package, driven in headless Chrome against this process on loopback.
+
+    The estate is set up here, on the server's side: nothing a browser sends says what a system holds, chooses a
+    plan or adds a person. The browser then clears part of a list, withdraws, records a drill and lists records."""
+    import subprocess
+    import threading
+    import time
+
+    import uvicorn
+
+    from deputyguard.rest import create_app
+
+    from conftest import APP, CHROME, NODE, free_port
+    from test_dg02 import op_world
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world = build(named(op_world()), "Premium")
+    world.retirement = backed_up(world)
+    keeper = records_manager(world)
+    assert world.client.post("/v1/account/name", json={"name": NAMES[RECORDS]}, headers=auth(RECORDS)).status_code == 200
+    ok(record(world, keeper, rule_id=rule(world, who=keeper), keep_until="2031-04-15", series="Client files"))
+    ok(copy(world))
+    ok(copy(world, what="Prompt logs", relation="held_by", source=None, source_version=None, run=None, destination=None,
+            holder="Model Provider Ltd", holder_kind="ai_provider", evidence="none", until=None, reference=None))
+    ok(request(world))
+    ok(send(world, f"/v1/retirements/{world.retirement}/recovery-plan", {
+        "summary": "Restore the nightly backup only to answer a records request",
+        "isolation": "A network with no route to the finance system",
+        "reapply": "Remove the assistant's index entries again and compare by identifier"}))
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    script = [NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME]
+    seen = {}
+    try:
+        for phase in ("cases", "records", "sample"):
+            run = subprocess.run([*script, f"disposal:{phase}"], capture_output=True, text=True, timeout=300)
+            seen[phase] = (json.loads(run.stdout) if run.returncode == 0
+                           else _Unfinished(run.stderr[-3000:] or run.stdout[-3000:]))
+        seen["world"] = world
+        yield seen
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+class _Unfinished(dict):
+    """Stands in for a phase that did not finish, so that the tests which read it fail with the reason."""
+
+    def __init__(self, why: str) -> None:
+        super().__init__()
+        self.why = why
+
+    def __getitem__(self, key):
+        raise AssertionError(f"this part of the browser run did not finish: {self.why}")
+
+
+def test_console_a_retirement_case_names_people_says_one_plan_sentence_and_dates_each_check(shown):
+    seen = shown["cases"]["retirement"]
+    # G-020: one sentence about the plan, and no risk line sells one.
+    assert len(seen["plan_notes"]) == 1 and seen["plan_notes"][0].startswith("This workspace is on the Premium plan.")
+    assert seen["sells_a_plan"] is False
+    # G-068, G-036: people by name and title, and a dated history for each check that was read.
+    assert "Asked for by Dana Whitfield, IT operator." in seen["people"]
+    assert "Plan approved by Ravi Menon, " in seen["people"] and "approved by Ravi Menon, " in seen["approved_by"]
+    assert seen["check_histories"] >= 5 and " reported " in seen["a_history"] and "brought in by Dana Whitfield" in seen["a_history"]
+    assert any(text.startswith("Decided: ") for text in seen["decided"])
+    assert not [text for text in seen["decided"] if text.strip().lower() in ("confirmed", "decided: confirmed")]
+    assert any("Dana Whitfield, IT operator" in line for line in seen["history"]) and seen["chronology"] >= 4
+    # G-031: one recoverable-until date, with its source beside it.
+    assert only(seen["dates"]).startswith("Recoverable until 2027-01-16. Source: Backup system")
+    assert seen["rules"] and all(text for text in seen["rules"])
+
+
+def test_console_the_retirement_evidence_record_is_a_stamped_page_that_prints(shown):
+    seen = shown["cases"]["record"]
+    assert seen["title"] == "Retirement Evidence Record"
+    assert seen["banner"].startswith("SYNTHETIC RECORD") and "not a certificate" in seen["banner"]
+    stamp = " ".join(seen["stamp"])
+    assert "As of" in stamp and "Prepared for Dana Whitfield, IT operator" in stamp and "Fingerprint of this page" in stamp
+    assert seen["fingerprint"].startswith("sha256:") and len(seen["fingerprint"]) > 40
+    for heading in ("Who", "Checks", "What remains, who holds it and until when", "Records and retention",
+                    "Copies held elsewhere", "Recovery plan and restore drill", "Not covered"):
+        assert heading in seen["headings"], heading
+    limits = " ".join(seen["limits"])
+    assert "disposes of nothing" in limits and "gates are simulated" in limits and "not a certificate" in limits
+    assert "all traces" not in limits.lower()
+    assert seen["buttons"] == ["Print or save as PDF", "Download this page (text)"]
+
+
+def test_console_a_recovery_plan_is_reviewed_by_someone_else_and_a_drill_is_kept_as_entered(shown):
+    seen = shown["cases"]["recovery"]
+    assert "restores nothing" in seen["simulation"] and BACKUP in seen["why"]
+    assert "A recovery plan is needed" in seen["before"] and "Nobody else has reviewed it, so it is a draft" in seen["before"]
+    assert seen["operator_reviews"] is False and seen["reviewer_writes"] is False
+    drill = only(seen["drills"])
+    assert drill.startswith("Met the rule, as entered") and "not verified" in drill
+    assert "reviewed and accepted by Ravi Menon, " in seen["after"]
+    assert "Last drill that met the rule" in seen["after"] and "as entered and not verified" in seen["after"]
+
+
+def test_console_a_reviewer_clears_part_of_a_list_with_a_condition_and_withdraws_before_work_starts(shown):
+    seen = shown["cases"]["disposal"]
+    # G-067: one account of where the case stands, in order.
+    assert seen["stage"] and len(seen["steps"]) >= 3 and seen["asked"] is True
+    assert len(seen["plan_notes"]) == 1 and seen["plan_notes"][0].startswith("This workspace is on the Premium plan.")
+    # G-065, G-066: what blocks the list by retention, and the copies nothing here can reach.
+    assert seen["headline"].startswith("Draft · ") and seen["stage"].startswith("Not cleared yet.")
+    assert any(step.startswith("Assistant memory is blocked by retention.") for step in seen["steps"])
+    assert any("kept until 2031-04-15 under the rule \"Client work files\"" in line for line in seen["retention"])
+    assert any(line.startswith("Blocked by retention.") for line in seen["row_blocks"])
+    assert [line.split(" · ")[0] for line in seen["outside"]] == ["Embeddings of the invoices", "Prompt logs"]
+    # G-025, G-068: part of the list, with a condition, by a named person, with the fingerprint of the list they saw.
+    part = seen["part"]
+    assert seen["items"] == 10 and "cleared in part by Ravi Menon, " in part["by"]
+    assert part["says"].startswith("Cleared: M1 and M2. Not cleared: M3, ") and "Only after the month-end close" in part["condition"]
+    record_ = only(part["records"])
+    assert "by Ravi Menon, " in record_ and "sha256:" in record_ and "The list they saw · " in record_
+    assert part["still_offered"] and part["withdraw_offered"] and not part["sign_offered"]
+    assert part["headline"] == "Blocked · Assistant memory holds records kept until 2031-04-15"
+    gone = seen["withdrawn"]
+    assert "withdrawn by Ravi Menon, " in gone["by"] and gone["records"] == 2 and gone["chronology"] >= 3
+    assert any("Ravi Menon" in line and "month-end close moved" in line for line in gone["history"])
+    posts = [w for w in shown["cases"]["writes"] if "/destructions/" in w]
+    assert posts == ["POST /v1/destructions/{id}/clearances"] * 2
+    assert shown["cases"]["loud_dispose"] == [] and shown["cases"]["dead_controls"] == []
+    assert shown["cases"]["console_errors"] == [] and shown["cases"]["requests_elsewhere"] == []
+    # Nothing was handed off or disposed of by any of it.
+    world = shown["world"]
+    view = dcase(world, only(read(world, "/v1/destructions")["cases"])["id"])
+    assert view["handoffs"] == [] and all(m["state"] not in ("disposed", "confirmed") for m in view["manifest"]["rows"]
+                                          if m["class"] in ("destroy", "revoke_or_detach"))
+
+
+def test_console_the_sample_proof_of_disposal_page_says_why_none_can_be_made_and_exports_the_list(shown):
+    seen = shown["cases"]["proof"]
+    assert seen["title"] == "Sample proof-of-disposal document"
+    assert seen["banner"].startswith("SAMPLE ONLY") and "not an actual certificate" in seen["banner"]
+    assert seen["why_not"][0] == "No sample document can be made yet." and len(seen["why_not"]) > 1
+    assert "The list as it stands" in seen["headings"] and "Copies held by vendors and AI providers" in seen["headings"]
+    limits = " ".join(seen["limits"] + seen["list_limits"])
+    assert "disposes of nothing" in limits and "never an actual certificate" in limits and "all traces" not in limits.lower()
+    assert seen["buttons"] == ["Print or save as PDF", "Download this page (text)", "Download the disposal list (CSV)"]
+    assert "16 lines for a disposition log" in seen["list"] and seen["fingerprint"].startswith("sha256:")
+
+
+def test_console_records_copies_and_their_links_are_listed_drawn_and_added_to(shown):
+    seen = shown["records"]
+    # G-065: the record of a system says what records it leaves, and the screen behind it lists them.
+    assert "still kept" in seen["passport"]["says"] and "1 of 1" in seen["passport"]["says"]
+    assert only(seen["passport"]["lines"]).startswith("\"Client conversation transcripts\" is kept until 2031-04-15")
+    assert seen["passport"]["outside"].startswith("2 copies held by a vendor or an AI provider")
+    system_ = seen["system"]
+    assert "Blocks disposal" in only(system_["records"]) and "Client work files (7 years)" in only(system_["records"])
+    assert system_["operator_forms"] is True                       # the technician keeps records here too
+    # G-066, G-114: each copy with its holder, and the links as a picture beside a table of the same facts.
+    assert len(system_["copies"]) == 2 and "Vector Cloud Inc" in system_["copies"][0] and "A vendor" in system_["copies"][0]
+    assert "version 2026-12" in system_["copies"][0] and "run nightly-index-441" in system_["copies"][0]
+    assert system_["picture"] is True and "table below shows the same facts" in system_["picture_label"]
+    assert any("made from" in line and "Embeddings of the invoices" in line for line in system_["links"])
+    # The records manager adds a set with no date, which blocks too, and a holder's word is never proof.
+    added = next(line for line in system_["after_record"] if line.startswith("Invoice images"))
+    assert "Not known" in added and "Blocks disposal" in added and "Mei Tanaka, Records manager, not verified" in added
+    said = system_["after_statement"][0]
+    assert "Said deleted, not proved" in said and "a statement, not proof of disposal" in said
+    assert "not legal advice" in seen["rules"]["note"] and len(seen["rules"]["before"]) == 1
+    assert any(line.startswith("Payroll records") and "6 years after the tax year ends" in line and "Mei Tanaka" in line
+               for line in seen["rules"]["after"])
+    assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
+    assert seen["loud_dispose"] == []
+
+
+def test_console_the_disposition_log_the_kinds_and_a_recipe_are_each_a_screen(shown):
+    seen = shown["records"]
+    # G-059: one list across cases, records and copies, stamped, with its limits and a file.
+    ledger = seen["ledger"]
+    assert ledger["rows"] >= 10 and {"Kept under retention", "Copy held outside", "Still recoverable"} <= set(ledger["dispositions"])
+    assert ledger["fingerprint"].startswith("sha256:") and any("hold never counts as erasure" in line for line in ledger["limits"])
+    assert ledger["buttons"] == ["Print or save as PDF", "Download the disposition log (CSV)"]
+    # G-112: exactly which kinds were added and which were not.
+    kinds = seen["kinds"]
+    assert kinds["added"] == len(MORE_THINGS) + len(MORE_DATA_THINGS) == 23 and kinds["rows"] > kinds["added"]
+    assert len(kinds["not_added"]) == len(KINDS_NOT_ADDED) and "This workspace is on the Premium plan." in kinds["lede"]
+    assert kinds["buttons"] == ["Download a sample file (CSV)"]
+    # G-108: a recipe saved from a case, a draft for another system, and what replaced the first.
+    recipes = seen["recipes"]
+    assert "No recipe is saved" in recipes["empty"] and recipes["form_before"] is False
+    assert only(recipes["saved"]).startswith("Retire a finance helper")
+    assert len(recipes["systems"]) == 2 and recipes["result"].startswith("1 drafted and 1 refused.")
+    assert "Payroll runner" in only(recipes["drafted"]) and "still needs approval from someone else" in only(recipes["drafted"])
+    assert only(recipes["refused"]).startswith("Invoice assistant: ")
+    assert "Nothing is recorded as having replaced it" in seen["replaced_before"]
+    assert seen["replaced"].startswith("Replaced by Month-end close helper. Entered by Dana Whitfield, IT operator, not verified")
+    assert len(seen["reports"]) == 3 and seen["requests"] == ["Recipes", "Kinds of thing a case can hold"]
+    allowed = {f"POST {path}" for path, methods in pins_disposal.ROUTES.items() if "post" in methods}
+    sent = {w.replace("{id}", "*") for w in seen["writes"]}
+    assert sent <= {re.sub(r"{[a-z_]+}", "*", w) for w in allowed}, sent
+
+
+def test_console_a_sample_sign_in_reads_every_one_of_these_screens_and_is_offered_nothing_that_writes(shown):
+    seen = shown["sample"]
+    assert seen["writes"] == [] and seen["dead_controls"] == [] and seen["console_errors"] == []
+    assert seen["requests_elsewhere"] == [] and seen["loud_dispose"] == []
+    assert seen["rule_form"] is False and seen["cohort_form"] is False and seen["system_forms"] is False
+    assert "not legal advice" in seen["rules_note"] and "That is not the same as none" in seen["system"]
+    # No sample workspace holds a retirement or disposal case, so the two document pages are read above, as a member.
+    assert seen["has_cases"] == {"retirement": False, "disposal": False}
+    # Every button on these screens prints or saves what is already on the page.
+    assert set(seen["buttons"]) == pins_disposal.BUTTONS

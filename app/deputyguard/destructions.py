@@ -779,6 +779,8 @@ class Destructions:
                             "handed_off" if out["task"] != "not_started" else "pending")
             out["reason"] = (f"No reading from {authority} yet. It is read once everything else is done."
                              if cls == "preserve" else f"No receipt from {authority} yet.")
+            if cls == "destroy":
+                out["dated"] = self._dated(run, row, None)       # what the retirement case was told, until it reports
             return out
         if latest["kind"] == "unobservable":
             out.update(state="unknown", reason=f"{latest['source']} could not be read: {latest['result']}. That is "
@@ -1327,6 +1329,10 @@ class Destructions:
                 offers.append("hand_off")
             if decision != "cancelled":
                 offers.append("receipts")
+            if premium and live and approval["state"] == "current" \
+                    and entitlements.includes(view.tenant.edition, "connectors") \
+                    and self.ws.connectors.verifying(view.tenant.id):
+                offers.append("collect")             # a connected adapter can report on the items its system governs
             if live:
                 offers.append("cancel")
         if review and premium and live and ctx.principal != record.by:
