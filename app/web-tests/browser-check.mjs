@@ -38,6 +38,8 @@ const files = {
   blank: "",
   malformed: "colour,shape\nred,square\n",
   stale: ["Application name,Publisher,Device count,Report date", "ChatGPT,OpenAI,17,2026-01-05"].join("\n"),
+  // A counts-only application summary, for the screen that takes several lists at once.
+  apps: sample("application-summary.csv"),
   // The operator's own files are the samples the README walks through: thirty devices in week one,
   // twenty-three in week two, a changed estate in week three, then people and assets. Week three gets one
   // hostile row added here, and the register names no export date, so the operator is asked for one.
@@ -141,17 +143,20 @@ const CRAWL_FROM = ["#/", "#/today", "#/inventory/assets", "#/inventory/applicat
   "#/inventory/changes", "#/requests", "#/requests/new", "#/groups", "#/reports", "#/sources", "#/preview", "#/today?as=premium-tech", "#/today?as=north-tech",
   "#/requests?as=north-tech", "#/requests?as=lab-tech",
   "#/inventory/assets?as=north-tech", "#/today?as=lab-tech", "#/inventory/assets?as=lab-tech", "#/sources?as=lab-tech",
-  "#/groups?as=lab-tech", "#/reports?as=lab-tech"];
+  "#/groups?as=lab-tech", "#/reports?as=lab-tech",
+  "#/add", "#/brief", "#/workspaces", "#/inventory/map", "#/today?as=ins-cco", "#/today?as=ins-counsel", "#/today?as=ins-audit"];
 // The sample crawl stays in the sample workspaces. A local operator's screens are driven separately below.
 const OPERATOR_LINK = /[?&]as=operator/;
-const PER_KIND = { asset: 6, owners: 4, product: 3, evidence: 3, quarantine: 2, destruction: 3 };
+// The crawl follows every link inside a screen. Screens that exist once per record are sampled, not exhausted.
+const PER_KIND = { asset: 8, owners: 4, product: 3, evidence: 3, quarantine: 2, destruction: 3, retirement: 3, incident: 2, exam: 2,
+  decision: 2, matter: 2, sample: 2, exception: 2, report: 2, requests: 4 };
 
 async function crawl(from = CRAWL_FROM, perKind = PER_KIND) {
   const report = { visited: 0, kinds: {}, unavailable: [], untitled: [], dead_controls: [], buttons: [] };
   const seen = new Set();
   const taken = {};
   const queue = [...from];
-  while (queue.length && report.visited < 80) {
+  while (queue.length && report.visited < 200) {
     const hash = queue.shift();
     if (seen.has(hash)) continue;
     seen.add(hash);
@@ -163,7 +168,7 @@ async function crawl(from = CRAWL_FROM, perKind = PER_KIND) {
       return { title: text(main.querySelector("h1")), tab: document.title,
         links: Array.from(main.querySelectorAll('a[href^="#/"]')).map((a) => a.getAttribute("href")),
         dead: Array.from(main.querySelectorAll('button[disabled], [aria-disabled], a:not([href]), a[href="#"], a[href=""]')).map(text),
-        buttons: Array.from(main.querySelectorAll("button")).map(text) }; })()`);
+        buttons: Array.from(main.querySelectorAll("button")).map((b) => text(b).replace(/ \\(\\d+\\)$/, "")) }; })()`);
     report.visited += 1;
     const kind = hash.split("?")[0].split("/").slice(1, 2)[0] || "welcome";
     report.kinds[kind] = (report.kinds[kind] || 0) + 1;
@@ -1437,9 +1442,149 @@ async function dg03c() {
   return d.finish();
 }
 
+// The first-run and role-aware experience: the start screen, a workspace from one field, several lists added at
+// once with the plan's limits shown before anything is sent, then Today as each role, the pictures and the brief.
+async function ux() {
+  await connect();
+  const out = { dead_controls: [] };
+  const d = driver(out);
+  const one = (selector) => js(textOf(selector));
+  const has = (selector) => js(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
+  const shownGroups = () => js('Array.from(document.querySelectorAll(".today-group")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-key"))');
+
+  await send("Page.navigate", { url: `${base}/` });
+  await until('document.querySelector("#main h1") && document.getElementById("start-sample") && document.getElementById("create-workspace")', "the start screen");
+  out.start = { headline: await one("#main h1"), actions: await d.texts("#start-actions a"), sample: await one("#start-sample .display"),
+    view_as: await d.texts("#start-sample .view-as a"), fields: await js('Array.from(document.querySelectorAll("#main input")).map((e) => e.id)'),
+    workspace_named: await one("#workspace-name") };
+  await d.scan();
+
+  // One field and one button make a workspace, and the next screen asks for lists.
+  await d.set("new-workspace-name", "Harbor Line Architecture");
+  await js('(document.getElementById("create-workspace").click(), true)');
+  await until('document.getElementById("add-files") && document.getElementById("workspace-name").textContent.trim() === "Harbor Line Architecture"', "the add screen in the new workspace");
+  out.created = { screen: await js('location.hash.split("?")[0]'), viewing_as: await js('document.getElementById("principal").value'),
+    plan: await one("#workspace-plan"), steps: await d.texts(".stepper li") };
+  await d.scan();
+
+  // Five lists in one go. They are read in this browser: nothing is sent until Import is pressed.
+  const mark = requests.length;
+  const { root } = await send("DOM.getDocument", { depth: 1 });
+  const { nodeId } = await send("DOM.querySelector", { nodeId: root.nodeId, selector: "#add-files" });
+  await send("DOM.setFileInputFiles", { nodeId, files: ["week1", "apps", "roster", "register", "access1"].map((name) => join(work, `${name}.csv`)) });
+  await until('document.getElementById("fit-source") && document.querySelectorAll("#add-lists > li [id^=remove-]").length === 5', "the five lists recognised");
+  await sleep(200);
+  out.added = { lists: await js('Array.from(document.querySelectorAll("#add-lists > li [id^=remove-]")).map((e) => e.id.slice(7))'), summary: await one("#add-summary"),
+    fit_source: await one("#fit-source"), fit_devices: await one("#fit-devices"), import_offered_before_choice: await has("#import-all"),
+    waiting: await one("#add-waiting"),
+    requests_before_import: requests.slice(mark).filter((r) => !r.url.startsWith("data:") && !r.url.startsWith("blob:")).map((r) => `${r.method} ${r.url.slice(base.length)}`) };
+  await d.scan();
+  await js('(document.getElementById("keep-source-aggregate_apps").click(), true)');
+  await until('document.getElementById("import-all")', "the import offered once the plan fits");
+  out.added.after_choice = { summary: await one("#add-summary"), devices_card: await has("#fit-devices"), button: await one("#import-all"),
+    requests_before_import: requests.slice(mark).filter((r) => r.method !== "GET").length };
+  await d.scan();
+  const sent = requests.length;
+  await js('(document.getElementById("import-all").click(), true)');
+  await until('document.getElementById("found") && document.getElementById("today-headline")', "what was found, on Today", 400);
+  out.found = { screen: await js('location.hash.split("?")[0]'), headline: await one("#found-headline"), results: await d.texts("#found-results li"),
+    figures: await d.texts("#found .stat"), imports_sent: requests.slice(sent).filter((r) => r.method === "POST" && r.url.endsWith("/v1/imports")).length,
+    one_list: await one("#one-list"), today: await one("#today-headline"), hello: await one("#hello"), pictures: await has("#first-pictures svg"),
+    queue: await d.texts("#queue-switch button") };
+  await d.scan();
+  // The result is said once. Coming back to Today shows the queue, not the result again.
+  await d.fresh("#/inventory?as=operator", 'document.querySelector("#main h1")', "inventory in the new workspace");
+  await d.fresh("#/today?as=operator", 'document.getElementById("today-headline")', "Today again");
+  out.found.shown_again = await has("#found");
+  await d.fresh("#/?as=operator", 'document.getElementById("continue-own")', "the start screen once a workspace exists");
+  out.start_again = { offer: await one("#open-own"), form: await has("#create-workspace") };
+
+  // Today, as each role sees it in the samples.
+  out.roles = {};
+  for (const who of ["acct-tech", "ins-cco", "ins-counsel", "ins-audit"]) {
+    await d.fresh(`#/today?as=${who}`, 'document.getElementById("today-headline") && document.getElementById("queue-mine")', `Today as ${who}`);
+    out.roles[who] = { role: await one("#hello .tag"), headline: await one("#today-headline"), queue: await d.texts("#queue-switch button"),
+      strip: await d.texts("#everyone .strip-item > .tag"), strip_text: await one("#everyone"), groups: await shownGroups(),
+      dates: await has("#today-dates"), can_cannot: await has("#can-cannot"), role_work: await d.texts("#role-work, #named-work"),
+      pictures: await has("#first-pictures"), coverage: await has("#coverage"), old_empty_line: (await d.shown()).includes("Nothing is waiting for your role") };
+  }
+  await d.fresh("#/today?as=ins-cco", 'document.getElementById("queue-others")', "Today as compliance, again");
+  out.greeted_once = await has("#hello");
+  await d.press("queue-others");
+  out.switch = { others: await shownGroups(), pressed: await js('document.getElementById("queue-others").getAttribute("aria-pressed")') };
+  await d.press("queue-all");
+  out.switch.all = await shownGroups();
+  await d.press("hello-got-it");
+  out.switch.hello_after_got_it = await has("#hello");
+  const held = await js('(document.querySelector("#everyone .strip-item.hold a") || { getAttribute: () => null }).getAttribute("href")');
+
+  // A held asset says so at the top of its passport, by reference, to a role that is not counsel.
+  await d.fresh(held, 'document.getElementById("lifecycle")', "the held asset's passport");
+  out.held = { banner: await one("#held-banner"), parts: await d.texts(".record-tabs button"),
+    shown: await js('Array.from(document.querySelectorAll(".record-pane")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-pane"))') };
+  await d.press("part-connections");
+  out.held.after_connections = await js('Array.from(document.querySelectorAll(".record-pane")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-pane"))');
+  out.held.map = { drawn: await has("#asset-map svg.graph"), label: await js('document.querySelector("#asset-map svg.graph").getAttribute("aria-label")') };
+  await d.press("asset-map-as-table");
+  out.held.map.table_rows = await js('document.querySelectorAll("#asset-map table tbody tr").length');
+  out.held.map.picture_hidden = await js('(() => { const svg = document.querySelector("#asset-map svg.graph"); return !svg || svg.closest("[hidden]") !== null; })()');
+
+  // The picture of the whole workspace, and the same facts as a table.
+  await d.fresh("#/inventory/map?as=acct-tech", 'document.querySelector("#estate-map svg.graph")', "the connection map");
+  out.map = { facts: await d.texts("#map-facts .stat"), nodes: await js('document.querySelectorAll("#estate-map svg.graph .node").length'),
+    links_to_assets: await js(`document.querySelectorAll('#estate-map svg.graph a[href^="#/asset/"]').length`), legend: await d.texts("#estate-map .graph-legend li") };
+  await d.press("estate-map-as-table");
+  out.map.table_rows = await js('document.querySelectorAll("#estate-map table tbody tr").length');
+  const asset = await js(`document.querySelector('#estate-map table a[href^="#/asset/"]').getAttribute("href")`);
+  await d.fresh(asset, 'document.getElementById("lifecycle")', "a passport from the map");
+  out.passport = { stages: await d.texts("#lifecycle .stage-name"), states: await d.texts("#lifecycle .stage-word") };
+  const id = asset.split("/")[2].split("?")[0];
+  await d.fresh(`#/quarantine/new/${id}?as=acct-tech`, 'document.getElementById("holds-here")', "a quarantine preview");
+  out.preview_holds = await one("#holds-here");
+
+  // One page for someone who will never open the console.
+  await d.fresh("#/brief?as=acct-tech", 'document.getElementById("brief-headline")', "the brief");
+  out.brief = { headline: await one("#brief-headline"), sample_marked: (await one("#brief")).includes("Sample data"), limits: await one("#brief-limits"),
+    print: await one("#print-brief"), sources: (await d.texts("#brief-sources li")).length };
+
+  // On a phone the rail becomes a bar at the top with the four destinations at the foot, and nothing scrolls sideways.
+  await send("Emulation.setDeviceMetricsOverride", { width: 360, height: 740, deviceScaleFactor: 2, mobile: true });
+  out.narrow = { sideways: [] };
+  for (const [hash, ready] of [["#/today?as=ins-cco", "today-headline"], ["#/today?as=acct-tech", "today-headline"], ["#/brief?as=acct-tech", "brief-headline"],
+    ["#/inventory/map?as=acct-tech", "estate-map"], ["#/add?as=operator", "add-files"], ["#/deadlines?as=ins-cco", "deadline-strip"], ["#/?as=acct-tech", "start-sample"]]) {
+    await d.fresh(hash, `document.getElementById(${JSON.stringify(ready)})`, `${hash} on a narrow screen`);
+    if (await js("document.documentElement.scrollWidth > innerWidth + 1")) out.narrow.sideways.push(hash);
+  }
+  out.narrow.width = await js("innerWidth");
+  out.narrow.foot_bar = await js('(() => { const bar = document.getElementById("tabbar"); return getComputedStyle(bar).display !== "none" ? Array.from(bar.querySelectorAll("a")).map((a) => a.textContent.trim()) : []; })()');
+  out.narrow.table_first = await js('(() => { const svg = document.querySelector("#estate-map svg.graph"); return !svg || svg.closest("[hidden]") !== null; })()');
+  await send("Emulation.clearDeviceMetricsOverride");
+  return d.finish();
+}
+
+// A sign-in that works in two workspaces is asked which one, and the choice stays through the screens after it.
+async function uxMany() {
+  await connect();
+  const out = { dead_controls: [] };
+  const d = driver(out);
+  await send("Page.navigate", { url: `${base}/#/today?as=operator-2` });
+  await until('document.getElementById("choose-workspace")', "the workspace chooser");
+  out.cards = await d.texts("#choose-workspace .space-card .space-name");
+  out.named_before_choosing = await js(textOf("#workspace-name"));
+  await d.scan();
+  const first = await js(`document.querySelector('#choose-workspace a[href*="ws="]').getAttribute("href")`);
+  await d.fresh(first, 'document.getElementById("today-headline")', "Today in the chosen workspace");
+  out.chosen = { workspace: await js(textOf("#workspace-name")), carried: /[?&]ws=ws-[0-9a-f]{16}/.test(await js("location.hash")) };
+  out.nav_carries_choice = await js(`Array.from(document.querySelectorAll('#nav a[href^="#/"]')).every((a) => /[?&]ws=ws-[0-9a-f]{16}/.test(a.getAttribute("href")))`);
+  await d.fresh(await js(`document.querySelector('#nav a[href^="#/inventory"]').getAttribute("href")`), 'document.querySelector("#main h1")', "inventory in the chosen workspace");
+  out.chosen.still = await js(textOf("#workspace-name"));
+  out.switch_link = await js('document.getElementById("space-switch").getAttribute("href")');
+  return d.finish();
+}
+
 let code = 0;
 try {
-  const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c, dg03c, dg06, dg07 };
+  const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c, dg03c, dg06, dg07, ux, "ux-many": uxMany };
   console.log(JSON.stringify(await (phases[phase] || run)(), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));

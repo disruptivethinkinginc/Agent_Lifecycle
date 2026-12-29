@@ -575,7 +575,7 @@ def contrast(a: str, b: str) -> float:
 
 def test_dg01_10_every_screen_the_console_links_to_renders_and_offers_no_dead_control(browser):
     seen = browser["seen"]
-    assert seen["brand"] == {"lockup_drawn": True, "name": "DeputyGuard", "height": 32, "tab_icon": "/ui/mark.svg"}
+    assert seen["brand"] == {"lockup_drawn": True, "name": "DeputyGuard", "height": 28, "tab_icon": "/ui/mark.svg"}
     crawl = seen["crawl"]
     assert crawl["visited"] >= 30 and crawl["left_unvisited"] == 0
     for kind in ("welcome", "today", "inventory", "asset", "owners", "product", "evidence", "groups", "reports", "sources",
@@ -583,9 +583,13 @@ def test_dg01_10_every_screen_the_console_links_to_renders_and_offers_no_dead_co
         assert crawl["kinds"].get(kind, 0) >= 1, kind
     assert crawl["unavailable"] == [] and crawl["untitled"] == []
     assert crawl["dead_controls"] == []
-    # Every button a sample sign-in is offered reads, compares or downloads. None changes or proposes anything.
-    assert sorted(crawl["buttons"]) == ["Clear preview", "Close preview", "Compare imports", "Download digest (text)",
-                                        "Download inventory (CSV)"]
+    # Every button a sample sign-in is offered reads, compares, downloads, prints or rearranges the screen. None changes
+    # or proposes anything in a sample. "Create workspace" is the Start screen's: it makes a workspace of the visitor's
+    # own as the local operator, and the request log below shows that no sample received a write.
+    assert set(crawl["buttons"]) == {"Clear preview", "Close preview", "Compare imports", "Download digest (text)",
+                                     "Download inventory (CSV)", "Create workspace", "Got it", "Waiting on you",
+                                     "Waiting on others", "Everything", "For you to read", "Map", "Table",
+                                     "Print or save as PDF", "Show", "Overview", "Connections", "Passport", "History", "All"}
     assert seen["writes_in_sample"] == [] and seen["requests_elsewhere"] == [] and seen["console_errors"] == []
 
 

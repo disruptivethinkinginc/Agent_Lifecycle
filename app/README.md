@@ -96,9 +96,10 @@ guessed at.
 
 1. Open <http://127.0.0.1:8017/> and choose **Try sample workspace**. The orange *Sample data*
    line names the workspace and its plan on every screen.
-2. **Today** opens with the coverage line: *81 of 94 managed devices reported. We don’t know what
-   ran on the other 13.* The first decision is that Morgan Ellis, a contractor, leaves on
-   2027-01-01 and is named on three assets. Choose **Preview the departure**.
+2. **Today** opens with one sentence naming the first decision: Morgan Ellis, a contractor, leaves
+   on 2027-01-01 and is named on three assets. Choose **Preview the departure**. The coverage line
+   is further down, under *What we can and cannot see*: *81 of 94 managed devices reported. We
+   don’t know what ran on the other 13.*
 3. The **departure preview** leads with the blocker and the next action. No check is confirmed for
    Invoice Assistant: an external schedule can still start it, laptop FIN-14 has not reported, and
    the delegated-access export is out of date. Under *Do not turn off*, Finance Automation is the
@@ -119,12 +120,71 @@ guessed at.
    Copilot is reported by count only, so no device is invented for it. **Automations and agents**:
    the reconciliation script carries an AI SDK and is labelled *AI capable*, nothing more; Payroll
    helper has a confirmed model response and is labelled *AI use observed*.
-8. **Preview a file** and choose `samples/example-application-counts.csv`. The preview lists
+8. **Add information → Check one file in this browser** and choose
+   `samples/example-application-counts.csv`. The preview lists
    recognized columns, ignored fields, the source time and rejected rows. **Clear preview** forgets
    it. `samples/untrusted-names.csv` shows hostile cell text rendered as plain text. A sample
    sign-in cannot import, so the file goes nowhere.
 9. Change the sign-in to **Separate organization**. It has its own Invoice Assistant with the same
    external ID and name, and nothing from the sample workspace.
+
+## First run, roles and pictures
+
+This part of the console came out of simulated first-time sessions: eleven invented people, from an
+office manager setting the tool up to a utility's internal auditor, each given no explanation and a
+real browser. What they could not find or did not believe shaped these screens. None of it changes
+what the service decides. It changes what is shown first, to whom, and in what form.
+
+**Start.** `/` says what the product is for, asks for one thing (a workspace name) and shows live
+figures from the sample beside it, with links that open a sample as IT, compliance, counsel or
+internal audit. There is no password to invent, because there is no authentication in this build:
+the sign-in is a local stand-in, and the screen says so.
+
+**Add your lists.** After the name, one screen takes every list at once: drop or choose several CSV
+files and each is recognised, counted and dated in the browser. Nothing is sent until **Import** is
+pressed. If the plan does not fit (two inventory lists where the plan keeps one, thirty computers
+where it covers twenty-five) the screen says so before the import and asks which to keep. A list
+that is left out is named afterwards with the AI tools it would have shown, and is never dropped
+silently.
+
+~~~text
+1. Open http://127.0.0.1:8017/ and type a name. Press Create workspace.
+2. Choose these five files together from app/samples/:
+   workspace-1-devices-week-1.csv  application-summary.csv  workspace-4-staff-roster.csv
+   workspace-5-asset-register.csv  workspace-7-access-week-1.csv
+3. The Free plan keeps one inventory list: choose which. Press Import.
+4. Today opens with what was found, what it was counted from and what was left out.
+~~~
+
+**Today, by role.** The same page is arranged for whoever is looking: a first-visit card says what
+this role can and cannot do here, one sentence says what matters most, *Everyone should know* shows
+holds (by reference, never by a matter's title) and legal dates to every role, and one queue is
+split into *Waiting on you*, *Waiting on others* and *Everything*. Compliance, counsel and audit
+also get the work that sits in the records without a notice: evidence gaps with no exception case,
+outstanding documents, custodians not yet confirmed and dates that are running. A sign-in is a
+role, not a person, so work that names a person is listed as theirs. The arrangement grants
+nothing: every list is what that sign-in may already read.
+
+**Pictures, each with a table.** A passport has a five-stage rail (found, owned, contained,
+retired, disposed of) and a map of what starts the asset, what it runs as and what it can reach.
+**Inventory → Map** draws people, assets, accounts and what each can reach for the whole workspace.
+A decision trace is drawn as lineage, a hold shows each custodian in three steps (asked,
+acknowledged, confirmed by its own system), and dates are a strip in order of urgency. Every
+picture has a **Table** button that shows the same facts, and on a narrow screen the table comes
+first. The drawings are inline SVG built by `deputyguard/web/viz.js`, which reads nothing and
+reaches nothing.
+
+**One-page brief.** `#/brief` is a single page for someone who will never open the console: what
+was found, who answers for what, what needs a decision, what is restricted, what it was counted
+from and what it does not show. The browser prints it. The service produces no file and sends
+nothing.
+
+**Several workspaces.** A sign-in that works in more than one workspace is asked which, worst
+first, and the choice is carried in the address and named at the top of every screen.
+
+What this is not: there is still no account, password, invitation or email in this build, and the
+plan limits are unchanged. The role arrangement is presentation. Authorisation is decided on the
+server exactly as before.
 
 ## Your own workspace (DG-02)
 
@@ -1195,6 +1255,13 @@ previews.
 Set
 `DEPUTYGUARD_CHROME` to a browser path if Chrome is not in the usual place. Without Node or Chrome
 those tests are skipped and reported as skipped. The tests never touch `app/var/`.
+
+`tests/test_ux.py` holds the first-run and role tests, UX-01 to UX-12, driven in headless Chrome
+over a disposable store: the start screen and its approved wording, a workspace from one field,
+five lists read in the browser with the plan's limits shown before anything is sent, what Today
+says after the import, Today as each of four roles, the hold strip, the passport's parts, the map
+and its table, the brief, a phone-width pass, the workspace chooser, and a guard that the drawing
+code holds no network or markup-injection call.
 
 The baseline that must stay green, from the repository root:
 

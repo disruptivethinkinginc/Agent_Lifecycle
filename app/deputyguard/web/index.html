@@ -12,32 +12,44 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 
-<header class="top">
-  <div class="top-inner">
-    <a class="brand" id="brand" href="#/" aria-label="DeputyGuard home">
-      <img class="brand-lockup" src="/ui/lockup.svg" alt="DeputyGuard" width="152" height="32">
-    </a>
-    <nav class="nav" id="nav" aria-label="Main"></nav>
-    <div class="who">
-      <label for="principal">Sign-in (local stand-in)</label>
-      <select id="principal"></select>
+<div class="shell">
+  <header class="side" id="side">
+    <div class="side-top">
+      <a class="brand" id="brand" href="#/" aria-label="DeputyGuard home">
+        <img class="brand-lockup" src="/ui/lockup.svg" alt="DeputyGuard" width="133" height="28">
+      </a>
+      <button type="button" class="menu-button" id="menu-button" aria-expanded="false" aria-controls="side-body">Menu</button>
     </div>
-  </div>
-</header>
+    <div class="side-body" id="side-body">
+      <div class="space-block" id="space-block">
+        <span class="swatch" id="space-swatch" aria-hidden="true"></span>
+        <span class="space-name" id="workspace-name">Loading workspace</span>
+        <span class="space-plan" id="workspace-plan"></span>
+        <a class="space-switch" id="space-switch" href="#/workspaces">Switch workspace</a>
+      </div>
+      <nav class="nav" id="nav" aria-label="Main"></nav>
+      <div class="who">
+        <label for="principal">Viewing as</label>
+        <select id="principal"></select>
+        <span class="who-note">A stand-in, not a real sign-in.</span>
+      </div>
+    </div>
+  </header>
 
-<div class="notice" id="notice" role="note">
-  <span class="notice-tag" id="notice-tag">Sample data</span>
-  <span class="notice-where"><span id="workspace-name">Loading workspace</span><span id="workspace-plan" class="muted"></span></span>
-  <span id="notice-text">The sign-in is not authentication. Nothing here changes any other system.</span>
-</div>
+  <div class="page">
+    <div class="context" id="context">
+      <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
+      <details class="sim" id="notice">
+        <summary><span class="sim-dot" aria-hidden="true"></span>Simulation · <span id="notice-tag">Sample data</span></summary>
+        <div class="sim-body" role="note">
+          <p id="notice-text">The sign-in is not authentication. Nothing here changes any other system.</p>
+        </div>
+      </details>
+    </div>
 
-<main id="main" tabindex="-1">
-  <p class="loading" role="status">Loading.</p>
-</main>
-
-<noscript>
-  <p class="noscript">DeputyGuard needs JavaScript in this local build. It loads scripts only from the server that served this page.</p>
-</noscript>
+    <main id="main" tabindex="-1">
+      <p class="loading" role="status">Loading.</p>
+    </main>
 
 <footer class="foot">
   <span class="foot-brand">
@@ -50,5 +62,15 @@
   <span>Every agent needs supervision.</span>
   <span class="muted">Local prototype on synthetic fixtures. No live system is queried and no model makes a decision.</span>
 </footer>
+  </div>
+</div>
+
+<nav class="tabbar" id="tabbar" aria-label="Main, short"></nav>
+
+<noscript>
+  <p class="noscript">DeputyGuard needs JavaScript in this local build. It loads scripts only from the server that served this page.</p>
+</noscript>
+
+
 </body>
 </html>
