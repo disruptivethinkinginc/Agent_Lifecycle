@@ -20,4 +20,4 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/audit-rooms/{room_id}/closure": ("post",),
 }
 # Buttons a read-only sample sign-in is offered: each reads, prints, downloads, copies or rearranges the screen.
-BUTTONS: set[str] = set()
+BUTTONS: set[str] = {"Download as a spreadsheet (CSV)", "Download as text"}

@@ -869,3 +869,319 @@ def test_the_sample_insurer_shows_a_marked_sample_a_stated_scope_evidence_owed_a
                        ("/v1/audit-rooms", {"member": audit, "exam_id": review["id"], "ends_on": "2027-01-10"})):
         assert err(send(w, path, body, cco)) == (403, "forbidden"), path
         assert err(send(w, path, body, audit)) == (403, "forbidden"), path
+
+
+# --- the console, in a real browser ---------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def console():
+    """The package's screens in headless Chrome: the read-only insurer, then a local practice workspace.
+
+    The server is this process, on loopback, over a disposable store. The practice workspace, its people and
+    the later export that closes a case are set up here, on the server's side, because nothing a browser can
+    send adds a person, starts a collection or supplies evidence.
+    """
+    import json
+    import subprocess
+    import threading
+    import time
+
+    import uvicorn
+    from fastapi.testclient import TestClient
+
+    from conftest import APP, CHROME, NODE, free_port, seeded_world
+    from deputyguard import synthetic as syn
+    from deputyguard.operations import OPERATIONS
+    from deputyguard.rest import create_app
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world, port = seeded_world(), free_port()
+    accounts.seed_operators(world.store)
+    practice = accounts.create_workspace(world.store, "operator-2", "Tidewater practice", now=world.clock()).id
+    accounts.set_plan(world.store, practice, "Professional", now=world.clock())
+    rf.seed_workspace(world.store, practice, world.clock())
+    for who, role in ((CCO, "compliance"), (AUD, "auditor")):
+        accounts.grant(world.store, practice, who, role, actor="fixture", now=world.clock())
+    accounts.name_person(world.store, AUD, AUDITOR_NAME)
+    accounts.name_person(world.store, CCO, OFFICER_NAME)
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port,
+                                           log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    script = [NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME]
+
+    def run(phase: str) -> dict:
+        result = subprocess.run([*script, f"compliance:{phase}"], capture_output=True, text=True, timeout=300)
+        assert result.returncode == 0, result.stderr[-3000:] or result.stdout[-3000:]
+        return json.loads(result.stdout)
+
+    try:
+        seen = {"sample": run("sample"), "practice": run("practice")}
+        # The business system's later export carries the revision that was missing, and the officer closes the case.
+        client = TestClient(create_app(world.store, world.service))
+        officer = {"Authorization": f"Bearer {syn.fixture_token(CCO)}"}
+        case = only(client.get("/v1/exceptions", headers=officer).json()["cases"])
+        rf.add_decisions(world.store, practice, [(rf.DECLINED_NO_REVISION, "declined", "UW-15")], world.clock())
+        closed = client.post(f"/v1/exceptions/{case['id']}/closure", headers=officer,
+                             json={"expected_revision": case["revision"], "note": "The provider sent the revision"})
+        assert closed.status_code == 200, closed.text
+        seen["retest"] = run("retest")
+        seen["allowed_writes"] = sorted(f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}"
+                                        for op in OPERATIONS if op.method == "POST")
+        yield seen
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_console_the_package_screens_load_send_nothing_elsewhere_and_leave_no_dead_control(console):
+    for phase in ("sample", "practice", "retest"):
+        seen = console[phase]
+        assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == [], phase
+        assert set(seen["writes"]) <= set(console["allowed_writes"]), phase
+    # A sample workspace is read-only: the only thing sent from it is a search, which is a read.
+    assert console["sample"]["writes"] == []
+
+
+PRINT, CSV, TEXT = "Print or save as PDF", "Download as a spreadsheet (CSV)", "Download as text"
+SIX_TABS = ["Brief", "Downloads", "Reviews", "Deadlines", "Rule sets", "Previews"]
+
+
+def test_g128_console_reports_is_in_tabs_and_opens_on_the_tab_a_role_works_in(console):
+    s = console["sample"]
+    assert s["cco_tabs"] == {"all": SIX_TABS, "current": "Reviews"}
+    assert s["downloads"]["tabs"] == {"all": SIX_TABS, "current": "Downloads"} and s["downloads"]["reviews_here"] is False
+    # IT is offered only the tabs it can open, lands on Downloads, and is told where the reviews are read.
+    assert s["it"]["tabs"] == {"all": ["Brief", "Downloads"], "current": "Downloads"}
+    assert s["it"]["review_links"] is False and "none of those" in s["it"]["note"]
+    # The screens Reports leads to carry the same tabs, so a person is never a click away from having lost them.
+    assert (s["brief_tabs"]["current"], s["previews"]["tabs"]["current"], s["quarterly"]["tabs"]["current"]) == (
+        "Brief", "Previews", "Rule sets")
+    assert s["record_links"] == ["Evidence of testing and oversight", "Service providers", "Documents handed over",
+                                 "Audit rooms", "How a random sample is drawn"]
+
+
+def test_g020_console_a_digest_the_plan_leaves_out_is_one_quiet_line_with_nothing_to_press(console):
+    locked = console["sample"]["locked_digest"]
+    assert (locked["card"], locked["heading"], locked["controls"]) == (False, False, 0)
+    assert "Essentials" in locked["text"] and "No plan hides" in locked["text"]
+
+
+def test_g081_console_the_quarterly_brief_a_rule_set_names_leads_to_the_one_page_brief(console):
+    s = console["sample"]
+    assert s["quarterly"]["text"].startswith("Open the one-page brief") and s["quarterly"]["href"].startswith("#/brief")
+    assert "nothing draws it each quarter and nothing is sent" in s["quarterly"]["text"]
+    assert s["downloads"]["planned"] is True                     # and Reports says so under what is planned
+
+
+def test_g072_console_the_review_has_sections_a_results_picture_and_a_way_back(console):
+    review, trace = console["sample"]["review"], console["sample"]["trace"]
+    assert review["jumps"] == ["Result", "Samples", "Where the decisions come from", "Systems", "Documents", "Handed over"]
+    assert review["jump"] == {"same_screen": True, "focus_in": True}
+    assert review["funnel"] is True and review["headline"].startswith("9 of 12 sampled decisions")
+    assert review["crumbs"] == "Reports / EX-17"
+    assert trace["back"] == "EX-17" and "/exam/exm_" in trace["back_href"]      # a trace leads back to its review
+
+
+def test_g069_console_every_sample_is_listed_and_the_review_follows_the_mark_and_nothing_else(console):
+    s, p = console["sample"], console["practice"]
+    assert s["review"]["relied"].startswith("The review reports EX-17:r1 Marked as the one relied on by Priya Nair")
+    assert "Noah Brandt" in only(s["review"]["revisions"]) and "Relied on" in only(s["review"]["revisions"])
+    assert s["review"]["forms"] == 0 and s["auditor"]["freeze"] is False             # a sample is read-only
+    # A second sample replaces nothing: the headline and the sample relied on stay as they were.
+    assert (p["first"]["snapshot"], p["second"]["snapshot"]) == ("EX-31:r1", "EX-31:r1")
+    assert p["second"]["headline"] == p["first"]["headline"] and p["first"]["headline"].startswith("9 of 12")
+    assert len(p["second"]["revisions"]) == 2 and all(AUDITOR_NAME in row for row in p["second"]["revisions"])
+    assert "first sample frozen" in p["second"]["relied"]
+    # A working sample is the auditor's alone and changes nothing anyone else sees.
+    assert p["working"]["title"] == "Working sample EX-31:w1" and p["working"]["handed_over"] is False
+    assert len(p["working"]["listed_for_drawer"]) == 1 and p["officer_sees_working"] is False
+    assert p["working"]["headline_after"] == p["first"]["headline"]
+    # The mark belongs to a person with the right to it, never to whoever drew the sample.
+    assert p["auditor_marks"] is False and p["officer_freezes"] is True
+    assert p["marked"]["snapshot"] == "EX-31:r2" and p["marked"]["headline"].startswith("5 of 5 sampled decisions")
+    assert f"by {OFFICER_NAME}, Compliance officer" in p["marked"]["relied"]
+    assert "EX-31:r2" in p["marked"]["reports_row"] and "2 samples kept · marked by a person" in p["marked"]["reports_row"]
+    assert (p["marked_back"]["snapshot"], p["marked_back"]["marks"]) == ("EX-31:r1", 2)        # every mark is kept
+
+
+def test_g069_console_the_freeze_form_shows_one_methods_fields_then_a_preview_then_a_confirmation(console):
+    p = console["practice"]
+    form = p["form"]
+    assert form["buttons"] == [PRINT, "Preview the sample"] and form["confirm"] is False
+    assert (form["random"], form["judgment"]) == (True, False)
+    assert form["after_choice"] == {"random": False, "judgment": True}
+    assert p["first_preview"] == {"name": "This would be EX-31:r1", "selected": 12, "cleared_by_an_edit": True}
+    assert (p["second_preview"], p["working_preview"]) == ("This would be EX-31:r2", "This would be EX-31:w1")
+    # Nothing is frozen that was not previewed first.
+    writes = p["writes"]
+    frozen_at = [i for i, w in enumerate(writes) if w.endswith("/samples") or w.endswith("/working-samples")]
+    assert len(frozen_at) == 3 and all(writes[i - 1].endswith("/sample-previews") for i in frozen_at)
+
+
+def test_g070_console_a_hand_picked_sample_has_nothing_to_redraw_and_the_method_is_published(console):
+    s, p = console["sample"], console["practice"]
+    assert s["sample"]["rerun"] == "Hand-picked: nothing to redraw" and "Drawn again" not in s["sample"]["rerun_says"]
+    assert p["working"]["rerun"] == "Drawn again: the same decisions"           # said only of a random draw
+    assert "Sample label: audit-second-draw" in p["second"]["revisions"][1]
+    assert s["sample"]["drawn"].startswith("Chosen by judgment") and "by Noah Brandt" in s["sample"]["drawn"]
+    assert s["method"] == {"name": "Hash-ordered draw, version 1", "steps": 5, "example": "The sample: A-1, A-2.", "values": 4}
+    source = (WEB / "ext-compliance.js").read_text(encoding="utf-8")
+    assert "from seed" not in source and "seed ${" not in source                # it is called a sample label
+
+
+def test_g071_console_where_the_decisions_come_from_is_drawn_stated_and_reconciled(console):
+    review, scope = console["sample"]["review"], console["practice"]["scope"]
+    assert review["picture"] is True and review["rule"].startswith("The rule: Every decision reference")
+    assert any("cannot be in this population" in line for line in review["outside"])
+    assert review["stated"] == "Underwriting and pricing decisions issued in 2026"
+    assert only(review["stated_outside"]).startswith("Outside: Claims.") and review["reconciliation"] == "The counts match"
+    assert scope["reconciliation"].startswith("The counts differ") and "This population holds 20" in scope["reconciliation"]
+    assert f"Entered by {OFFICER_NAME}, Compliance officer, not verified" in scope["reconciliation"]
+    assert only(scope["outside"]).startswith("Outside: Claims.")
+
+
+def test_g021_console_a_gap_names_its_person_and_date_or_says_nobody_is_assigned(console):
+    review, case = console["sample"]["review"], console["practice"]["case"]
+    assert all(part in review["assigned"] for part in ("Soren Halvorsen", "Due 2027-01-11", "EXC-0001", "Open"))
+    assert "Nobody assigned" in review["unassigned"] and "can supply it" in review["unassigned"]
+    assert "Soren Halvorsen" in case["on_review"] and "Due 2027-01-15" in case["on_review"]
+
+
+def test_g048_console_a_trace_has_an_approval_step_drawn_as_missing_when_no_record_is_offered(console):
+    trace = console["sample"]["trace"]
+    assert trace["chain"][0] == "Approval of the system" and trace["approval"] == "Approval of the systemMissing"
+    assert "Approval of the system | Missing" in trace["picture"]
+    assert "who approved it, when, which version, and where the approval is kept" in trace["approval_says"]
+    # The step is shown and counted apart: it does not turn a complete chain into an incomplete one.
+    assert trace["verdict"] == "Cannot reconstruct" and console["practice"]["lookup"]["before"] == "On record"
+    source = (WEB / "ext-compliance.js").read_text(encoding="utf-8")
+    assert 'kit.slot("approval", t.system.id)' in source
+
+
+def test_g076_console_a_trace_says_where_each_record_is_kept_and_what_a_person_looked_up(console):
+    s, p = console["sample"], console["practice"]
+    assert s["trace"]["kept_in"] and all(line.startswith("Reference only, kept in ") for line in s["trace"]["kept_in"])
+    assert s["trace"]["inputs"] == 3 and s["trace"]["lookup_form"] is False
+    assert "Entered by Priya Nair (sample person), Compliance officer, not verified" in s["looked_up"]
+    assert "R. Okonkwo, agreed with the system" in p["lookup"]["shown"]
+    assert f"Entered by {OFFICER_NAME}, Compliance officer, not verified" in p["lookup"]["shown"]
+    assert p["lookup"]["after"] == p["lookup"]["before"]                 # a person's word changes no state
+    # From a system's own page: its decisions, searched by reference. IT is shown none of them.
+    assert s["system"]["rows"] == 4 and s["system"]["found"] == ["UWD-0412"]
+    assert s["system"]["it"] == {"card": None, "references": False}
+
+
+def test_g054_console_evidence_screens_print_and_say_who_read_them_as_of_when(console):
+    s = console["sample"]
+    for screen in ("review", "sample", "trace"):
+        stamp = s[screen]["stamp"]
+        assert "Read by Priya Nair (sample person), Compliance officer" in stamp and "sha256:" in stamp, screen
+        assert PRINT in s[screen]["buttons"], screen
+    assert "as of Mon 28 Dec 2026, 14:00 UTC" in s["review"]["stamp"] and CSV in s["review"]["buttons"]
+    assert s["trace"]["buttons"] == [PRINT, TEXT]
+    assert s["trace"]["sheet"][0] == "Decision UWD-0977 was declined on 2026-06-19."
+    assert s["trace"]["sheet"][-1].startswith("DeputyGuard keeps references to where each record is kept.")
+    # A screen that keeps no fingerprint of its own prints with who and when, and says so.
+    assert s["system"]["print"] is True and "no fingerprint of its own" in s["system"]["stamp"]
+    assert "Read by Priya Nair" in s["system"]["stamp"]
+
+
+def test_g050_g082_console_a_preview_reads_as_a_document_with_its_fingerprint_at_the_foot(console):
+    report = console["sample"]["report"]
+    assert report["title"] == "RP-0001 · AI governance evidence appendix" and "sha256" not in report["title"]
+    assert report["state"] == "Preview · not final, not signed, not submitted"
+    assert "fingerprint sha256:" in report["foot"] and "prepared by Priya Nair" in report["foot"]
+    assert "prints the document alone" in report["note"] and report["buttons"] == [PRINT, TEXT, CSV]
+    assert report["tables"] >= 2 and report["missing"] >= 1
+    assert set(report["states"]) <= {"On record", "Partly on record", "Not on record"}
+    source = (WEB / "ext-compliance.js").read_text(encoding="utf-8") + (WEB / "app.js").read_text(encoding="utf-8").split(
+        "const SECTION_STATE")[1].split("\n")[0]
+    assert not re.search(r"Not held|Held in part|\[\"Held\"", source)
+
+
+def test_g079_g086_console_evidence_owed_names_a_person_or_says_nobody_was_asked(console):
+    s, p = console["sample"], console["practice"]
+    assert "1 of 9 pieces of evidence of testing" in s["report"]["testing"] and s["report"]["oversight"] == "Partly on record"
+    seen = s["assurance"]
+    assert seen["states"] == ["Asked for", "Not on record", "On record, as entered"] and seen["bars"] == 2
+    assert "Dana Okafor" in seen["asked"] and "2027-01-15" in seen["asked"] and seen["owed"] == 10
+    assert "not verified" in seen["kept"] and "not verified" in seen["oversight"] and seen["forms"] == 0
+    assert "not a filing requirement" in seen["scope"] and "nothing is treated as met" in seen["scope"]
+    local = p["assurance"]
+    assert local["on_record_before"] == 0                                    # nothing is on record by default
+    assert f"Entered by {OFFICER_NAME}, Compliance officer, not verified" in local["kept"]
+    assert "Soren Halvorsen" in local["asked"] and "2027-01-20" in local["asked"]
+    assert local["owed_after"] == local["owed_before"] - 1
+
+
+def test_g080_console_one_row_a_provider_with_what_is_not_recorded_said(console):
+    s, p = console["sample"], console["practice"]
+    for part in ("credit-score-vendor", "Quote Assistant, Renewal Pricing Assistant", "Contract CT-2025-031", "INC-0001"):
+        assert part in s["providers"]["row"], part
+    assert only(s["providers"]["named"]).startswith("Claude desktop app") and s["providers"]["form"] is False
+    assert "Contract: not recorded" in p["provider"] and f"Entered by {OFFICER_NAME}" in p["provider"]
+
+
+def test_g083_g056_console_the_examiner_package_says_what_is_missing_and_a_person_hands_it_over(console):
+    s, p = console["sample"], console["practice"]
+    package = p["package"]
+    assert package["title"] == "RP-0001 · Examiner package" and package["state"].startswith("Preview · not final")
+    assert len(package["sections"]) == 9 and package["sections"][0].startswith("Scope of the review")
+    assert package["sections"][-1].startswith("Documents asked for and handed over")
+    assert package["missing"] == ["Missing: The population differs from the business system's own count.",
+                                  "Missing: 2 gaps have nobody named."]
+    assert package["tables"] >= 4 and package["csv"] == package["tables"]     # every table can be handed over as a file
+    assert f"prepared by {OFFICER_NAME}" in package["foot"] and "fingerprint sha256:" in package["foot"]
+    handed = only(package["handed"])
+    assert handed.startswith("RL-0002: handed to Examiner (synthetic), printed.") and "also prepared it" in handed
+    assert package["foot"].split("fingerprint ")[1] in handed                  # the fingerprint of what was held then
+    assert only(p["release"]["on_review"]).startswith("RL-0001: handed to Examiner (synthetic), saved as pdf")
+    assert "EX-31" in only(p["release"]["listed"]) and OFFICER_NAME in only(p["release"]["listed"])
+    assert s["releases"] == "Nothing has been recorded as handed over." and s["report"]["handed"].startswith("No hand-over")
+
+
+def test_g078_g059_console_the_documents_are_drawn_from_previews_and_each_lists_the_others(console):
+    s, p = console["sample"], console["practice"]
+    assert p["subjects"] == ["Appendix · EX-31 Underwriting review, second run"]       # the first form is as it was
+    assert p["documents"] == ["Examiner package · EX-31 Underwriting review, second run",
+                              "Annual review · EX-31 Underwriting review, second run",
+                              "Service provider accountability report · this workspace",
+                              "Records and disposition manifest · this workspace"]
+    assert len(s["previews"]["documents"]) == 6 and s["previews"]["forms"] == 0
+    linked = s["report"]["linked"]
+    assert [line.split(":")[0].split(" · ")[0] for line in linked] == [
+        "Annual review", "Service provider accountability report", "Regulatory decision and deadline record",
+        "Records and disposition manifest"]
+    assert "RP-0002" in linked[2] and "not drawn yet" in linked[0]
+
+
+def test_g073_console_a_case_says_what_keeps_it_closed_and_a_failed_retest_reopens_it(console):
+    s, p, r = console["sample"], console["practice"], console["retest"]
+    assert "Priya Nair (sample person), Compliance officer" in s["case"]["opened"] and s["case"]["forms"] == 0
+    assert s["case"]["criteria"].startswith("Nobody has said") and s["case"]["retests"].startswith("No retest is recorded")
+    assert p["case"]["criteria"].startswith("To stay closed: The provider's release notes")
+    assert "A retest is due by 2027-02-15" in p["case"]["criteria"] and p["case"]["retest_form"] is False
+    # The officer who closed it is not offered the retest. The auditor is, and a failed one reopens the case.
+    assert r["officer"] == {"state": "Closed", "retest_form": False,
+                            "closed": f"Closed by {OFFICER_NAME}, Compliance officer, Mon 28 Dec 2026, 14:00 UTC: "
+                                      "The provider sent the revision"}
+    assert (r["before"]["state"], r["after"]["state"]) == ("Closed", "Open")
+    assert r["after"]["reopened"].startswith("Reopened by a failed retest") and AUDITOR_NAME in r["after"]["reopened"]
+    assert only(r["after"]["retests"]).startswith("Failed ")
+    assert any("Closed: the evidence is on record" in line for line in r["after"]["history"])     # the closure stays
+    assert len(r["after"]["history"]) == 4 and r["after"]["retest_form"] is False
+
+
+def test_g084_console_an_audit_room_is_opened_read_through_and_closed(console):
+    p, r = console["practice"], console["retest"]
+    for part in ("AR-001", f"{AUDITOR_NAME}, Internal audit", "EX-31", "2027-01-31", "Open"):
+        assert part in p["room"]["row"], part
+    assert "EX-31 until 2027-01-31" in p["room"]["note"] and p["room"]["reviews"] == ["EX-31 · Underwriting review, second run"]
+    assert "Closed early" in r["room"]["row"] and r["room"]["review_title"] == "Not available"
+    assert "has ended" in r["room"]["mine"]
+    assert console["sample"]["rooms"]["form"] is False

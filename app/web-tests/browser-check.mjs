@@ -1243,11 +1243,14 @@ async function dg02c() {
   const examId = (await js("location.hash")).match(/exm_[0-9a-f]{20}/)[0];
   out.sample_before = await js(textOf("#sample-count"));
 
-  await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("sample-freeze")', "the examination as the auditor");
+  await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("sample-preview")', "the examination as the auditor");
   out.auditor_buttons = await d.texts("#main button");
   await d.set("sample-method", "judgment");
   await d.set("sample-selected", SAMPLED.join(", "));
   await d.set("sample-rationale", "Twelve decisions chosen across outcomes and issuing systems.");
+  // A sample is previewed before it is frozen: the confirmation is offered only beside what would be drawn.
+  await d.press("sample-preview");
+  await until('(() => { const b = document.getElementById("sample-freeze"); return Boolean(b) && !b.closest("[hidden]"); })()', "the preview of the sample");
   await d.record("sample-freeze", 'document.getElementById("snapshot")', "the frozen sample");
   out.snapshot = await js(textOf("#snapshot"));
   out.sample = await js(textOf("#sample-count"));

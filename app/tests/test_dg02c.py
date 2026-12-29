@@ -683,4 +683,5 @@ def test_dg02c_console_compliance_freezes_a_sample_opens_an_exception_and_record
     assert seen["exception_state"] == "Open" and seen["exception_after"] == "Risk accepted until 2027-03-31"
     assert seen["still_a_gap"] is True
     assert seen["production"] == "Partial production · 1 produced, 1 missing"
-    assert seen["auditor_buttons"] == ["Freeze a sample"]
+    # Print, and the one thing an auditor may record: a sample, previewed first and then confirmed.
+    assert seen["auditor_buttons"] == ["Print or save as PDF", "Preview the sample"]
