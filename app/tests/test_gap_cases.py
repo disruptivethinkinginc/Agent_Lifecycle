@@ -309,3 +309,189 @@ def test_g093_a_case_has_a_chronology_of_facts_decisions_hand_offs_and_what_is_d
     assert due["at"].startswith("2027-01-04") and due["who"] == "Ana Ruiz" and "Review on 2027-01-04" in due["text"]
     assert all(r["who"] == f"{DANA}, IT operator" for r in rows if r["kind"] in ("decision", "handoff", "evidence"))
     assert all(r["recorded_at"] for r in rows if r["kind"] != "due")
+
+
+# --- G-062: what IT may do to a system under hold ------------------------------------------------------------------
+
+@pytest.fixture
+def r(w):  # noqa: F811
+    """The estate of DG-04 with counsel, a compliance officer, an auditor and a security lead."""
+    world = staffed(build(w))
+    name(world, OP, DANA)
+    name(world, LEGAL, "Renee Castillo")
+    return world
+
+
+def test_g062_under_a_hold_no_stopping_step_is_printed_as_if_it_may_proceed(r):
+    free = read(r, f"/v1/assets/{r.a1}/quarantine-preview")
+    assert free["hold"]["held"] is False and not [s for s in free["stop_now"] if s["hold_note"]]
+    assert read(r, f"/v1/assets/{r.a1}/hold-guidance")["held"] is False
+
+    opened_matter = matter(r)
+    assert hold(r, opened_matter["id"], r.a1).status_code == 200
+    held = read(r, f"/v1/assets/{r.a1}/quarantine-preview")
+    assert held["hold"]["held"] is True and re.fullmatch(r"LR-[0-9A-F]{6}", held["hold"]["reference"])
+    assert "A vendor may delete data" in held["hold"]["says"] and "capture what the hold covers first" in held["hold"]["says"]
+    # Every step that switches something off or takes access away carries the mark. One that only records does not.
+    stopping = [s for s in held["stop_now"] if s["effect"] in ("pause", "block", "detach", "restrict")]
+    assert stopping and all(s["hold_note"].startswith("Hold in force. Not to be started until counsel has answered")
+                            for s in stopping)
+    assert only(s for s in held["stop_now"] if s["effect"] == "reconcile")["hold_note"] is None
+
+    guide = read(r, f"/v1/assets/{r.a1}/hold-guidance")
+    assert guide["held"] is True and len(guide["capture_first"]) >= 3
+    assert "A vendor may delete" in guide["vendor_warning"] and "capture it first" in guide["vendor_warning"]
+    assert "not a legal conclusion" in guide["says"] and "preserves and deletes nothing itself" in guide["says"]
+    assert guide["can"] == {"ask": True, "answer": False}
+    # Nothing of the matter reaches IT: not its title, not its identifier.
+    assert TITLE not in json.dumps(guide) + json.dumps(held) and opened_matter["id"] not in json.dumps(guide)
+
+    # IT's question to counsel is recorded with what IT proposes, and counsel's answer with it.
+    asked = ok(send(r, f"/v1/assets/{r.a1}/hold-questions", {
+        "question": "May we pause its schedule over the weekend?",
+        "proposed": "Pause the schedule only. Leave the account and the folder as they are."}))
+    question = only(asked["questions"])
+    assert question["asked_by_says"] == f"{DANA}, IT operator" and question["answer"] is None
+    assert err(send(r, f"/v1/hold-questions/{question['id']}/answer",
+                    {"decision": "may_proceed", "text": "Fine by me."})) == (403, "forbidden")    # IT cannot answer
+    assert err(send(r, f"/v1/assets/{r.a1}/hold-questions", {"question": "And the folder?"}, LEGAL)) == (
+        403, "forbidden")                                                                     # counsel does not ask
+    assert send(r, f"/v1/hold-questions/{question['id']}/answer",
+                {"decision": "yes", "text": "Go on."}, LEGAL).status_code == 400
+    answered = ok(send(r, f"/v1/hold-questions/{question['id']}/answer",
+                       {"decision": "capture_first", "text": "Export the run history, then pause it."}, LEGAL))
+    answer = only(answered["questions"])["answer"]
+    assert answer["by_says"] == "Renee Castillo, Counsel" and answer["decision_says"] == (
+        "Capture first, then this may go ahead")
+
+    # The answer is read on every plan and every case from then on, and in the text a person copies.
+    case_id = opened(r)
+    view = case(r, case_id)
+    note = check(view, "start")["hold_note"]
+    assert note == ("Hold in force. Renee Castillo, Counsel answered on 2026-12-28: capture first, then this may go "
+                    "ahead. Export the run history, then pause it.")
+    assert check(view, "start")["handoff_text"].splitlines()[0] == note
+    assert check(view, "queue")["hold_note"] is None
+    assert view["hold"]["answer"]["question"] == "May we pause its schedule over the weekend?"
+
+    # The mark survives a downgrade and a retry of the hand-off. It is read each time, not stored on the plan.
+    ok(send(r, f"/v1/quarantines/{case_id}/tasks", {"control": "C1", "operation_key": "t1"}))
+    plan(r, r.ws, "Free")
+    again = ok(send(r, f"/v1/quarantines/{case_id}/tasks", {"control": "C1", "operation_key": "t1"}))
+    assert check(again, "start")["hold_note"] == note
+    assert read(r, f"/v1/assets/{r.a1}/quarantine-preview")["stop_now"][0]["hold_note"] == note
+    # A question is asked about a held system only, and nothing was preserved, released or deleted by any of this.
+    assert err(send(r, f"/v1/assets/{r.a2}/hold-questions", {"question": "May we?"})) == (409, "not_pending")
+    kinds = {e.kind for e in events(r, r.ws)}
+    assert {"counsel_question_asked", "counsel_question_answered"} <= kinds
+    assert not [k for k in kinds if re.search(r"delete|purge|destroy|preserved", k)]
+
+
+# --- G-063: holds on systems that share an account or a folder --------------------------------------------------------
+
+def test_g063_a_hold_on_a_neighbour_is_shown_with_who_placed_it_and_when_and_nothing_of_the_matter(r):
+    assert read(r, f"/v1/assets/{r.a1}/holds-near")["near"] == []
+    first, second = matter(r), matter(r, "Regulator inquiry 2026-051 (synthetic)")
+    assert hold(r, first["id"], r.a2).status_code == 200
+    assert hold(r, second["id"], r.a2).status_code == 200
+
+    near = read(r, f"/v1/assets/{r.a1}/holds-near")
+    assert near["own"] is None
+    entry = only(near["near"])                                   # one line however many matters hold it
+    assert entry["asset"]["name"] == "Payroll runner"
+    assert entry["shares"] == ["Finance Automation", "Invoices folder"]
+    assert entry["placed_by_says"] == "Renee Castillo, Counsel" and entry["placed_at"] == t(0)
+    assert re.fullmatch(r"LR-[0-9A-F]{6}", entry["reference"])
+    assert "shares Finance Automation and Invoices folder with this system" in entry["says"]
+    text = json.dumps(near)
+    for secret in (TITLE, "Regulator inquiry", first["id"], second["id"]):
+        assert secret not in text
+    # The held system reads its own hold the same way.
+    own = read(r, f"/v1/assets/{r.a2}/holds-near")
+    assert own["own"]["placed_by_says"] == "Renee Castillo, Counsel" and own["near"] == []
+    # A viewer of another workspace's system gets nothing.
+    assert status(r, f"/v1/assets/agt_{'0' * 20}/holds-near") == (404, "not_found")
+
+
+# --- G-053: one report of an out-of-service case, for an auditor --------------------------------------------------
+
+def test_g053_a_report_assembles_scope_checks_evidence_exposure_and_who_decided(q):
+    name(q, OP, DANA)
+    case_id = opened(q)
+    at(q, 120)
+    view = contain(q, case_id, skip=("identity",))
+    report = read(q, f"/v1/quarantines/{case_id}/report", REV)             # a reviewer reads it; nobody edits it
+
+    assert [s["title"] for s in report["sections"]] == [
+        "Scope", "Checks", "Evidence", "Still exposed", "Who decided", "Limits"]
+    assert report["scope"]["reason"] == view["reason"] and report["scope"]["plan"] == "current"
+    assert len(report["checks"]) == 7 and len(report["evidence"]) == len(view["readings"])
+    for item in report["evidence"]:
+        assert item["source"] and item["occurred_at"] and item["collected_at"] and item["how_says"]
+    open_check = only(c for c in report["checks"] if c["state_says"] == "Open")
+    assert open_check["ref"] == "C4" and open_check["basis"]["basis"] == "open"
+    assert report["still_exposed"][0].startswith('Still exposed: no report from its own system yet shows "Existing access')
+    assert [d["what"] for d in report["decided"]] == ["Case drafted.", "Plan confirmed."]
+    assert all(d["who"] == f"{DANA}, IT operator" for d in report["decided"])
+    assert any("not a certificate" in line for line in report["limits"])
+    assert report["limits"][0].startswith("Simulation.")
+    text = report["text"]
+    for part in ("OUT-OF-SERVICE (QUARANTINE) REPORT    Case DG-1042", "SCOPE", "CHECKS", "EVIDENCE", "STILL EXPOSED",
+                 "WHO DECIDED", "LIMITS", "from a file a person brought in, reporting for Scheduler"):
+        assert part in text, part
+    assert not re.search(r"100% safe|fully compliant|all traces erased|certif(y|ies|ied)\b", text)
+    # A read. Nothing is recorded by assembling it, and another workspace's case is not found.
+    before = len(events(q, q.ws))
+    read(q, f"/v1/quarantines/{case_id}/report")
+    assert len(events(q, q.ws)) == before
+    assert status(q, f"/v1/quarantines/qtn_{'0' * 20}/report") == (404, "not_found")
+
+
+# --- G-055: a bundle whose entries are linked, and one proof by its identifier -----------------------------------------
+
+def digest(value) -> str:
+    return "sha256:" + hashlib.sha256(canonical_json(value).encode()).hexdigest()
+
+
+def test_g055_a_case_downloads_as_one_bundle_with_linked_entries_and_one_proof_can_be_fetched(q):
+    name(q, OP, DANA)
+    case_id = opened(q)
+    ok(send(q, f"/v1/quarantines/{case_id}/tasks", {"control": "C1", "operation_key": "t1"}))
+    at(q, 120)
+    view = contain(q, case_id)
+    bundle = read(q, f"/v1/cases/{case_id}/bundle", REV)
+
+    entries = bundle["entries"]
+    assert [e["kind"] for e in entries] == [h["type"] for h in view["history"]]
+    assert [e["n"] for e in entries] == list(range(1, len(entries) + 1)) and entries[0]["prev"] is None
+    for before, entry in zip([None, *entries], entries):
+        assert entry["prev"] == (before["hash"] if before else None)                  # each carries the one before
+        assert entry["payload_digest"] == digest(entry["payload"])
+        assert entry["hash"] == digest({k: entry[k] for k in ("n", "prev", "kind", "at", "by", "payload_digest")})
+    assert bundle["head"] == entries[-1]["hash"] and bundle["algorithm"] == "sha256"
+    assert "not a signature" in bundle["says"] and bundle["status_report"] == view["status_report"]
+    assert read(q, f"/v1/cases/{case_id}/bundle")["head"] == bundle["head"]          # the same log, the same chain
+    # A later step extends the chain and changes nothing before it.
+    ok(send(q, f"/v1/quarantines/{case_id}/assignments", {"control": "C1", "person_id": q.cy}))
+    longer = read(q, f"/v1/cases/{case_id}/bundle")["entries"]
+    assert [e["hash"] for e in longer[:len(entries)]] == [e["hash"] for e in entries] and len(longer) == len(entries) + 1
+
+    # One proof, by its identifier: what was recorded, and the entry that holds it.
+    report = view["readings"][0]
+    proof = read(q, f"/v1/proofs/{report['id']}")
+    assert (proof["source"], proof["result"], proof["check"]) == (report["source"], report["result"], report["check"])
+    assert proof["brought_by_says"] == f"{DANA}, IT operator" and proof["accepted"] is True
+    holding = only(e for e in entries if e["hash"] == proof["entry"]["hash"])
+    assert holding["kind"] == "quarantine_readings"
+    assert any(row_["id"] == report["id"] for row_ in holding["payload"]["rows"])
+    # It is a read and only a read: nothing a caller sends becomes a proof.
+    assert q.client.post(f"/v1/proofs/{report['id']}", json={"result": "paused", "verified": True},
+                         headers={"Authorization": f"Bearer local-fixture-{OP}"}).status_code == 405
+    assert status(q, f"/v1/proofs/{report['id']}", verified="true") == (400, "invalid_request")
+    assert status(q, f"/v1/proofs/rdg_{'0' * 20}") == (404, "not_found")
+    assert status(q, "/v1/proofs/..%2F..%2Fetc") [0] in (400, 404)
+    assert status(q, f"/v1/cases/qtn_{'0' * 20}/bundle") == (404, "not_found")
+    # Another workspace's member finds neither the bundle nor the proof.
+    other = __import__("test_dg02").create(q, OP2, name="Another firm")
+    assert status(q, f"/v1/cases/{case_id}/bundle", OP2, workspace=other) == (404, "not_found")
+    assert status(q, f"/v1/proofs/{report['id']}", OP2, workspace=other) == (404, "not_found")

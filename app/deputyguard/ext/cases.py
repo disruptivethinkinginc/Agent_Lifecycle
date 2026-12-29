@@ -153,7 +153,9 @@ class Service:
                        "subscription is switched off."]
             capture += [f"{d.resource.display_name or d.resource.native.id}: what it holds, before access to it is "
                         "denied, moved or removed." for d in plan.data_remaining]
-            capture += [p.text for p in plan.preserve]
+            capture += [f"{p.resource.display_name or p.resource.native.id}: the listing that shows what {name} "
+                        "could reach there, before its access is taken away. The resource itself stays in place."
+                        for p in plan.preserve]
             capture.append("Which credential references it used. Never copy a credential's value.")
         questions = self._questions(view.tenant.id, agent.id)
         return Answer(
@@ -189,7 +191,7 @@ class Service:
         """Counsel's answer to one question. A later answer stands over an earlier one; both are kept."""
         view, _ = self.ws._open(ctx, "hold_questions.answer")
         found = next((q for q in self._questions(view.tenant.id) if q["id"] == question_id), None) \
-            if valid_id(question_id, "hqn") else None
+            if _own_id(question_id, "hqn") else None
         if found is None:
             raise NotFound()
         if decision not in ANSWERS:
@@ -397,9 +399,12 @@ class Service:
         if v.hold["held"]:
             lines.append(f"  A preservation hold is in force on this system (reference {v.hold['reference']}).")
         lines += ["", "CHECKS", f"  {v.count_says}"]
+        how = {"system": "read from {source} by a connected source", "file": "from a file a person brought in, "
+               "reporting for {source}"}
         lines += [f"  {k['ref']}  {k['label']}: {k['state_says']}"
-                  + (f" ({k['basis']['basis']}, {k['basis']['source']}, {k['basis']['at']})"
-                     if k["basis"]["source"] else f". {k['reason'] or ''}".rstrip()) for k in checks]
+                  + (f" ({how[k['basis']['basis']].format(source=k['basis']['source'])}; collected "
+                     f"{k['basis']['at']})" if k["basis"]["source"] else f". {k['reason'] or ''}".rstrip())
+                  for k in checks]
         lines += ["", "EVIDENCE"]
         lines += [f"  {e['check'] or 'case'}  {e['source']} reports {e['result']} at {e['occurred_at']}; collected "
                   f"{e['collected_at']}. {e['how_says']} {e['accepted_says']}." for e in evidence] or ["  None."]
@@ -921,7 +926,7 @@ class Service:
     def operation_rule_withdraw(self, ctx: AuthContext, rule_id: str, note: str) -> Answer:
         self.inv.require(ctx, "operation_rules.manage")
         rule = next((r for r in self._rules(ctx.tenant_id) if r["id"] == rule_id), None) \
-            if valid_id(rule_id, "opr") else None
+            if _own_id(rule_id, "opr") else None
         if rule is None:
             raise NotFound()
         if rule["state"] != "in_force":
@@ -936,6 +941,11 @@ def parse(value: str):
     from ..domain import parse_timestamp
 
     return parse_timestamp(value)
+
+
+def _own_id(value, prefix: str) -> bool:
+    """An identifier this package makes for its own records: a question to counsel, a rule about one operation."""
+    return isinstance(value, str) and re.fullmatch(prefix + r"_[0-9a-f]{20}", value) is not None
 
 
 def _names(items) -> str:
