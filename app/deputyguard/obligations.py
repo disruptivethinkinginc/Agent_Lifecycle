@@ -51,7 +51,7 @@ FACTS = {
     "determined": "the determination", "payment": "the payment", "filed": "the filing",
     "acknowledged": "the acknowledgement", "attributes_determined": "the determination of new or changed details",
 }
-PACK_SAYS = ("A synthetic example pack written for this demonstration. It is not legal advice and not a statement "
+PACK_SAYS = ("A synthetic example rule set written for this demonstration. It is not legal advice and not a statement "
              "of what applies to any company. Check each version against the current rule before a named legal "
              "approver activates it.")
 SOFT_SAYS = {"guidance": "Guidance. It is not a filing requirement and carries no legal due time: it describes "
@@ -59,10 +59,10 @@ SOFT_SAYS = {"guidance": "Guidance. It is not a filing requirement and carries n
              "policy": "Internal policy. It is not a filing requirement and carries no legal due time."}
 STATE_SAYS = {
     "not_assessed": "Not assessed. Nothing is inferred from where the company is, what it is or what a system is "
-                    "called: a named person decides whether a pack reaches this system.",
+                    "called: a named person decides whether a rule set reaches this system.",
     "decided": "Decided by a named person on the basis shown. Nobody else has reviewed it yet.",
     "reviewed": "Decided by a named person, and a second person agreed.",
-    "with_counsel": "Whether the pack reaches this system is not known. The question is with counsel, and nobody "
+    "with_counsel": "Whether the rule set reaches this system is not known. The question is with counsel, and nobody "
                     "else settles it meanwhile.",
     "disputed": "The classification is disputed and not settled. It is with the responsible official, and neither "
                 "party to the dispute settles it.",
@@ -130,7 +130,7 @@ def _insurer(lead_hours: int) -> list[dict]:
 
 CATALOGUE: dict[str, dict] = {
     "insurer-example": {
-        "title": "Example pack: insurer, underwriting and pricing", "entity": "insurer",
+        "title": "Example rule set: insurer, underwriting and pricing", "entity": "insurer", "places": ("US-NY",),
         "covers": ("underwriting_pricing",),
         "events": {"cyber_incident": "Cybersecurity incident", "extortion_payment": "Extortion payment"},
         "versions": {
@@ -142,7 +142,7 @@ CATALOGUE: dict[str, dict] = {
         },
     },
     "adviser-example": {
-        "title": "Example pack: investment adviser, client information", "entity": "adviser",
+        "title": "Example rule set: investment adviser, client information", "entity": "adviser", "places": ("US",),
         "covers": ("client_records",),
         "events": {"unauthorized_access": "Unauthorized access to client information"},
         "versions": {"2026.1": {"effective_from": "2026-01-01", "review_by": "2027-06-30", "note": None, "obligations": [
@@ -160,7 +160,7 @@ CATALOGUE: dict[str, dict] = {
         ]}},
     },
     "clinic-example": {
-        "title": "Example pack: healthcare provider, patient information", "entity": "provider",
+        "title": "Example rule set: healthcare provider, patient information", "entity": "provider", "places": ("US",),
         "covers": ("patient_information",),
         "events": {"breach": "Breach of unsecured patient information"},
         "versions": {"2026.1": {"effective_from": "2026-01-01", "review_by": "2027-06-30", "note": None, "obligations": [
@@ -186,7 +186,7 @@ CATALOGUE: dict[str, dict] = {
         ]}},
     },
     "utility-example": {
-        "title": "Example pack: electric utility, approved operational scope", "entity": "utility",
+        "title": "Example rule set: electric utility, approved operational scope", "entity": "utility", "places": ("US",),
         "covers": ("bes_operations", "protected_information"),
         "events": {"reportable_incident": "Reportable cyber security incident", "attempt": "Attempt to compromise"},
         "versions": {"2026.1": {"effective_from": "2026-01-01", "review_by": "2027-06-30", "note": None, "obligations": [
@@ -250,6 +250,8 @@ class ProfileView(BaseModel):
     can_change: bool
     plan_note: str | None
     says: str
+    saved: dict | None = None        # who saved it last and when
+    keeps: str = ""                  # what happens to a field a caller leaves out
 
 
 class EarlierVersion(BaseModel):
@@ -281,6 +283,11 @@ class PackView(BaseModel):
     note: str | None
     earlier: list[EarlierVersion]
     says: str
+    places: list[str] = []           # the places this synthetic example was written around
+    place_match: str = ""            # how the profile's jurisdictions compare. It decides nothing.
+    matches_profile: bool = False    # written for the kind of organisation the profile says
+    validation: dict | None = None   # counsel's record of checking the version in force against the current rule
+    validation_says: str = ""
 
 
 class ObligationView(BaseModel):
@@ -303,6 +310,7 @@ class ObligationView(BaseModel):
     legal: bool                      # a rule; guidance and policy are never one
     activities: list[str]
     says: str
+    exemption: dict | None = None    # counsel's record that it is treated as exempt, with where the basis is kept
 
 
 class ApplicabilityRow(BaseModel):
@@ -337,6 +345,7 @@ class ObligationsView(BaseModel):
     activities: list[dict]
     can: dict[str, bool]
     says: str
+    next_step: dict | None = None    # a rule set written for this kind of organisation exists and is not on
 
 
 # --- replay ---------------------------------------------------------------------------------------------------------
@@ -392,6 +401,20 @@ def decisions(store, tenant_id: str) -> dict[str, dict]:
     return rows
 
 
+def exemptions(store, tenant_id: str) -> dict[str, dict]:
+    """Counsel's records that a requirement is treated as exempt: the last word on each, by requirement id."""
+    found: dict[str, dict] = {}
+    for event in store.events(tenant_id, "exemption_recorded"):
+        found[event.subject] = {**event.payload, "event": event}
+    return {key: row for key, row in found.items() if row["state"] == "recorded"}
+
+
+def validations(store, tenant_id: str) -> dict[tuple[str, str], dict]:
+    """Counsel's records of checking a version of a rule set against the current rule."""
+    return {(e.payload["pack"], e.payload["version"]): {**e.payload, "event": e}
+            for e in store.events(tenant_id, "pack_validated")}
+
+
 def routed(store, tenant_id: str) -> list[dict]:
     """What waits for counsel or for the responsible official. Read by the attention queue."""
     return [row for row in decisions(store, tenant_id).values() if row["state"] in ("with_counsel", "disputed")]
@@ -422,19 +445,32 @@ class Obligations:
             can_change=ctx.allows("compliance.manage") and included and not view.tenant.synthetic,
             plan_note=None if included else entitlements.FEATURE_SAYS["compliance"],
             says="What kind of entity this workspace is, where, and in which time zone its deadlines are read. "
-                 "A profile activates nothing: no requirement follows from it until counsel activates a pack.")
+                 "A profile activates nothing: no requirement follows from it until counsel switches a rule set on.",
+            saved=self._saved(view.tenant.id),
+            keeps="A field you leave out keeps its saved value. To remove the responsible official, say none.")
+
+    def _saved(self, tenant_id: str) -> dict | None:
+        events = self.store.events(tenant_id, "profile_saved")
+        return self.ws.ext("base").recorded(tenant_id, events[-1]).model_dump() if events else None
 
     def profile_save(self, ctx: AuthContext, expected_revision: int, entity: str, zone: str,
                      jurisdictions: list | None = None, responsible_official_id: str | None = None) -> ProfileView:
         view, an = self.ws._open(ctx, "compliance.manage")
-        if expected_revision != profile(self.store, view.tenant.id)["revision"]:
+        before = profile(self.store, view.tenant.id)
+        if expected_revision != before["revision"]:
             raise StaleRevision()
         if entity not in ENTITIES:
             raise InvalidRequest(f"entity must be one of: {', '.join(ENTITIES)}.")
-        places = list(jurisdictions or [])
+        # What a caller leaves out keeps its saved value: changing one field never clears another.
+        places = list(before["jurisdictions"] if jurisdictions is None else jurisdictions)
         if len(places) > 8 or any(not isinstance(j, str) or not JURISDICTION.fullmatch(j) for j in places):
             raise InvalidRequest("jurisdictions are short codes such as US-NY, at most eight.")
-        official = self._named(view, an, responsible_official_id) if responsible_official_id else None
+        if responsible_official_id is None:
+            official = before["responsible_official"]
+        elif responsible_official_id in ("none", ""):
+            official = None
+        else:
+            official = self._named(view, an, responsible_official_id)
         self.store.append_event(view.tenant.id, "profile_saved", actor=ctx.principal, at=self.inv.clock(), payload={
             "entity": entity, "zone": zone_name(zone), "jurisdictions": sorted(set(places)),
             "responsible_official": official})
@@ -444,11 +480,26 @@ class Obligations:
 
     def _packs(self, tenant_id: str, now) -> list[PackView]:
         made = activations(self.store, tenant_id)
+        checked = validations(self.store, tenant_id)
+        state = profile(self.store, tenant_id)
+        base = self.ws.ext("base")
         out = []
         for pack_id, pack in CATALOGUE.items():
             history = made.get(pack_id, [])
             last = history[-1] if history else None
             version = pack["versions"][last["version"]] if last else None
+            newest = last["version"] if last else list(pack["versions"])[-1]
+            check = checked.get((pack_id, newest))
+            recorded = base.recorded(tenant_id, check["event"]).model_dump() if check else None
+            mine, theirs = state["jurisdictions"], list(pack.get("places", ()))
+            shared = [j for j in mine if any(j == place or j.startswith(place + "-") for place in theirs)]
+            place_match = ("No jurisdiction is recorded in the profile, so there is nothing to compare."
+                           if not mine else
+                           f"The profile lists {', '.join(shared)}, which this example was written around. That "
+                           "decides nothing: a named person decides whether a requirement reaches a system."
+                           if shared else
+                           f"The profile lists {', '.join(mine)}; this example was written around "
+                           f"{', '.join(theirs)}. Nothing is inferred from that either way.")
             out.append(PackView(
                 id=pack_id, title=pack["title"], entity=pack["entity"], entity_words=ENTITIES[pack["entity"]],
                 covers=[{"activity": a, "words": ACTIVITIES[a]} for a in pack["covers"]],
@@ -464,11 +515,50 @@ class Obligations:
                 earlier=[EarlierVersion(version=a["version"], state="retired", activated_at=iso(a["at"]),
                                         retired_at=iso(b["at"]), approver=a["approver"])
                          for a, b in zip(history, history[1:])],
-                says=PACK_SAYS))
+                says=PACK_SAYS, places=theirs, place_match=place_match,
+                matches_profile=state["entity"] == pack["entity"],
+                validation=None if not check else {"version": newest, "checked_ref": check["checked_ref"],
+                                                   "recorded": recorded},
+                validation_says=(
+                    f"Version {newest} was checked against the current rule by {recorded['by_says']}, whose note is "
+                    f"kept at {check['checked_ref']}. That is their record: DeputyGuard checked nothing, and this "
+                    "is not legal advice." if check else
+                    f"Nobody has recorded checking version {newest} against the current rule. It is a synthetic "
+                    "example that no lawyer has reviewed.")))
         return out
+
+    def _next_step(self, view: View, packs: list[PackView], ctx: AuthContext) -> dict | None:
+        """A rule set written for this kind of organisation exists and is not on: say so, and who can switch it
+        on. Only counsel can. Nothing is switched on by reading this."""
+        waiting = [p for p in packs if p.matches_profile and p.state == "available"]
+        if not waiting:
+            return None
+        base, tenant = self.ws.ext("base"), view.tenant
+        known = base._known(tenant.id)                                              # noqa: SLF001
+        holders = [base.person(tenant.id, key, known=known) for key, (_, role) in known.items() if role == "legal"]
+        counsel = [person.says for person in holders if person.name]
+        unnamed = len(holders) - len(counsel)
+        titles = " and ".join(p.title for p in waiting)
+        who = (f"Counsel here: {', '.join(counsel)}." if counsel else
+               f"The counsel role is held here by {unnamed} sign-in{'s' if unnamed != 1 else ''} with no name "
+               "recorded." if unnamed else
+               "Nobody holds the counsel role in this workspace, so nobody can switch it on yet.")
+        text = (f"The organisation profile of {tenant.label} now says {ENTITIES[waiting[0].entity].lower()}. "
+                f"DeputyGuard holds a synthetic example written for that: {titles}. It is not switched on, so no "
+                "requirement and no deadline follows from it. Only counsel can switch it on, after checking the "
+                "version against the current rule and naming a legal approver and an owner. Please look at Rule "
+                "sets and scope.")
+        return {"rule_sets": [{"id": p.id, "title": p.title} for p in waiting], "who": "Counsel",
+                "holders": counsel, "holders_unnamed": unnamed, "can_you": ctx.allows("obligations.approve") and not tenant.synthetic,
+                "says": f"A rule set written for this kind of organisation exists and is not switched on: {titles}. "
+                        f"Only counsel can switch one on, naming a legal approver and an owner. {who} Until then no "
+                        "requirement follows from the profile.",
+                "message": {"key": f"rule-set:{waiting[0].id}:{tenant.id}", "to": "Counsel",
+                            "about": "A rule set that matches our profile is not switched on", "text": text}}
 
     def _requirements(self, tenant_id: str, only: set[str] | None = None) -> list[ObligationView]:
         out = []
+        exempt = exemptions(self.store, tenant_id)
         for pack_id in CATALOGUE:
             live = active(self.store, tenant_id, pack_id)
             if live is None or (only is not None and pack_id not in only):
@@ -483,9 +573,60 @@ class Obligations:
                     trigger=ob["trigger"], trigger_words=FACTS.get(ob["trigger"]),
                     clock=None if soft else clock_words(ob), legal=soft is None,
                     activities=list(CATALOGUE[pack_id]["covers"]),
-                    says=soft or ob["note"] or "A requirement of this example pack, as its approver activated it. "
-                                               "Whether it applies to a given event is a named person's decision."))
+                    says=soft or ob["note"] or "A requirement of this example rule set, as its approver activated it. "
+                                               "Whether it applies to a given event is a named person's decision.",
+                    exemption=self._exemption(tenant_id, exempt.get(f"{pack_id}/{ob['key']}"))))
         return out
+
+    def _exemption(self, tenant_id: str, row: dict | None) -> dict | None:
+        if row is None:
+            return None
+        recorded = self.ws.ext("base").recorded(tenant_id, row["event"]).model_dump()
+        return {"basis_ref": row["basis_ref"], "review_by": row["review_by"], "recorded": recorded,
+                "says": f"Treated as exempt by {recorded['by_says']}. The basis is kept at {row['basis_ref']}"
+                        f"{', to be looked at again by ' + row['review_by'] if row['review_by'] else ''}. This is "
+                        "counsel's record and not a legal conclusion. It stops no clock: a running clock is ended "
+                        "only by counsel's decision on that clock."}
+
+    def exemption_record(self, ctx: AuthContext, pack: str, key: str, basis_ref: str | None = None,
+                         review_by: str | None = None, state: str = "recorded") -> "ObligationsView":
+        """Counsel records that a requirement is treated as exempt, with where the basis is kept, or withdraws
+        that record. A record and nothing more: no clock is stopped and nothing is concluded by it."""
+        view, _ = self.ws._open(ctx, "obligations.approve")
+        tenant_id = view.tenant.id
+        live = active(self.store, tenant_id, pack) if pack in CATALOGUE else None
+        if live is None or not any(ob["key"] == key for ob in live["obligations"]):
+            raise NotFound()
+        if state not in ("recorded", "withdrawn"):
+            raise InvalidRequest("state must be recorded or withdrawn.")
+        subject = f"{pack}/{key}"
+        current = exemptions(self.store, tenant_id).get(subject)
+        if state == "withdrawn" and current is None:
+            raise CaseRefused("no_exemption", "No exemption is recorded for that requirement.")
+        day = None
+        if state == "recorded":
+            if current is not None:
+                raise CaseRefused("already_recorded", "An exemption is already recorded for that requirement. "
+                                                      "Withdraw it first to record another.")
+            day = self.ws.future_date(review_by, "review_by") if review_by else None
+        self.store.append_event(tenant_id, "exemption_recorded", subject=subject, actor=ctx.principal,
+                                at=self.inv.clock(), payload={
+                                    "pack": pack, "key": key, "state": state, "review_by": day,
+                                    "basis_ref": self.ws.typed_text(basis_ref, "basis_ref", 200,
+                                                                    required=state == "recorded")})
+        return self.obligations_list(ctx)
+
+    def pack_validate(self, ctx: AuthContext, pack: str, version: str, checked_ref: str) -> "ObligationsView":
+        """Counsel records having checked a version of a rule set against the current rule, and where the note of
+        that check is kept. DeputyGuard checks nothing itself."""
+        view, _ = self.ws._open(ctx, "obligations.approve")
+        if pack not in CATALOGUE or version not in CATALOGUE[pack]["versions"]:
+            raise NotFound()
+        self.store.append_event(view.tenant.id, "pack_validated", subject=pack, actor=ctx.principal,
+                                at=self.inv.clock(), payload={
+                                    "pack": pack, "version": version,
+                                    "checked_ref": self.ws.typed_text(checked_ref, "checked_ref", 200)})
+        return self.obligations_list(ctx)
 
     def pack_activate(self, ctx: AuthContext, pack: str, version: str, approver_id: str, owner_id: str) -> "ObligationsView":
         view, an = self.ws._open(ctx, "obligations.approve")
@@ -493,11 +634,11 @@ class Obligations:
             raise NotFound()
         state = profile(self.store, view.tenant.id)
         if state["entity"] is None:
-            raise CaseRefused("profile_required", "Record what kind of entity this workspace is first. A pack is "
+            raise CaseRefused("profile_required", "Record what kind of entity this workspace is first. A rule set is "
                                                   "activated for an entity, never for a name or a place alone.")
         wanted = CATALOGUE[pack]["entity"]
         if state["entity"] != wanted:
-            raise CaseRefused("entity_mismatch", f"This example pack is written for {ENTITIES[wanted].lower()}s. The "
+            raise CaseRefused("entity_mismatch", f"This example rule set is written for {ENTITIES[wanted].lower()}s. The "
                                                  f"profile says {ENTITIES[state['entity']].lower()}. Correct the "
                                                  "profile first if it is wrong.")
         current = activations(self.store, view.tenant.id).get(pack)
@@ -561,18 +702,24 @@ class Obligations:
         state = profile(self.store, tenant_id)
         included = entitlements.includes(view.tenant.edition, "compliance")
         own = included and not view.tenant.synthetic
+        packs = self._packs(tenant_id, view.now)
         return ObligationsView(
             workspace=self.ws._workspace(view), as_of=iso(view.now),
             profile={"revision": state["revision"], "entity": state["entity"],
                      "entity_words": ENTITIES.get(state["entity"]), "zone": state["zone"],
-                     "jurisdictions": state["jurisdictions"], "responsible_official": state["responsible_official"]},
-            packs=self._packs(tenant_id, view.now), obligations=self._requirements(tenant_id, only),
+                     "jurisdictions": state["jurisdictions"], "responsible_official": state["responsible_official"],
+                     "saved": self._saved(tenant_id),
+                     "keeps": "A field you leave as it is keeps its saved value. Removing the responsible official "
+                              "is done only by choosing nobody, and is said above before you save."},
+            packs=packs, obligations=self._requirements(tenant_id, only), next_step=self._next_step(view, packs, ctx),
             applicability=rows, asset=asset,
             activities=[{"activity": key, "words": words} for key, words in ACTIVITIES.items()],
             can={"profile": own and ctx.allows("compliance.manage"), "activate": own and ctx.allows("obligations.approve"),
                  "decide": own and ctx.allows("applicability.decide"), "review": own and ctx.allows("applicability.review"),
-                 "settle_unknown": own and ctx.allows("applicability.decide") and ctx.allows("matters.manage")},
-            says="Requirements a named approver activated, from synthetic example packs, and which systems a named "
+                 "settle_unknown": own and ctx.allows("applicability.decide") and ctx.allows("matters.manage"),
+                 "exempt": own and ctx.allows("obligations.approve"),
+                 "validate": own and ctx.allows("obligations.approve")},
+            says="Requirements a named approver activated, from synthetic example rule sets, and which systems a named "
                  "person brought under them. Nothing is inferred from the company's name, place or size, guidance "
                  "is never shown as a filing requirement, and nothing here is a legal conclusion.")
 
@@ -585,7 +732,7 @@ class Obligations:
         if pack not in CATALOGUE:
             raise NotFound()
         if active(self.store, tenant_id, pack) is None:
-            raise CaseRefused("pack_not_active", "That pack has not been activated in this workspace.")
+            raise CaseRefused("pack_not_active", "That rule set has not been switched on in this workspace.")
         if decision not in ("applies", "does_not_apply", "unknown"):
             raise InvalidRequest("decision must be applies, does_not_apply or unknown.")
         why = self.ws.typed_text(basis, "basis", 300)
@@ -610,7 +757,7 @@ class Obligations:
             for_whom = self._named(view, an, decided_for_id)
         if decision == "applies" and activity not in CATALOGUE[pack]["covers"]:
             covered = " and ".join(ACTIVITIES[a].lower() for a in CATALOGUE[pack]["covers"])
-            raise CaseRefused("activity_not_covered", f"This pack covers {covered}. Where the company is does not "
+            raise CaseRefused("activity_not_covered", f"This rule set covers {covered}. Where the company is does not "
                                                       f"bring {ACTIVITIES[activity].lower()} under it.")
         self.store.append_event(tenant_id, "applicability_decided", subject=row_id, actor=ctx.principal,
                                 at=self.inv.clock(), payload={

@@ -1,1 +1,32 @@
 /* DeputyGuard console: styles of gap package "legal". Tokens come from style.css. */
+
+/* The outbox: text a person copies and sends themselves, and the states they record afterwards */
+.outbox { border: 1px solid #d9e1ea; border-radius: 6px; padding: 0.75rem; margin: 0.5rem 0; background: #fff; }
+.outbox-head { margin: 0 0 0.4rem; }
+.outbox-text { margin: 0 0 0.5rem; padding: 0.6rem; background: #f4f7fa; border: 1px solid #d9e1ea; border-radius: 4px;
+  white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.9rem; max-height: 18rem; overflow: auto; }
+.outbox-state { margin: 0.4rem 0; }
+.outbox-steps { margin: 0.25rem 0 0.5rem 1.25rem; padding: 0; display: grid; gap: 0.2rem; }
+.outbox-record { align-items: end; flex-wrap: wrap; }
+
+/* Matters and holds */
+input[type="datetime-local"] { font: inherit; padding: 6px 8px; border: 1px solid #8a97a6; border-radius: 6px; background: #fff; color: inherit; }
+.hold-part { border: 1px solid #d9e1ea; border-radius: 6px; margin: 0.75rem 0; padding: 0.5rem 0.75rem 0.75rem; }
+.hold-part legend { font-weight: 650; padding: 0 0.3rem; }
+.hold-scope { margin: 0.4rem 0; }
+.custodian-notice { border-top: 1px solid #d9e1ea; padding: 0.6rem 0; }
+.custodian-notice h4 { margin: 0 0 0.4rem; }
+.notice-record { align-items: end; flex-wrap: wrap; }
+#matter-chronology { margin-top: 1rem; }
+
+/* Notification routes: a destination by name, with the identifiers beneath */
+.route-named { margin: 0.2rem 0 0; }
+.route-ids { color: var(--muted); margin: 0 0 0.3rem; overflow-wrap: anywhere; }
+.route-clash, .route-failing { margin: 0.4rem 0; }
+#route-picture .diagram { margin-bottom: 0.75rem; }
+
+/* Deadlines: every date on one axis; an incident's account and summary */
+#dates-axis .diagram { margin-bottom: 0.75rem; }
+#incident-summary .verdict { margin: 0 0 0.4rem; }
+#profile-changes { margin: 0.25rem 0 0.5rem; }
+.incident-from textarea, #incident-report-form textarea, #account-form textarea, #matter-details textarea { width: 100%; max-width: 44rem; font: inherit; }

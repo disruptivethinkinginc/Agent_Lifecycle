@@ -473,7 +473,8 @@ const NOTICE = {
   calculation_review: "Calculation to review", applicability_question: "Applicability question",
   applicability_dispute: "Disputed classification",
 };
-const PRIORITY = { immediate: ["Immediate", "high"], high: ["High", "high"], normal: ["Normal", "plain"] };
+// A legal deadline is never tagged "Normal": it carries its own tag. An everyday notice carries no priority tag.
+const PRIORITY = { immediate: ["Immediate", "high"], high: ["High", "high"], legal_deadline: ["Legal deadline", "high"], normal: ["Routine", "plain"] };
 
 // --- One-page brief -------------------------------------------------------------------------------
 // What a person who will never open this console needs: one page, counted by the server from what this reader
@@ -948,11 +949,14 @@ async function viewToday() {
     step: "Ask the accountable owner whether it is still needed, then record a keep decision with a new date or plan its retirement.",
     href: fromConsole(d.console), action: "Open the record", held: Boolean(d.asset.id && heldAssets.has(d.asset.id)) });
   for (const item of waiting.items) {
-    add("role", { title: item.text, kind: NOTICE[item.event] ? `Notice · ${NOTICE[item.event]}` : "Notice", due: item.deadline, legal: Boolean(item.deadline) && /clock|deadline/.test(item.event),
+    add("role", { title: item.text, kind: `Notice · ${item.kind_words || NOTICE[item.event] || cap(words(item.event))}`, due: item.deadline, legal: Boolean(item.deadline) && /clock|deadline/.test(item.event),
       consequence: item.priority === "normal" ? "medium" : "high", tone: item.acknowledged ? "" : item.priority === "normal" ? "medium" : "high", done: item.acknowledged ? 1 : 0,
       mine: true, who: null, href: toScreen(item.destination), action: "Open",
-      chips: [tag(...pair(PRIORITY, item.priority)), h("span", { class: `tag ${item.acknowledged ? "ok" : "medium"} attention-state` }, item.acknowledged ? "Acknowledged" : "Not acknowledged")],
-      extra: item.can_acknowledge && !item.acknowledged ? h("div", { class: "row" }, recorder(`ack-${item.id}`, "Acknowledge", false, () => ({}), `/v1/me/attention/${item.id}/acknowledge`)) : null });
+      // A routine notice carries no priority tag, and a notice is "seen", which is all that marking it does.
+      chips: [item.priority === "normal" ? null : h("span", { class: `tag ${pair(PRIORITY, item.priority)[1]} attention-priority` }, item.priority_words || pair(PRIORITY, item.priority)[0]),
+        h("span", { class: `tag ${item.acknowledged ? "ok" : "medium"} attention-state` }, item.state_words ? `${item.state_words}${item.seen_at ? `, ${when(item.seen_at)}` : ""}` : item.acknowledged ? "Seen" : "Not yet marked as seen"),
+        item.channel_state ? h("span", { class: "muted small" }, cap(item.channel_state)) : null],
+      extra: item.can_acknowledge && !item.acknowledged ? h("div", { class: "row" }, recorder(`ack-${item.id}`, "Mark as seen", false, () => ({}), `/v1/me/attention/${item.id}/acknowledge`)) : null });
   }
   for (const item of work.items) {
     const yours = item.yours || !item.who;
@@ -3598,7 +3602,10 @@ async function viewDecision(id) {
 }
 
 const HOLD_STATE = { in_force: ["In force", "medium"], released: ["Released", "plain"] };
-const BINDING = { requested: ["Requested", "medium"], acknowledged: ["Acknowledged", "medium"], confirmed: ["Confirmed", "ok"], unknown: ["Unknown", "high"] };
+// What each custodian's state is called. "Not yet sent" is where every hold starts: DeputyGuard tells nobody.
+const BINDING = { not_sent: ["Not yet sent", "medium"], requested: ["Told, no answer yet", "medium"], acknowledged: ["Acknowledged", "medium"], confirmed: ["Confirmed from a file", "ok"], unknown: ["Not known", "high"] };
+const factPair = (label, value, id) => h("div", {}, h("dt", {}, label), h("dd", id ? { id } : {}, value));
+const heldNames = (hold) => [...hold.assets.map((a) => a.name || a.key), ...hold.scope.map((s) => s.name)];
 
 async function viewMatters() {
   const page = await get("/v1/matters");
@@ -3607,12 +3614,15 @@ async function viewMatters() {
     head("Legal matters", page.says, h("a", { href: link("/reports") }, "Reports")),
     page.matters.length ? page.matters.map((m) => h("div", { class: "card matter" },
       h("h3", {}, h("a", { href: link(`/matter/${m.id}`) }, m.title)),
-      h("p", { class: "muted small" }, `${m.number} · opened ${when(m.opened_at)}`, m.reference ? ` · everyone else sees reference ${m.reference}` : ""),
+      h("p", { class: "muted small" }, `${m.number} · opened ${when(m.opened_at)}`, m.learned_on ? ` · learned of on ${m.learned_on}` : "",
+        m.reference ? ` · everyone else sees reference ${m.reference}` : "", m.incidents.length ? ` · linked to ${m.incidents.map((i) => i.number).join(", ")}` : ""),
       table([
-        { label: "Held", cell: (x) => (x.asset ? h("a", { href: link(`/asset/${x.asset.id}`) }, x.asset.name || x.asset.key) : "An asset outside this view") },
+        { label: "Held", cell: (x) => (x.assets.length || x.scope.length ? [x.assets.map((a, i) => [i ? ", " : "", h("a", { href: link(`/asset/${a.id}`) }, a.name || a.key)]),
+          x.scope.length ? `${x.assets.length ? "; and " : ""}${x.scope.map((s) => `${s.kind_words.toLowerCase()}: ${s.name}`).join(", ")}` : ""] : "A system outside this view") },
         { label: "What must be kept", cell: (x) => x.items.join("; ") },
         { label: "State", cell: (x) => tag(...pair(HOLD_STATE, x.state)) },
-        { label: "Confirmed by the custodian's system", cell: (x) => `${x.applied.confirmed} of ${x.applied.of}` },
+        { label: "Custodians told", cell: (x) => `${x.told.told} of ${x.told.of}` },
+        { label: "Confirmed from a file", cell: (x) => `${x.applied.confirmed} of ${x.applied.of}` },
         { label: "Placed", cell: (x) => when(x.placed_at) },
       ], m.holds, "No hold is recorded under this matter.")))
       : h("p", { class: "empty" }, "No matter is recorded in this workspace."),
@@ -3625,7 +3635,8 @@ async function viewMatters() {
 }
 
 // A hold is confirmed only by what a custodian's own system reported, and that arrives as a file the custodian's
-// system exported. Nothing here offers a result to pick: the file says what was reported, and when.
+// system exported. Nothing here offers a result to pick: the file says what was reported, and when. The file's
+// name is kept with the report, so a confirmation says which uploaded file it came from and who uploaded it.
 const HOLD_COLUMNS = { source: ["source", "system"], result: ["result", "state", "reported"], occurred_at: ["occurred at", "occurred", "as of", "time"], reported_by: ["reported by"] };
 function holdReadings(m, hold, base) {
   const input = h("input", { type: "file", id: `read-file-${hold.id}`, accept: ".csv,text/csv" });
@@ -3659,13 +3670,13 @@ function holdReadings(m, hold, base) {
     });
     if (stamp >= 0 && !collected.value) collected.value = parsed.rows.map((cells) => (cells[stamp] || "").trim()).filter(Boolean).sort().pop() || "";
     const status = h("span", { class: "muted small", role: "status" });
-    const button = h("button", { type: "button", class: "primary", id: `read-import-${hold.id}` }, `Import ${count(rows.length, "reading")}`);
+    const button = h("button", { type: "button", class: "primary", id: `read-import-${hold.id}` }, `Import ${count(rows.length, "report")}`);
     button.addEventListener("click", async () => {
       status.textContent = "Importing.";
       try {
-        const made = await send(`${base}/readings`, { collected_at: collected.value.trim(), rows });
+        const made = await send(`${base}/reports`, { collected_at: collected.value.trim(), rows, file: file.name.slice(0, 120) });
         const refused = made.rejected.map((r) => `row ${r.row}: ${r.reason}`);
-        state.matterNote = { id: m.id, text: `${count(made.counted, "reading")} counted.` + (refused.length ? ` Not counted: ${refused.join(" ")}` : "") };
+        state.matterNote = { id: m.id, text: `${count(made.counted, "report")} from ${file.name} counted.` + (refused.length ? ` Not counted: ${refused.join(" ")}` : "") };
         render();
       } catch (error) {
         status.textContent = `Not imported: ${error.message}`;
@@ -3683,10 +3694,10 @@ function holdReadings(m, hold, base) {
   });
   return h("div", { class: "stack", id: `read-import-box-${hold.id}` },
     h("h4", {}, "What the custodians' systems reported"),
-    h("p", { class: "muted small" }, "Choose the file a custodian's system exported: one row per system, with columns for the system, what it reported (held, not held or unreachable) and when. It is read in this browser first. Nothing is recorded until you import it, and a row counts only when it comes from the system named for that custodian."),
+    h("p", { class: "muted small" }, "Choose the file a custodian's system exported: one row per system, with columns for the system, what it reported (held, not held or unreachable) and when. It is read in this browser first. Nothing is recorded until you import it, and a row counts only when it comes from the system named for that custodian. Only this confirms a hold: nothing typed does."),
     h("div", { class: "filebox" },
-      field(`read-file-${hold.id}`, "Readings file (CSV)", input),
-      field(`read-collected-${hold.id}`, "When these readings were taken", collected)),
+      field(`read-file-${hold.id}`, "Report file (CSV)", input),
+      field(`read-collected-${hold.id}`, "When the file was collected", collected)),
     output);
 }
 
@@ -3702,99 +3713,229 @@ function risky(id, label, says, confirm) {
   return h("div", {}, ask, box);
 }
 
-// Each custodian, in three steps: asked, said yes, and confirmed by a reading from their own system.
+// What one dated entry on a custodian says: who, how and when, then who typed it. A typed entry is not verified.
+const entryWords = (entry) => `${entry.who || "Somebody not named"}${entry.how ? `, ${entry.how}` : ""}, ${when(entry.stated_at || entry.recorded.at)}`;
+
+// Each custodian, in three steps: told, said yes, and confirmed from a file their own system exported. A hold
+// starts with nobody told, because DeputyGuard sends nothing.
 function custodyStrip(hold) {
   return h("div", { class: "custody", id: `custody-${hold.id}` }, hold.bindings.map((b) => {
-    const steps = [["Asked", true, when(b.requested_at)],
-      ["Acknowledged", Boolean(b.acknowledged_at), b.acknowledged_at ? `${b.acknowledged_by || "not named"}, ${when(b.acknowledged_at)}` : "no word yet"],
-      ["Confirmed by its system", Boolean(b.confirmed_at), b.confirmed_at ? when(b.confirmed_at) : b.last_reading ? `last reading: ${words(b.last_reading)}` : "no reading"]];
+    const steps = [["Told", Boolean(b.told), b.told ? entryWords(b.told) : "Not yet sent", "Not yet sent"],
+      ["Acknowledged", Boolean(b.acknowledged), b.acknowledged ? entryWords(b.acknowledged) : "no word yet", "Not yet"],
+      ["Confirmed from a file", Boolean(b.confirmed), b.confirmed ? `${b.confirmed.file || "a report with no file name"}, ${when(b.confirmed.occurred_at)}` : b.last_reading ? `last report: ${words(b.last_reading)}` : "no report from its system", "Not yet"]];
     const first = steps.findIndex(([, done]) => !done);
     return h("div", { class: "custody-row" },
       h("div", { class: "custody-who" }, h("strong", {}, b.source), h("span", { class: "muted small" }, b.custodian)),
-      h("ol", { class: "rail three" }, steps.map(([name, done, says], i) => h("li", { class: `stage ${done ? "done" : i === first ? "open" : "none"}` },
+      h("ol", { class: "rail three" }, steps.map(([name, done, says, notYet], i) => h("li", { class: `stage ${done ? "done" : i === first ? "open" : "none"}` },
         h("span", { class: "stage-dot", "aria-hidden": "true" }), h("span", { class: "stage-name" }, name),
-        h("span", { class: "stage-word" }, done ? "Done" : "Not yet"), h("span", { class: "stage-says" }, says)))));
+        h("span", { class: "stage-word" }, done ? "Done" : notYet), h("span", { class: "stage-says" }, says)))));
   }));
+}
+
+// The notice for one custodian, to copy and send, and the record of what happened after: told, answered, told
+// of the release. Each is a person's word with who, how and when. DeputyGuard sends none of it.
+function custodianNotice(m, hold, b, index) {
+  const base = `/v1/matters/${m.id}`;
+  const name = `${hold.id}-${index}`;
+  const released = hold.state === "released";
+  const notice = released ? b.release_notice : b.notice;
+  const steps = released ? (b.release_told ? [] : [["release_told", "I told them it is released"]])
+    : [b.told ? null : ["told", "I told them of the hold"], b.told && !b.acknowledged ? ["acknowledged", "They answered that it is preserved"] : null].filter(Boolean);
+  const kind = choice(`step-kind-${name}`, steps);
+  const by = text(`step-by-${name}`, { maxlength: "80" });
+  const how = h("select", { id: `step-how-${name}` }, m.methods.map((x) => h("option", { value: x.key }, cap(x.words))));
+  const at = h("input", { type: "datetime-local", id: `step-at-${name}` });
+  const note = text(`step-note-${name}`, { maxlength: "300" });
+  const instant = () => { const moment = at.value ? new Date(at.value) : null; return moment && !Number.isNaN(moment.getTime()) ? moment.toISOString().replace(/\.\d{3}Z$/, "Z") : null; };
+  return h("div", { class: "custodian-notice", id: `notice-${name}` },
+    h("h4", {}, `${b.custodian} · ${b.source}`, b.contact ? h("span", { class: "muted small" }, ` · reach them at ${b.contact}`) : null),
+    notice ? [h("pre", { class: "outbox-text", id: `notice-text-${name}`, tabindex: "0" }, notice.text),
+      h("div", { class: "row" }, copyButton(`notice-copy-${name}`, released ? "Copy release notice" : "Copy notice", notice.text))] : null,
+    m.can.record && steps.length ? h("div", { class: "row notice-record" },
+      field(`step-kind-${name}`, "What happened", kind), field(`step-by-${name}`, "Who (left empty: you, or the custodian)", by),
+      field(`step-how-${name}`, "How", how), field(`step-at-${name}`, "When, if not now", at), field(`step-note-${name}`, "Note (optional)", note),
+      recorder(`step-record-${name}`, "Record this", false, () => {
+        const body = { hold_id: hold.id, source: b.source, step: kind.value, method: how.value };
+        if (by.value.trim()) body.by = by.value.trim();
+        if (instant()) body.at = instant();
+        if (note.value.trim()) body.note = note.value.trim();
+        return body;
+      }, `${base}/custodian-steps`)) : null);
 }
 
 function holdCard(m, hold) {
   const base = `/v1/matters/${m.id}`;
-  const sources = hold.bindings.map((b) => [b.source, `${b.source} · ${b.custodian}`]);
-  const ackSource = choice(`ack-source-${hold.id}`, sources);
-  const ackBy = text(`ack-by-${hold.id}`, { maxlength: "80" });
   const reason = text(`release-reason-${hold.id}`, { maxlength: "300" });
   const live = hold.state === "in_force" && m.can.record && hold.bindings.length;
-  return h("div", { class: "card hold" },
-    h("h3", {}, hold.asset ? h("a", { href: link(`/asset/${hold.asset.id}`) }, hold.asset.name || hold.asset.key) : "An asset outside this view",
+  const names = heldNames(hold);
+  const entries = (b) => [["Told", b.told], ["Acknowledged", b.acknowledged], ["Told of the release", b.release_told]].filter(([, e]) => e);
+  return h("div", { class: "card hold", id: `hold-${hold.id}` },
+    h("h3", {}, hold.assets.length ? hold.assets.map((a, i) => [i ? ", " : "", h("a", { href: link(`/asset/${a.id}`) }, a.name || a.key)]) : names.length ? "Outside this workspace's inventory" : "A system outside this view",
+      hold.outside_view ? ` and ${count(hold.outside_view, "system")} outside this view` : "",
       " ", h("span", { class: `tag ${pair(HOLD_STATE, hold.state)[1]} hold-state` }, pair(HOLD_STATE, hold.state)[0])),
     h("p", {}, hold.says),
-    h("p", { class: "muted small" }, `Kept: ${hold.items.join("; ")}. Placed ${when(hold.placed_at)} by ${hold.placed_by}.`,
-      hold.released_at ? ` Released ${when(hold.released_at)} by ${hold.released_by}: ${hold.release_reason}` : ""),
-    hold.state === "in_force"
-      ? h("div", { class: "verdict plain others-see" }, h("strong", {}, "What everyone else sees: "), "Preservation required. Contact Legal. Reference ",
-        h("span", { class: "mono" }, hold.reference), ". Never this matter's title.")
-      : h("div", { class: "verdict plain others-see" }, h("strong", {}, "What everyone else sees now: "), "nothing from this hold. Reference ",
-        h("span", { class: "mono" }, hold.reference), " no longer restricts disposal. Another hold on the same asset still would."),
+    hold.scope.length ? h("p", { class: "hold-scope" }, h("strong", {}, "Also covers: "), hold.scope.map((s) => `${s.kind_words}: ${s.name}`).join("; "), ". DeputyGuard holds no record of these and restricts nothing about them: this is what the custodians were asked to keep.") : null,
+    h("dl", { class: "facts hold-facts" },
+      factPair("To be kept", hold.items.join("; ")),
+      hold.covers_from || hold.covers_to ? factPair("Period covered", `${hold.covers_from || "the start"} to ${hold.covers_to || "today and onward"}`) : null,
+      hold.instruction ? factPair("Written instruction", hold.instruction) : null,
+      hold.basis ? factPair("Basis", hold.basis) : null),
+    h("p", { class: "muted small" }, recordedLine(hold.placed, "Placed"), hold.released ? [" ", recordedLine(hold.released, "Released"), ` Reason: ${hold.release_reason}`] : null),
+    h("div", { class: "verdict plain others-see" }, h("strong", {}, hold.state === "in_force" ? "What everyone else sees: " : "What everyone else sees now: "),
+      hold.state === "in_force" ? hold.others_see : "nothing from this hold. It no longer restricts disposal. Another hold on the same system still would.",
+      hold.assets.length ? [" Reference", hold.assets.length > 1 ? "s" : "", ": ", h("span", { class: "mono" }, hold.assets.map((a) => a.reference).join(", ")), "."] : null),
     hold.bindings.length ? custodyStrip(hold) : null,
     table([
       { label: "System", cell: (b) => b.source },
-      { label: "Custodian", cell: (b) => b.custodian },
+      { label: "Custodian", cell: (b) => [b.custodian, b.contact ? h("div", { class: "muted small" }, b.contact) : null] },
       { label: "State", cell: (b) => [h("span", { class: `tag ${pair(BINDING, b.state)[1]} binding-state` }, pair(BINDING, b.state)[0]), b.escalated ? [" ", tag("Escalate", "high")] : null] },
       { label: "What that means", cell: (b) => b.says },
-      { label: "Who and when", cell: (b) => h("ul", { class: "plain-list small binding-record" },
-        h("li", {}, `Asked ${when(b.requested_at)}`),
-        b.acknowledged_at ? h("li", {}, `Acknowledged by ${b.acknowledged_by || "someone not named"}, recorded ${when(b.acknowledged_at)}`) : h("li", { class: "muted" }, "No acknowledgement recorded"),
-        b.confirmed_at ? h("li", {}, `Its own system reported held at ${when(b.confirmed_at)}`)
-          : h("li", { class: "muted" }, b.last_reading ? `Last reading: ${words(b.last_reading)}` : "No reading from its system")) },
+      { label: "Who, how and when", cell: (b) => h("ul", { class: "plain-list small binding-record" },
+        entries(b).length ? entries(b).map(([label, e]) => h("li", {}, `${label}: ${entryWords(e)}. ${e.says}`, e.note ? ` Note: ${e.note}` : ""))
+          : h("li", { class: "muted" }, "Nothing recorded: not yet sent"),
+        b.confirmed ? h("li", {}, b.confirmed.says, ` Its system reported held at ${when(b.confirmed.occurred_at)}.`)
+          : h("li", { class: "muted" }, b.last_reading ? `Last report from its system: ${words(b.last_reading)}` : "No report from its system")) },
     ], hold.bindings, "No custodian is named, so nothing can be confirmed."),
+    hold.bindings.length ? h("details", { class: "evidence hold-notices", open: hold.bindings.some((b) => (hold.state === "in_force" ? !b.told : !b.release_told)) },
+      h("summary", {}, hold.state === "in_force" ? "Notices to copy and send, and what you record afterwards" : "Release notices to copy and send"),
+      h("p", { class: "muted small" }, "DeputyGuard sends nothing and tells nobody. Copy each notice, send it yourself, then record that you did: who, how and when. What you record is shown as entered by you, not verified. The matter's title is never in a notice."),
+      hold.bindings.map((b, index) => custodianNotice(m, hold, b, index))) : null,
     live ? h("details", { class: "evidence" },
-      h("summary", {}, "Record what a custodian said or what their system reported"),
-      field(`ack-source-${hold.id}`, "Acknowledged for", ackSource), field(`ack-by-${hold.id}`, "Who acknowledged it", ackBy),
-      h("div", { class: "row" }, recorder(`ack-record-${hold.id}`, "Record acknowledgement", false,
-        () => ({ hold_id: hold.id, source: ackSource.value, by: ackBy.value }), `${base}/acknowledgements`)),
-      h("p", { class: "muted small" }, "An acknowledgement is the custodian's word. Only a reading from their own system confirms a hold."),
+      h("summary", {}, "Import what the custodians' systems reported"),
       holdReadings(m, hold, base)) : null,
     hold.state === "in_force" && m.can.release ? h("details", { class: "evidence" },
       h("summary", {}, "Release this hold"),
-      h("p", { class: "muted small" }, "A release disposes of nothing and approves nothing. An asset under another hold stays restricted."),
+      h("p", { class: "muted small" }, "A release disposes of nothing and approves nothing. A system under another hold stays restricted. After it you get a release notice for each custodian to copy and send."),
       field(`release-reason-${hold.id}`, "Reason, for counsel's record", reason),
-      risky(`release-ask-${hold.id}`, "Release this hold", "From then on this hold no longer stops disposal of the asset in this workspace. It cannot be put back: a new hold would have to be placed.",
+      risky(`release-ask-${hold.id}`, "Release this hold", "From then on this hold no longer stops disposal of what it covers in this workspace. It cannot be put back: a new hold would have to be placed.",
         recorder(`release-${hold.id}`, "Yes, release the hold", false,
           () => ({ hold_id: hold.id, expected_revision: m.revision, reason: reason.value }), `${base}/release`))) : null);
 }
 
 async function viewMatter(id) {
-  const [m, agents] = await Promise.all([get(`/v1/matters/${id}`), get("/v1/agents", { limit: 200 })]);
-  const assets = agents.agents.filter((a) => a.key).map((a) => [a.id, `${a.display_name || a.key} (${a.key})`]);
-  const asset = choice("hold-asset", assets);
+  const m = await get(`/v1/matters/${id}`);
+  const assets = m.systems.map((a) => [a.id, `${a.name} (${a.key})${a.purpose ? ` · ${a.purpose}` : ""}`]);
+  const asset = choice("hold-asset", [["", "No system of this workspace"], ...assets]);
+  if (assets.length) asset.value = assets[0][0];
+  const more = h("select", { id: "hold-assets-more", multiple: true, size: String(Math.min(6, Math.max(2, assets.length))) }, assets.map(([value, label]) => h("option", { value }, label)));
   const items = text("hold-items", { maxlength: "300" });
-  const rows = [1, 2, 3].map((n) => [text(`hold-source-${n}`, { maxlength: "80", "aria-label": `System ${n}` }), text(`hold-custodian-${n}`, { maxlength: "80", "aria-label": `Custodian ${n}` })]);
+  const rows = [1, 2, 3].map((n) => [text(`hold-source-${n}`, { maxlength: "80" }), text(`hold-custodian-${n}`, { maxlength: "80" }), text(`hold-contact-${n}`, { maxlength: "120" })]);
+  const scope = [1, 2, 3].map((n) => [choice(`hold-scope-kind-${n}`, m.scope_kinds.map((k) => [k.key, k.words])), text(`hold-scope-name-${n}`, { maxlength: "120" })]);
+  const from = date("hold-from");
+  const to = date("hold-to");
+  const instruction = text("hold-instruction", { maxlength: "400" });
+  const basis = text("hold-basis", { maxlength: "160" });
+  const learned = date("matter-learned");
+  if (m.learned_on) learned.value = m.learned_on;
+  const description = h("textarea", { id: "matter-description", maxlength: "600", rows: "3" }, m.description || "");
   const note = state.matterNote && state.matterNote.id === m.id ? state.matterNote.text : null;
   state.matterNote = null;
+  const incidents = m.can.link ? await get("/v1/incidents").then((page) => page.incidents.filter((i) => !m.incidents.some((x) => x.id === i.id))).catch(() => []) : [];
+  const incident = choice("matter-incident", incidents.map((i) => [i.id, `${i.number} · ${i.title}`]));
+  const ask = `Counsel asks that an incident be opened so that what happened is recorded with its times and any deadlines can be worked out. Please open one under Deadlines and tell counsel its number (${m.number} is counsel's own reference and is not for the incident record).`;
+  const asked = await kit.slot("outbox", { id: `matter-incident:${m.id}`, to: "Compliance officer or security lead", about: "Please open an incident", text: ask, restricted: "matters.read" });
   return h("div", {},
-    head(m.title, `${m.number}. Counsel's eyes only. DeputyGuard preserves nothing itself: a hold stops disposal in this workspace and records what each custodian's system reported.`,
+    head(m.title, `${m.number}. Counsel's eyes only. DeputyGuard preserves nothing itself and cannot stop deletion in another system: a hold stops disposal in this workspace and records what each custodian's system reported.`,
       [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link("/matters") }, "Legal matters")]),
     note ? h("p", { class: "verdict plain", id: "matter-note", role: "status" }, note) : null,
+    h("div", { class: "card", id: "matter-details" },
+      h("h3", {}, "About this matter"),
+      h("dl", { class: "facts" },
+        factPair("Learned of on", m.learned_on || "Not recorded", "matter-learned-on"),
+        factPair("Description", m.description || "Not recorded", "matter-described"),
+        factPair("Opened", recordedLine(m.opened, "Opened")),
+        factPair("Linked incidents", m.incidents.length ? m.incidents.map((i, n) => [n ? ", " : "", h("a", { href: link(`/incident/${i.id}`) }, i.number)]) : "None. An incident shows nothing of this matter to anybody else.", "matter-incidents")),
+      m.can.detail ? h("details", { class: "evidence" },
+        h("summary", {}, "Record when you learned of it, and a description"),
+        h("p", { class: "muted small" }, "Both are shown to counsel and to nobody else. A description is one or two sentences for your own record, not the file."),
+        field("matter-learned", "The day counsel learned of the matter", learned), field("matter-description", "Description", description),
+        h("div", { class: "row" }, recorder("matter-detail-save", "Save", false, () => {
+          const body = {};
+          if (learned.value) body.learned_on = learned.value;
+          if (description.value.trim()) body.description = description.value.trim();
+          return body;
+        }, `/v1/matters/${id}/details`))) : null,
+      m.can.link && incidents.length ? h("details", { class: "evidence" },
+        h("summary", {}, "Link an incident that is already recorded"),
+        field("matter-incident", "Incident", incident),
+        h("div", { class: "row" }, recorder("matter-link", "Link this incident", false, () => ({ incident_id: incident.value }), `/v1/matters/${id}/links`))) : null,
+      asked ? h("details", { class: "evidence", id: "matter-ask-incident" },
+        h("summary", {}, "Ask for an incident to be opened"),
+        h("p", { class: "muted small" }, "Counsel does not open incidents: a compliance officer or the security lead does. This is a message for you to send them. It says nothing of the matter's title."),
+        asked) : null),
     m.holds.length ? m.holds.map((hold) => holdCard(m, hold)) : h("p", { class: "empty" }, "No hold is placed under this matter yet."),
     m.can.place_hold ? h("div", { class: "card", id: "place-hold" },
       h("h3", {}, "Place a hold"),
-      h("p", { class: "muted small" }, "From then on nothing of this asset's is handed off for disposal in this workspace, on any plan, a retry included. Stopping the asset and removing its access are not affected."),
-      field("hold-asset", "Asset", asset), field("hold-items", "What must be kept, separated by commas", items),
-      h("h4", {}, "Custodians"),
-      rows.map(([source, custodian], n) => h("div", { class: "row" }, h("label", { class: "muted small", for: `hold-source-${n + 1}` }, `System ${n + 1}`), source, custodian)),
-      h("div", { class: "row" }, recorder("hold-place", "Place hold", true, () => ({
-        asset_id: asset.value, items: pieces(items.value),
-        custodians: rows.filter(([source]) => source.value.trim()).map(([source, custodian]) => ({ source: source.value, custodian: custodian.value })),
-      }), `/v1/matters/${id}/holds`))) : null,
-    section("History", count(m.history.length, "entry").replace("entrys", "entries"), false,
-      h("ul", { class: "timeline" }, m.history.map((x) => h("li", {}, h("time", { datetime: x.at }, when(x.at)), h("div", {}, `${x.text} · ${x.by}`))))));
+      h("p", { class: "muted small" }, "From then on nothing of the systems named here is handed off for disposal in this workspace, on any plan, a retry included. Stopping a system and removing its access are not affected. Every custodian starts at \"Not yet sent\": you copy the notice, send it and record that you did."),
+      h("fieldset", { class: "hold-part" }, h("legend", {}, "What it covers"),
+        field("hold-asset", "System of this workspace", asset),
+        assets.length > 1 ? field("hold-assets-more", "More systems (hold Ctrl or Command to choose several)", more) : null,
+        h("p", { class: "muted small" }, "Things outside this workspace's inventory: a person, a mailbox, a vendor's logs. DeputyGuard records that they were named and restricts nothing about them."),
+        scope.map(([kind, name], n) => h("div", { class: "row" }, field(`hold-scope-kind-${n + 1}`, `Kind ${n + 1}`, kind), field(`hold-scope-name-${n + 1}`, `Name ${n + 1}`, name))),
+        field("hold-items", "What must be kept, separated by commas", items),
+        h("div", { class: "row" }, field("hold-from", "Period covered: from", from), field("hold-to", "to", to))),
+      h("fieldset", { class: "hold-part" }, h("legend", {}, "Custodians: who holds it"),
+        rows.map(([source, custodian, contact], n) => h("div", { class: "row" },
+          field(`hold-source-${n + 1}`, `System ${n + 1}`, source), field(`hold-custodian-${n + 1}`, `Custodian ${n + 1}`, custodian),
+          field(`hold-contact-${n + 1}`, `Where you reach them ${n + 1} (optional)`, contact)))),
+      h("fieldset", { class: "hold-part" }, h("legend", {}, "What they are told"),
+        field("hold-instruction", "Written instruction, in a line (optional)", instruction),
+        field("hold-basis", "Basis, for counsel's record (optional)", basis)),
+      h("div", { class: "row" }, recorder("hold-place", "Place hold", true, () => {
+        const chosen = [asset.value, ...Array.from(more.selectedOptions).map((o) => o.value)].filter(Boolean);
+        const body = {
+          asset_ids: [...new Set(chosen)], items: pieces(items.value),
+          scope: scope.filter(([, name]) => name.value.trim()).map(([kind, name]) => ({ kind: kind.value, name: name.value.trim() })),
+          custodians: rows.filter(([source]) => source.value.trim()).map(([source, custodian, contact]) => (contact.value.trim()
+            ? { source: source.value, custodian: custodian.value, contact: contact.value.trim() } : { source: source.value, custodian: custodian.value })),
+        };
+        if (from.value) body.covers_from = from.value;
+        if (to.value) body.covers_to = to.value;
+        if (instruction.value.trim()) body.instruction = instruction.value.trim();
+        if (basis.value.trim()) body.basis = basis.value.trim();
+        return body;
+      }, `/v1/matters/${id}/scoped-holds`))) : null,
+    h("div", { class: "card", id: "matter-chronology" },
+      h("h3", {}, "What happened, in order"),
+      h("p", { class: "muted small" }, "Every step recorded on this matter, with who stored it. A time a person gave is where the step sits; the time this computer stored it is shown beside it when the two differ."),
+      chronology(m.chronology.map((row) => ({ ...row, href: row.href ? link(row.href) : null })), { now: m.as_of, label: "This matter, in order" })));
 }
 
 // --- notifications: simulated routes and what they took ------------------------------------------------
 
-const DELIVERY = { queued: ["Queued", "plain"], accepted: ["Accepted by the provider", "ok"], failed: ["Not delivered", "high"], acknowledged: ["Acknowledged", "ok"] };
+const DELIVERY = { queued: ["Waiting", "plain"], accepted: ["Delivered to a route (simulated)", "ok"], failed: ["Not delivered", "high"], acknowledged: ["Marked as seen", "ok"], held: ["Held for quiet hours", "plain"], digest: ["Kept for the digest", "plain"] };
 const AUDIENCE = { technician: "IT", security: "Security", compliance: "Compliance", legal: "Legal", reviewer: "Reviewer", auditor: "Audit" };
 const attempt = (a) => `${cap(a.service)} · ${a.state}${a.reason ? `: ${words(a.reason)}` : ""}`;
+const ROUTE_TONE = { "Tested and accepted": "ok", "Last delivery failed": "high", "Last test failed": "high" };
+const routeTag = (route, id) => h("span", { class: `tag ${ROUTE_TONE[route.mark] || "medium"} route-mark`, ...(id ? { id } : {}) }, route.mark);
+const outcome = (label, entry) => `${label} ${when(entry.at)}: ${entry.state}${entry.reason ? ` (${words(entry.reason)})` : ""}.`;
+
+// A destination in words: the workspace it belongs to, then the team and channel as a person typed them, with the
+// identifiers a provider issued beneath. A name is never looked up, so it is shown as entered and not verified.
+function routeWords(route) {
+  return [h("div", { class: "route-named" }, h("strong", {}, route.client), ` · ${cap(route.service)} · `,
+    route.team_name ? `${route.team_name} · ${route.channel_name}` : "team and channel not named"),
+  h("div", { class: "mono small route-ids" }, `${route.workspace_ref} · ${route.conversation_ref}`)];
+}
+
+function routeFlags(route) {
+  return [
+    route.failing ? h("p", { class: "verdict high route-failing" }, h("strong", {}, "Last delivery failed. "), route.says) : h("p", { class: "muted small" }, route.says),
+    h("p", { class: "muted small" }, route.last_test ? outcome("Last test", route.last_test) : "No test has been sent.", " ",
+      route.last_delivery ? outcome("Last notice handed to it", route.last_delivery) : "No notice has been handed to it yet."),
+    route.clash ? h("p", { class: "verdict high route-clash" }, h("strong", {}, "Used by two workspaces. "), route.clash.says) : null,
+    h("p", { class: "muted small route-names" }, route.name_says)];
+}
+
+function routeNames(name, route) {
+  const team = text(`${name}-team`, { maxlength: "80", value: route.team_name });
+  const channel = text(`${name}-channel`, { maxlength: "80", value: route.channel_name });
+  return h("details", { class: "evidence" },
+    h("summary", {}, "Name its team and channel"),
+    h("p", { class: "muted small" }, "Type what your team calls them. They are shown as entered by you, not verified: DeputyGuard looks nothing up at a provider."),
+    h("div", { class: "row" }, field(`${name}-team`, "Team, as you call it", team), field(`${name}-channel`, "Channel or mailbox, as you call it", channel),
+      recorder(`${name}-name`, "Save names", false, () => ({ route: name, team_name: team.value.trim(), channel_name: channel.value.trim() }), "/v1/notifications/route-names")));
+}
 
 function routeCard(name, label, route, can) {
   const service = h("select", { id: `${name}-service` }, [["", "None"], ["slack", "Slack"], ["teams", "Teams"], ["email", "Email"]]
@@ -3802,16 +3943,42 @@ function routeCard(name, label, route, can) {
   const space = text(`${name}-workspace`, { maxlength: "80", value: route ? route.workspace_ref : null });
   const conversation = text(`${name}-conversation`, { maxlength: "120", value: route ? route.conversation_ref : null });
   return { inputs: { service, space, conversation }, node: h("div", { class: "route", id: `route-${name}` },
-    h("h4", {}, label, " ", route ? h("span", { class: `tag ${route.verified ? "ok" : "medium"}`, id: `${name}-verified` }, route.verified ? "Tested and accepted" : "Not tested yet") : tag("Not set", "plain")),
-    route ? h("p", { class: "muted small" }, route.says, route.last_test ? ` Last test ${when(route.last_test.at)}: ${route.last_test.state}${route.last_test.reason ? ` (${words(route.last_test.reason)})` : ""}.` : "") : null,
+    h("h4", {}, label, " ", route ? routeTag(route, `${name}-verified`) : tag("Not set", "plain")),
+    route ? [routeWords(route), routeFlags(route)] : null,
     can ? [field(`${name}-service`, "Service", service), field(`${name}-workspace`, "Workspace or tenant identifier", space),
-      field(`${name}-conversation`, "Conversation identifier", conversation)]
-      : route ? h("p", { class: "mono small" }, `${route.service} · ${route.workspace_ref} · ${route.conversation_ref}`) : null,
-    can && route ? h("div", { class: "row" }, recorder(`${name}-test`, `Test the ${label.toLowerCase()}`, false, () => ({ route: name }), "/v1/notifications/routes/test")) : null) };
+      field(`${name}-conversation`, "Conversation identifier", conversation)] : null,
+    can && route ? h("div", { class: "row" }, recorder(`${name}-test`, `Test the ${label.toLowerCase()}`, false, () => ({ route: name }), "/v1/notifications/routes/test")) : null,
+    can && route ? routeNames(name, route) : null) };
+}
+
+// Who a notice is for, which route is tried, and where it always ends up. The table beneath says the same.
+function routePicture(routes) {
+  const tone = (route) => (route.mark === "Tested and accepted" ? "ok" : route.mark === "Not tested" ? "unknown" : "danger");
+  const own = routes.audience_routes.filter((a) => a.route);
+  const tried = [...own.map((a) => ({ id: `r-${a.audience}`, label: `${a.words}'s own`, sub: a.route.mark, tone: tone(a.route) })),
+    ...(routes.primary ? [{ id: "r-primary", label: "Primary route", sub: routes.primary.mark, tone: tone(routes.primary) }] : []),
+    ...(routes.fallback ? [{ id: "r-fallback", label: "Backup route", sub: routes.fallback.mark, tone: tone(routes.fallback) }] : [])];
+  const first = routes.primary ? "r-primary" : routes.fallback ? "r-fallback" : null;
+  const edges = [];
+  for (const a of routes.audience_routes) {
+    edges.push({ from: `a-${a.audience}`, to: "today" });
+    if (a.audience === "legal") continue;
+    if (a.route) edges.push({ from: `a-${a.audience}`, to: `r-${a.audience}` }, ...(first ? [{ from: `r-${a.audience}`, to: first, inferred: true, label: "if it fails" }] : []));
+    else if (first) edges.push({ from: `a-${a.audience}`, to: first });
+  }
+  if (routes.primary && routes.fallback) edges.push({ from: "r-primary", to: "r-fallback", inferred: true, label: "if it fails" });
+  return flow({ wide: true, label: `Which route a notice of ${routes.workspace.label} is tried on, by the role it is for. The table shows the same.`, edges, columns: [
+    { title: "A notice for", nodes: routes.audience_routes.map((a) => ({ id: `a-${a.audience}`, label: a.words,
+      sub: a.audience === "legal" ? "never handed to a route" : a.holders ? `${a.holders} here now` : "nobody holds it now", tone: a.holders ? null : "unknown" })) },
+    ...(tried.length ? [{ title: "Is tried on (simulated)", nodes: tried }] : []),
+    { title: "And is always kept", nodes: [{ id: "today", label: "Today, in DeputyGuard", sub: "whatever a route does" }] }] });
 }
 
 async function viewNotifications() {
-  const [routes, sent] = await Promise.all([get("/v1/notifications/routes"), get("/v1/notifications/deliveries")]);
+  const quiet = (promise) => promise.catch(() => null);
+  const [routes, sent, prefs, messages] = await Promise.all([get("/v1/notifications/routes"), get("/v1/notifications/deliveries"),
+    quiet(get("/v1/settings")), quiet(get("/v1/outbox"))]);
+  const all = routes.can_change ? await quiet(get("/v1/notifications/routes/all")) : null;
   const primary = routeCard("primary", "Primary route", routes.primary, routes.can_change);
   const fallback = routeCard("fallback", "Backup route", routes.fallback, routes.can_change);
   const body = () => {
@@ -3824,26 +3991,97 @@ async function viewNotifications() {
     }
     return out;
   };
+  // A route of one role's own, tried before the workspace's two.
+  const role = choice("audience-role", routes.audience_routes.filter((a) => a.audience !== "legal").map((a) => [a.audience, a.words]));
+  const roleService = choice("audience-service", [["", "None: remove this role's own route"], ["slack", "Slack"], ["teams", "Teams"], ["email", "Email"]]);
+  const roleSpace = text("audience-workspace", { maxlength: "80" });
+  const roleConversation = text("audience-conversation", { maxlength: "120" });
+  const listed = [["Primary", routes.primary], ["Backup", routes.fallback], ...routes.audience_routes.map((a) => [`${a.words}'s own`, a.route])].filter(([, route]) => route);
+  // The workspace's own choices about notices. They are settings, kept with who chose them.
+  const set = routes.settings;
+  const everyday = choice("notice-everyday", [["each", "Hand each one to the routes as it arises"], ["daily", "Keep them for a daily digest"], ["weekly", "Keep them for a weekly digest"]]);
+  everyday.value = set.notice_everyday;
+  const hours = text("notice-quiet", { maxlength: "11", placeholder: "22:00-07:00", value: set.notice_quiet_hours || "" });
+  const retest = h("input", { type: "number", id: "notice-retest", min: "0", max: "365", value: String(set.notice_retest_days) });
+  const backup = choice("notice-backup", [["technician", "IT"], ["security", "Security"], ["compliance", "Compliance"]]);
+  backup.value = set.notice_backup_role;
   return h("div", {},
     head("Settings · Notifications", routes.says, h("a", { href: link("/sources") }, "Settings")),
     h("div", { class: "card", id: "routes" },
       h("h3", {}, "Routes"),
-      h("p", { class: "muted" }, "A destination is an identifier, never a display name: a channel can be renamed or reused. Everything that needs someone is also kept on Today, on every plan, whatever happens to a route."),
+      h("p", { class: "verdict plain", id: "routes-belong" }, routes.belongs_to),
+      h("p", { class: "muted" }, "A destination is an identifier a provider issued, never a display name: a channel can be renamed or reused. Everything that needs someone is also kept on Today, on every plan, whatever happens to a route."),
+      h("p", { class: "muted small" }, routes.lookup_says),
       routes.plan_note ? h("p", { class: "muted", id: "routes-plan" }, routes.plan_note) : null,
       primary.node, fallback.node,
       routes.can_change ? h("div", { class: "row" }, recorder("routes-save", "Save routes", true, body, "/v1/notifications/routes")) : null),
+    h("div", { class: "card", id: "audience-routes" },
+      h("h3", {}, "A route of one role's own"),
+      h("p", { class: "muted" }, "Tried first for a notice meant for that role, before the workspace's two routes. A task for counsel is never handed to a route: it is kept in DeputyGuard only."),
+      table([
+        { label: "Role", cell: (a) => [a.words, h("div", { class: "muted small" }, a.holders_says)] },
+        { label: "Its own route", cell: (a) => (a.route ? routeWords(a.route) : a.audience === "legal" ? "Never handed to a route. A task for counsel is kept in DeputyGuard only." : "None. The workspace's routes are used.") },
+        { label: "State", cell: (a) => (a.route ? [routeTag(a.route, `for_${a.audience}-verified`), a.route.clash ? [" ", tag("Used by two workspaces", "high")] : null, h("div", { class: "muted small" }, a.route.says)] : "") },
+        ...(routes.can_change ? [{ label: "Test", cell: (a) => (a.route ? recorder(`for_${a.audience}-test`, "Send a test", false, () => ({ audience: a.audience }), "/v1/notifications/audience-routes/test") : "") }] : []),
+      ], routes.audience_routes),
+      routes.can_change ? h("details", { class: "evidence", id: "audience-form" },
+        h("summary", {}, "Set or remove a role's own route"),
+        h("div", { class: "row" }, field("audience-role", "Role", role), field("audience-service", "Service", roleService),
+          field("audience-workspace", "Workspace or tenant identifier", roleSpace), field("audience-conversation", "Conversation identifier", roleConversation)),
+        h("div", { class: "row" }, recorder("audience-save", "Save this role's route", false, () => (roleService.value
+          ? { audience: role.value, service: roleService.value, workspace_ref: roleSpace.value.trim(), conversation_ref: roleConversation.value.trim() }
+          : { audience: role.value }), "/v1/notifications/audience-routes"))) : null),
+    h("div", { class: "card", id: "route-picture" },
+      h("h3", {}, "Which route a notice is tried on"),
+      h("div", { class: "diagram" }, h("div", { class: "graph-scroll" }, routePicture(routes))),
+      table([
+        { label: "Route", cell: ([label]) => label },
+        { label: "Belongs to", cell: ([, route]) => route.client },
+        { label: "Destination", cell: ([, route]) => [`${cap(route.service)} · ${route.team_name ? `${route.team_name} · ${route.channel_name}` : "team and channel not named"}`, h("div", { class: "mono small" }, `${route.workspace_ref} · ${route.conversation_ref}`)] },
+        { label: "State", cell: ([, route]) => [h("span", { class: `tag ${ROUTE_TONE[route.mark] || "medium"}` }, route.mark), route.clash ? [" ", tag("Used by two workspaces", "high")] : null] },
+        { label: "Last notice handed to it", cell: ([, route]) => (route.last_delivery ? `${cap(route.last_delivery.state)}, ${when(route.last_delivery.at)}` : "None yet") },
+      ], listed, "No route is set. Every notice is kept on Today, in DeputyGuard.")),
+    all && all.workspaces.length > 1 || (all && (all.clashes || all.elsewhere)) ? h("div", { class: "card", id: "all-routes" },
+      h("h3", {}, "Every route of the workspaces you administer"),
+      h("p", { class: all.clashes || all.elsewhere ? "verdict high" : "muted", id: "all-routes-says" }, all.says),
+      all.workspaces.map((space) => [h("h4", {}, space.label, space.here ? [" ", tag("This workspace", "plain")] : null),
+        table([
+          { label: "Route", cell: (r) => r.words },
+          { label: "Destination", cell: (r) => routeWords(r.route) },
+          { label: "State", cell: (r) => [h("span", { class: `tag ${ROUTE_TONE[r.route.mark] || "medium"}` }, r.route.mark), r.route.clash ? h("div", { class: "small" }, r.route.clash.says) : null] },
+        ], space.routes, "No route is set in this workspace.")])) : null,
+    h("div", { class: "card", id: "notice-settings" },
+      h("h3", {}, "When a notice is held, and who is next"),
+      h("ul", { class: "plain-list", id: "notice-settings-says" }, set.says.map((line) => h("li", {}, line))),
+      set.quiet_now ? h("p", { class: "verdict plain" }, "Quiet hours are running now. A notice that is not urgent is being held.") : null,
+      prefs && prefs.can_change ? h("details", { class: "evidence", id: "notice-settings-form" },
+        h("summary", {}, "Change these"),
+        h("div", { class: "row" }, field("notice-everyday", "Everyday notices, such as an overdue review", everyday),
+          field("notice-quiet", "Quiet hours, as HH:MM-HH:MM in the workspace's time zone (empty for none)", hours)),
+        h("div", { class: "row" }, field("notice-retest", "Ask for a route to be tested again after this many days (0 never asks)", retest),
+          field("notice-backup", "Who takes an urgent alert nobody marked as seen", backup)),
+        h("div", { class: "row" }, recorder("notice-settings-save", "Save these settings", false, () => ({
+          notice_everyday: everyday.value, notice_quiet_hours: hours.value.trim(), notice_retest_days: Number(retest.value || 0), notice_backup_role: backup.value }), "/v1/settings"))) : null),
     h("div", { class: "card", id: "deliveries" },
-      h("h3", {}, "What was raised, and whether a route took it"),
+      h("h3", {}, "What was raised, and what happened to it"),
       h("p", { class: "muted" }, sent.says),
       table([
-        { label: "Notice", cell: (n) => [n.text, h("div", { class: "muted small" }, `${NOTICE[n.event] || cap(words(n.event))} · raised ${when(n.created_at)}${n.stage ? ` · escalation ${n.stage}` : ""}`)] },
-        { label: "For", cell: (n) => AUDIENCE[n.audience] || cap(n.audience) },
-        { label: "State", cell: (n) => [tag(...pair(DELIVERY, n.state)), n.resolved ? [" ", tag("No longer applies", "plain")] : null] },
-        { label: "Attempts", cell: (n) => (n.attempts.length ? h("ul", { class: "attempts" }, n.attempts.map((a) => h("li", { class: "attempt" }, attempt(a))))
-          : h("span", { class: "muted small" }, n.delivered_by === "in_app_only" ? "Kept in this console only" : "")) },
-        { label: "Acknowledged", cell: (n) => (n.acknowledged_by ? `${n.acknowledged_by}, ${when(n.acknowledged_at)}` : "Not yet") },
+        { label: "Notice", cell: (n) => [n.text, h("div", { class: "muted small" }, `${n.kind_words || NOTICE[n.event] || cap(words(n.event))} · raised ${when(n.created_at)}${n.stage ? ` · escalation ${n.stage}` : ""}`)] },
+        { label: "For", cell: (n) => [n.audience_words || AUDIENCE[n.audience] || cap(n.audience), n.nobody_holds ? h("div", { class: "small" }, tag("Nobody holds this role now", "high")) : null] },
+        { label: "What happened", cell: (n) => [tag(...pair(DELIVERY, n.state)), n.resolved ? [" ", tag("No longer applies", "plain")] : null, h("div", { class: "small notice-state" }, n.state_words)] },
+        { label: "Attempts (simulated)", cell: (n) => (n.attempts.length ? h("ul", { class: "attempts" }, n.attempts.map((a) => h("li", { class: "attempt" }, attempt(a))))
+          : h("span", { class: "muted small" }, "None")) },
+        { label: "Seen", cell: (n) => (n.acknowledged_by ? `Seen by ${n.acknowledged_by}, ${when(n.acknowledged_at)}` : "Not yet marked as seen") },
       ], sent.notices, "Nothing has been raised for this sign-in's role."),
-      routes.can_change ? h("div", { class: "row" }, recorder("dispatch", "Deliver what is due", false, () => ({}), "/v1/notifications/dispatch")) : null));
+      routes.can_change ? h("div", { class: "row" }, recorder("dispatch", "Deliver what is due", false, () => ({}), "/v1/notifications/dispatch")) : null),
+    messages && messages.messages.length ? h("div", { class: "card", id: "messages-by-hand" },
+      h("h3", {}, "Messages people sent by hand"),
+      h("p", { class: "muted" }, messages.says),
+      table([
+        { label: "About", cell: (m) => [m.about || "Not said", h("div", { class: "muted small" }, `To: ${m.to || "nobody named"}`)] },
+        { label: "State", cell: (m) => [tag(m.state === "not_recorded" ? "Not sent" : cap(m.state), m.state === "done" ? "ok" : "plain"), h("div", { class: "small" }, m.state_words)] },
+        { label: "Steps recorded", cell: (m) => h("ul", { class: "plain-list small" }, m.steps.map((step) => h("li", {}, step.says))) },
+      ], messages.messages)) : null);
 }
 
 function planned(items) {
@@ -3852,7 +4090,7 @@ function planned(items) {
 
 // --- clocks and reports (DG-03C) ---------------------------------------------------------------------------
 
-const PACK_STATE = { available: ["Not activated", "plain"], active: ["Active", "ok"] };
+const PACK_STATE = { available: ["Not switched on", "plain"], active: ["Active", "ok"] };
 const AUTHORITY = { rule: ["Rule", "plain"], conditional_rule: ["Rule, on a condition", "plain"], guidance: ["Guidance", "medium"], policy: ["Internal policy", "medium"] };
 const APPLIES = { applies: "Applies", does_not_apply: "Does not apply", unknown: "Not known" };
 const APPLY_STATE = {
@@ -3878,9 +4116,9 @@ async function regulatoryCard() {
   const active = duties ? duties.packs.filter((p) => p.state === "active") : [];
   return h("div", { class: "card", id: "regulatory" },
     h("h3", {}, "Obligations, deadlines and report previews"),
-    h("p", { class: "muted" }, "Requirements a named approver activated, the clocks that run from facts a person recorded, and previews for a named person to review. The rules are synthetic examples. Nothing here is a legal conclusion and nothing is filed or sent."),
+    h("p", { class: "muted" }, "Requirements of a rule set a named approver switched on, the clocks that run from facts a person recorded, and previews for a named person to review. The rules are synthetic examples. Nothing here is a legal conclusion and nothing is filed or sent."),
     h("dl", { class: "facts" },
-      duties ? h("div", {}, h("dt", {}, "Example packs active"), h("dd", { class: "num" }, active.length)) : null,
+      duties ? h("div", {}, h("dt", {}, "Example rule sets active"), h("dd", { class: "num" }, active.length)) : null,
       clocks ? h("div", {}, h("dt", {}, "Clocks running"), h("dd", { class: "num", id: "clocks-open" }, open.length)) : null,
       clocks && open.length ? h("div", {}, h("dt", {}, "Next legal due time"), h("dd", {}, there(open[0].legal_due_local, open[0].zone))) : null),
     h("p", {},
@@ -3901,11 +4139,36 @@ async function viewObligations() {
   const official = h("select", { id: "profile-official" }, options(people, "Nobody named"));
   // The form opens on what is on record, so that recording one field cannot quietly clear another.
   if (prof.responsible_official && people.some((p) => p.id === prof.responsible_official.id)) official.value = prof.responsible_official.id;
+  // G-045: what saving would change, said before it is saved. A field left as it is keeps its saved value.
+  const changes = h("ul", { class: "unknowns", id: "profile-changes", role: "status", "aria-live": "polite" });
+  const entityWords = (value) => (Array.from(entity.options).find((o) => o.value === value) || { textContent: "Not recorded" }).textContent;
+  const officialWords = (value) => (people.find((x) => x.id === value) || { name: "Nobody named" }).name;
+  const willChange = () => {
+    const rows = [];
+    if (entity.value !== (prof.entity || "")) rows.push(`Kind of entity: ${prof.entity_words || "Not recorded"} becomes ${entityWords(entity.value)}.`);
+    if (zone.value.trim() !== (prof.zone || "")) rows.push(`Time zone: ${prof.zone || "Not recorded"} becomes ${zone.value.trim() || "nothing (this is refused: a zone is needed)"}.`);
+    const now = pieces(places.value).join(", ");
+    if (now !== prof.jurisdictions.join(", ")) rows.push(`Jurisdictions: ${prof.jurisdictions.join(", ") || "none"} becomes ${now || "none: every jurisdiction is removed"}.`);
+    const before = prof.responsible_official ? prof.responsible_official.id : "";
+    if (official.value !== before) rows.push(`Responsible official: ${named(prof.responsible_official)} becomes ${official.value ? officialWords(official.value) : "nobody: the named official is removed"}.`);
+    fill(changes, rows.length ? rows.map((row) => h("li", {}, row)) : h("li", { class: "muted" }, "Nothing will change: every field is as it was saved."));
+  };
+  for (const input of [entity, zone, places, official]) { input.addEventListener("input", willChange); input.addEventListener("change", willChange); }
+  willChange();
+  const next = page.next_step;
+  const asked = next && !next.can_you ? await kit.slot("outbox", { id: next.message.key, to: next.message.to, about: next.message.about, text: next.message.text }) : null;
   const versions = page.packs.flatMap((p) => p.versions.map((v) => [`${p.id}|${v}`, `${p.title} · version ${v}`]));
   const which = choice("pack-version", versions);
   const approver = h("select", { id: "pack-approver" }, options(people, "Choose the legal approver"));
   const owner = h("select", { id: "pack-owner" }, options(people, "Choose the owner"));
   const live = page.packs.filter((p) => p.state === "active");
+  // G-085: counsel's own records on a rule set: that a version was checked, and that a requirement is treated as exempt.
+  const checked = choice("validate-pack", live.map((p) => [`${p.id}|${p.version}`, `${p.title} · version ${p.version}`]));
+  const checkedRef = text("validate-ref", { maxlength: "200", placeholder: "Legal file LF-2026-118" });
+  const exemptable = page.obligations.filter((o) => !o.exemption);
+  const exemptWhich = choice("exempt-which", exemptable.map((o) => [`${o.pack}|${o.key}`, o.title]));
+  const exemptBasis = text("exempt-basis", { maxlength: "200", placeholder: "Legal file LF-2026-120" });
+  const exemptReview = date("exempt-review");
   const systems = [...new Map(page.applicability.map((a) => [a.asset.id, a.asset])).values()];
   const asset = h("select", { id: "apply-asset" }, systems.map((a) => h("option", { value: a.id }, `${a.key || ""} ${a.name || ""}`.trim())));
   const pack = choice("apply-pack", live.map((p) => [p.id, p.title]));
@@ -3929,34 +4192,54 @@ async function viewObligations() {
         h("div", {}, h("dt", {}, "Time zone"), h("dd", {}, prof.zone || "Not recorded")),
         h("div", {}, h("dt", {}, "Jurisdictions"), h("dd", {}, prof.jurisdictions.join(", ") || "None recorded")),
         h("div", {}, h("dt", {}, "Responsible official"), h("dd", {}, named(prof.responsible_official)))),
-      h("p", { class: "muted small" }, "A profile activates nothing. No requirement follows from it until counsel activates a pack."),
+      h("p", { class: "muted small" }, "A profile switches nothing on. No requirement follows from it until counsel switches a rule set on.",
+        prof.saved ? [" ", recordedLine(prof.saved, "Last saved")] : null),
       page.can.profile ? h("details", { class: "evidence", id: "profile-form" },
         h("summary", {}, "Record the profile"),
         field("profile-entity", "Kind of entity", entity), field("profile-zone", "Time zone its deadlines are read in", zone),
         field("profile-places", "Jurisdictions, as short codes", places), field("profile-official", "Responsible official", official),
+        h("h4", {}, "This will change"), changes,
+        h("p", { class: "muted small" }, prof.keeps),
         h("div", { class: "row" }, recorder("profile-save", "Record profile", false, () => ({
           expected_revision: prof.revision, entity: entity.value, zone: zone.value, jurisdictions: pieces(places.value),
-          ...(official.value ? { responsible_official_id: official.value } : {}) }), "/v1/profile"))) : null),
+          // Choosing nobody where an official is saved removes them, and says so above. It is never done by leaving a field out.
+          ...(official.value ? { responsible_official_id: official.value } : prof.responsible_official ? { responsible_official_id: "none" } : {}) }), "/v1/profile"))) : null),
+    next ? h("div", { class: "card", id: "rule-set-next" },
+      h("h3", {}, "A rule set that matches this profile is not switched on"),
+      h("p", { class: "verdict medium" }, next.says),
+      next.can_you ? h("p", {}, "You hold the counsel role here. Switch a version on below, after checking it against the current rule.")
+        : asked ? [h("p", { class: "muted small" }, "You cannot switch it on. This is a message for you to send counsel yourself:"), asked] : null) : null,
     h("div", { class: "card", id: "packs" },
-      h("h3", {}, "Example packs"),
+      h("h3", {}, "Example rule sets"),
       h("p", { class: "muted" }, page.packs[0].says),
       table([
-        { label: "Pack", cell: (p) => [p.title, p.note ? h("div", { class: "muted small" }, p.note) : null] },
-        { label: "Written for", cell: (p) => p.entity_words },
+        { label: "Rule set", cell: (p) => [p.title, p.note ? h("div", { class: "muted small" }, p.note) : null] },
+        { label: "Written for", cell: (p) => [p.entity_words, p.matches_profile ? h("div", { class: "small" }, tag("Matches the profile's kind", "plain")) : null,
+          h("div", { class: "muted small place-match" }, `${p.places.length ? `Written around: ${p.places.join(", ")}. ` : ""}${p.place_match}`)] },
         { label: "State", cell: (p) => [h("span", { class: `tag ${pair(PACK_STATE, p.state)[1]} pack-state` }, pair(PACK_STATE, p.state)[0]), p.review_due ? [" ", tag("Review overdue", "high")] : null] },
         { label: "Version", cell: (p) => [p.version || `Available: ${p.versions.join(", ")}`, p.earlier.length ? h("div", { class: "muted small" }, `Earlier, kept: ${p.earlier.map((e) => `${e.version}, retired ${day(e.retired_at)}`).join("; ")}`) : null] },
         { label: "Legal approver", cell: (p) => (p.approver ? p.approver.name : "") },
         { label: "Owner", cell: (p) => (p.owner ? p.owner.name : "") },
         { label: "Review by", cell: (p) => p.review_by || "" },
+        { label: "Checked by counsel", cell: (p) => [p.validation ? [tag("Checked", "ok"), h("div", { class: "small" }, recordedLine(p.validation.recorded, "Checked"), ` Note kept at: ${p.validation.checked_ref}.`)] : p.state === "active" ? tag("Not checked", "medium") : "",
+          p.validation_says ? h("div", { class: "muted small validation-says" }, p.validation_says) : null] },
       ], page.packs),
       page.can.activate ? h("details", { class: "evidence", id: "activate-form" },
-        h("summary", {}, "Activate a version"),
-        h("p", { class: "muted small" }, "Counsel activates a catalogue version for the kind of entity it was written for, naming a legal approver and an owner. Nothing can edit a requirement, and the earlier version is kept."),
-        field("pack-version", "Pack and version", which), field("pack-approver", "Legal approver", approver), field("pack-owner", "Owner", owner),
-        h("div", { class: "row" }, recorder("pack-activate", "Activate", false, () => {
+        h("summary", {}, "Switch on a version"),
+        h("p", { class: "muted small" }, "Counsel switches on a catalogue version for the kind of entity it was written for, naming a legal approver and an owner. Nothing can edit a requirement, and the earlier version is kept."),
+        field("pack-version", "Rule set and version", which), field("pack-approver", "Legal approver", approver), field("pack-owner", "Owner", owner),
+        h("div", { class: "row" }, recorder("pack-activate", "Switch on", false, () => {
           const [id, version] = which.value.split("|");
           return { pack: id, version, approver_id: approver.value, owner_id: owner.value };
-        }, "/v1/obligations/packs"))) : null),
+        }, "/v1/obligations/packs"))) : null,
+      page.can.validate && live.length ? h("details", { class: "evidence", id: "validate-form" },
+        h("summary", {}, "Record that you checked a version against the current rule"),
+        h("p", { class: "muted small" }, "Your own record that you compared the version in force with the rule as it stands, and where your note is kept. DeputyGuard checks nothing, and this is not legal advice from it."),
+        field("validate-pack", "Rule set and the version in force", checked), field("validate-ref", "Where your note of the check is kept", checkedRef),
+        h("div", { class: "row" }, recorder("pack-validate", "Record the check", false, () => {
+          const [id, version] = checked.value.split("|");
+          return { pack: id, version, checked_ref: checkedRef.value.trim() };
+        }, "/v1/obligations/validations"))) : null),
     h("div", { class: "card", id: "requirements" },
       h("h3", {}, "Requirements in force"),
       table([
@@ -3965,10 +4248,21 @@ async function viewObligations() {
         { label: "Goes to", cell: (o) => o.recipient || "" },
         { label: "Clock", cell: (o) => o.clock || "No legal due time" },
         { label: "Owner", cell: (o) => named(o.owner) },
-        { label: "Note", cell: (o) => h("span", { class: "muted small" }, o.says) },
-      ], page.obligations, "No pack is active, so no requirement is in force here.")),
+        { label: "Note", cell: (o) => [h("span", { class: "muted small" }, o.says),
+          o.exemption ? h("div", { class: "small exemption" }, tag("Treated as exempt by counsel", "medium"), " ", o.exemption.says,
+            page.can.exempt ? h("div", { class: "row" }, recorder(`exempt-withdraw-${o.pack}-${o.key}`, "Withdraw this record", false, () => ({ pack: o.pack, key: o.key, state: "withdrawn" }), "/v1/obligations/exemptions")) : null) : null] },
+      ], page.obligations, "No rule set is switched on, so no requirement is in force here."),
+      page.can.exempt && exemptable.length ? h("details", { class: "evidence", id: "exempt-form" },
+        h("summary", {}, "Record that a requirement is treated as exempt"),
+        h("p", { class: "muted small" }, "Counsel's own record, with where the basis is kept. It is not a legal conclusion and it stops no clock: a running clock is ended only by counsel's decision on that clock."),
+        field("exempt-which", "Requirement", exemptWhich), field("exempt-basis", "Where the basis is kept: a reference, not the reasoning", exemptBasis),
+        field("exempt-review", "Look at it again by (optional)", exemptReview),
+        h("div", { class: "row" }, recorder("exempt-record", "Record the exemption", false, () => {
+          const [pack_, key] = exemptWhich.value.split("|");
+          return { pack: pack_, key, basis_ref: exemptBasis.value.trim(), ...(exemptReview.value ? { review_by: exemptReview.value } : {}) };
+        }, "/v1/obligations/exemptions"))) : null),
     h("div", { class: "card", id: "applicability" },
-      h("h3", {}, "Which systems a pack reaches"),
+      h("h3", {}, "Which systems a rule set reaches"),
       h("p", { class: "muted" }, "Decided by a named person, system by system, for a business activity. Nothing is inferred from where the company is, what it is or what a system is called."),
       table([
         { label: "System", cell: (a) => h("a", { href: link(`/asset/${a.asset.id}`) }, `${a.asset.key || ""} ${a.asset.name || ""}`.trim()) },
@@ -3978,10 +4272,10 @@ async function viewObligations() {
         { label: "By", cell: (a) => [a.decided_by || "", a.decided_for ? h("div", { class: "muted small" }, `For ${a.decided_for.name}`) : null, a.reviewed_by ? h("div", { class: "muted small" }, `Reviewed by ${a.reviewed_by}`) : null] },
         { label: "With", cell: (a) => (a.routed_to ? `${a.routed_to.role}${a.routed_to.name ? `: ${a.routed_to.name}` : ""}` : "") },
         ...(page.can.review ? [{ label: "Review", cell: review }] : []),
-      ], page.applicability, "Applicability is decided once a pack is active."),
+      ], page.applicability, "Applicability is decided once a rule set is switched on."),
       page.can.decide && live.length ? h("details", { class: "evidence", id: "apply-form" },
         h("summary", {}, "Record a decision"),
-        field("apply-asset", "System", asset), field("apply-pack", "Pack", pack), field("apply-decision", "Decision", decision),
+        field("apply-asset", "System", asset), field("apply-pack", "Rule set", pack), field("apply-decision", "Decision", decision),
         field("apply-activity", "Business activity", activity), field("apply-basis", "Basis: the evidence or the reasoning, in one line", basis),
         field("apply-for", "Settling a dispute: in whose name", forWhom),
         h("div", { class: "row" }, recorder("apply-decide", "Record decision", false, () => ({
@@ -4026,9 +4320,82 @@ function clockActions(c, can) {
   return out.length ? out : null;
 }
 
+// G-087: everything with a date on it, as one list: legal dates, this workspace's own targets, documents that
+// were asked for and exceptions. Only the first kind is a legal date, and each row says which kind it is.
+function datedThings(page, asked, cases) {
+  const open = (c) => ["running", "precautionary", "overdue"].includes(c.status);
+  const endOf = (dayText) => `${dayText}T23:59:59Z`;       // a date with no time of day is placed at the end of that day
+  const out = [];
+  for (const c of page.clocks.filter((x) => x.legal_due_utc)) {
+    const what = `${c.obligation.title} · ${c.incident ? c.incident.number : `yearly filing covering ${c.covers_year}`}`;
+    const href = c.incident ? link(`/incident/${c.incident.id}`) : null;
+    const zone = c.zone ? `, ${c.zone.replace(/_/g, " ")} time` : "";
+    const [left, tone] = open(c) ? until(c.legal_due_utc, page.as_of) : ["", ""];
+    out.push({ at: c.legal_due_utc, kind: "Legal date", what, href, owner: named(c.owner), done: !open(c), tone: open(c) ? tone || "plain" : "plain",
+      state: open(c) ? left : pair(CLOCK, c.status)[0], local: c.legal_due_local ? `${localWords(c.legal_due_local, true)}${zone}` : null });
+    if (c.internal_target_utc && open(c)) {
+      const passed = Date.parse(c.internal_target_utc) < Date.parse(page.as_of);
+      out.push({ at: c.internal_target_utc, kind: "Internal target", what, href, owner: named(c.owner), hollow: true, tone: passed ? "high" : "plain",
+        state: passed ? "Passed, and the legal date is still open" : until(c.internal_target_utc, page.as_of)[0],
+        local: c.internal_target_local ? `${localWords(c.internal_target_local, true)}${zone}` : null });
+    }
+  }
+  for (const { e, r } of asked.filter((x) => !["produced", "withdrawn"].includes(x.r.status))) {
+    const [left, tone] = until(endOf(r.due), page.as_of);
+    out.push({ at: endOf(r.due), kind: "Document asked for", what: `${e.ref}: ${r.scope}`, href: link(`/exam/${e.id}`), hollow: true, tone: tone || "plain",
+      owner: r.assignee && r.assignee.name ? r.assignee.name : "Nobody named", state: `${cap(words(r.status))}, due ${left}`, local: `${r.due}, the day only` });
+  }
+  for (const x of cases.filter((c) => c.state !== "closed")) {
+    const accepted = x.state === "risk_accepted" && x.accepted_until;
+    const at = endOf(accepted ? x.accepted_until : x.due);
+    const [left, tone] = until(at, page.as_of);
+    out.push({ at, kind: accepted ? "Accepted risk ends" : "Exception due", what: `${x.number}: ${x.gap_says}`, href: link(`/exam/${x.exam.id}`), hollow: true, tone: tone || "plain",
+      owner: x.owner && x.owner.name ? x.owner.name : "Nobody named", state: left, local: `${accepted ? x.accepted_until : x.due}, the day only` });
+  }
+  return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
+}
+
+function datesAxis(dated, asOf) {
+  const DAY = 86400000;
+  const from = new Date(Date.parse(asOf) - 3 * DAY).toISOString();
+  const to = new Date(Date.parse(asOf) + 28 * DAY).toISOString();
+  const open = dated.filter((x) => !x.done);
+  const inside = open.filter((x) => Date.parse(x.at) >= Date.parse(from) && Date.parse(x.at) <= Date.parse(to));
+  const outside = open.length - inside.length;
+  return h("div", { class: "card", id: "dates-axis" },
+    h("h3", {}, "Every date, on one line"),
+    h("p", { class: "muted small" }, `Three days back and four weeks on from ${when(asOf)}. A filled mark is a legal date. A hollow mark is this workspace's own target, a document that was asked for or an exception: none of those is a legal date. A red mark has passed or is within a day.`,
+      outside ? ` ${count(outside, "open date")} outside these days ${outside === 1 ? "is" : "are"} in the table only.` : ""),
+    h("div", { class: "diagram" }, h("div", { class: "graph-scroll" }, axis({ from, to, now: asOf, label: "Every open date of this workspace on a time axis. The table beneath lists the same dates.",
+      flags: inside.map((x) => ({ at: x.at, label: `${x.kind}: ${x.what}`, tone: x.tone, hollow: Boolean(x.hollow) })) }))),
+    table([
+      { label: "When", cell: (x) => [x.local || when(x.at), x.local ? h("div", { class: "muted small" }, when(x.at)) : null] },
+      { label: "What kind of date", cell: (x) => h("span", { class: `tag ${x.kind === "Legal date" ? "medium" : "plain"} dated-kind` }, x.kind) },
+      { label: "What", cell: (x) => (x.href ? h("a", { href: x.href }, x.what) : x.what) },
+      { label: "Owner", cell: (x) => x.owner },
+      { label: "How long is left", cell: (x) => (x.tone === "high" ? h("span", { class: "tag high dated-state" }, cap(x.state)) : h("span", { class: "dated-state" }, cap(x.state))) },
+    ], dated, "Nothing dated is recorded in this workspace."));
+}
+
 async function viewDeadlines() {
   const before = state.query.get("before");
+  const quiet = (promise) => promise.catch(() => null);
   const [page, cases] = await Promise.all([get("/v1/deadlines", before ? { before } : undefined), get("/v1/incidents")]);
+  const [exams, exceptions, owners, agents] = await Promise.all([quiet(get("/v1/exams")), quiet(get("/v1/exceptions")),
+    cases.can.report ? quiet(get("/v1/owners")) : null, cases.can.report ? quiet(get("/v1/agents", { limit: 200 })) : null]);
+  const asked = exams ? (await Promise.all(exams.exams.slice(0, 5).map((e) => quiet(get(`/v1/exams/${e.id}/requests`)).then((req) => (req ? req.items.map((r) => ({ e, r })) : []))))).flat() : [];
+  const dated = before ? [] : datedThings(page, asked, exceptions ? exceptions.cases : []);
+  // G-092: an incident in plain terms, with or without a rule set. A provider's incident is recorded the same way.
+  const people = owners ? roster(owners) : [];
+  const told = text("report-title", { maxlength: "160" });
+  const what = h("textarea", { id: "report-what", maxlength: "600", rows: "3" });
+  const under = choice("report-pack", [["", "No rule set: a plain record with no clocks"], ...cases.packs.flatMap((p) => [[`${p.id}|`, `${p.title} · not classified yet`], ...p.events.map((e) => [`${p.id}|${e.event}`, `${p.title} · ${e.words}`])])]);
+  const provider = text("report-provider", { maxlength: "120" });
+  const providerAt = h("input", { type: "datetime-local", id: "report-provider-at" });
+  const affected = h("select", { id: "report-systems", multiple: true, size: "4" }, (agents ? agents.agents : []).map((a) => h("option", { value: a.id }, `${a.display_name || a.key} (${a.key})`)));
+  const client = choice("report-client", [["not_known", "Not known yet"], ["yes", "Yes"], ["no", "No"]]);
+  const sender = h("select", { id: "report-sender" }, options(people, "Nobody named yet"));
+  const moment = (input) => { const at = input.value ? new Date(input.value) : null; return at && !Number.isNaN(at.getTime()) ? at.toISOString().replace(/\.\d{3}Z$/, "Z") : null; };
   const until = date("deadlines-before");
   if (before) until.value = before;
   const show = h("button", { type: "button", id: "deadlines-show" }, "Show");
@@ -4042,12 +4409,13 @@ async function viewDeadlines() {
     head("Deadlines", page.says, [h("a", { href: link("/reports") }, "Reports"), " / Deadlines"]),
     page.clocks.length ? [dueStrip(page.clocks, page.as_of, "deadline-strip"),
       h("p", { class: "muted small" }, `Counted from ${when(page.as_of)}, in each date's own time zone. The table below gives the same dates with their rule and source.`)] : null,
+    before ? null : datesAxis(dated, page.as_of),
     h("div", { class: "card", id: "clocks" },
       h("h3", {}, before ? `Open clocks due before ${before}` : "Every clock"),
       h("div", { class: "row" }, h("label", { for: "deadlines-before" }, "Only open clocks due before"), until, show,
         before ? h("a", { href: link("/deadlines") }, "Show every clock") : null),
       table([...clockColumns(true), ...(acting ? [{ label: "Record", cell: (c) => (c.incident ? null : clockActions(c, page.can)) }] : [])],
-        page.clocks, before ? "No open clock is due before that date." : "No clock is recorded. A clock exists once a pack is active and a fact is recorded.")),
+        page.clocks, before ? "No open clock is due before that date." : "No clock is recorded. A clock exists once a rule set is switched on and a fact is recorded.")),
     page.pending.length ? h("div", { class: "card", id: "pending" },
       h("h3", {}, "Waiting for a named person"),
       h("ul", { class: "unknowns" }, page.pending.map((p) => h("li", {}, h("a", { href: link(`/incident/${p.incident.id}`) }, p.incident.number), `: ${p.says}`)))) : null,
@@ -4057,7 +4425,7 @@ async function viewDeadlines() {
       cases.plan_note ? h("p", { class: "muted small" }, cases.plan_note) : null,
       table([
         { label: "Incident", cell: (i) => h("a", { href: link(`/incident/${i.id}`) }, `${i.number} · ${i.title}`) },
-        { label: "Classified as", cell: (i) => i.event_words || "Not classified yet" },
+        { label: "Classified as", cell: (i) => i.event_words || (i.pack ? "Not classified yet" : "No rule set, so no clocks") },
         { label: "Zone", cell: (i) => i.zone },
         { label: "Clocks running", num: true, cell: (i) => i.open_clocks },
         { label: "Next legal due", cell: (i) => there(i.next_due_local, i.zone) },
@@ -4066,17 +4434,53 @@ async function viewDeadlines() {
       cases.can.open ? h("details", { class: "evidence", id: "incident-form" },
         h("summary", {}, "Open an incident"),
         h("p", { class: "muted small" }, "Opening an incident starts no clock. A clock starts from a fact you record next. The title stays in this console."),
-        field("incident-kind", "Pack and classification", kind), field("incident-title", "Working title", title),
+        field("incident-kind", "Rule set and classification", kind), field("incident-title", "Working title", title),
         field("incident-zone", "Time zone, if not the profile's", zone),
         h("div", { class: "row" }, recorder("incident-open", "Open incident", false, () => {
           const [pack, event] = kind.value.split("|");
           return { pack, title: title.value, ...(event ? { event } : {}), ...(zone.value ? { zone: zone.value } : {}) };
-        }, "/v1/incidents", (made) => goTo(`/incident/${made.id}`)))) : null));
+        }, "/v1/incidents", (made) => goTo(`/incident/${made.id}`)))) : null,
+      cases.can.report ? h("details", { class: "evidence", id: "incident-report-form" },
+        h("summary", {}, "Record an incident in plain terms"),
+        h("p", { class: "muted small" }, "What happened, whose incident it is and what it touched. It needs no rule set: without one it is a plain record with no clocks, which is not a statement that nothing is due. What you type is shown as entered by you, not verified. The title and the account stay in DeputyGuard."),
+        field("report-title", "Working title", told), field("report-what", "What happened, in a sentence or two", what),
+        field("report-pack", "Rule set and classification", under),
+        h("div", { class: "row" }, field("report-provider", "The provider whose incident this is, if it is one", provider), field("report-provider-at", "When the provider told you", providerAt)),
+        field("report-systems", "Systems affected (hold Ctrl or Command to choose several)", affected),
+        h("div", { class: "row" }, field("report-client", "Was client information involved", client), field("report-sender", "Who would send any notice", sender)),
+        h("div", { class: "row" }, recorder("incident-report", "Record this incident", false, () => {
+          const [pack, event] = under.value.split("|");
+          const body = { title: told.value, what_happened: what.value.trim(), client_information: client.value, asset_ids: Array.from(affected.selectedOptions).map((o) => o.value) };
+          if (pack) body.pack = pack;
+          if (event) body.event = event;
+          if (provider.value.trim()) body.provider = provider.value.trim();
+          if (moment(providerAt)) body.provider_told_at = moment(providerAt);
+          if (sender.value) body.sender_id = sender.value;
+          return body;
+        }, "/v1/incident-reports", (made) => goTo(`/incident/${made.id}`)))) : null));
 }
 
 async function viewIncident(id) {
   const inc = await get(`/v1/incidents/${id}`);
   const me = state.principal;
+  const quiet = (promise) => promise.catch(() => null);
+  // Counsel alone is told which matters an incident is linked to. For anyone else this read is refused.
+  const reader = await workspace();
+  const [linked, owners, agents] = await Promise.all([reader.principal.permissions.includes("matters.read") ? quiet(get(`/v1/incidents/${id}/matters`)) : null,
+    inc.can.account ? quiet(get("/v1/owners")) : null, inc.can.account ? quiet(get("/v1/agents", { limit: 200 })) : null]);
+  const acc = inc.account;
+  const staff = owners ? roster(owners) : [];
+  const accWhat = h("textarea", { id: "account-what", maxlength: "600", rows: "3" }, acc ? acc.what_happened : "");
+  const accProvider = text("account-provider", { maxlength: "120", value: acc && acc.provider ? acc.provider : "" });
+  const accProviderAt = h("input", { type: "datetime-local", id: "account-provider-at" });
+  const accSystems = h("select", { id: "account-systems", multiple: true, size: "4" }, (agents ? agents.agents : []).map((a) => h("option", { value: a.id, selected: Boolean(acc && acc.systems.some((x) => x.id === a.id)) }, `${a.display_name || a.key} (${a.key})`)));
+  const accClient = choice("account-client", inc.client_information.map((c) => [c.key, c.words]));
+  if (acc) accClient.value = acc.client_information;
+  const accSender = h("select", { id: "account-sender" }, options(staff, "Nobody named yet"));
+  if (acc && acc.sender && staff.some((x) => x.id === acc.sender.id)) accSender.value = acc.sender.id;
+  const accPack = choice("account-pack", [["", "Leave it with no rule set"], ...inc.rule_sets.map((x) => [x.id, x.title])]);
+  const toInstant = (input) => { const at = input.value ? new Date(input.value) : null; return at && !Number.isNaN(at.getTime()) ? at.toISOString().replace(/\.\d{3}Z$/, "Z") : null; };
+  const left = inc.next ? until(inc.next.due_utc, inc.as_of) : null;
   const people = inc.population;
   const newest = inc.calculations[inc.calculations.length - 1];
   const reason = text("record-reason", { maxlength: "300" });
@@ -4107,10 +4511,52 @@ async function viewIncident(id) {
   const act = (bid, label, outcome) => recorder(bid, label, false, () => ({ calculation: newest.number, outcome }), `/v1/incidents/${id}/review`);
   return h("div", {},
     head(`${inc.number} · ${inc.title}`, inc.says, [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link("/deadlines") }, "Deadlines"), ` / ${inc.number}`]),
+    h("div", { class: "card", id: "incident-summary" },
+      inc.next ? h("p", { class: `verdict ${left[1] || "plain"}`, id: "incident-next" },
+        h("strong", {}, inc.next.overdue ? "A legal date has passed: " : "Next legal date: "), `${localWords(inc.next.due_local, true)}, ${inc.next.zone.replace(/_/g, " ")} time, ${left[0]}. ${inc.next.title}. `,
+        `Owner: ${inc.next.owner || "nobody named"}. `, inc.next.sender ? `Any notice would be sent by ${inc.next.sender}. ` : "Nobody is named to send a notice. ", "DeputyGuard sends nothing.")
+        : h("p", { class: "verdict plain", id: "incident-next" }, inc.no_rule_set || "No legal date is running on this incident. That is what the records hold, not a statement that nothing is due."),
+      h("p", { class: "muted small" }, recordedLine(inc.opened, "Opened"), inc.origin ? [" Opened from ", h("a", { id: "incident-origin", href: link(inc.origin.href) }, inc.origin.words), "."] : null)),
+    h("div", { class: "card", id: "incident-account" },
+      h("h3", {}, "What happened"),
+      acc ? [h("dl", { class: "facts" },
+        factPair("What happened", acc.what_happened || "Not recorded", "account-told"),
+        factPair("Whose incident", acc.provider ? `A provider's: ${acc.provider}${acc.provider_told_at ? `, who told you ${when(acc.provider_told_at)}` : ""}` : "This organisation's own, or not said"),
+        factPair("Systems affected", acc.systems.length || acc.systems_outside_view ? [acc.systems.map((x, n) => [n ? ", " : "", h("a", { href: link(`/asset/${x.id}`) }, x.name)]), acc.systems_outside_view ? ` and ${count(acc.systems_outside_view, "system")} outside your view` : ""] : "None named"),
+        factPair("Client information involved", acc.client_information_words),
+        factPair("Who would send any notice", acc.sender ? acc.sender.name : "Nobody named")),
+      h("p", { class: "muted small", id: "account-says" }, acc.says, " ", recordedLine(acc.recorded, "Last saved"))]
+        : h("p", { class: "empty", id: "account-told" }, "No account of what happened is recorded."),
+      inc.can.account ? h("details", { class: "evidence", id: "account-form" },
+        h("summary", {}, acc ? "Change the account" : "Record what happened"),
+        h("p", { class: "muted small" }, "A sentence or two in plain terms. It is your account, shown as entered by you and not verified, and it is no finding of fact. A field you leave as it is keeps what was saved."),
+        field("account-what", "What happened", accWhat),
+        h("div", { class: "row" }, field("account-provider", "The provider whose incident this is, if it is one", accProvider), field("account-provider-at", "When the provider told you (left empty: as saved)", accProviderAt)),
+        field("account-systems", "Systems affected (hold Ctrl or Command to choose several)", accSystems),
+        h("div", { class: "row" }, field("account-client", "Was client information involved", accClient), field("account-sender", "Who would send any notice", accSender)),
+        inc.rule_sets.length ? field("account-pack", "Put it under a rule set that is switched on", accPack) : null,
+        h("div", { class: "row" }, recorder("account-save", "Save the account", false, () => {
+          const body = { client_information: accClient.value, asset_ids: Array.from(accSystems.selectedOptions).map((o) => o.value) };
+          if (accWhat.value.trim()) body.what_happened = accWhat.value.trim();
+          if (accProvider.value.trim()) body.provider = accProvider.value.trim();
+          if (toInstant(accProviderAt)) body.provider_told_at = toInstant(accProviderAt);
+          if (accSender.value) body.sender_id = accSender.value;
+          if (inc.rule_sets.length && accPack.value) body.pack = accPack.value;
+          return body;
+        }, `/v1/incidents/${id}/account`))) : null),
+    linked ? h("div", { class: "card", id: "incident-matters" },
+      h("h3", {}, "Matters linked to this incident"),
+      h("p", { class: "muted small" }, linked.says),
+      linked.matters.length ? h("ul", { class: "plain-list" }, linked.matters.map((m) => h("li", {}, h("a", { href: link(`/matter/${m.id}`) }, `${m.number} · ${m.title}`), ` · ${count(m.holds_in_force, "hold")} in force`)))
+        : h("p", { class: "empty" }, "No matter is linked. A link is made from the matter's own page.")) : null,
+    h("div", { class: "card", id: "incident-chronology" },
+      h("h3", {}, "What happened, in order"),
+      h("p", { class: "muted small" }, "Each fact sits at the time it happened and each record at the time it was made, with who recorded it. What is still due follows the line for now."),
+      chronology(inc.chronology.map((row) => ({ ...row, href: row.href ? link(row.href) : null })), { now: inc.as_of, label: `${inc.number}, in order` })),
     h("div", { class: "card", id: "incident-clocks" },
       h("h3", {}, "Clocks"),
-      h("p", { class: "muted" }, `Classified as: ${inc.event_words || "not classified yet"}. Times are read in ${inc.zone} and given in UTC beside it.`),
-      table([...clockColumns(false), ...(inc.can.decide || inc.can.receipt ? [{ label: "Record", cell: (c) => clockActions(c, inc.can) }] : [])], inc.clocks, "This pack has no clock.")),
+      h("p", { class: "muted" }, inc.pack ? `Classified as: ${inc.event_words || "not classified yet"}. Times are read in ${inc.zone} and given in UTC beside it.` : inc.no_rule_set),
+      table([...clockColumns(false), ...(inc.can.decide || inc.can.receipt ? [{ label: "Record", cell: (c) => clockActions(c, inc.can) }] : [])], inc.clocks, inc.pack ? "This rule set has no clock." : "No rule set, so no clock.")),
     h("div", { class: "card", id: "facts" },
       h("h3", {}, "Facts, each with its own time"),
       table([
@@ -4135,7 +4581,7 @@ async function viewIncident(id) {
       h("h3", {}, "Every calculation, as it was worked out"),
       h("p", { class: "muted" }, "A change is a new calculation. Nothing gets looser until counsel reviews it; anything stricter applies at once."),
       inc.calculations.length ? h("ol", { class: "unknowns" }, inc.calculations.map((c) => h("li", { class: "calculation" },
-        h("strong", {}, `Calculation ${c.number}`), ` · ${when(c.at)} · ${c.by} · pack version ${c.pack_version}. ${c.reason}. `,
+        h("strong", {}, `Calculation ${c.number}`), ` · ${when(c.at)} · ${c.by} · rule set version ${c.pack_version}. ${c.reason}. `,
         c.review ? tag(c.review.outcome === "confirmed" ? `Confirmed by ${c.review.by}` : `Sent back by ${c.review.by}`, c.review.outcome === "confirmed" ? "ok" : "medium") : tag("Not reviewed", "medium"),
         c.in_force ? [" ", tag("In force", "ok")] : null, c.superseded ? [" ", tag("Superseded, kept", "plain")] : null,
         h("div", { class: "muted small" }, c.clocks.filter((k) => k.legal_due_utc).map((k) => `${k.key}: ${when(k.legal_due_utc)}`).join(" · ") || "No clock started in this calculation.")))) : h("p", { class: "empty" }, "Nothing has been worked out yet."),

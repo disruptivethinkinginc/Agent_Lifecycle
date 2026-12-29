@@ -1223,7 +1223,7 @@ async function dg02c() {
   out.attention_before = await js(`${mine}.querySelector(".attention-state").textContent.trim()`);
   read.push(await d.shown());
   await js(`(${mine}.querySelector("button").click(), true)`);
-  await until(`(${mine} || { querySelector: () => null }).querySelector(".attention-state") && ${mine}.querySelector(".attention-state").textContent.trim() === "Acknowledged"`, "the acknowledgement");
+  await until(`(${mine} || { querySelector: () => null }).querySelector(".attention-state") && ${mine}.querySelector(".attention-state").textContent.trim().startsWith("Seen by")`, "the notice marked as seen");
   await d.scan();
   out.attention_after = await js(`${mine}.querySelector(".attention-state").textContent.trim()`);
   out.still_restricted = (await api(`/v1/assets/${held}/constraints`, "operator")).blocked;
