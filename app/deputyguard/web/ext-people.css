@@ -96,3 +96,6 @@ button.risky { border-color: var(--danger); }
 @media print { .popover, .as-of, .notice-plain { display: none !important; } }
 
 .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0 16px; max-width: 760px; }
+
+/* The Start screen's way into a workspace of one's own says whose stand-in it opens as, and wraps on a phone. */
+#continue-own .next { white-space: normal; max-width: 100%; }

@@ -234,7 +234,6 @@ export function install(kit) {
       can(space, "inventory.read") ? h("li", {}, h("a", { href: kit.link("/leaving") }, "Leaving DeputyGuard"), ": what you take with you and what still has to be managed.") : null)));
 
   kit.contribute("glossary", () => [
-    { term: "Stand-in", means: "A sign-in of this build that a person picks from a list. It says who is meant to be working; it does not prove who is at the keyboard. There is no password." },
     { term: "Place", means: "A person who counts against the plan's limit on people. An IT operator, a viewer and a security lead take a place; roles that only answer, read or decide do not." },
     { term: "Board copy", means: "The one-page brief with staff given by role and not by name." },
     { term: "Weekly check", means: "A mark a person leaves to say they looked through a workspace this week. It also keeps that period's figures for the trend." },

@@ -413,7 +413,7 @@ async function viewWelcome() {
           h("h3", {}, mine.length === 1 ? "Your workspace is here" : "Your workspaces are here"),
           h("p", { class: "muted" }, "Kept in a file on this computer. It holds only what you imported."),
           h("div", { class: "row" }, mine.length === 1
-            ? h("a", { class: "next big", id: "open-own", href: `#/today?as=${OPERATOR}`, click: leaving }, `Open ${mine[0].label}`)
+            ? h("a", { class: "next big", id: "open-own", href: `#/today?as=${OPERATOR}`, click: leaving }, `Open ${mine[0].label}${state.principal === OPERATOR ? "" : " as its IT operator"}`)
             : h("a", { class: "next big", id: "open-own", href: `#/workspaces?as=${OPERATOR}`, click: leaving }, "Choose a workspace")),
           state.principal === OPERATOR ? null : h("p", { class: "muted small", id: "open-own-as" }, "Opening it switches you from the sample to the IT operator stand-in of this computer. The screen says so once."))
         : createForm("/add"),
@@ -719,6 +719,8 @@ function headline(role, page, work, mine) {
     return open.length ? `${count(open.length, "containment")} ${open.length === 1 ? "is" : "are"} open. ${open[0].title.replace(/^DG-\d+ · /, "")}.` : "No containment is open.";
   }
   if (role === "reviewer") return mine ? `${count(mine, "item")} ${mine === 1 ? "is" : "are"} waiting on you.` : "Nothing is waiting on your decision.";
+  // A role that reads or answers, and runs nothing: what waits on it, and never an invitation to import.
+  if (role !== "technician") return mine ? `${count(mine, "thing")} ${mine === 1 ? "is" : "are"} waiting on you.` : "Nothing is waiting on you from what this workspace holds.";
   if (s.last_import_at === null && !page.needs_decision.length) return "Nothing is here yet. Add a list to see what you have.";
   const top = page.needs_decision[0];
   return page.needs_decision.length ? `${count(page.needs_decision.length, "thing")} ${page.needs_decision.length === 1 ? "needs" : "need"} a decision. First: ${top.title}.`
@@ -5290,7 +5292,8 @@ const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventor
   ["preview", "Add information", "/add"], ["groups", "Groups", "/groups"], ["settings", "Settings", "/sources"]];
 // A board or committee reader holds the brief and nothing else, so that is all its menu offers.
 const BOARD_NAV = [["today", "Brief", "/brief"], ["reports", "Trend", "/trend"]];
-const BOARD_PLACES = new Set(["welcome", "choose", "brief", "trend"]);
+// The glossary ("words") holds nothing of a workspace, so it stays open to them where a package offers it.
+const BOARD_PLACES = new Set(["welcome", "choose", "brief", "trend", "words"]);
 
 // The rail, the foot bar on a narrow screen and the workspace block. Drawn once when a screen is asked for,
 // and again when the workspace it belongs to is known, so that a name is shown only for data that loaded.

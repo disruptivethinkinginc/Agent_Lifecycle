@@ -197,6 +197,22 @@ export function phases(t) {
       await change("add-role", "reviewer");
       await d.record("person-add", 'document.querySelectorAll("#members tbody tr").length === 4', "a second operator added as a reviewer");
       out.people.after = await d.texts("#members tbody tr");
+      // A business owner is one of the roles added after the study: added the same way, without a paid place.
+      await change("add-who", "owner");
+      await change("add-role", "owner");
+      out.people.owner_says = await one("#add-says");
+      await d.record("person-add", 'document.querySelectorAll("#members tbody tr").length === 5', "a business owner added");
+      await d.press("remove-owner");
+      await d.record("confirm-remove-owner", 'document.querySelectorAll("#members tbody tr").length === 4', "the business owner removed again");
+      out.people.owner_removed = await t.js('document.querySelectorAll("#members tbody tr").length');
+      await change("add-who", "records");
+      await change("add-role", "records");
+      await d.record("person-add", 'document.querySelectorAll("#members tbody tr").length === 5', "a records manager added");
+      await d.fresh("#/today?as=records", 'document.getElementById("today-headline")', "Today as the records manager");
+      out.records = { hello: await one("#hello"), headline: await one("#today-headline"), role: await one("#who-role"), queue: await d.texts("#queue-switch button") };
+      await d.fresh("#/people?as=operator", 'document.getElementById("add-person")', "People again");
+      await d.press("remove-records");
+      await d.record("confirm-remove-records", 'document.querySelectorAll("#members tbody tr").length === 4', "the records manager removed");
       out.people.own_row_has_no_remove = !(await has("#remove-operator"));
       await d.press("remove-reviewer");
       out.people.confirm_says = await t.js('document.getElementById("confirm-remove-reviewer").closest(".confirm-box").textContent.trim().replace(/\\s+/g, " ")');

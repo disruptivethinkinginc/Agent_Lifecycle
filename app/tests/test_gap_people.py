@@ -623,6 +623,17 @@ def test_g003_a_person_is_added_and_removed_from_the_console_and_the_plan_is_sai
     assert "People screen" in seen["own"]["not_added"] and "no invitation" in seen["own"]["not_added"].lower()
 
 
+def test_g026_a_role_added_after_the_study_is_added_from_the_console_and_has_a_today_of_its_own(seen):
+    own = seen["own"]
+    assert own["people"]["owner_says"].startswith("This will record: ") and "Business owner" in own["people"]["owner_says"]
+    assert own["people"]["owner_removed"] == 4
+    records = own["records"]
+    assert "You look after retention and disposal here" in records["hello"] and "Records manager" in records["hello"]
+    assert records["role"] == "Records manager" and "waiting on you" in records["headline"]
+    assert records["queue"][0].startswith("Waiting on you")
+    assert {"membership_granted", "membership_revoked"} <= set(seen["kinds"])
+
+
 def test_g005_a_board_reader_lands_on_the_brief_without_staff_names_and_can_open_nothing_else(seen):
     board = seen["own"]["board"]
     assert board["hash"] == "#/brief" and board["inventory_opens"] == "#/brief"
@@ -639,6 +650,7 @@ def test_g058_g148_g151_the_log_the_score_and_the_export_are_one_press_away_for_
     assert own["leaving"]["button"] == "Download the export (JSON)" and len(own["leaving"]["remains"]) >= 3
     assert re.match(r"0 found, 1 missed, 0 unexpected, \d+ extra\.", own["pilot"]["result"])
     assert sorted(set(own["writes"])) == ["POST /v1/account/name", "POST /v1/me/marks", "POST /v1/people",
+                                          "POST /v1/people/owner/removal", "POST /v1/people/records/removal",
                                           "POST /v1/people/reviewer/removal", "POST /v1/pilot/scores", "POST /v1/settings",
                                           "POST /v1/workspaces"]
     assert own["dead_controls"] == [] and own["console_errors"] == [] and own["requests_elsewhere"] == []
