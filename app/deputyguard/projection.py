@@ -472,7 +472,7 @@ class _Builder:
                 mappings[runtime.id][model.agent_key].append(obs)
             elif kind == "usage_signal":
                 signals[self._node(model.subject, obs.scope_key).id].append(obs)
-            elif kind == "installation_seen":
+            elif kind in ("installation_seen", "decision_recorded"):
                 self._node(model.subject, obs.scope_key)
 
         self._fill_nodes(sightings, signals)
@@ -848,6 +848,16 @@ class _Builder:
                 record.details = _compact(teams=list(model.teams) or None)
             elif kind == "usage_signal":
                 record.action, record.result = "signal", model.signal
+            elif kind == "decision_recorded":
+                # References to where each supporting record is kept. No reason text, score or name is held.
+                record.action, record.result = "decide", model.outcome
+                record.subject_label = model.decision_ref
+                record.details = _compact(
+                    decision_ref=model.decision_ref, business_activity=model.business_activity,
+                    model_revision=model.model_revision, score_source=model.score_source,
+                    score_revision=model.score_revision, human_review_ref=model.human_review_ref,
+                    reason_ref=model.reason_ref, notice_ref=model.notice_ref,
+                    notice_required=model.notice_required or None, complaint_ref=model.complaint_ref)
             record.node_ids = sorted(set(nodes))
             index[record.id] = record
         return index

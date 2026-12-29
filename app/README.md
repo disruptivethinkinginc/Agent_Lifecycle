@@ -4,7 +4,8 @@
 
 Find the AI your business uses. See what it can do. Turn it off safely when the work is done.
 
-This folder is the DeputyGuard prototype at slice **DG-05**. It has five parts.
+This folder is the DeputyGuard prototype at slice **DG-05**, with the first slice of the regulated
+extension, **DG-01C**. It has six parts.
 
 - **Sample workspaces** (DG-01): read-only, on synthetic fixtures. In five minutes they show a
   generalist why a departing contractor's invoice agent is not safe to destroy, and why disabling
@@ -29,6 +30,11 @@ This folder is the DeputyGuard prototype at slice **DG-05**. It has five parts.
   with who holds it and until when, a hold stops any disposal, and evidence that contradicts a
   retirement opens a new generation and keeps the earlier record. DeputyGuard retires and removes
   nothing itself.
+- **A regulated sample, read by four roles** (DG-01C): a fictional insurer whose register is
+  collected from a paged API fixture and from an approved read-only MCP inventory, then reconciled
+  to seventeen distinct systems. A compliance officer asks which of twelve sampled decisions have
+  their support on record and gets the same counts over MCP, REST and the console. IT is told that
+  preservation is required and nothing about why. Every sign-in in it only reads.
 
 It is not a release. It connects to no live system, authenticates nobody, changes nothing outside
 its own local data file, bills nothing, sends nothing to a model and issues no certificate. The
@@ -356,6 +362,113 @@ A receipts file has one row per receipt:
 | Item, Items, Owned, Survivors | The name of a declared item; and for entries in a shared store, lists of identifiers separated by semicolons: its own, everyone else's, and what a complete inventory found. |
 | Generation, Operation, Attributed | The incarnation a reading is about, a provider's operation identifier, and `yes` if activity is tied to this asset by a run-specific identifier. |
 
+## The regulated sample (DG-01C)
+
+IT stays the operator. This slice adds three readers of the same evidence: a compliance officer, a
+counsel and an auditor. It is a **fixture demonstration**. The insurer, its people, its systems,
+its decisions and its legal matter are invented, nothing here is a control in production, no row of
+any audit register is treated as met, and no answer is a legal conclusion.
+
+It proves both directions of MCP, and they are separate connections:
+
+- **Collecting.** DeputyGuard is the MCP client. At start it reads one approved resource,
+  `inventory://deployments`, from a local fixture server named `release-archive`, beside a paged
+  API fixture standing in for a model registry. It lists the server's tools to record their names
+  and a digest of their schemas, and it never calls one. A server with another name, a resource
+  that is not listed, an item outside the contract or a page that does not arrive leaves the source
+  incomplete, and an incomplete read clears nothing found before. No REST route and no MCP tool can
+  start a collection or name a server, a resource, a URL or a path.
+- **Answering.** DeputyGuard is the MCP server. An approved assistant acting for the compliance
+  officer calls `evidence_gaps` and is given the same counts as the REST route and the console,
+  with evidence references the caller may open. Permissions and restrictions are applied before
+  anything is counted, so nothing an assistant receives can be worked back into what was withheld.
+
+| Sign-in | Role | Reads beyond the inventory |
+|---|---|---|
+| `ins-it` | IT operator | Nothing more. Sees that preservation is required, with a routing reference. |
+| `ins-cco` | Compliance officer | Review population, sampled decisions, decision traces. |
+| `ins-counsel` | Counsel | The same, and the matter behind a restriction. |
+| `ins-audit` | Internal audit | Review population, sampled decisions, decision traces. No matter. |
+
+### Five-minute walkthrough
+
+1. Start the server as in *Run it* and choose **Regulated sample · compliance officer**.
+2. **Reports → Compliance workspace → EX-17.** The population reads *17 distinct systems*:
+   fourteen in use, one in development and two retired, with eighteen deployments counted apart.
+   Two systems are listed by both sources and counted once. Three are not in the model registry
+   today and come from the archive; they are named. The sources behind the count are listed with
+   how far each is complete.
+3. Below it, the sample reads *9 of 12 sampled decisions have the support that was asked for*,
+   then *Vendor score revision missing · 2* and *Notice reference missing · 1*. There is no rate
+   and no score. Each incomplete decision names what is missing and who could supply it.
+4. Open **UWD-0977**. The trace reads *Cannot reconstruct*: the decision was issued by Quote
+   Assistant, which is retired now and was the issuer then, and the outside score's revision is
+   not on record. Nothing is filled in. Open **UWD-0412** to see a decision whose links are all on
+   record, as references to where each record is kept. The reason's words are not held here.
+5. **Inventory → AI use.** One script could call a model, one nightly job was seen calling one,
+   and four documented agents were seen doing both that and looping over tools. Six installations
+   of a desktop assistant are one application under **Applications**, not six agents. Personal and
+   unmanaged devices are listed as outside coverage, with no claim about them.
+6. **Settings.** *Collected sources* shows both collections, what the archive server says of
+   itself, three tools advertised and two bound to a deployment, and the line that a listed tool is
+   not an agent.
+7. Switch to **Regulated sample · IT operator** and open **Quote Assistant** in the inventory.
+   Under *Disposal restrictions* it reads *Preservation required. Contact Legal.* with reference
+   `LR-0001`, and a copy that can still be recovered. Reports offers no examination and no matter,
+   and `/#/matters` answers *Not available*.
+8. Switch to **Regulated sample · counsel**, then **Reports → Legal matters and holds**. Only this
+   sign-in sees the matter's title and what it holds.
+
+Renewal Pricing Assistant and Payroll Class Rater run as the same service account. Open either
+passport: the other is listed as affected, and the account is never proposed for disabling.
+
+### The same answers over REST and MCP
+
+~~~sh
+CCO="Authorization: Bearer local-fixture-ins-cco"
+curl -s -H "$CCO" http://127.0.0.1:8017/v1/exams
+curl -s -H "$CCO" http://127.0.0.1:8017/v1/exams/exm_faa5864fe8cda83a7366/population
+curl -s -H "$CCO" http://127.0.0.1:8017/v1/exams/exm_faa5864fe8cda83a7366/gaps
+curl -s -H "$CCO" http://127.0.0.1:8017/v1/decisions/dcn_a585c4ac14c28c1cb6a9/trace
+
+IT="Authorization: Bearer local-fixture-ins-it"
+curl -s -H "$IT" http://127.0.0.1:8017/v1/sources/coverage
+curl -s -H "$IT" http://127.0.0.1:8017/v1/ai-use
+curl -s -H "$IT" http://127.0.0.1:8017/v1/assets/agt_fd90bc30eb55a32fcf18/constraints
+curl -s -H "$IT" http://127.0.0.1:8017/v1/exams          # 403: not this role
+curl -s -H "$IT" http://127.0.0.1:8017/v1/matters        # 403: counsel only
+~~~
+
+For an assistant, start the MCP server as the compliance officer and call `exams_list`, then
+`evidence_gaps` with the examination's id:
+
+~~~json
+{
+  "mcpServers": {
+    "deputyguard": {
+      "command": "uv",
+      "args": ["--directory", "/absolute/path/to/app", "run", "--frozen", "deputyguard-mcp"],
+      "env": { "DEPUTYGUARD_FIXTURE_PRINCIPAL": "ins-cco" }
+    }
+  }
+}
+~~~
+
+The fixture server DeputyGuard collects from can be run by itself, to see what an approved
+inventory looks like: `uv run --frozen python -m deputyguard.fixture_sources`. It serves the
+synthetic archive over stdio and nothing else.
+
+| Read | Who | Plan |
+|---|---|---|
+| `source_coverage`, `ai_use_list`, `disposition_constraints` | Anyone who reads the inventory | Every plan. A source gap or a preservation block is never behind an upgrade. |
+| `exams_list`, `audit_population`, `evidence_gaps`, `decision_trace` | Compliance officer, counsel, auditor | Professional sample plan and above |
+| `GET /v1/matters` | Counsel | Every plan. Console and REST only; never an MCP tool. |
+
+What this slice does not do: it places, changes or releases no hold, opens no examination and
+chooses no sample (the examination and the matter are supplied fixture facts), computes no
+deadline, sends nothing, and reads no decision's content. A decision is a set of references. Its
+reason, its score and the people involved stay in the business system.
+
 ## Sample requests
 
 A sign-in is a bearer token of the form `local-fixture-<sign-in>`. It is a stand-in for a verified
@@ -397,10 +510,12 @@ sign-in is refused on all five. Refusals come in a fixed order: who you are (401
 ids). An import above a plan limit answers 409 `limit_exceeded` with the totals and stores nothing
 until the request names a subset.
 
-Six reads are MCP tools on a local stdio server: `findings_list`, `agents_list`,
-`agent_dependencies` (`agent_id`), `owner_impact` (`owner_id`), `changes_list` and `change_compare`.
-They return the same facts, blockers and scope as the REST routes and the console. There is no
-write, approve, execute or delete tool. On the Professional sample plan an operator's workspace
+Nine reads are MCP tools on a local stdio server for anyone who reads the inventory:
+`findings_list`, `agents_list`, `agent_dependencies` (`agent_id`), `owner_impact` (`owner_id`),
+`changes_list`, `change_compare`, `source_coverage`, `ai_use_list` and `disposition_constraints`
+(`asset_id`). They return the same facts, blockers and scope as the REST routes and the console.
+There is no write, approve, execute or delete tool. A compliance officer, counsel or auditor is
+also offered `exams_list`, `audit_population`, `evidence_gaps` and `decision_trace`. On the Professional sample plan an operator's workspace
 also offers the case tools; for a retirement those are two reads, `retirement_preview` (`asset_id`)
 and `case_status` (`case_id`). The sample workspaces answer over MCP on every plan; MCP
 reads of an operator's own workspace are part of the Essentials sample plan.
@@ -500,6 +615,11 @@ and its review, extension and closing, the plan rules, the same case over REST a
 isolation between workspaces, and the console. `tests/test_quarantine.py` holds the same twenty
 cases in the decision model, including the parts that turn on destruction, which no surface of this
 build reaches.
+`tests/test_dg01c.py` holds the DG-01C acceptance tests: both collections into one register, a page
+that does not arrive, a join made only on an explicit identifier, a collector that reads one
+approved resource and never calls a tool, an item outside the contract, a real MCP client over
+stdio, the stories S01, S02, S03, S05, S10, C01, C03 and I01, the twelve-decision question over
+MCP, REST and the console, the neutral restriction, the role and plan rules, and isolation.
 `tests/test_dg05.py` holds the DG-05 acceptance tests: the preview, a draft approved by someone
 else by its digest, the four answers, the seven snapshots of the kit's lab reproduced through the
 product with their history kept across a restart, the twelve retirement failure cases, two holds
@@ -516,6 +636,7 @@ DG-02 section from creating a workspace to the second operator seeing none of it
 fixture then puts that workspace on the Professional sample plan and adds the reviewer, on the
 server's side, and a second run drives the DG-03 section. A third run drives the quarantine
 screens, after the fixture has registered two more assets there, and a fourth retires one of them.
+A fifth reads the regulated sample as each of its four roles.
 Set
 `DEPUTYGUARD_CHROME` to a browser path if Chrome is not in the usual place. Without Node or Chrome
 those tests are skipped and reported as skipped. The tests never touch `app/var/`.
@@ -562,7 +683,10 @@ node endpoint-fixtures.mjs
 | Holds, and what remains | Built, on every plan. A hold stops every hand-off for the item and is lifted only by whoever placed it. Something kept, transferred or still recoverable is listed with its custodian and a review date; a date that passes escalates and assumes nothing. |
 | Reopening | Built. Attributed activity after retirement, a restored copy or a contradicting reading opens a new generation, supersedes the earlier record and keeps it. |
 | Independent verification of a retirement | Professional and above: the Retirement Evidence Record, and a reviewer's sign-off when nothing remains. Below that the same receipts are shown as reported and a finished case is a completed checklist. No certificate is issued on any plan. |
-| REST, and fifteen MCP tools | Built: six reads, `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
+| REST, and twenty-two MCP tools | Built: six reads, three more that are open on every plan (`source_coverage`, `ai_use_list`, `disposition_constraints`), four for the compliance role (Professional and above), `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
+| Collected sources (DG-01C) | Built as a fixture demonstration, for the regulated sample only. A paged API fixture and an approved read-only MCP inventory are read by the server at start. No operator workspace collects anything, and no caller can start a collection. |
+| Compliance workspace reads (DG-01C) | Built: review population, sampled decisions with named gaps, a decision's chain as references, AI use in scripts and jobs, what each source covers, and a neutral disposal restriction. Reads only. |
+| Holds, exceptions, frozen samples, notification routes, deadline clocks | Not built. They are DG-02C and DG-03C. |
 | Quarantine decision model (`deputyguard/quarantine.py`) | The rules every quarantine case is replayed through. Its destruction and certificate parts are reached by no surface of this build. Retirement has its own rules in `deputyguard/retirements.py`. |
 | Containing or retiring anything in another system | Not built. DeputyGuard changes no schedule, account, grant, credential or stored data anywhere. A case records what people did and what systems reported. |
 | Destruction, certificates | Not built. The console lists destroy as planned and offers no control for it. A case says why nothing can be disposed of and names what is known to remain. |
@@ -682,7 +806,7 @@ conclusion. A simulated gate is never described as a production control.
 
 | Slice | What it would add | Depends on |
 |---|---|---|
-| DG-01C | An approved read-only MCP inventory collected beside an API fixture and reconciled; an examination sample answered the same way over MCP, REST and the console; restricted detail withheld from operations | DG-01 to DG-03 (built) |
+| DG-01C | **Built as a fixture demonstration** (see *The regulated sample* above). An approved read-only MCP inventory collected beside an API fixture and reconciled; an examination sample answered the same way over MCP, REST and the console; restricted detail withheld from operations | DG-01 to DG-03 (built) |
 | DG-02C | Preservation holds that block disposal without returning anything to service, separate legal and operations views, exception cases, simulated notification routes with fallback and replay | Simulates quarantine and disposal until DG-04 to DG-06 exist |
 | DG-03C | Deadline clocks with their separate starting facts, sector thresholds, a filing evidence appendix | Simulates incident and retirement records until DG-05 exists |
 | Pilot readiness | The remaining stories, and sandboxes that are separately authorized | DG-07 |
@@ -704,8 +828,20 @@ What already holds in this build, with tests in `tests/test_regulated.py` and th
   counts and states, and tells a connecting assistant to keep observation, possibility and unknown
   apart and to cite the evidence it was given.
 
-Nothing in this build is an obligation register, a deadline calculator, a legal hold, an audit
-sample or a notification. No row of any audit register is marked as met.
+DG-01C adds, with tests in `tests/test_dg01c.py`:
+
+- Two collected sources, an API page set and an approved MCP inventory, each with its last complete
+  collection, its last attempt and what it could not join. A system listed by both is counted once,
+  joined on an explicit identifier and never on a name.
+- A review population with which source lists each system, and what the main register lacks today.
+- A sample answered as counts with named gaps, and a decision's chain as references, including a
+  decision issued by an agent that has since been retired. A missing link is reported as missing.
+- Potential AI use, observed AI use and documented agents as three separate lists.
+- A restriction on disposal in neutral words for everyone, and the matter behind it for counsel.
+
+The examination and the matter in the sample are supplied facts. Nothing in this build is an
+obligation register, a deadline calculator, a hold a user can place or release, a sampling tool or
+a notification. No row of any audit register is marked as met.
 
 ## Brand files
 

@@ -80,6 +80,7 @@ class Capability(StrEnum):
     ATTRIBUTION = "attribution"  # its run-specific bridge to an initiating runtime is trusted
     REGISTRY = "registry"        # declare agents, deployment mappings, approvals and owner statements
     ROSTER = "roster"            # list people and whether they are still with the organization
+    RECORDS = "records"          # list references to business decisions it is the system of record for
 
 
 class Presence(StrEnum):
@@ -95,7 +96,8 @@ class ScopeStatus(StrEnum):
     NEVER_COLLECTED = "never_collected"
 
 
-PERMISSIONS = ("inventory.read", "inventory.import", "evidence.read", "evidence.source")
+PERMISSIONS = ("inventory.read", "inventory.import", "evidence.read", "evidence.source", "compliance.read",
+               "matters.read")
 ESTABLISHING = (AssertionClass.DECLARED, AssertionClass.AUTHORIZED, AssertionClass.OBSERVED)
 
 ACTION_PREDICATE = {
@@ -151,7 +153,8 @@ def sha256(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-ID_PATTERN = re.compile(r"^(agt|dep|res|edg|ev|scp|rev|prd|per|fnd|imp|grp|req|qtn|rdg|ret)_[0-9a-f]{20}$")
+ID_PATTERN = re.compile(
+    r"^(agt|dep|res|edg|ev|scp|rev|prd|per|fnd|imp|grp|req|qtn|rdg|ret|exm|dcn|mtr)_[0-9a-f]{20}$")
 
 
 def make_id(prefix: str, *parts: str) -> str:
@@ -373,9 +376,30 @@ class UsageSignal(_Observation):
     signal: Literal["sdk", "mcp_config", "ci_callsite", "attributed_inference", "tool_loop"]
 
 
+class DecisionRecorded(_Observation):
+    """A business system's reference to one decision. References only: never the reason's words, a score or a name.
+
+    It says which deployment issued the decision and where each supporting record is kept. A reference that is
+    absent is a gap in the record; nothing here fills one in.
+    """
+    kind: Literal["decision_recorded"]
+    decision_ref: SafeId
+    subject: NativeRef                       # the deployment that issued it
+    outcome: Literal["approved", "declined", "referred", "priced", "other"]
+    business_activity: Code | None = None
+    model_revision: Token | None = None
+    score_source: Token | None = None        # an outside score, by the provider's reference
+    score_revision: Token | None = None
+    human_review_ref: SafeId | None = None
+    reason_ref: SafeId | None = None         # where the actual reason is recorded
+    notice_ref: SafeId | None = None
+    notice_required: bool = False
+    complaint_ref: SafeId | None = None
+
+
 Observation = Annotated[
     Union[ObjectSeen, RelationAsserted, ActivityObserved, AgentDeclared, DeploymentMapped,
-          SoftwareReported, InstallationSeen, PersonListed, ProductReviewed, UsageSignal],
+          SoftwareReported, InstallationSeen, PersonListed, ProductReviewed, UsageSignal, DecisionRecorded],
     Field(discriminator="kind"),
 ]
 OBSERVATION: TypeAdapter[Observation] = TypeAdapter(Observation)
@@ -425,7 +449,8 @@ class PrincipalConfig(Strict):
     key: Token
     label: Text | None = None
     token: Annotated[str, StringConstraints(min_length=16, max_length=200)]
-    permissions: tuple[Literal["inventory.read", "inventory.import", "evidence.read", "evidence.source"], ...]
+    permissions: tuple[Literal["inventory.read", "inventory.import", "evidence.read", "evidence.source",
+                               "compliance.read", "matters.read"], ...]
     environments: tuple[Token | Literal["*"], ...] = ("*",)
 
 

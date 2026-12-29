@@ -39,6 +39,7 @@ _REQUIRED_CAPABILITY = {
     "deployment_mapped": Capability.REGISTRY,
     "product_reviewed": Capability.REGISTRY,
     "person_listed": Capability.ROSTER,
+    "decision_recorded": Capability.RECORDS,
 }
 _RELATION_CAPABILITY = {"declared": Capability.REGISTRY, "authorized": Capability.RELATIONS}
 _EVENT_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}")

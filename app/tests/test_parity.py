@@ -18,13 +18,15 @@ from deputyguard import synthetic as syn
 from deputyguard.mcp_server import build_server
 from deputyguard.rest import create_app
 
-from conftest import CASE_WRITES, NO_CASE, NO_RETIREMENT, RETIREMENT_WRITES, agent_by_key
+from conftest import CASE_WRITES, COMPLIANCE_PATHS, NO_CASE, NO_RETIREMENT, RETIREMENT_WRITES, agent_by_key
 
 PRINCIPALS = ["t1-operator", "t1-auditor", "t1-test-reviewer", "t1-maker", "t2-operator"]
 NO_AGENT = "agt_" + "0" * 20
 NO_EVIDENCE = "ev_" + "0" * 20
-# The MCP surface of this build is four reads. Everything else is a REST read for the console.
-MCP_TOOLS = {"findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list", "change_compare"}
+# The MCP surface of this build for someone who may read the inventory. Everything else is a REST read for the
+# console, a case tool, or one of the four reads that need the compliance role.
+MCP_TOOLS = {"findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list", "change_compare",
+             "source_coverage", "ai_use_list", "disposition_constraints"}
 
 
 def auth(principal: str) -> dict:
@@ -130,6 +132,9 @@ def test_mcp_tools_take_only_bounded_inputs_and_never_a_tenant(demo):
         "owner_impact": {"owner_id"},
         "changes_list": {"since"},
         "change_compare": {"source", "base", "target"},
+        "source_coverage": set(),
+        "ai_use_list": set(),
+        "disposition_constraints": {"asset_id"},
     }
     assert all(t.inputSchema["additionalProperties"] is False for t in tools)
     for tool in tools:
@@ -214,6 +219,7 @@ def test_rest_surface_is_exactly_the_declared_operations(client):
         "/v1/retirements": ["get", "post"],
         "/v1/retirements/{case_id}": ["get"],
         **{path: ["post"] for path in RETIREMENT_WRITES[1:]},
+        **{path: ["get"] for path in COMPLIANCE_PATHS},
         "/v1/imports": ["get", "post"],
         "/v1/account": ["get"],
         "/v1/workspaces": ["post"],

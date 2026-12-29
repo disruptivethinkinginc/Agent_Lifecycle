@@ -14,7 +14,7 @@ import re
 import pytest
 
 from deputyguard import accounts
-from deputyguard.operations import CASE_TOOLS, MCP_TOOLS, OPERATIONS
+from deputyguard.operations import CASE_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS, OPERATIONS
 
 from conftest import CASE_WRITES, RETIREMENT_WRITES, only
 from test_dg02 import (OP, OP2, _demo, asset_id, auth, create, events, imp, mcp, ok, person_id, plan, read,
@@ -234,7 +234,9 @@ def test_dg03_02_a_proposal_never_carries_a_secret_and_names_real_people_and_ass
 def test_dg03_02_the_mcp_tool_drafts_the_same_proposal_and_can_do_nothing_more(owned):
     listed, (made,) = mcp(owned, OP, [("access_propose", proposal(owned, "k-mcp"))])
 
-    assert listed == [*READS, "access_propose", *CASE_TOOLS] and tuple(listed) == MCP_TOOLS
+    # Everything an assistant can be offered, less the four reads that need the compliance role.
+    assert listed == [*READS, "access_propose", *CASE_TOOLS, *OPEN_TOOLS]
+    assert tuple(listed) == tuple(n for n in MCP_TOOLS if n not in COMPLIANCE_TOOLS or n in OPEN_TOOLS)
     draft = made.structuredContent
     assert not made.isError and (draft["state"], draft["requested"]["client"]) == ("draft", "mcp")
     assert get(owned, draft["id"]) == {**draft, "replayed": False}
@@ -251,7 +253,8 @@ def test_dg03_02_the_mcp_tool_drafts_the_same_proposal_and_can_do_nothing_more(o
     # A reviewer and a sample sign-in are offered the reads, the case reads among them, and no way to draft.
     case_reads = ["quarantine_preview", "quarantine_status", "quarantine_disposition_preview",
                   "retirement_preview", "case_status"]
-    assert mcp(owned, REV, [])[0] == [*READS, *case_reads] and mcp(owned, "acct-tech", [])[0] == [*READS, *case_reads]
+    offered = [*READS, *case_reads, *OPEN_TOOLS]
+    assert mcp(owned, REV, [])[0] == offered and mcp(owned, "acct-tech", [])[0] == offered
     _, (blocked,) = mcp(owned, REV, [("access_propose", proposal(owned, "k-rev"))])
     assert blocked.isError and blocked.structuredContent["error"]["code"] == "forbidden"
 
@@ -713,7 +716,7 @@ def test_dg03_10_approvals_need_professional_and_ownership_and_contracts_need_no
     assert any("request" in n for n in read(w, "/v1/workspace")["plan"]["notices"])
     withdrawn = ok(send(w, f"/v1/access-requests/{pending}/withdraw", {"expected_revision": get(w, pending)["revision"]}))
     assert withdrawn["state"] == "withdrawn"
-    assert mcp(w, OP, [])[0] == list(READS)
+    assert mcp(w, OP, [])[0] == [*READS, *OPEN_TOOLS]
 
     plan(w, ws, "Professional")
     assert ok(decide(w, in_review(w, "k5")))["state"] == "approved"

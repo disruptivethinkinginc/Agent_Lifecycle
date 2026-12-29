@@ -14,7 +14,7 @@ not a verdict, and missing evidence never improves a result.
 
 | Path | What it is |
 |---|---|
-| `app/` | The DeputyGuard prototype at slice DG-05: read-only sample workspaces, plus a workspace of your own kept on this computer, with explicit imports, sample plan limits, owner and backup acceptance, retirement contracts, access requests decided by someone other than the requester, groups, import comparison, a digest preview, quarantine cases as a simulation (a preview, a confirmed plan, readings imported from the system that governs each check, two clocks and a reviewed release) and retirement cases as a simulation (a plan approved by someone other than its author, receipts imported from the system that governs each check, four separate answers, holds, what remains and reopening). REST and fifteen MCP tools: eleven reads, three that record a draft and one that lists readings to ask for. Start with [app/README.md](app/README.md). |
+| `app/` | The DeputyGuard prototype at slice DG-05 with DG-01C of the regulated extension: read-only sample workspaces, plus a workspace of your own kept on this computer, with explicit imports, sample plan limits, owner and backup acceptance, retirement contracts, access requests decided by someone other than the requester, groups, import comparison, a digest preview, quarantine cases as a simulation (a preview, a confirmed plan, readings imported from the system that governs each check, two clocks and a reviewed release) and retirement cases as a simulation (a plan approved by someone other than its author, receipts imported from the system that governs each check, four separate answers, holds, what remains and reopening). A regulated sample is collected from an API fixture and an approved read-only MCP inventory and read by four roles: review population, sampled decisions, decision traces and a neutral disposal restriction. REST and twenty-two MCP tools: eighteen reads, three that record a draft and one that lists readings to ask for. Start with [app/README.md](app/README.md). |
 | `lab/` | Dependency-free reference decision model over synthetic retirement snapshots, with a local MCP stdio server. Kept unchanged as a regression oracle. |
 | `endpoint-fixtures.mjs` | Twelve synthetic contract tests for endpoint AI-use signal semantics. |
 
@@ -34,8 +34,8 @@ uv run --frozen pytest              # the acceptance tests
 ~~~
 
 [app/README.md](app/README.md) has a five-minute walkthrough of the sample workspace, a second one
-for a workspace of your own, a third for requests, ownership and contracts, sample requests, a list
-of what is built and what is not, and the planned regulated extension.
+for a workspace of your own, a third for requests, ownership and contracts, one for the regulated
+sample, sample requests, a list of what is built and what is not, and the regulated extension.
 
 ## Run the baseline checks
 

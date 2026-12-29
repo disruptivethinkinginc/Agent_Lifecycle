@@ -22,12 +22,15 @@ from .synthetic import fixture_token
 
 DAY = 86400
 ENVIRONMENT = "main"
-ROLES = ("technician", "viewer", "reviewer")
+ROLES = ("technician", "viewer", "reviewer", "compliance", "legal", "auditor", "security")
 # A reviewer decides what someone else asked for and can do nothing else. A business owner or a delegated
 # partner can hold that role without taking one of the plan's operator places.
-UNCOUNTED_ROLES = frozenset({"reviewer"})
+# The same holds for a compliance officer, counsel and an auditor: none of them operates the workspace, and
+# preserving a record or reviewing an exception must never need another paid place.
+UNCOUNTED_ROLES = frozenset({"reviewer", "compliance", "legal", "auditor"})
 OPERATORS = (("operator", "Local operator"), ("operator-2", "Second local operator"),
-             ("reviewer", "Local reviewer"))
+             ("reviewer", "Local reviewer"), ("compliance", "Local compliance officer"),
+             ("counsel", "Local counsel"), ("auditor", "Local auditor"), ("security", "Local security lead"))
 NAME_LIMIT = 80
 
 # The sources a workspace can hold, one per import format. A source is added to the workspace the first

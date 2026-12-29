@@ -11,9 +11,9 @@ import { buildImportRequest, detectFormat, mapRows, parseCsv, sourceTime, summar
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
-// Sign-ins seeded on the server: four read-only samples, two local operators and a reviewer, who
-// decides what someone else asked for once a local command has added them to a workspace. Picking one
-// is not authentication.
+// Sign-ins seeded on the server: four read-only samples, four more for the regulated sample (one per
+// role, all read-only), two local operators and a reviewer, who decides what someone else asked for
+// once a local command has added them to a workspace. Picking one is not authentication.
 const OPERATOR = "operator";
 const REVIEWER = "reviewer";
 const PRINCIPALS = [
@@ -21,6 +21,10 @@ const PRINCIPALS = [
   { key: "premium-tech", label: "Same evidence · Premium plan" },
   { key: "north-tech", label: "Separate organization · Essentials plan" },
   { key: "lab-tech", label: "Empty sample workspace · Free plan" },
+  { key: "ins-it", label: "Regulated sample · IT operator" },
+  { key: "ins-cco", label: "Regulated sample · compliance officer" },
+  { key: "ins-counsel", label: "Regulated sample · counsel" },
+  { key: "ins-audit", label: "Regulated sample · internal audit" },
   { key: OPERATOR, label: "Your workspace · local operator" },
   { key: "operator-2", label: "Second local operator · separate workspace" },
   { key: REVIEWER, label: "Reviewer · decides what someone else asked for" },
@@ -40,7 +44,7 @@ const WRITES = [/^\/v1\/workspaces$/, /^\/v1\/imports$/, /^\/v1\/groups$/, /^\/v
   /^\/v1\/retirements$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/revision$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/approval$/,
   /^\/v1\/retirements\/ret_[0-9a-f]{20}\/tasks$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/readings$/,
   /^\/v1\/retirements\/ret_[0-9a-f]{20}\/closure$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/cancellation$/];
-const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req|qtn|ret)_[0-9a-f]{20}$/;
+const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req|qtn|ret|exm|dcn|mtr)_[0-9a-f]{20}$/;
 const CONSOLE_PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const FILE_LIMIT = 5 * 1024 * 1024;
 const PREVIEW_FORMATS = ["aggregate_apps", "device_software", "roster", "asset_register", "access_grants"];
@@ -410,7 +414,7 @@ async function viewToday() {
 // --- Inventory ---------------------------------------------------------------------------------
 
 const TABS = [["assets", "Automations and agents"], ["applications", "Applications"], ["owners", "Owners"], ["contracts", "Retirement contracts"],
-  ["changes", "What changed"]];
+  ["aiuse", "AI use"], ["changes", "What changed"]];
 
 function filterBox(container) {
   const input = h("input", { type: "search", placeholder: "Filter this list", "aria-label": "Filter this list" });
@@ -548,9 +552,33 @@ async function contractsTab() {
     ], page.assets, "No automation or agent is in the register yet, so there is no contract to keep.")];
 }
 
+// Potential use, observed use and a documented agent are three different statements. None is a finding.
+async function aiUseTab() {
+  const page = await get("/v1/ai-use");
+  const rows = (items, emptyText) => table([
+    { label: "Workload", cell: (r) => [h("a", { href: link(`/asset/${r.id}`) }, r.name), r.key ? h("div", { class: "muted small mono" }, r.key) : null, evidence(r.evidence)] },
+    { label: "Signs seen", cell: (r) => [r.basis.map(words).join(", "), r.current ? null : [" ", tag("Last known: source not current", "medium")]] },
+    { label: "Last seen", cell: (r) => when(r.last_observed) },
+    { label: "Accountable team", cell: (r) => [r.accountable_team, r.owner ? h("div", { class: "muted small" }, r.owner) : null] },
+  ], items, emptyText);
+  const part = (id, title, items, says, emptyText) => h("div", { class: "card", id },
+    h("h3", {}, `${title} · ${items.length}`), h("p", { class: "muted" }, says), rows(items, emptyText));
+  return [
+    h("p", { class: "muted" }, "Scripts, jobs and automations in the register, by the strongest sign a connected source has seen. No script, prompt or response is held here."),
+    part("use-observed", "Seen calling a model", page.observed_use, page.says.observed_use, "No connected source has tied a model call to a registered workload."),
+    part("use-potential", "Could call a model", page.potential_use, page.says.potential_use, "No registered workload declares an AI library or names a model."),
+    page.agent_candidates.length ? part("use-candidates", "Looks like an agent, not documented as one", page.agent_candidates, page.says.agent_candidates, "") : null,
+    part("use-agents", "Documented agents seen running", page.confirmed_agents, page.says.confirmed_agents, "No documented agent has been seen both calling a model and looping over tools."),
+    h("div", { class: "card", id: "use-outside" }, h("h3", {}, `Outside coverage · ${page.outside_coverage.length}`),
+      page.outside_coverage.length
+        ? [h("ul", { class: "unknowns" }, page.outside_coverage.map((name) => h("li", {}, name))), h("p", { class: "muted" }, page.says.outside_coverage)]
+        : h("p", { class: "muted" }, "No boundary is recorded as unconnected.")),
+  ];
+}
+
 async function viewInventory(tab) {
   const current = TABS.some(([key]) => key === tab) ? tab : "assets";
-  const body = h("div", {}, await { assets: assetsTab, applications: applicationsTab, owners: ownersTab, contracts: contractsTab, changes: changesTab }[current]());
+  const body = h("div", {}, await { assets: assetsTab, applications: applicationsTab, owners: ownersTab, contracts: contractsTab, aiuse: aiUseTab, changes: changesTab }[current]());
   return h("div", {},
     head("Inventory", "What is here, who answers for it and what it can do."),
     h("div", { class: "tabs", role: "navigation", "aria-label": "Inventory views" },
@@ -789,7 +817,7 @@ function changeCard(finding, card, space) {
 }
 
 async function viewAsset(id) {
-  const [card, space] = await Promise.all([get(`/v1/assets/${id}`), workspace()]);
+  const [card, space, limits] = await Promise.all([get(`/v1/assets/${id}`), workspace(), get(`/v1/assets/${id}/constraints`)]);
   const contract = card.contract ? await get(`/v1/assets/${id}/contract`) : null;
   const change = card.findings.find((f) => f.rule === "material_access_change" && f.revision);
   const mayDraft = space.operations.includes("access_propose") && card.identity.declared_lifecycle;
@@ -929,6 +957,12 @@ async function viewAsset(id) {
       stepList(off.steps),
       h("h4", {}, "Planned, not in this build"),
       h("ul", { class: "unknowns" }, card.actions.filter((x) => x.status === "planned").map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason)))),
+
+    section("Disposal restrictions", limits.blocked ? count(limits.reasons.length, "reason") : "None recorded", limits.blocked,
+      h("div", { id: "constraints" },
+        limits.reasons.map((r) => h("div", { class: "verdict medium restriction" }, h("strong", {}, r.text),
+          ` Ask: ${r.route}.`, r.reference ? [" Reference ", h("span", { class: "mono" }, r.reference), "."] : null)),
+        h("p", { class: "muted small" }, limits.says))),
 
     section("History", `${card.history.length} ${card.history.length === 1 ? "entry" : "entries"}`, false, card.history.length
       ? h("ul", { class: "timeline" }, card.history.map((e) => h("li", {}, h("time", { datetime: e.at }, when(e.at)), h("div", {}, e.text, evidence(e.evidence)))))
@@ -2057,6 +2091,135 @@ async function viewRetirement(id) {
 
 // --- Reports, Settings -------------------------------------------------------------------------
 
+// --- compliance workspace: the same evidence, read for compliance, counsel and audit --------------
+// Reads only. A count here is a count of what the connected sources show. Nothing on these screens is
+// a rate, a score, a finding or a legal conclusion, and a link that is not on record is shown as missing.
+
+const LIFE = {
+  in_use: "In use", in_development: "In development", being_retired: "Being retired", retired: "Retired",
+  removed_from_register: "Removed from the register", not_in_register: "Not in any register",
+};
+const GAP = {
+  vendor_revision: "Vendor score revision missing", notice_reference: "Notice reference missing", model_revision: "Model revision missing",
+  human_review: "Review record missing", reason: "Recorded reason missing", deployment: "Issuing deployment missing",
+};
+const CHAIN = {
+  deployment: "Issued by", model_revision: "Model revision", vendor_revision: "Vendor score revision", human_review: "Human review",
+  reason: "Reason given", notice_reference: "Notice",
+};
+const CHAIN_STATE = { on_record: ["On record", "ok"], missing: ["Missing", "high"], not_applicable: ["Does not apply", "plain"] };
+
+async function complianceCard(space) {
+  const counsel = space && space.principal.permissions.includes("matters.read");
+  const matters = counsel ? h("p", {}, h("a", { class: "next quiet", id: "matters-link", href: link("/matters") }, "Legal matters and holds")) : null;
+  let page;
+  try {
+    page = await get("/v1/exams");
+  } catch (error) {
+    if (error.code === "plan_required") return planGate("Compliance workspace", error, "compliance");
+    if (error.status !== 403) throw error;
+    return h("div", { class: "card", id: "compliance" },
+      h("h3", {}, "Compliance workspace"),
+      h("p", { class: "muted" }, "Review populations, sampled decisions and decision traces are read by a compliance officer, counsel or an auditor. This sign-in is none of those. What restricts disposal of an asset is on its passport, and what each source covers is under Settings; both are open to everyone who reads the inventory."));
+  }
+  return h("div", { class: "card", id: "compliance" },
+    h("h3", {}, "Compliance workspace"),
+    h("p", { class: "muted" }, "The same evidence, read for a review: what the connected sources list, which sampled decisions have their support on record, and the chain behind one decision. Counts only. No rate, score or conclusion is given."),
+    table([
+      { label: "Examination", cell: (e) => [h("a", { href: link(`/exam/${e.id}`) }, `${e.ref} · ${e.title}`)] },
+      { label: "Period", cell: (e) => `${day(e.period_start)} to ${day(e.period_end)}` },
+      { label: "Sampled decisions", num: true, cell: (e) => e.sampled },
+      { label: "How the sample was chosen", cell: (e) => e.method },
+    ], page.exams, "No examination is recorded in this workspace."),
+    matters);
+}
+
+async function viewExam(id) {
+  const [pop, gaps] = await Promise.all([get(`/v1/exams/${id}/population`), get(`/v1/exams/${id}/gaps`)]);
+  const several = pop.bridge.filter((r) => r.sources.length > 1);
+  return h("div", {},
+    head(`${pop.exam.ref} · ${pop.exam.title}`, "What the connected sources list, and what is on record for the sampled decisions.",
+      h("a", { href: link("/reports") }, "Reports")),
+    h("div", { class: "card", id: "population" },
+      h("h3", { id: "population-count" }, `${pop.systems} distinct systems`),
+      h("dl", { class: "facts" },
+        Object.entries(pop.by_lifecycle).map(([k, n]) => h("div", {}, h("dt", {}, LIFE[k] || cap(words(k))), h("dd", { class: "num" }, n))),
+        h("div", {}, h("dt", {}, "Deployments, counted separately"), h("dd", { class: "num" }, pop.deployments)),
+        h("div", {}, h("dt", {}, "Listed by more than one source, counted once"), h("dd", { class: "num" }, pop.duplicates_resolved))),
+      h("p", {}, pop.statement),
+      pop.registry_gap.length ? h("div", { class: "verdict medium", id: "registry-gap" },
+        h("strong", {}, `${count(pop.registry_gap.length, "system")} not in the main register today`),
+        ` ${list(pop.registry_gap.map((r) => `${r.name} (${r.key})`))}. Each comes from another source and is counted once.`) : null,
+      h("details", { class: "evidence", open: true },
+        h("summary", {}, `Every system and which source lists it (${pop.bridge.length})`),
+        table([
+          { label: "System", cell: (r) => [h("a", { href: link(`/asset/${r.id}`) }, r.name || r.key || r.id), r.key ? h("div", { class: "muted small mono" }, r.key) : null] },
+          { label: "Lifecycle", cell: (r) => tag(LIFE[r.lifecycle] || cap(words(r.lifecycle)), r.lifecycle === "in_use" ? "ok" : "plain") },
+          { label: "Listed by", cell: (r) => r.sources.join(", ") || "No register" },
+          { label: "Deployments", num: true, cell: (r) => r.deployments },
+        ], pop.bridge)),
+      several.length ? h("p", { class: "muted small" }, `Counted once though two sources list them: ${list(several.map((r) => r.key || r.name))}.`) : null,
+      h("h4", {}, "Sources behind this count"),
+      table([
+        { label: "Source", cell: (x) => x.label },
+        { label: "Status", cell: (x) => tag(SOURCE[x.status] || words(x.status), x.status === "fresh" ? "ok" : "medium") },
+        { label: "Complete up to", cell: (x) => when(x.last_complete_at) },
+      ], pop.scope)),
+    h("div", { class: "card", id: "sample" },
+      h("h3", { id: "sample-count" }, `${gaps.supported} of ${gaps.sampled} sampled decisions have the support that was asked for`),
+      gaps.gaps.length ? h("ul", { class: "unknowns", id: "gap-list" }, gaps.gaps.map((g) => h("li", {}, `${GAP[g.type] || cap(words(g.type))} · ${g.count}`))) : null,
+      h("p", {}, gaps.statement),
+      h("p", { class: "muted small" }, `Scope: ${gaps.scope}. Snapshot ${gaps.snapshot}, as of ${when(gaps.as_of)}. ${cap(gaps.disposition)}.`),
+      table([
+        { label: "Decision", cell: (d) => [h("a", { href: link(`/decision/${d.id}`) }, d.ref), evidence(d.evidence)] },
+        { label: "Outcome", cell: (d) => cap(words(d.outcome)) },
+        { label: "Decided", cell: (d) => day(d.decided_at) },
+        { label: "System", cell: (d) => d.system || "Not tied to a system" },
+        { label: "Support", cell: (d) => (d.supported ? tag("On record", "ok") : tag("Incomplete", "medium")) },
+        { label: "Missing", cell: (d) => d.missing.map((m) => GAP[m] || cap(words(m))).join("; ") },
+        { label: "Who can supply it", cell: (d) => (d.responsible ? [d.responsible, h("div", { class: "muted small" }, d.next_step)] : "") },
+      ], gaps.decisions, "None of the sampled decisions is in the decision source."),
+      gaps.not_found.length ? h("p", { class: "muted" }, `Sampled and not in the decision source: ${gaps.not_found.join(", ")}.`) : null));
+}
+
+async function viewDecision(id) {
+  const t = await get(`/v1/decisions/${id}/trace`);
+  const whole = t.reconstruction === "complete";
+  return h("div", {},
+    head(`Decision ${t.ref}`, `${cap(words(t.outcome))} on ${day(t.decided_at)}. From ${t.source}.`, h("a", { href: link("/reports") }, "Reports")),
+    h("div", { class: `verdict ${whole ? "ok" : "high"}` },
+      h("strong", { id: "reconstruction" }, whole ? "On record" : "Cannot reconstruct"), ` ${t.statement}`),
+    h("ol", { class: "chain", id: "chain" }, t.chain.map((l) => h("li", { class: `chain-link ${l.state}` },
+      h("div", { class: "chain-head" }, h("span", { class: "chain-name" }, CHAIN[l.link] || cap(words(l.link))), tag(...CHAIN_STATE[l.state])),
+      l.system ? h("div", {}, h("a", { href: link(`/asset/${l.system.id}`) }, l.system.name || l.system.key),
+        ` · ${LIFE[l.system.lifecycle] || words(l.system.lifecycle)} now`, l.revision ? ` · revision ${l.revision}` : "") : null,
+      l.reference && !l.system ? h("div", { class: "mono" }, l.reference) : null,
+      h("div", { class: "muted small" }, l.says), evidence(l.evidence)))),
+    h("details", { class: "card section" }, h("summary", {}, "The same chain as a table"),
+      table([
+        { label: "Link", cell: (l) => CHAIN[l.link] || cap(words(l.link)) },
+        { label: "State", cell: (l) => tag(...CHAIN_STATE[l.state]) },
+        { label: "Reference", cell: (l) => l.reference || "" },
+        { label: "What the record says", cell: (l) => l.says },
+      ], t.chain)),
+    h("p", { class: "muted small" }, `As of ${when(t.as_of)}. These are references to where each record is kept. The reason's words, a score and a person's name are not held here, and nothing is filled in where the record is silent.`));
+}
+
+async function viewMatters() {
+  const page = await get("/v1/matters");
+  return h("div", {},
+    head("Legal matters", page.says, h("a", { href: link("/reports") }, "Reports")),
+    page.matters.length ? page.matters.map((m) => h("div", { class: "card matter" },
+      h("h3", {}, m.title),
+      h("p", { class: "muted small" }, `Routing reference ${m.reference} · opened ${when(m.opened_at)}`),
+      table([
+        { label: "Held", cell: (x) => (x.asset ? h("a", { href: link(`/asset/${x.asset.id}`) }, x.asset.name || x.asset.key) : "An asset outside this view") },
+        { label: "What must be kept", cell: (x) => x.items.join("; ") },
+        { label: "Placed", cell: (x) => when(x.placed_at) },
+      ], m.holds, "No hold is recorded under this matter.")))
+      : h("p", { class: "empty" }, "No matter is recorded in this workspace."));
+}
+
 function planned(items) {
   return h("ul", { class: "unknowns" }, items.map(([name, text]) => h("li", {}, h("strong", {}, `${name}: `), text)));
 }
@@ -2087,7 +2250,8 @@ async function digestCard() {
 }
 
 async function viewReports() {
-  const digest = await digestCard();
+  const space = await workspace().catch(() => null);
+  const [digest, compliance] = [await digestCard(), await complianceCard(space)];
   const status = h("p", { class: "muted small", role: "status" });
   const button = h("button", { type: "button", class: "primary" }, "Download inventory (CSV)");
   button.addEventListener("click", async () => {
@@ -2109,6 +2273,7 @@ async function viewReports() {
       h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, register state, owner, usage evidence, device counts and whether the source is current. Cells a spreadsheet could read as a formula are written as text. Available on every plan."),
       button, status),
     digest,
+    compliance,
     h("h2", {}, "Planned, not in this build"),
     planned([
       ["Sending the digest", "the digest is a preview on this page. Nothing is emailed or posted."],
@@ -2120,7 +2285,8 @@ async function viewReports() {
 }
 
 async function viewSources() {
-  const [page, space, imports] = await Promise.all([get("/v1/agents", { limit: 1 }), workspace(), get("/v1/imports")]);
+  const [page, space, imports, covered] = await Promise.all([get("/v1/agents", { limit: 1 }), workspace(), get("/v1/imports"), get("/v1/sources/coverage")]);
+  const collected = covered.sources.filter((s) => s.last_attempt);
   const history = imports.sources.flatMap((s) => s.imports.map((i) => ({ ...i, source: s.source.label })))
     .sort((a, b) => (a.collected_at < b.collected_at ? 1 : -1));
   const coverage = page.coverage;
@@ -2137,6 +2303,21 @@ async function viewSources() {
       { label: "Rejected rows", num: true, cell: (s) => s.quarantined_rows },
       { label: "Owner", cell: (s) => s.owner },
     ], coverage.scopes, "No source is configured."),
+    collected.length ? [h("h2", {}, "Collected sources"),
+      h("p", { class: "muted" }, "Sources DeputyGuard reads itself, read-only, from an approved address. A source it could not read to the end is marked incomplete, and an incomplete read clears nothing that was found before."),
+      table([
+        { label: "Source", cell: (s) => [s.label, h("div", { class: "muted small" }, `May tell us: ${s.permitted.join(", ")}`)] },
+        { label: "Last attempt", cell: (s) => [tag(s.last_attempt.complete ? "Complete" : "Incomplete", s.last_attempt.complete ? "ok" : "medium"), ` ${when(s.last_attempt.at)}`,
+          s.last_attempt.reasons.length ? h("div", { class: "muted small" }, s.last_attempt.reasons.map(words).join(", ")) : null,
+          s.last_attempt.pages_expected ? h("div", { class: "muted small" }, `${s.last_attempt.pages_received} of ${s.last_attempt.pages_expected} pages read`) : null] },
+        { label: "Complete up to", cell: (s) => when(s.last_complete_at) },
+        { label: "Items", cell: (s) => `${s.last_attempt.items_received} read, ${s.last_attempt.items_rejected} refused` },
+        { label: "What the server says of itself", cell: (s) => (s.server ? [`${s.server.name}${s.server.version ? ` ${s.server.version}` : ""}`,
+          h("div", { class: "muted small" }, `${count(s.server.tools_advertised, "tool")} advertised, ${s.server.tools_bound} bound to a deployment`),
+          s.server.resource ? h("div", { class: "muted small mono" }, s.server.resource) : null] : "") },
+        { label: "Not joined", cell: (s) => (s.unresolved.length ? s.unresolved.map((u) => h("div", {}, h("strong", {}, u.name || u.item), h("div", { class: "muted small" }, u.says))) : "") },
+      ], collected),
+      collected.some((s) => s.note) ? h("p", { class: "muted", id: "tools-note" }, collected.find((s) => s.note).note) : null] : null,
     missing.length ? [h("h2", {}, "Expected and not connected"), h("ul", { class: "unknowns" }, missing.map((g) => h("li", {}, `${g.boundary} (owner: ${g.owner}). Nothing is known about it, and no count here includes it.`)))] : null,
     h("h2", {}, "Plan"),
     planCard(space.plan),
@@ -2572,6 +2753,9 @@ const ROUTES = [
   [/^\/retirement\/(ret_[0-9a-f]{20})$/, viewRetirement, "requests"],
   [/^\/groups$/, viewGroups, "groups"],
   [/^\/reports$/, viewReports, "reports"],
+  [/^\/exam\/(exm_[0-9a-f]{20})$/, viewExam, "reports"],
+  [/^\/decision\/(dcn_[0-9a-f]{20})$/, viewDecision, "reports"],
+  [/^\/matters$/, viewMatters, "reports"],
   [/^\/sources$/, viewSources, "settings"],
   [/^\/preview$/, viewPreview, "preview"],
 ];

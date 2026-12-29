@@ -22,6 +22,13 @@ ROLE_PERMISSIONS = {
     "viewer": frozenset({"inventory.read", "evidence.read"}),
     "reviewer": frozenset({"inventory.read", "evidence.read", "requests.decide", "quarantine.review",
                            "retirement.review"}),
+    # The regulated extension. IT stays the operator. These four read the same evidence for their own purpose and
+    # operate nothing: a compliance officer assembles the record, counsel alone sees a legal matter, an auditor
+    # reads without editing, and the security lead works containment.
+    "compliance": frozenset({"inventory.read", "evidence.read", "compliance.read"}),
+    "legal": frozenset({"inventory.read", "evidence.read", "compliance.read", "matters.read"}),
+    "auditor": frozenset({"inventory.read", "evidence.read", "compliance.read"}),
+    "security": frozenset({"inventory.read", "evidence.read", "quarantine.manage"}),
 }
 
 

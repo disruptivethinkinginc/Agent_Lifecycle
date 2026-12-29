@@ -86,7 +86,7 @@ def test_dg01c_s01_a_missing_page_blocks_completeness_and_clears_nothing_already
     was = source(w, "registry-api")
 
     w.clock.set("2026-12-28T15:00:00Z")
-    result = collect.collect_api(w.store, rf.TENANT, "registry-api", fx.PagedApi(rf.registry_pages(), missing={2}),
+    result = collect.collect_api(w.store, rf.TENANT, "registry-api", fx.PagedApi(rf.registry_pages(), missing={3}),
                                  run_id="api-late", at=parse(LATER))
     assert (result.complete, result.pages_received, result.pages_expected) == (False, 2, 3)
 
@@ -99,7 +99,7 @@ def test_dg01c_s01_a_missing_page_blocks_completeness_and_clears_nothing_already
     assert after["population"]["systems"] == 17 and after["population"]["in_register"] == before["population"]["in_register"]
     assert after["coverage"]["complete"] is False and "not of everything" in after["population"]["statement"]
     # Nothing on the page that did not arrive is called gone, and nothing on Today was closed by the gap.
-    missed = [item["key"] for item in rf.registry_pages()[1]]
+    missed = [item["key"] for item in rf.registry_pages()[2]]
     assert missed and {a["key"] for a in after["agents"]} >= set(missed)
     titles = lambda page: sorted(f["title"] for f in page["needs_decision"])  # noqa: E731
     assert set(titles(queue)) <= set(titles(today(w, IT)))
@@ -130,7 +130,8 @@ def reconcile(explicit: bool) -> World:
         syn.relation("grants-1:d2", NOW, rf.deployment_ref("D2"), "RUNS_AS", shared)]))
     world.load("rx", syn.run("devices-1", "devices", NOW, [
         syn.installation_seen(f"devices-1:{n}", NOW, syn.ref("device.managed", f"DEV-{n}", instance="rmm",
-                                                             environment="prod"), "Claude desktop app")
+                                                             environment="prod"), "Claude",
+                              publisher="Anthropic")
         for n in range(1, 7)]))
     return world
 
@@ -145,7 +146,7 @@ def test_dg01c_the_synthetic_reconciliation_joins_on_an_explicit_identifier_and_
     assert deployment["deployment"]["revision_label"] == "V7"
     edges = deployment["dependencies"]
     server = only(e for e in edges if e["resource"]["native"]["type"] == "mcp.server")
-    assert server["resource"]["native"]["id"] == "S1" and server["status"] == "established"
+    assert server["resource"]["native"]["id"] == "S1" and server["attribution"]["status"] == "established"
     # Payroll is another user of the same account: a dependency of its own, not something the assistant reaches.
     account = only(e for e in edges if e["predicate"] == "RUNS_AS")
     assert sorted(c["agent_key"] for c in account["resource"]["consumers"]) == ["PAY-1", "QA-7"]
@@ -155,7 +156,7 @@ def test_dg01c_the_synthetic_reconciliation_joins_on_an_explicit_identifier_and_
     assert archive["server"]["tools_advertised"] == 3 and archive["server"]["tools_bound"] == 2
     assert archive["unresolved"] == []
     products = world.service.workspace.products_list(ctx).model_dump(mode="json")["products"]
-    assert [(p["name"], p["installations"]["devices"]) for p in products] == [("Claude desktop app", 6)]
+    assert [(p["name"], p["installations"]["count"]) for p in products] == [("Claude desktop app", 6)]
 
     # The same feeds without the explicit mapping. The name is the same; the link is not made.
     world = reconcile(explicit=False)
@@ -222,7 +223,7 @@ def test_dg01c_a_real_local_mcp_client_collects_the_same_inventory_over_stdio():
 def test_dg01c_s02_a_tool_list_an_sdk_and_six_installs_create_no_agents_and_use_is_not_a_violation(w):  # noqa: F811
     assert source(w, "archive-mcp")["server"]["tools_advertised"] == 3
     products = read(w, "/v1/products", IT)["products"]
-    assistant = only(p for p in products if p["installations"]["devices"] == 6)
+    assistant = only(p for p in products if p["installations"]["count"] == 6)
     assert assistant["ai_capable"] is True
     assert read(w, "/v1/agents", IT, limit=200)["population"]["systems"] == 17     # still seventeen
 
@@ -277,7 +278,7 @@ def test_dg01c_s10_potential_use_observed_use_and_a_confirmed_agent_are_kept_apa
     assert script["accountable_team"] == "Underwriting operations" and script["last_observed"]
     assert script["basis"] == ["sdk"] and script["evidence"]
     # No script contents are held anywhere: a signal names a workload and says what kind of sign it is.
-    stored = dump_database(w.store.samples)
+    stored = dump_database(w.store)
     for never in ("import anthropic", "def main(", "#!/usr/bin"):
         assert never not in stored
     assert use["outside_coverage"] == ["Personal and unmanaged devices"]
@@ -443,13 +444,13 @@ def test_dg01c_another_workspace_reaches_none_of_it_and_every_new_operation_is_a
 
     new = {op.name: op for op in OPERATIONS if op.name in COMPLIANCE_READS + OPEN_READS + ("matters_list",)}
     assert len(new) == 8 and all(op.method == "GET" for op in new.values())
-    before = len(w.store.samples.events(rf.TENANT))
+    before = len(w.store.events(rf.TENANT))
     for name in COMPLIANCE_READS:
         assert new[name].feature == "compliance" and new[name].permission == "compliance.read"
     for name in OPEN_READS:
         assert new[name].feature is None and new[name].permission == "inventory.read"
     gaps(w), read(w, "/v1/sources/coverage", IT), read(w, "/v1/ai-use", IT)
-    assert len(w.store.samples.events(rf.TENANT)) == before             # reading records nothing
+    assert len(w.store.events(rf.TENANT)) == before             # reading records nothing
     assert send(w, f"/v1/exams/{exam_id}/gaps", {}, CCO).status_code == 405
 
 
@@ -462,6 +463,9 @@ def test_dg01c_console_the_compliance_officer_reads_the_population_the_sample_an
     assert seen["gaps"] == ["Vendor score revision missing · 2", "Notice reference missing · 1"]
     assert seen["trace"] == "Cannot reconstruct" and seen["no_percentage"] is True
     assert seen["writes"] == [] and seen["left_unvisited"] == 0
+    assert seen["unavailable"] == [] and seen["dead_controls"] == [] and seen["console_errors"] == []
+    assert seen["requests_elsewhere"] == [] and seen["workspace_label"] == rf.LABEL
+    assert seen["ai_use"]["outside"] == ["Personal and unmanaged devices"] and seen["ai_use"]["agents"] >= 1
 
 
 def test_dg01c_console_it_sees_a_neutral_restriction_and_only_counsel_sees_the_matter(browser):
@@ -469,4 +473,5 @@ def test_dg01c_console_it_sees_a_neutral_restriction_and_only_counsel_sees_the_m
     assert seen["restriction"] == "Preservation required. Contact Legal."
     assert seen["it_sees_title"] is False and seen["it_matters"] == "Not available"
     assert seen["counsel_sees_title"] is True
+    assert seen["it_compliance"] is False and seen["audit_matters_link"] is False
     assert seen["tools_note"] is True                       # the sources page says a listed tool is not an agent

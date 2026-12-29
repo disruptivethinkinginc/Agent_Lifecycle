@@ -278,3 +278,14 @@ input[type="date"] { font: inherit; padding: 5px 8px; border: 1px solid var(--li
 @media (max-width: 720px) { .verdicts { grid-template-columns: 1fr; } }
 
 @media (max-width: 720px) { .three, .four, .two { grid-template-columns: 1fr; } }
+
+/* A decision's chain: each link in order, with what is on record and what is missing. */
+.chain { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 0; }
+.chain-link { position: relative; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--line);
+  border-radius: var(--radius); padding: 10px 14px; margin-left: 14px; }
+.chain-link + .chain-link { margin-top: 18px; }
+.chain-link + .chain-link::before { content: ""; position: absolute; left: 18px; top: -19px; height: 18px; border-left: 2px solid var(--line); }
+.chain-link.on_record { border-left-color: var(--success); }
+.chain-link.missing { border-left-color: var(--danger); background: var(--danger-bg); }
+.chain-head { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.chain-name { font-weight: 600; }

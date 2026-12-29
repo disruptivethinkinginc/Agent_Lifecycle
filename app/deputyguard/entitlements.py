@@ -29,6 +29,7 @@ FEATURES: dict[str, str] = {
     "case_tools": "Professional",          # case and preview tools over MCP: quarantine, and retirement reads
     "verified_quarantine": "Professional",  # readings weighed as independent evidence; the records that follow
     "verified_retirement": "Professional",  # receipts weighed as independent evidence; the Retirement Evidence Record
+    "compliance": "Professional",          # the compliance workspace: examinations, samples and decision traces
     "destroy": "Premium",                  # later builds
 }
 FEATURE_SAYS = {
@@ -43,6 +44,9 @@ FEATURE_SAYS = {
                       "be read, extended and closed, and what is known about it stays visible.",
     "case_tools": "Case and preview tools over MCP are part of the Professional plan. Every case stays readable "
                   "in the console and over REST.",
+    "compliance": "The compliance workspace (examinations, samples and decision traces) is part of the "
+                  "Professional plan. Source gaps, what each source covers and every preservation block stay "
+                  "visible on every plan.",
 }
 LIMIT_NAMES = ("managed_devices", "tracked_agents", "inventory_sources", "technicians")
 LIMITS: dict[str, dict[str, int]] = {

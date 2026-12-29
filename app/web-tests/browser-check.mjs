@@ -1,4 +1,4 @@
-// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium> [dg03|dg04|dg05]
+// Usage: node browser-check.mjs <base URL of a running local server> <path to Chrome or Chromium> [dg03|dg04|dg05|dg01c]
 //
 // With no third argument it walks the sample workspaces and then a local operator's first workspace.
 // With "dg03" it continues in that operator's workspace, which the caller has meanwhile put on the
@@ -7,7 +7,8 @@
 // quarantine is previewed, drafted and confirmed, readings are imported from a file, and the case is read
 // back on Today, on the passport and as a reviewer. With "dg05" the same asset is retired: previewed, drafted,
 // approved by the reviewer, handed off, and read from receipts imported as files until it is retired within its
-// checked scope with one item still recoverable.
+// checked scope with one item still recoverable. With "dg01c" it reads the regulated sample as its four roles:
+// the compliance officer's population, sample and one trace, IT's neutral restriction and counsel's matter.
 //
 // Drives the real console in a real headless browser over the DevTools protocol and prints what it
 // saw as JSON. It uses a throwaway profile, resolves no host except loopback, and installs nothing.
@@ -145,11 +146,11 @@ const CRAWL_FROM = ["#/", "#/today", "#/inventory/assets", "#/inventory/applicat
 const OPERATOR_LINK = /[?&]as=operator/;
 const PER_KIND = { asset: 6, owners: 4, product: 3, evidence: 3, quarantine: 2 };
 
-async function crawl() {
+async function crawl(from = CRAWL_FROM, perKind = PER_KIND) {
   const report = { visited: 0, kinds: {}, unavailable: [], untitled: [], dead_controls: [], buttons: [] };
   const seen = new Set();
   const taken = {};
-  const queue = [...CRAWL_FROM];
+  const queue = [...from];
   while (queue.length && report.visited < 80) {
     const hash = queue.shift();
     if (seen.has(hash)) continue;
@@ -173,8 +174,8 @@ async function crawl() {
     for (const next of page.links) {
       const group = next.split("?")[0].split("/")[1];
       if (seen.has(next) || queue.includes(next) || OPERATOR_LINK.test(next)) continue;
-      if (group in PER_KIND) {
-        if ((taken[group] || 0) >= PER_KIND[group]) continue;
+      if (group in perKind) {
+        if ((taken[group] || 0) >= perKind[group]) continue;
         taken[group] = (taken[group] || 0) + 1;
       }
       queue.push(next);
@@ -823,9 +824,89 @@ async function dg05() {
   return out;
 }
 
+// The regulated sample, read as each of its four roles. Every one of them only reads.
+const MATTER_TITLE = "Policyholder complaint 2026-118 (synthetic)";
+
+async function dg01c() {
+  await connect();
+  const out = {};
+  const api = (path, who) => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
+  const texts = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(selector)})).map((e) => e.textContent.trim().replace(/\\s+/g, " "))`);
+  const shown = () => js('document.getElementById("main").textContent');
+  const fresh = async (hash, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), location.hash = ${JSON.stringify(hash)}, true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+  };
+  const follow = async (selector, ready, what) => {
+    await js(`(window.__before = document.querySelector("#main > *"), document.querySelector(${JSON.stringify(selector)}).click(), true)`);
+    await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
+  };
+
+  // The compliance officer: Reports, the examination, then one decision that cannot be reconstructed.
+  const read = [];
+  await send("Page.navigate", { url: `${base}/#/reports?as=ins-cco` });
+  await until('document.querySelector(\'#compliance a[href*="/exam/"]\')', "the compliance workspace on Reports");
+  out.workspace_label = await js('document.getElementById("workspace-name").textContent.trim()');
+  read.push(await shown());
+  await follow('#compliance a[href*="/exam/"]', 'document.getElementById("population-count") && document.getElementById("sample-count")', "the examination");
+  out.population = await js(textOf("#population-count"));
+  out.sample = await js(textOf("#sample-count"));
+  out.gaps = await texts("#gap-list li");
+  out.registry_gap = await js(textOf("#registry-gap strong"));
+  read.push(await shown());
+  await js(`(window.__before = document.querySelector("#main > *"), Array.from(document.querySelectorAll("#sample tbody tr"))
+    .find((r) => r.textContent.includes("Vendor score revision missing")).querySelector('a[href*="/decision/"]').click(), true)`);
+  await until('document.querySelector("#main > *") !== window.__before && document.getElementById("reconstruction")', "the decision trace");
+  out.trace = await js(textOf("#reconstruction"));
+  out.chain = await texts("#chain .chain-link .chain-head");
+  read.push(await shown());
+  out.no_percentage = read.every((text) => !/%|percent|compliance score|pass rate|compliant/i.test(text));
+  await fresh("#/inventory/aiuse?as=ins-cco", 'document.getElementById("use-outside")', "AI use");
+  out.ai_use = { observed: (await texts("#use-observed tbody tr")).length, potential: (await texts("#use-potential tbody tr")).length,
+    agents: (await texts("#use-agents tbody tr")).length, outside: await texts("#use-outside li") };
+  await fresh("#/sources?as=ins-cco", 'document.getElementById("tools-note")', "the collected sources");
+  out.tools_note = (await js(textOf("#tools-note"))).includes("not an agent");
+
+  // IT: the passport of the held asset says that preservation is required, and nothing about why.
+  const held = (await api("/v1/agents?limit=200", "ins-it")).agents.find((a) => a.key === "UW-15").id;
+  const itRead = [];
+  await fresh(`#/asset/${held}?as=ins-it`, 'document.querySelector("#constraints .restriction")', "the disposal restriction on the passport");
+  out.restriction = await js(textOf("#constraints .restriction strong"));
+  itRead.push(await shown());
+  for (const hash of ["#/today?as=ins-it", "#/reports?as=ins-it", "#/sources?as=ins-it", "#/requests?as=ins-it"]) {
+    await fresh(hash, 'document.querySelector("#main h1")', `the screen at ${hash}`);
+    itRead.push(await shown());
+  }
+  out.it_sees_title = itRead.some((text) => text.includes(MATTER_TITLE) || /complaint/i.test(text));
+  out.it_compliance = await js(`Boolean(document.querySelector('#main a[href*="/exam/"], #main a[href*="/matters"]'))`);
+  await fresh("#/matters?as=ins-it", 'document.querySelector("#main h1")', "the matter list as IT");
+  out.it_matters = await js(textOf("#main h1"));
+
+  // Counsel: the same Reports screen leads to the matter, with its title.
+  await fresh("#/reports?as=ins-counsel", 'document.getElementById("matters-link")', "Reports as counsel");
+  await follow("#matters-link", 'document.querySelector("#main .matter")', "the matter list as counsel");
+  out.counsel_sees_title = (await shown()).includes(MATTER_TITLE);
+  // The auditor reads the examination and is offered no matter.
+  await fresh("#/reports?as=ins-audit", 'document.querySelector(\'#compliance a[href*="/exam/"]\')', "Reports as the auditor");
+  out.audit_matters_link = await js('Boolean(document.getElementById("matters-link"))');
+
+  // Every link these screens offer leads somewhere, and nothing on them can be pressed to change anything.
+  const walked = await crawl(["#/today?as=ins-cco", "#/inventory/assets?as=ins-cco", "#/reports?as=ins-cco", "#/sources?as=ins-cco",
+    "#/today?as=ins-it", "#/reports?as=ins-it", "#/reports?as=ins-counsel", "#/reports?as=ins-audit"],
+  { asset: 5, owners: 2, product: 2, evidence: 4, decision: 4, exam: 4, inventory: 8, retirement: 2, quarantine: 2 });
+  Object.assign(out, { visited: walked.visited, left_unvisited: walked.left_unvisited, unavailable: walked.unavailable,
+    dead_controls: walked.dead_controls, buttons: walked.buttons, kinds: walked.kinds });
+  const inline = (r) => r.url.startsWith("data:") || r.url.startsWith("blob:");
+  out.requests_elsewhere = requests.filter((r) => !r.url.startsWith(`${base}/`) && r.url !== "about:blank" && !inline(r)).map((r) => r.url);
+  out.writes = requests.filter((r) => r.method !== "GET").map((r) => `${r.method} ${r.url.slice(base.length).split("?")[0]}`);
+  out.console_errors = consoleErrors;
+  return out;
+}
+
 let code = 0;
 try {
-  console.log(JSON.stringify(await (phase === "dg03" ? dg03() : phase === "dg04" ? dg04() : phase === "dg05" ? dg05() : run()), null, 2));
+  const phases = { dg03, dg04, dg05, dg01c };
+  console.log(JSON.stringify(await (phases[phase] || run)(), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));
   code = 1;

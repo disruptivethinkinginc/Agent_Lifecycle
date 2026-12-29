@@ -608,7 +608,7 @@ class WorkspaceService:
     def __init__(self, inventory) -> None:
         self.inv = inventory
         self._history = self._groups = self._requests = self._contracts = self._quarantines = None
-        self._retirements = None
+        self._retirements = self._compliance = None
 
     @property
     def history(self):
@@ -652,6 +652,14 @@ class WorkspaceService:
             from .retirements import Retirements
             self._retirements = Retirements(self)
         return self._retirements
+
+    @property
+    def compliance(self):
+        """The same evidence read for a compliance officer, counsel and an auditor. Reads only."""
+        if self._compliance is None:
+            from .compliance import Compliance
+            self._compliance = Compliance(self)
+        return self._compliance
 
     # -- shared --
 

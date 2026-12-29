@@ -751,6 +751,79 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
             Param("note", "Why it is being cancelled.", required=True, max_length=300),
         )),
+    Operation(
+        name="source_coverage", path="/v1/sources/coverage", permission="inventory.read",
+        title="Show what each source covers",
+        description="Every source of this workspace: what it is permitted to assert, whether it is current, how far "
+                    "its last complete collection reaches, what its last attempt did, and anything it listed that "
+                    "could not be joined by an identifier. For an MCP source: the server's own account of itself and "
+                    "how many tools it advertises. A listed tool is not an agent. Shown on every plan.",
+        call=lambda service, ctx, **a: service.workspace.compliance.source_coverage(ctx, **a)),
+    Operation(
+        name="ai_use_list", path="/v1/ai-use", permission="inventory.read",
+        title="Show AI use in scripts and jobs",
+        description="Registered workloads by the strongest sign seen: could call a model, was seen calling one, or "
+                    "is a documented agent seen doing both that and looping over tools. Each with when it was last "
+                    "seen and the accountable team. No script, prompt or response is held. What is outside coverage "
+                    "is listed as unknown.",
+        call=lambda service, ctx, **a: service.workspace.compliance.ai_use_list(ctx, **a)),
+    Operation(
+        name="disposition_constraints", path="/v1/assets/{asset_id}/constraints", permission="inventory.read",
+        title="Show what restricts disposal of an asset",
+        description="Whether anything of this asset's is blocked from disposal, in neutral words: that preservation "
+                    "is required, with a routing reference, and any copy that can still be recovered. Never a "
+                    "matter's title, contents or count. Taking the asset out of service is not affected. Shown on "
+                    "every plan.",
+        call=lambda service, ctx, **a: service.workspace.compliance.disposition_constraints(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier from agents_list.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="exams_list", path="/v1/exams", permission="compliance.read", feature="compliance",
+        title="List examinations",
+        description="The examinations and reviews recorded in this workspace, with the period each covers and how "
+                    "many decisions were sampled.",
+        call=lambda service, ctx, **a: service.workspace.compliance.exams_list(ctx, **a)),
+    Operation(
+        name="audit_population", path="/v1/exams/{exam_id}/population", permission="compliance.read",
+        feature="compliance", title="Show the review population",
+        description="Every distinct system the connected sources list, by lifecycle, with which source lists each, "
+                    "where two sources listed the same one, and what the main register does not list today. "
+                    "Deployments are counted separately. It is a count of what sources show, never called complete "
+                    "while one is missing or out of date.",
+        call=lambda service, ctx, **a: service.workspace.compliance.audit_population(ctx, **a),
+        params=(
+            Param("exam_id", "Examination identifier from exams_list.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="evidence_gaps", path="/v1/exams/{exam_id}/gaps", permission="compliance.read", feature="compliance",
+        title="Show which sampled decisions lack evidence",
+        description="For an examination's sample: how many decisions have every reference that was asked for, and "
+                    "what each of the others is missing, with evidence references the caller may open. Not a rate, "
+                    "a score or a finding about compliance: relay the counts as given, and leave the conclusion to "
+                    "a named person.",
+        call=lambda service, ctx, **a: service.workspace.compliance.evidence_gaps(ctx, **a),
+        params=(
+            Param("exam_id", "Examination identifier from exams_list.", required=True, in_path=True, max_length=64),
+        )),
+    Operation(
+        name="decision_trace", path="/v1/decisions/{decision_id}/trace", permission="compliance.read",
+        feature="compliance", title="Trace one decision",
+        description="The chain behind one decision as references: the deployment that issued it, as it was then, "
+                    "the model revision, any outside score's revision, the review, the recorded reason and the "
+                    "notice. A link that is not on record is reported as missing and the decision as one that "
+                    "cannot be reconstructed. The reason's words are not held and are never composed.",
+        call=lambda service, ctx, **a: service.workspace.compliance.decision_trace(ctx, **a),
+        params=(
+            Param("decision_id", "Decision identifier from evidence_gaps.", required=True, in_path=True,
+                  max_length=64),
+        )),
+    Operation(
+        name="matters_list", path="/v1/matters", permission="matters.read",
+        title="List legal matters",
+        description="For counsel only: each matter with its title and what it holds. Everyone else is told only "
+                    "that preservation is required. Not offered to an assistant.",
+        call=lambda service, ctx, **a: service.workspace.compliance.matters_list(ctx, **a)),
 )
 
 # The case tools. Quarantine: three reads, two drafts and a request for fresh readings. Retirement: two reads, and
@@ -761,7 +834,12 @@ CASE_TOOLS: tuple[str, ...] = ("quarantine_preview", "quarantine_request", "quar
                                "retirement_preview", "case_status")
 # The MCP surface of this build: the reads, and tools that record a draft or a list of readings to ask for. No
 # tool sends a draft for review, confirms, decides, approves, changes or removes anything.
+# The regulated extension's reads. Three are for anyone who may read the inventory and are on every plan; four
+# are the compliance workspace's. The matter list is for counsel in the console and is never an assistant's.
+OPEN_TOOLS: tuple[str, ...] = ("source_coverage", "ai_use_list", "disposition_constraints")
+COMPLIANCE_TOOLS: tuple[str, ...] = (*OPEN_TOOLS, "exams_list", "audit_population", "evidence_gaps",
+                                     "decision_trace")
 MCP_TOOLS: tuple[str, ...] = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
-                              "change_compare", "access_propose", *CASE_TOOLS)
+                              "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS)
 MCP_OPERATIONS: tuple[Operation, ...] = tuple(
     next(op for op in OPERATIONS if op.name == name) for name in MCP_TOOLS)

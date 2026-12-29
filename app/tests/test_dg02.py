@@ -21,7 +21,7 @@ from deputyguard import accounts, entitlements, runtime
 from deputyguard import synthetic as syn
 from deputyguard.authz import context_for_principal
 from deputyguard.mcp_server import build_server
-from deputyguard.operations import CASE_TOOLS, MCP_TOOLS
+from deputyguard.operations import CASE_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS
 from deputyguard.rest import create_app
 from deputyguard.service import InventoryService
 from deputyguard.store import Store
@@ -36,7 +36,10 @@ CHATGPT, CLAUDE = "ChatGPT desktop app", "Claude desktop app"       # the catalo
 RULES = ["owner_missing", "unreviewed_ai", "material_access_change", "exit_incomplete", "retired_activity_returned"]
 # The reads of DG-01 and DG-02. The tool that drafts an access request came in DG-03 and the quarantine case tools
 # in DG-04; both are part of Professional.
-MCP_READS = tuple(name for name in MCP_TOOLS if name != "access_propose" and name not in CASE_TOOLS)
+# What a technician is offered before the case tools: the reads, the three open regulated reads among them. The
+# four compliance reads need the compliance role, which no sign-in in these tests holds.
+MCP_READS = tuple(name for name in MCP_TOOLS if name != "access_propose" and name not in CASE_TOOLS
+                  and (name not in COMPLIANCE_TOOLS or name in OPEN_TOOLS))
 
 
 def auth(key: str, workspace: str | None = None) -> dict:

@@ -24,7 +24,7 @@ from deputyguard import smb_fixture as fx
 from deputyguard import synthetic as syn
 from deputyguard.errors import NotFound
 from deputyguard.mcp_server import build_server
-from deputyguard.operations import CASE_TOOLS, MCP_TOOLS, OPERATIONS
+from deputyguard.operations import CASE_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS, OPERATIONS
 from deputyguard.rest import create_app
 
 from conftest import CASE_WRITES, NO_CASE, NO_RETIREMENT, RETIREMENT_WRITES, only, seeded_world
@@ -360,9 +360,13 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
     # DG-01 shipped the first four. DG-02 adds the two change reads from the same vocabulary. DG-03 adds one
     # tool that records a draft access request; a draft asks nobody for anything and changes no access. DG-04
     # adds the quarantine case tools: three reads, two drafts and a request for fresh readings. DG-05 adds two
-    # retirement reads and no tool that drafts, approves, hands off or imports for a retirement.
+    # retirement reads and no tool that drafts, approves, hands off or imports for a retirement. DG-01C adds seven
+    # reads for the regulated extension: three for anyone who reads the inventory, four for the compliance role.
+    # The matter list is not among them.
     assert MCP_TOOLS == ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
-                         "change_compare", "access_propose", *CASE_TOOLS)
+                         "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS)
+    assert COMPLIANCE_TOOLS == (*OPEN_TOOLS, "exams_list", "audit_population", "evidence_gaps", "decision_trace")
+    assert OPEN_TOOLS == ("source_coverage", "ai_use_list", "disposition_constraints")
     assert CASE_TOOLS == ("quarantine_preview", "quarantine_request", "quarantine_status", "quarantine_recheck",
                           "quarantine_release_draft", "quarantine_disposition_preview",
                           "retirement_preview", "case_status")
@@ -370,6 +374,7 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
         "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft"]
     by_name = {op.name: op for op in OPERATIONS}
     assert by_name["owner_impact"].path == "/v1/owners/{owner_id}/impact"
+    assert all(by_name[name].method == "GET" for name in COMPLIANCE_TOOLS) and "matters_list" not in MCP_TOOLS
     assert [by_name[name].path for name in MCP_TOOLS[:3]] == [
         "/v1/findings", "/v1/agents", "/v1/agents/{agent_id}/dependencies"]
     # Nothing anywhere certifies, destroys, deletes, purges or executes. Since DG-04 a quarantine case is a record
@@ -410,8 +415,10 @@ def test_dg01_08_a_real_stdio_handshake_returns_what_rest_returns(demo, client):
 
     assert hello.serverInfo.name == "deputyguard"
     # A sample sign-in is offered the reads, the case reads among them. It holds no permission to draft anything.
-    reads = {op.name for op in OPERATIONS if op.method == "GET"}
+    # It is not a compliance officer either, so the four compliance reads are not offered to it.
+    reads = {op.name for op in OPERATIONS if op.method == "GET" and op.permission != "compliance.read"}
     assert [t.name for t in tools] == [name for name in MCP_TOOLS if name in reads]
+    assert set(OPEN_TOOLS) <= {t.name for t in tools}
     assert {"quarantine_request", "quarantine_recheck", "quarantine_release_draft", "access_propose"}.isdisjoint(
         t.name for t in tools)
     assert all(t.annotations.readOnlyHint and not t.annotations.destructiveHint for t in tools)

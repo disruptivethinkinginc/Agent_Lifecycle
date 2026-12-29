@@ -59,6 +59,10 @@ RETIREMENT_WRITES = (
     "/v1/retirements", "/v1/retirements/{case_id}/revision", "/v1/retirements/{case_id}/approval",
     "/v1/retirements/{case_id}/tasks", "/v1/retirements/{case_id}/readings", "/v1/retirements/{case_id}/closure",
     "/v1/retirements/{case_id}/cancellation")
+# DG-01C: the regulated extension's reads. Every one is a GET.
+COMPLIANCE_PATHS = ("/v1/sources/coverage", "/v1/ai-use", "/v1/assets/{asset_id}/constraints", "/v1/exams",
+                    "/v1/exams/{exam_id}/population", "/v1/exams/{exam_id}/gaps", "/v1/decisions/{decision_id}/trace",
+                    "/v1/matters")
 RETIREMENT_READS = ("/v1/assets/{asset_id}/retirement-preview", "/v1/retirements", "/v1/retirements/{case_id}")
 NO_RETIREMENT = "ret_" + "0" * 20
 
@@ -346,6 +350,10 @@ def browser():
         leaver = person_id(world, fx.LEAVER, "acct-tech")
         token = {"Authorization": f"Bearer {syn.fixture_token('acct-tech')}"}
         seen = {"seen": json.loads(result.stdout), "rest": client.get(f"/v1/owners/{leaver}/impact", headers=token).json()}
+        # DG-01C reads the regulated sample as its four roles. Nothing is set up for it: the sample is seeded.
+        regulated = subprocess.run([*script, "dg01c"], capture_output=True, text=True, timeout=300)
+        seen["dg01c"] = (json.loads(regulated.stdout) if regulated.returncode == 0
+                         else _Failed(regulated.stderr[-3000:] or regulated.stdout[-3000:]))
         # DG-03 continues in the operator's workspace. Its plan and its reviewer are set here, on the server's
         # side, because nothing a browser can send chooses a plan or adds a person.
         workspace = next(t for t in world.store.tenant_ids() if "operator" in world.store.members(t))
