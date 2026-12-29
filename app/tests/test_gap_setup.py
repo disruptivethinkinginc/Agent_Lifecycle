@@ -271,7 +271,7 @@ def test_g014_one_sentence_covers_the_file_the_workspace_and_what_reported(w):
     result = ok(imp(w, thirty, subset={"devices": [f"D-{n:03d}" for n in range(1, 26)]}))
 
     assert result["says"] == ("Imported 25 computers and 25 applications on them, from a file of 30 rows. The file "
-                              "names 30 devices; 5 were left out by your choice and are not assessed.")
+                              "names 30 computers; 5 were left out by your choice and are not assessed.")
     note = today(w)["summary"]["coverage_note"]
     assert note == ("25 of the 30 devices in the latest file are in this workspace, and all 25 reported. The other "
                     "5 were left out when it was imported and are not assessed. Unmanaged devices are not counted.")

@@ -778,7 +778,10 @@ class Service:
             filters=[{"kind": kind, "label": KINDS[kind][0], "count": sum(1 for r in rows if r["kind"] == kind)}
                      for kind in ("automation", "agent", "tool", "unclassified", "ai_app")
                      if any(r["kind"] == kind for r in rows)],
-            marks=[{"mark": m, "says": s} for m, s in MARKS.items()], as_of=iso(view.now))
+            marks=[{"mark": m, "says": s} for m, s in MARKS.items()], as_of=iso(view.now),
+            # Who can be named as an owner from this list, for a sign-in that may name one.
+            can_assign=ctx.allows("ownership.assign") and not view.tenant.synthetic,
+            people=[choice.model_dump() for choice in self.ws._choices(view, an)])
 
     # -- G-075: the coverage gap as one number --
 

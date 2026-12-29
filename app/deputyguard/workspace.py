@@ -459,6 +459,8 @@ class ProductView(BaseModel):
 class ProductsPage(BaseModel):
     context: Context
     products: list[ProductView]
+    can_assign_owner: bool = False   # this sign-in may name a person as the owner of an application
+    people: list[OwnerChoice] = []   # who can be named, for a sign-in that may
 
 
 class Change(BaseModel):
@@ -1818,8 +1820,10 @@ class WorkspaceService:
         unknowns = ["Installed is not the same as used. No usage evidence is connected for any product.",
                     "A count from an aggregate source names no device. It is shown beside the device records and "
                     "never added to them."]
+        may = ctx.allows("ownership.assign") and not view.tenant.synthetic
         return ProductsPage(context=self._context(view, "/#/inventory", unknowns),
-                            products=self._product_views(view, an))
+                            products=self._product_views(view, an), can_assign_owner=may,
+                            people=self._choices(view, an) if may else [])
 
     # -- what changed --
 
@@ -1940,7 +1944,8 @@ class WorkspaceService:
         text = (f"This file was imported before, so nothing was added. It names {things}."
                 if status == "replayed" else f"Imported {things}, from a file of {_plural(rows, 'row')}.")
         if covered is not None and covered.excluded:
-            text += (f" The file names {covered.in_file} {covered.measure}; {covered.excluded} "
+            text += (f" The file names {covered.in_file} {'computers' if covered.measure == 'devices' else 'systems'}; "
+                     f"{covered.excluded} "
                      f"{'was' if covered.excluded == 1 else 'were'} left out by your choice and "
                      f"{'is' if covered.excluded == 1 else 'are'} not assessed.")
         if unread:

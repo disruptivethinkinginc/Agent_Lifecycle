@@ -1,1 +1,43 @@
 /* DeputyGuard console: styles of gap package "setup". Tokens come from style.css. */
+
+/* One sentence that states a count, larger than the text that explains it */
+.counts-lead { font-size: 1.07rem; font-weight: 600; margin: 0 0 6px; max-width: 80ch; }
+dl.terms { margin: 8px 0 0; display: grid; grid-template-columns: minmax(9rem, max-content) 1fr; gap: 4px 14px; font-size: 0.93rem; }
+dl.terms dt { font-weight: 600; }
+dl.terms dd { margin: 0; color: var(--ink-700); }
+
+/* A name that holds markup characters: flagged, and still only text */
+.unusual-name { font-size: 0.8rem; font-weight: 500; white-space: nowrap; }
+
+/* Where a list comes from: steps for a named product, a request to send, a sample file */
+.guide { margin: 8px 0 4px; padding: 10px 12px; border-left: 3px solid var(--line); background: var(--sunken); border-radius: 0 8px 8px 0; }
+.guide p { margin: 4px 0; }
+.guide-product h4 { margin: 10px 0 2px; font-size: 0.93rem; }
+.guide-product ol { margin: 2px 0 6px; padding-left: 22px; }
+.guide-product li { margin: 2px 0; }
+.guide pre.sample { white-space: pre-wrap; }
+
+/* Plans side by side */
+.compare-plans { margin: 8px 0; }
+.compare-plans > summary { cursor: pointer; color: var(--action); font-weight: 600; }
+.compare-body { margin-top: 8px; display: grid; gap: 10px; }
+
+/* Settings, one section at a time */
+.settings-section > h2:first-child { margin-top: 4px; }
+.settings-section details { margin: 10px 0; }
+.settings-section details > summary { cursor: pointer; font-weight: 600; }
+
+/* Saying what an unrecognised file is */
+.it-is { margin: 6px 0; padding: 8px 10px; background: var(--sunken); border-radius: 8px; }
+
+/* Forms for typing one thing in */
+#typed-forms details { margin: 8px 0; padding: 8px 0; border-top: 1px solid var(--line); }
+#typed-forms summary { cursor: pointer; font-weight: 600; }
+#everything-filters { align-items: end; margin: 10px 0; }
+#empty-groups { margin: 8px 0 14px; }
+#empty-groups > summary { cursor: pointer; color: var(--ink-700); }
+
+@media print {
+  .settings-section[hidden] { display: block !important; }
+  #settings-sections { display: none; }
+}
