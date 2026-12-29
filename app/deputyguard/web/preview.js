@@ -53,33 +53,73 @@ export function parseCsv(text, limit = ROW_LIMIT) {
 
 const normalHeader = (value) => String(value).toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
 
-function mapFormat(headers, format) {
+// A key worked out from a name, for a file that holds no staff number or asset key. The same rule
+// runs on the server for something a person types in, so the same name gives the same key.
+export const NAME_KEY = "name-";
+
+export function nameKey(name) {
+  const plain = String(name).normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
+  let hash = 0x811c9dc5;
+  for (const ch of plain) hash = Math.imul(hash ^ ch.codePointAt(0), 0x01000193) >>> 0;
+  const tail = hash.toString(16).padStart(8, "0").slice(0, 6);
+  const slug = plain.replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+  return slug ? `${NAME_KEY}${slug}-${tail}` : `${NAME_KEY}${tail}`;
+}
+
+// Maps one format onto a file's headers. A field takes the header that matches its own name or the
+// earliest of its synonyms, so "Device ID" is the device and "Device name" beside it is the name.
+// `picked` holds columns a person chose by hand: { field: header }. `derived` names the required
+// keys the file has no column for and that will be worked out from another column.
+export function fitFormat(headers, format, picked = {}) {
   const taken = new Set();
   const mapping = {};
   for (const field of format.fields) {
-    const wanted = new Set([field.name, ...(field.synonyms || [])].map(normalHeader));
-    const header = headers.find((h) => !taken.has(h) && wanted.has(normalHeader(h)));
-    if (header !== undefined) { mapping[field.name] = header; taken.add(header); }
+    const header = picked[field.name];
+    if (header !== undefined && headers.includes(header) && !taken.has(header)) { mapping[field.name] = header; taken.add(header); }
   }
-  const missing = format.fields.filter((f) => f.required && !(f.name in mapping)).map((f) => f.name);
-  return { mapping, missing, unmapped: headers.filter((h) => !taken.has(h)) };
+  for (const field of format.fields) {
+    if (field.name in mapping) continue;
+    for (const wanted of [field.name, ...(field.synonyms || [])].map(normalHeader)) {
+      const header = headers.find((h) => !taken.has(h) && normalHeader(h) === wanted);
+      if (header !== undefined) { mapping[field.name] = header; taken.add(header); break; }
+    }
+  }
+  const derived = format.fields
+    .filter((f) => f.required && f.derive && !f.derive.when && !(f.name in mapping) && f.derive.from in mapping)
+    .map((f) => f.name);
+  const missing = format.fields
+    .filter((f) => f.required && !(f.name in mapping) && !derived.includes(f.name)).map((f) => f.name);
+  return { mapping, missing, derived, unmapped: headers.filter((h) => !taken.has(h)) };
 }
 
 // Picks the format whose required columns are all present. Nothing is guessed: if no format
-// fits, `format` is null and `missing` names what the closest one lacks.
+// fits, `format` is null and `missing` names what the closest one lacks. A file with a name column
+// and no key column fits only when one format reads more of it than any other; then `derived`
+// names the key that will be worked out from the name. Two formats that read it equally well are
+// not chosen between: `candidates` names them and a person says which it is.
 export function detectFormat(headers, formats) {
   let best = null;
   let closest = null;
+  const byName = [];
+  const count = (fit) => Object.keys(fit.mapping).length;
   for (const format of formats) {
-    const fit = { format, ...mapFormat(headers, format) };
-    const mapped = Object.keys(fit.mapping).length;
-    if (fit.missing.length === 0) {
-      if (!best || mapped > Object.keys(best.mapping).length) best = fit;
-    } else if (mapped > 0 && (!closest || mapped > Object.keys(closest.mapping).length)) closest = fit;
+    const fit = { format, ...fitFormat(headers, format) };
+    const mapped = count(fit);
+    if (fit.missing.length === 0 && fit.derived.length === 0) {
+      if (!best || mapped > count(best)) best = fit;
+    } else if (fit.missing.length === 0 && mapped >= 2) byName.push(fit);
+    else if (mapped > 0 && (!closest || mapped > count(closest))) closest = fit;
   }
   if (best) return best;
-  if (closest) return { format: null, closest: closest.format.id, mapping: {}, unmapped: [...headers], missing: closest.missing };
-  return { format: null, closest: null, mapping: {}, unmapped: [...headers], missing: [] };
+  const none = { format: null, mapping: {}, derived: [], unmapped: [...headers] };
+  if (byName.length) {
+    byName.sort((a, b) => count(b) - count(a));
+    const top = byName.filter((fit) => count(fit) === count(byName[0]));
+    if (top.length === 1) return top[0];
+    return { ...none, closest: top[0].format.id, candidates: top.map((fit) => fit.format.id), missing: [] };
+  }
+  if (closest) return { ...none, closest: closest.format.id, missing: [...closest.missing, ...closest.derived] };
+  return { ...none, closest: null, missing: [] };
 }
 
 function readValue(field, raw) {
@@ -101,38 +141,66 @@ function readValue(field, raw) {
   return { value };
 }
 
-// Returns { rows, errors, warnings }. A row keeps only mapped, non-empty fields. A row that lacks
-// a required field, has a malformed number or date, or spells a required choice in a way the format
-// does not list is left out and reported by row number and field name. An optional status the format
-// does not recognise is dropped and reported as a warning.
-export function mapRows(parsed, format, mapping) {
+// Returns { rows, errors, warnings, derived }. A row keeps only mapped, non-empty fields. A row that
+// lacks a required field, has a malformed number or date, or spells a required choice in a way the
+// format does not list is left out and reported by row number and field name. An optional status the
+// format does not recognise is dropped and reported as a warning.
+//
+// Where the file has no column for a key the format can work out from a name, the key is worked out
+// (`derived` counts them by field). Two rows that would get the same key cannot be told apart, so both
+// are left out and reported as "same_name". An owner is matched by name only when `peopleByName` says
+// the staff list itself is identified by name.
+export function mapRows(parsed, format, mapping, options = {}) {
   const index = {};
   for (const [name, header] of Object.entries(mapping)) index[name] = parsed.headers.indexOf(header);
   const rows = [];
   const errors = [];
   const warnings = [];
+  const derived = {};
+  const keyed = new Map();
+  const kept = [];
   parsed.rows.forEach((cells, position) => {
     const number = position + 1;
     const row = {};
     const missing = [];
     const invalid = [];
     const dropped = [];
+    const absent = [];
     for (const field of format.fields) {
       const at = index[field.name];
+      if (at === undefined || at < 0) absent.push(field);
       const read = at === undefined || at < 0 ? { empty: true } : readValue(field, cells[at] === undefined ? "" : cells[at]);
       if (read.invalid || (read.unrecognised && field.required)) invalid.push(field.name);
       else if (read.unrecognised) dropped.push(field.name);
       else if (read.empty) { if (field.required) missing.push(field.name); }
       else row[field.name] = read.value;
     }
+    let key = null;
+    for (const field of absent) {
+      if (!field.derive || row[field.derive.from] === undefined) continue;
+      if (field.derive.when ? !options.peopleByName : !field.required) continue;
+      row[field.name] = nameKey(row[field.derive.from]);
+      if (!field.derive.when) { key = { field: field.name, value: row[field.name] }; missing.splice(missing.indexOf(field.name), 1); }
+      derived[field.name] = (derived[field.name] || 0) + 1;
+    }
     if (missing.length) errors.push({ row: number, fields: missing, reason: "missing" });
     else if (invalid.length) errors.push({ row: number, fields: invalid, reason: "invalid" });
     else {
-      rows.push(row);
-      if (dropped.length) warnings.push({ row: number, fields: dropped, reason: "unrecognised_value" });
+      kept.push({ number, row, dropped, key });
+      if (key) keyed.set(key.value, (keyed.get(key.value) || 0) + 1);
     }
   });
-  return { rows, errors, warnings };
+  for (const item of kept) {
+    if (item.key && keyed.get(item.key.value) > 1) {
+      errors.push({ row: item.number, fields: [item.key.field], reason: "same_name" });
+      derived[item.key.field] -= 1;
+      continue;
+    }
+    rows.push(item.row);
+    if (item.dropped.length) warnings.push({ row: item.number, fields: item.dropped, reason: "unrecognised_value" });
+  }
+  errors.sort((a, b) => a.row - b.row);
+  return { rows, errors, warnings, derived };
 }
 
 // --- source time -------------------------------------------------------------------------------
@@ -211,7 +279,8 @@ export function matchProduct(catalog, name, publisher) {
 export function summarize(format, rows, catalog) {
   const summary = {
     grain: format.grain, devices: null, aiProducts: 0, products: [], notes: [],
-    people: null, departed: null, withEndDate: null, assets: null, resources: null,
+    people: null, departed: null, withEndDate: null, assets: null, resources: null, jobs: null,
+    names: {}, users: {}, byName: 0,
   };
   if (format.says) summary.notes.push(format.says);
 
@@ -223,9 +292,20 @@ export function summarize(format, rows, catalog) {
     return summary;
   }
 
+  if (format.grain === "jobs") {
+    summary.assets = new Set(rows.map((r) => r.asset_key)).size;
+    summary.jobs = new Set(rows.map((r) => r.job)).size;
+    summary.notes.push("A job that is listed could start its automation. The file does not say that it did.");
+    summary.notes.push("A job missing from one file is not confirmation that it was removed.");
+    return summary;
+  }
+
   if (format.grain === "register") {
     summary.assets = new Set(rows.map((r) => r.asset_key)).size;
-    summary.notes.push("An owner is matched to the roster by staff identifier. A name alone identifies nobody.");
+    summary.byName = rows.filter((r) => String(r.asset_key).startsWith(NAME_KEY)).length;
+    summary.notes.push(summary.byName
+      ? "This file has no key column, so each system is identified by its name. Two rows with the same name are left out, because they cannot be told apart."
+      : "An owner is matched to the roster by staff identifier. A name alone identifies nobody.");
     return summary;
   }
 
@@ -233,7 +313,10 @@ export function summarize(format, rows, catalog) {
     summary.people = new Set(rows.map((r) => r.person_id)).size;
     summary.departed = rows.filter((r) => r.status === "departed").length;
     summary.withEndDate = rows.filter((r) => r.end_date).length;
-    summary.notes.push("People are matched to assets by staff identifier. A matching name is never enough.");
+    summary.byName = rows.filter((r) => String(r.person_id).startsWith(NAME_KEY)).length;
+    summary.notes.push(summary.byName
+      ? "This file has no staff number, so each person is identified by name. Two people with the same name are left out, because they cannot be told apart."
+      : "People are matched to assets by staff identifier. A matching name is never enough.");
     return summary;
   }
 
@@ -255,6 +338,8 @@ export function summarize(format, rows, catalog) {
         group.teams[team] = (group.teams[team] || 0) + 1;
       }
       allDevices.add(row.device_id);
+      if (row.device_name && !summary.names[row.device_id]) summary.names[row.device_id] = row.device_name;
+      if (row.user && !summary.users[row.device_id]) summary.users[row.device_id] = row.user;
     } else group.reported += row.device_count;
   }
 

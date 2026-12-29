@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "note": "Column definitions for the browser-local preview. source_time names an optional column that says when the export was taken; it is read for the preview only. The server validates every imported row again.",
+  "note": "Column definitions for the browser-local preview. source_time names an optional column that says when the export was taken; it is read for the preview only. The server validates every imported row again. A field marked derive is worked out in the browser from another column when the file has no column for it: a key from a name, for a file that holds no staff number or asset key.",
   "formats": [
     {
       "id": "device_software",
@@ -15,7 +15,9 @@
         {"name": "publisher", "label": "Publisher", "required": false, "synonyms": ["publisher", "vendor", "manufacturer"]},
         {"name": "version", "label": "Version", "required": false, "synonyms": ["version", "app version", "application version"]},
         {"name": "team", "label": "Team", "required": false, "synonyms": ["department", "team", "group", "business unit"]},
-        {"name": "device_status", "label": "Device status", "required": false, "synonyms": ["status", "device status"], "values": {"reporting": ["reporting", "active", "online", "compliant"], "not_reporting": ["not_reporting", "not reporting", "inactive", "offline", "stale"]}}
+        {"name": "device_status", "label": "Device status", "required": false, "synonyms": ["status", "device status"], "values": {"reporting": ["reporting", "active", "online", "compliant"], "not_reporting": ["not_reporting", "not reporting", "inactive", "offline", "stale"]}},
+        {"name": "device_name", "label": "Computer name", "required": false, "synonyms": ["computer name", "device name", "hostname", "host name", "machine name", "friendly name"]},
+        {"name": "user", "label": "Main user", "required": false, "synonyms": ["primary user", "main user", "user", "user name", "username", "assigned user", "assigned to", "signed in user", "last logged on user", "last user"]}
       ]
     },
     {
@@ -40,7 +42,7 @@
       "says": "Each row is one person. Ownership is matched on the staff identifier, never on a name.",
       "source_time": {"label": "Source time", "synonyms": ["report date", "export date", "exported at", "collected at", "as of"]},
       "fields": [
-        {"name": "person_id", "label": "Staff identifier", "required": true, "synonyms": ["employee id", "person id", "staff id", "user id", "employee number", "id"]},
+        {"name": "person_id", "label": "Staff identifier", "required": true, "synonyms": ["employee id", "person id", "staff id", "user id", "employee number", "id", "user principal name", "upn", "work email", "email", "email address", "primary email"], "derive": {"from": "name"}},
         {"name": "name", "label": "Name", "required": true, "synonyms": ["name", "full name", "employee", "employee name", "display name"]},
         {"name": "status", "label": "Status", "required": false, "synonyms": ["status", "employment status"], "values": {"active": ["active", "current", "employed"], "departed": ["departed", "left", "terminated", "leaver"], "on_leave": ["on_leave", "on leave", "leave"]}},
         {"name": "team", "label": "Team", "required": false, "synonyms": ["team", "department", "group", "business unit"]},
@@ -55,12 +57,12 @@
       "says": "Each row is one automation, agent or AI tool the business relies on. A row missing from a later file is not treated as retired.",
       "source_time": {"label": "Source time", "synonyms": ["report date", "export date", "exported at", "collected at", "as of"]},
       "fields": [
-        {"name": "asset_key", "label": "Asset key", "required": true, "synonyms": ["asset key", "asset id", "asset ref", "asset reference", "key"]},
+        {"name": "asset_key", "label": "Asset key", "required": true, "synonyms": ["asset key", "asset id", "asset ref", "asset reference", "key"], "derive": {"from": "name"}},
         {"name": "name", "label": "Name", "required": true, "synonyms": ["name", "asset name", "asset", "title"]},
         {"name": "type", "label": "Type", "required": false, "synonyms": ["type", "asset type", "kind"], "values": {"tool": ["tool", "ai tool", "application"], "automation": ["automation", "workflow", "script", "flow"], "agent": ["agent", "ai agent", "assistant"]}},
-        {"name": "owner_id", "label": "Owner (staff identifier)", "required": false, "synonyms": ["owner id", "owner staff id", "owner employee id", "business owner id"]},
+        {"name": "owner_id", "label": "Owner (staff identifier)", "required": false, "synonyms": ["owner id", "owner staff id", "owner employee id", "business owner id"], "derive": {"from": "owner", "when": "people_by_name"}},
         {"name": "owner", "label": "Owner (name)", "required": false, "synonyms": ["owner", "owner name", "business owner"]},
-        {"name": "deputy_id", "label": "Deputy (staff identifier)", "required": false, "synonyms": ["deputy id", "backup id", "backup owner id"]},
+        {"name": "deputy_id", "label": "Deputy (staff identifier)", "required": false, "synonyms": ["deputy id", "backup id", "backup owner id"], "derive": {"from": "deputy", "when": "people_by_name"}},
         {"name": "deputy", "label": "Deputy (name)", "required": false, "synonyms": ["deputy", "deputy name", "backup", "backup owner"]},
         {"name": "purpose", "label": "Purpose", "required": false, "synonyms": ["purpose", "description", "what it does"]},
         {"name": "status", "label": "Status", "required": false, "synonyms": ["status", "lifecycle", "state"], "values": {"proposed": ["proposed", "planned"], "active": ["active", "live", "in use"], "retiring": ["retiring"], "retired": ["retired", "off"], "removed": ["removed", "withdrawn"]}},
@@ -82,6 +84,57 @@
         {"name": "resource_type", "label": "Resource type", "required": false, "synonyms": ["resource type", "target type", "kind"], "values": {"store": ["store", "folder", "site", "share", "database", "file"], "tool": ["tool", "connector", "application", "app"], "external": ["external", "external recipient", "outside", "external party"]}},
         {"name": "classification", "label": "Classification", "required": false, "synonyms": ["classification", "sensitivity", "data classification", "label"], "values": {"public": ["public"], "internal": ["internal", "general"], "confidential": ["confidential"], "restricted": ["restricted", "highly confidential"]}},
         {"name": "grant_ref", "label": "Grant reference", "required": false, "synonyms": ["grant ref", "grant id", "permission id", "assignment id"]}
+      ]
+    },
+    {
+      "id": "model_registry",
+      "label": "Model or system registry export",
+      "grain": "register",
+      "source": "models",
+      "says": "Each row is one system as a registry kept elsewhere lists it. A row missing from a later file is not treated as retired.",
+      "source_time": {"label": "Source time", "synonyms": ["report date", "export date", "exported at", "collected at", "as of"]},
+      "fields": [
+        {"name": "asset_key", "label": "Registry identifier", "required": true, "synonyms": ["model id", "system id", "registry id", "model key", "registry key", "model ref", "system ref"]},
+        {"name": "name", "label": "Name", "required": true, "synonyms": ["model name", "system name", "name"]},
+        {"name": "type", "label": "Type", "required": false, "synonyms": ["type", "kind"], "values": {"tool": ["tool", "ai tool", "application"], "automation": ["automation", "model", "workflow", "script"], "agent": ["agent", "ai agent", "assistant"]}},
+        {"name": "owner_id", "label": "Owner (staff identifier)", "required": false, "synonyms": ["owner id", "owner staff id", "business owner id"], "derive": {"from": "owner", "when": "people_by_name"}},
+        {"name": "owner", "label": "Owner (name)", "required": false, "synonyms": ["owner", "owner name", "business owner", "model owner"]},
+        {"name": "purpose", "label": "Purpose", "required": false, "synonyms": ["purpose", "description", "use", "business use"]},
+        {"name": "status", "label": "Status", "required": false, "synonyms": ["status", "lifecycle", "state"], "values": {"proposed": ["proposed", "planned", "in development"], "active": ["active", "live", "in use", "production"], "retiring": ["retiring"], "retired": ["retired", "off", "decommissioned"], "removed": ["removed", "withdrawn"]}},
+        {"name": "risk", "label": "Risk", "required": false, "synonyms": ["risk", "risk class", "risk level", "risk tier"], "values": {"low": ["low"], "medium": ["medium", "med"], "high": ["high"]}},
+        {"name": "approval", "label": "Approval", "required": false, "synonyms": ["approval", "approval status", "review status"], "values": {"approved": ["approved"], "restricted": ["restricted", "approved with conditions"], "prohibited": ["prohibited", "rejected"], "unreviewed": ["unreviewed", "not reviewed", "pending"]}},
+        {"name": "review_due", "label": "Next review", "required": false, "type": "date", "synonyms": ["review due", "next review", "review date", "next review date"]}
+      ]
+    },
+    {
+      "id": "scheduler_jobs",
+      "label": "Scheduler export",
+      "grain": "jobs",
+      "source": "jobs",
+      "says": "Each row is one scheduled job and the automation it starts. A job says what could start something, not that it ran.",
+      "source_time": {"label": "Source time", "synonyms": ["report date", "export date", "exported at", "collected at", "as of"]},
+      "fields": [
+        {"name": "asset_key", "label": "Asset key", "required": true, "synonyms": ["asset key", "automation key", "asset id", "asset ref"]},
+        {"name": "job", "label": "Job (identifier)", "required": true, "synonyms": ["job id", "job", "task id", "task", "schedule id"]},
+        {"name": "job_name", "label": "Job (name)", "required": false, "synonyms": ["job name", "task name", "schedule name"]},
+        {"name": "state", "label": "State", "required": false, "synonyms": ["state", "job state", "enabled"], "values": {"enabled": ["enabled", "yes", "true", "on", "ready", "active"], "disabled": ["disabled", "no", "false", "off", "paused"]}},
+        {"name": "runs_as", "label": "Runs as (account)", "required": false, "synonyms": ["runs as", "run as", "run as user", "account", "service account"]}
+      ]
+    },
+    {
+      "id": "platform_agents",
+      "label": "Agent platform export",
+      "grain": "register",
+      "source": "platform",
+      "says": "Each row is one agent as the platform it was built on lists it. Listed is not the same as used.",
+      "source_time": {"label": "Source time", "synonyms": ["report date", "export date", "exported at", "collected at", "as of"]},
+      "fields": [
+        {"name": "asset_key", "label": "Agent identifier", "required": true, "synonyms": ["agent id", "bot id", "assistant id", "agent key"]},
+        {"name": "name", "label": "Name", "required": true, "synonyms": ["agent name", "bot name", "assistant name", "name"]},
+        {"name": "owner_id", "label": "Owner (staff identifier)", "required": false, "synonyms": ["owner id", "owner staff id"], "derive": {"from": "owner", "when": "people_by_name"}},
+        {"name": "owner", "label": "Owner (name)", "required": false, "synonyms": ["owner", "owner name", "maker", "created by"]},
+        {"name": "purpose", "label": "Purpose", "required": false, "synonyms": ["purpose", "description", "what it does"]},
+        {"name": "state", "label": "State", "required": false, "synonyms": ["state", "status"], "values": {"published": ["published", "live", "active", "enabled"], "draft": ["draft", "unpublished"], "disabled": ["disabled", "retired", "off"]}}
       ]
     }
   ]

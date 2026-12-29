@@ -412,6 +412,8 @@ class Approval(BaseModel):
 
 class DeviceInstall(BaseModel):
     device: str
+    name: str | None = None          # what the device list calls the computer, where it says
+    user: str | None = None          # who the device list says mainly uses it, where it says. A label, not a match
     team: str | None
     version: str | None
     first_seen: str
@@ -451,11 +453,14 @@ class ProductView(BaseModel):
     appeared_at: str | None
     current: bool
     finding_id: str | None
+    owner: dict | None = None        # who a member recorded as answering for this application, if anyone
 
 
 class ProductsPage(BaseModel):
     context: Context
     products: list[ProductView]
+    can_assign_owner: bool = False   # this sign-in may name a person as the owner of an application
+    people: list[OwnerChoice] = []   # who can be named, for a sign-in that may
 
 
 class Change(BaseModel):
@@ -472,6 +477,7 @@ class ChangesPage(BaseModel):
     context: Context
     since: str | None
     changes: list[Change]
+    says: str = ""                   # how this list relates to the weekly digest, which counts something else
 
 
 class PrincipalView(BaseModel):
@@ -548,6 +554,8 @@ class ImportResult(BaseModel):
     reason_codes: list[str]
     baseline: bool
     note: str
+    counted: dict[str, int] = {}     # what the kept rows name, in the things a person would count
+    says: str = ""                   # the result in one sentence whose numbers match the file
 
 
 # --- helpers -------------------------------------------------------------------------------------
@@ -594,6 +602,8 @@ ACCEPTED_NOTE = ("Their acceptance was recorded by a workspace member on their b
 DECLINED_NOTE = "Recorded as declined. The asset still needs someone to accept it."
 KEEP_NOTE = "Recorded as kept. Nothing was changed in any other system, and no access was granted or renewed."
 NOUN = {"devices": "device", "assets": "asset"}
+ONE = {"computers": "computer", "applications on them": "application on it", "applications": "application",
+       "people": "person", "systems": "system", "things they can reach": "thing it can reach", "jobs": "job"}
 QUESTIONS = {"can_do": "What can it do?", "has_done": "What did it do?",
              "if_turned_off": "What else would break if removed?"}
 
@@ -955,7 +965,19 @@ class WorkspaceService:
                     f"other {len(devices) - reporting}.")
         elif devices:
             note = f"All {len(devices)} managed devices reported. Unmanaged devices are not counted."
-        partial = self._partial_coverage(view)
+        latest = self._latest_coverage(view)
+        cut = next((c for c in latest if c["measure"] == "devices" and c["kept"] < c["in_file"]), None)
+        if devices and cut is not None:
+            # One sentence for the three figures a reader would otherwise have to reconcile: how many the file
+            # named, how many are here, and how many of those reported.
+            rest = cut["in_file"] - cut["kept"]
+            heard = (f"all {len(devices)} reported" if reporting == len(devices) else
+                     f"{reporting} of them reported, and we don’t know what ran on the other {len(devices) - reporting}")
+            note = (f"{cut['kept']} of the {cut['in_file']} devices in the latest file are in this workspace, and "
+                    f"{heard}. The other {rest} {'was' if rest == 1 else 'were'} left out when it was imported and "
+                    f"{'is' if rest == 1 else 'are'} not assessed. Unmanaged devices are not counted.")
+        partial = [self._statement(c["measure"], c["in_file"], c["kept"], where="the latest file")
+                   for c in latest if c["kept"] < c["in_file"] and not (devices and c is cut)]
         if partial:
             note = " ".join(([note] if note else []) + partial)
         return Summary(
@@ -1757,11 +1779,18 @@ class WorkspaceService:
 
     # -- products --
 
-    def _product_view(self, view: View, product: Product, finding_ids: dict[str, str]) -> ProductView:
+    def _product_view(self, view: View, product: Product, finding_ids: dict[str, str], labels: dict | None = None,
+                      owners: dict | None = None) -> ProductView:
         active = [i for i in product.installations if i.active and view.node_visible(i.device_id)]
         teams = Counter(i.team or NO_TEAM for i in active)
+        if labels is None:
+            labels = self.ext("setup").device_labels(view.tenant.id)
+        if owners is None:
+            owners = self.ext("setup").product_owners(view)
         devices = [DeviceInstall(
             device=view.p.nodes[i.device_id].native.id, team=i.team, version=i.version, first_seen=i.first_seen_at,
+            name=labels.get(view.p.nodes[i.device_id].native.id, {}).get("name"),
+            user=labels.get(view.p.nodes[i.device_id].native.id, {}).get("user"),
             last_seen=i.last_seen_at, presence=i.presence.value, evidence=i.evidence_id)
             for i in sorted(active, key=lambda i: view.p.nodes[i.device_id].native.id)]
         return ProductView(
@@ -1776,21 +1805,25 @@ class WorkspaceService:
                                evidence=view.evidence_ids(a.evidence)) for a in product.aggregates],
             usage_evidence="none connected", first_seen=product.first_seen_at, last_seen=product.last_seen_at,
             new_since_baseline=product.after_baseline, appeared_at=product.appeared_at,
-            current=view.fresh(product.scope_keys), finding_id=finding_ids.get(product.id))
+            current=view.fresh(product.scope_keys), finding_id=finding_ids.get(product.id),
+            owner=owners.get(product.id))
 
     def _product_views(self, view: View, an: Analysis) -> list[ProductView]:
         finding_ids = {f.subject.id: f.id for f in evaluate(an) if f.subject.type == "product"}
         products = sorted(self._visible_products(view),
                           key=lambda p: (not p.ai_capable, normalize_name(p.name), p.id))
-        return [self._product_view(view, product, finding_ids) for product in products]
+        labels, owners = self.ext("setup").device_labels(view.tenant.id), self.ext("setup").product_owners(view)
+        return [self._product_view(view, product, finding_ids, labels, owners) for product in products]
 
     def products_list(self, ctx: AuthContext) -> ProductsPage:
         view, an = self._open(ctx)
         unknowns = ["Installed is not the same as used. No usage evidence is connected for any product.",
                     "A count from an aggregate source names no device. It is shown beside the device records and "
                     "never added to them."]
+        may = ctx.allows("ownership.assign") and not view.tenant.synthetic
         return ProductsPage(context=self._context(view, "/#/inventory", unknowns),
-                            products=self._product_views(view, an))
+                            products=self._product_views(view, an), can_assign_owner=may,
+                            people=self._choices(view, an) if may else [])
 
     # -- what changed --
 
@@ -1830,7 +1863,8 @@ class WorkspaceService:
         unknowns = ["Changes are measured against each source's first complete import. What was already there is "
                     "not listed as a change.",
                     "A source that is not current cannot show that something stopped or was removed."]
-        return ChangesPage(context=self._context(view, "/#/changes", unknowns), since=iso(moment), changes=changes)
+        return ChangesPage(context=self._context(view, "/#/changes", unknowns), since=iso(moment), changes=changes,
+                           says=self.history.changes_note(ctx, view, len(changes)))
 
     # -- export --
 
@@ -1881,7 +1915,7 @@ class WorkspaceService:
         if format_id == "device_software":
             return {o.payload["subject"]["id"] for o in self.inv.store.observations(ctx.tenant_id)
                     if o.scope_key == scope.key and o.kind == "object_seen"}
-        if format_id == "asset_register":
+        if format_id in csvio.DECLARES:
             return {a.key for a in self._registered(self.inv.view(ctx)) if a.key}
         return set()
 
@@ -1901,6 +1935,22 @@ class WorkspaceService:
             return ("An import collected later is already here, so this one is placed in order before it. What the "
                     "newest import established is unchanged.")
         return "Compared with the earlier complete imports of this source."
+
+    @staticmethod
+    def _import_says(status: str, counted: dict[str, int], rows: int, unread: int, covered) -> str:
+        """The result in the numbers a person can check against the file they chose. A count of stored records
+        is not one of them: one row of a computer list becomes more than one record."""
+        things = _join([f"{n} {noun if n != 1 else ONE.get(noun, noun)}" for noun, n in counted.items()]) or "nothing"
+        text = (f"This file was imported before, so nothing was added. It names {things}."
+                if status == "replayed" else f"Imported {things}, from a file of {_plural(rows, 'row')}.")
+        if covered is not None and covered.excluded:
+            text += (f" The file names {covered.in_file} {'computers' if covered.measure == 'devices' else 'systems'}; "
+                     f"{covered.excluded} "
+                     f"{'was' if covered.excluded == 1 else 'were'} left out by your choice and "
+                     f"{'is' if covered.excluded == 1 else 'are'} not assessed.")
+        if unread:
+            text += f" {_plural(unread, 'row')} could not be read and {'was' if unread == 1 else 'were'} not kept."
+        return text
 
     @staticmethod
     def _coverage_clause(measure: str, added: int, partial: list[dict], previous: dict | None) -> str:
@@ -1940,7 +1990,7 @@ class WorkspaceService:
         if format_id == "device_software":
             measure, name, field = "devices", "managed_devices", "device_id"
             held = self._listed_by_latest_complete_run(tenant.id, scope.key) if scope else set()
-        elif format_id == "asset_register":
+        elif format_id in csvio.DECLARES:
             measure, name, field = "assets", "tracked_agents", "asset_key"
             held = {a.key for a in self._registered(self.inv.view(ctx)) if a.key}
         else:
@@ -2016,10 +2066,12 @@ class WorkspaceService:
             cap = entitlements.limit(tenant.edition, "inventory_sources")
             connected = [cfg.key for cfg in tenant.scopes if cfg.key in accounts.INVENTORY_KEYS]
             if cap is not None and source not in connected[:cap] and len(connected) >= cap:
+                self.ext("setup").note_refused(ctx, format_id, rows)
                 raise entitlements.exceeded(
                     tenant.edition, "inventory_sources",
                     f"The {tenant.edition} plan keeps one inventory source per workspace, and this workspace "
-                    "already has one. What it holds is kept and stays visible; nothing was stored from this file.",
+                    "already has one. What it holds is kept and stays visible; nothing was stored from this file. "
+                    "A note that it was turned away is kept and shown on Today.",
                     used=len(connected))
 
         at = iso(collected)
@@ -2064,6 +2116,10 @@ class WorkspaceService:
             self.inv.store.append_event(tenant.id, "import_coverage", subject=scope.key, actor=ctx.principal, at=now,
                                         payload={"run_id": run_id, "scope": scope.key, "measure": measure,
                                                  "in_file": in_file, "kept": kept_count, "collected_at": at})
+        if report.status == "imported":
+            # What the choice left out is read from the request itself, never from what a browser says it left out.
+            self.ext("setup").after_import(ctx, scope.key, format_id, run_id, typed, at,
+                                           left=[row for row, _ in parsed if id(row) not in kept])
 
         complete_runs = [r for r in self.inv.store.runs(ctx.tenant_id) if r.scope_key == scope.key and r.complete]
         first = min(complete_runs, key=lambda r: (r.ended_at, r.run_id), default=None)
@@ -2087,7 +2143,9 @@ class WorkspaceService:
                 note += self._coverage_clause(
                     measure, added, [c for c in older if c["kept"] < c["in_file"]],
                     max(older, key=lambda c: parse_timestamp(c["collected_at"]), default=None))
+        counted = csvio.counted(format_id, typed)
         return ImportResult(
+            counted=counted, says=self._import_says(report.status, counted, len(rows), len(errors), covered),
             status=report.status, run_id=run_id, source=view.source(scope.key), format=format_id, collected_at=at,
             rows=len(rows), accepted=report.accepted, duplicates=report.duplicates, rejected=dict(report.quarantined),
             row_errors=errors[:ROW_ERROR_LIMIT], row_errors_omitted=max(0, len(errors) - ROW_ERROR_LIMIT),

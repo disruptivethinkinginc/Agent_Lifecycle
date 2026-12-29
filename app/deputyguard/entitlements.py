@@ -17,7 +17,7 @@ from .domain import EDITIONS
 from .errors import LimitExceeded, PlanRequired, SubsetMustKeep
 
 __all__ = ["FEATURES", "LIMITS", "LIMIT_NAMES", "LimitExceeded", "PlanRequired", "SubsetMustKeep", "includes",
-           "limit", "limits", "require", "exceeded"]
+           "limit", "limits", "require", "exceeded", "comparison"]
 
 # feature -> the first plan that includes it
 FEATURES: dict[str, str] = {
@@ -62,6 +62,43 @@ LIMIT_NAMES = ("managed_devices", "tracked_agents", "inventory_sources", "techni
 LIMITS: dict[str, dict[str, int]] = {
     "Free": {"managed_devices": 25, "tracked_agents": 5, "inventory_sources": 1, "technicians": 1},
 }
+
+
+FEATURE_NAMES = {
+    "groups": "Groups", "digest": "Weekly digest preview", "mcp_reads": "Questions from an approved assistant (MCP)",
+    "connectors": "Connections that read a source for you", "guided_release": "Guided release from out of service",
+    "approvals": "Access requests and approvals", "case_tools": "Case tools for an approved assistant (MCP)",
+    "verified_quarantine": "Out-of-service checks accepted as evidence",
+    "verified_retirement": "Retirement checks accepted as evidence", "compliance": "Compliance workspace",
+    "routes": "Notice routes you choose", "destroy": "Disposal planning and the sample record",
+}
+LIMIT_SAYS = {
+    "managed_devices": "Computers kept from a computer list",
+    "tracked_agents": "Automations, agents and tools on your list",
+    "inventory_sources": "Computer lists (an application summary with counts only is not counted)",
+    "technicians": "People who run the workspace (reviewers and other readers are not counted)",
+}
+ALWAYS = ("Known risks and warnings", "Gaps in what the sources cover", "Who shares an account or a folder",
+          "Earlier imports and the comparison between them", "Every download", "A proposed owner and their answer",
+          "The preview of taking something out of service or retiring it", "Holds, and what is known to remain")
+
+
+def comparison(current: str) -> dict:
+    """Every plan side by side: its limits and what it includes. No price is held anywhere in this build."""
+    order = list(EDITIONS)
+    return {
+        "current": current,
+        "plans": [{"edition": edition, "current": edition == current,
+                   "limits": limits(edition),
+                   "includes": {feature: includes(edition, feature) for feature in FEATURES}} for edition in order],
+        "limits": [{"name": name, "says": LIMIT_SAYS[name]} for name in LIMIT_NAMES],
+        "features": [{"name": feature, "says": FEATURE_NAMES[feature], "from": FEATURES[feature]}
+                     for feature in sorted(FEATURES, key=lambda f: (order.index(FEATURES[f]), FEATURE_NAMES[f]))],
+        "always": list(ALWAYS),
+        "note": "Plans in this build are sample records. Nothing is priced, sold or charged here, there is no "
+                "trial, and a plan changes only through a command run on this computer. No plan hides a warning, "
+                "a gap in coverage or a download.",
+    }
 
 
 def includes(edition: str, feature: str) -> bool:

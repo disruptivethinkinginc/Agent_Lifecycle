@@ -39,6 +39,10 @@ class DeviceSoftwareRow(_Row):
     version: Cell | None = None
     team: Cell | None = None
     device_status: Literal["reporting", "not_reporting"] | None = None
+    # What a person would call the computer, and who mainly uses it, where the export says. Both are labels kept
+    # beside the device code so that a person can choose and read by name. Neither identifies anybody.
+    device_name: Cell | None = None
+    user: Cell | None = None
 
 
 class AggregateAppRow(_Row):
@@ -88,15 +92,62 @@ class AccessGrantRow(_Row):
     grant_ref: SafeId | None = None
 
 
+class ModelRegistryRow(_Row):
+    """One system as a model or system registry lists it: what it is, who answers for it and how it was reviewed."""
+
+    asset_key: Token
+    name: Cell
+    type: Literal["tool", "automation", "agent"] | None = None
+    owner_id: SafeId | None = None
+    owner: Cell | None = None
+    purpose: Cell | None = None
+    status: Literal["proposed", "active", "retiring", "retired", "removed"] | None = None
+    risk: Literal["low", "medium", "high"] | None = None
+    approval: Literal["approved", "restricted", "prohibited", "unreviewed"] | None = None
+    review_due: Annotated[str, StringConstraints(pattern=r"^\d{4}-\d{2}-\d{2}$")] | None = None
+
+
+class SchedulerJobRow(_Row):
+    """One job a scheduler holds: what it starts and, where the export says, the account it runs as."""
+
+    asset_key: Token
+    job: SafeId
+    job_name: Cell | None = None
+    state: Literal["enabled", "disabled"] | None = None
+    runs_as: SafeId | None = None
+
+
+class PlatformAgentRow(_Row):
+    """One agent as the platform it was built on lists it."""
+
+    asset_key: Token
+    name: Cell
+    owner_id: SafeId | None = None
+    owner: Cell | None = None
+    purpose: Cell | None = None
+    state: Literal["published", "draft", "disabled"] | None = None
+
+
 ROW_MODELS: dict[str, type[_Row]] = {
     "device_software": DeviceSoftwareRow, "aggregate_apps": AggregateAppRow, "roster": RosterRow,
     "asset_register": AssetRegisterRow, "access_grants": AccessGrantRow,
+    "model_registry": ModelRegistryRow, "scheduler_jobs": SchedulerJobRow, "platform_agents": PlatformAgentRow,
 }
 # An import may only target a source that was configured for that kind of export.
 CONNECTOR = {"device_software": "csv.device_software", "aggregate_apps": "csv.aggregate_apps", "roster": "csv.roster",
-             "asset_register": "csv.asset_register", "access_grants": "csv.access_grants"}
+             "asset_register": "csv.asset_register", "access_grants": "csv.access_grants",
+             "model_registry": "csv.model_registry", "scheduler_jobs": "csv.scheduler_jobs",
+             "platform_agents": "csv.platform_agents"}
+# The formats whose rows put a system on the workspace's list. The plan's limit on tracked agents applies to each.
+DECLARES = frozenset({"asset_register", "model_registry", "platform_agents"})
 DEVICE_TYPE = "device.managed"
 RUNTIME_TYPE = "automation.runtime"
+JOB_TYPE = "scheduler.job"
+ACCOUNT_TYPE = "identity.account"
+PLATFORM_TYPE = "platform.agent"
+ACCESS_INSTANCE = "access"             # where the access export files a runtime; a scheduler export points at the same one
+# A key the browser worked out from a name, for a file that holds no staff number or asset key.
+NAME_KEY = "name-"
 ACCESS_TYPE = {"store": "access.store", "tool": "access.tool", "external": "access.external"}
 ACCESS_KIND = {"store": "store", "tool": "tool", "external": "external_party"}
 # One row of these formats becomes several observations, so a row is screened whole before any of it is kept.
@@ -156,12 +207,16 @@ def to_observations(format_id: str, run_id: str, at: str, rows: list[_Row]) -> l
         for row in rows:
             status[row.device_id] = status.get(row.device_id) or row.device_status
         for device_id, state in status.items():
-            out.append(_observation("object_seen", _event(run_id, "d", device_id), at,
+            name = next((row.device_name for row in rows if row.device_id == device_id and row.device_name), None)
+            out.append(_observation("object_seen", _event(run_id, "d", device_id, *([name] if name else [])), at,
                                     subject={"type": DEVICE_TYPE, "id": device_id}, resource_kind="endpoint",
-                                    state=state))
+                                    state=state, display_name=name))
         for row in rows:
+            # The event is named from the fields a row always had, so that a file imported before computer and
+            # user names were read is still the same import.
             out.append(_observation(
-                "installation_seen", _event(run_id, "i", row.model_dump(mode="json")), at,
+                "installation_seen",
+                _event(run_id, "i", row.model_dump(mode="json", exclude={"device_name", "user"})), at,
                 subject={"type": DEVICE_TYPE, "id": row.device_id}, product_name=row.product,
                 publisher=row.publisher, version=row.version, team=row.team))
     elif format_id == "aggregate_apps":
@@ -214,7 +269,79 @@ def to_observations(format_id: str, run_id: str, at: str, rows: list[_Row]) -> l
                 "relation_asserted", _event(run_id, "g", *edge), at, subject={"type": RUNTIME_TYPE, "id": row.asset_key},
                 object={"type": ACCESS_TYPE[kind], "id": row.resource}, predicate=ACTION_PREDICATE[row.operation].value,
                 attribution="authorized", grant_ref=row.grant_ref, rights=[row.operation]))
+    elif format_id == "model_registry":
+        for row in rows:
+            out.append(_observation(
+                "agent_declared", _event(run_id, "r", row.model_dump(mode="json")), at, agent_key=row.asset_key,
+                display_name=row.name, purpose=row.purpose, asset_type=row.type or "automation",
+                business_owner=row.owner, business_owner_ref=row.owner_id, lifecycle=row.status or "active",
+                risk_class=row.risk or "unclassified", approval=row.approval or "unreviewed",
+                review_due=row.review_due))
+    elif format_id == "platform_agents":
+        lifecycle = {"published": "active", "draft": "proposed", "disabled": "retired"}
+        for row in rows:
+            ref = {"type": PLATFORM_TYPE, "id": row.asset_key}
+            out.append(_observation(
+                "agent_declared", _event(run_id, "r", row.model_dump(mode="json")), at, agent_key=row.asset_key,
+                display_name=row.name, purpose=row.purpose, asset_type="agent", business_owner=row.owner,
+                business_owner_ref=row.owner_id, lifecycle=lifecycle.get(row.state or "published", "active")))
+            out.append(_observation("object_seen", _event(run_id, "w", row.asset_key), at, subject=ref,
+                                    resource_kind="agent_runtime", display_name=row.name, state=row.state))
+            out.append(_observation("deployment_mapped", _event(run_id, "m", row.asset_key), at, subject=ref,
+                                    agent_key=row.asset_key))
+    elif format_id == "scheduler_jobs":
+        # A job starts a runtime. The runtime is the one the access export files under the same key, so that what
+        # starts a system and what it can reach are said of one running copy, not of two.
+        seen: set[tuple] = set()
+
+        def once(tag: str, *parts: Any) -> bool:
+            if (tag, *parts) in seen:
+                return False
+            seen.add((tag, *parts))
+            return True
+
+        for row in rows:
+            runtime = {"type": RUNTIME_TYPE, "id": row.asset_key, "instance": ACCESS_INSTANCE}
+            job = {"type": JOB_TYPE, "id": row.job}
+            if once("w", row.asset_key):
+                out.append(_observation("object_seen", _event(run_id, "w", row.asset_key), at, subject=runtime,
+                                        resource_kind="agent_runtime"))
+                out.append(_observation("deployment_mapped", _event(run_id, "m", row.asset_key), at, subject=runtime,
+                                        agent_key=row.asset_key))
+            if once("j", row.job):
+                out.append(_observation("object_seen", _event(run_id, "j", row.job), at, subject=job,
+                                        resource_kind="scheduler", display_name=row.job_name, state=row.state))
+            if once("t", row.job, row.asset_key):
+                out.append(_observation("relation_asserted", _event(run_id, "t", row.job, row.asset_key), at,
+                                        subject=job, object=runtime, predicate="TRIGGERS", attribution="authorized"))
+            if row.runs_as:
+                account = {"type": ACCOUNT_TYPE, "id": row.runs_as}
+                if once("a", row.runs_as):
+                    out.append(_observation("object_seen", _event(run_id, "a", row.runs_as), at, subject=account,
+                                            resource_kind="service_principal"))
+                if once("u", row.asset_key, row.runs_as):
+                    out.append(_observation("relation_asserted", _event(run_id, "u", row.asset_key, row.runs_as), at,
+                                            subject=runtime, object=account, predicate="RUNS_AS",
+                                            attribution="authorized"))
     return out
+
+
+def counted(format_id: str, rows: list[_Row]) -> dict[str, int]:
+    """What a file's kept rows name, in the things a person would count. Never the number of records stored."""
+    if format_id == "device_software":
+        return {"computers": len({row.device_id for row in rows}), "applications on them": len(rows)}
+    if format_id == "aggregate_apps":
+        return {"applications": len({(row.product, row.publisher, row.version) for row in rows})}
+    if format_id == "roster":
+        return {"people": len({row.person_id for row in rows})}
+    if format_id in DECLARES:
+        return {"systems": len({row.asset_key for row in rows})}
+    if format_id == "access_grants":
+        return {"systems": len({row.asset_key for row in rows}),
+                "things they can reach": len({(row.resource_type or "store", row.resource) for row in rows})}
+    if format_id == "scheduler_jobs":
+        return {"systems": len({row.asset_key for row in rows}), "jobs": len({row.job for row in rows})}
+    return {}
 
 
 def rejected_marker(run_id: str, row: int, fields: list[str], reason: str) -> dict:

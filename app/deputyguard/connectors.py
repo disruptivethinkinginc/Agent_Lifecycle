@@ -266,6 +266,7 @@ class SignalsPage(BaseModel):
     coverage: dict
     unverified: int
     rejected: int
+    rules: dict                        # the workspace's own rules for signal data, and what they left out here
     statement: str
 
 
@@ -442,10 +443,11 @@ class Connectors:
             age = now - parse_timestamp(complete)
             due = "current" if age <= timedelta(hours=manifest.refresh_hours) else "due"
         offers: list[str] = []
+        file_only = not view.tenant.synthetic and self.ws.ext("setup").file_only(view.tenant.id)
         if manage:
             if connected:
-                offers = (["collect"] if included else []) + ["disconnect"]
-            elif included:
+                offers = (["collect"] if included and not file_only else []) + ["disconnect"]
+            elif included and not file_only:
                 offers = ["enroll"]
         return ConnectorView(
             key=manifest.key, title=manifest.title, kind=manifest.kind, authority=manifest.authority,
@@ -472,7 +474,9 @@ class Connectors:
             connectors=[self._one(ctx, view, m, states[m.key], view.now) for m in CATALOG],
             tasks=[t for m in CATALOG if (t := self._task(m, states[m.key])) is not None],
             named_integrations=[], permission_note=PERMISSION_NOTE,
-            plan_note=None if included or view.tenant.synthetic else entitlements.FEATURE_SAYS[FEATURE],
+            plan_note=("This workspace is set to files only, so no connection can be made or read. See Data rules."
+                       if not view.tenant.synthetic and self.ws.ext("setup").file_only(view.tenant.id) else
+                       None if included or view.tenant.synthetic else entitlements.FEATURE_SAYS[FEATURE]),
             can_manage=ctx.allows("connectors.manage") and not view.tenant.synthetic)
 
     def notes(self, tenant_id: str) -> list[dict]:
@@ -496,6 +500,7 @@ class Connectors:
         if manifest is None or view.tenant.synthetic:
             raise NotFound()
         tenant_id, now = view.tenant.id, self.inv.clock()
+        self.ws.ext("setup").refuse_if_file_only(tenant_id)
         state = self._states(tenant_id)[key]
         if approve_schema is not None:
             seen = state.runs[-1].get("schema_seen") if state.runs else None
@@ -651,6 +656,7 @@ class Connectors:
     def collect(self, ctx: AuthContext, key: str) -> CollectionRun:
         view, _ = self.ws._open(ctx, "connectors.manage")
         manifest, state = self._ready(view, key)
+        self.ws.ext("setup").refuse_if_file_only(view.tenant.id)
         now = self.inv.clock()
         if manifest.kind == "inventory":
             run = self._read_inventory(view.tenant.id, manifest, state, now, ctx.principal)
@@ -696,6 +702,8 @@ class Connectors:
         view, _ = self.ws._open(ctx, permission)
         opened = service.status(ctx, case_id)                       # not found for another workspace's case
         tenant_id = view.tenant.id
+        if not view.tenant.synthetic:
+            self.ws.ext("setup").refuse_if_file_only(tenant_id)
         states = self._states(tenant_id)
         mine = [m for m in CATALOG if m.authority]
         connected = [m for m in mine if self._connected(states[m.key])]
@@ -769,7 +777,16 @@ class Connectors:
         by_catalog: dict[str, list[dict]] = {}
         unverified = 0
         inventory, launch, telemetry = set(), set(), set()
+        # The workspace's own rules for signal data: how long a signal is counted for, the smallest group a
+        # count is shown for, and a team a person named where the source names none. Nothing is deleted.
+        rules = self.ws.ext("setup")
+        retention, min_group = (0, 0) if view.tenant.synthetic else rules.signal_rules(view.tenant.id)
+        named = {} if view.tenant.synthetic else rules.signal_teams(view.tenant.id)
+        aged_out = 0
         for item in sorted(latest.values(), key=lambda i: (i["bucket"], i["id"])):
+            if retention and view.now - parse_timestamp(item["bucket"]) > timedelta(days=retention):
+                aged_out += 1
+                continue
             trusted = item["producer"] in PRODUCERS
             unverified += 0 if trusted else 1
             event = {"kind": item["signal"], "trusted": trusted, "tenant": view.tenant.id,
@@ -795,10 +812,17 @@ class Connectors:
             # interaction, a tool call or a completed response is observed use. A signal never makes an agent.
             standing = ("observed_use" if completed or set(labels) & OBSERVED else
                         "potential_use" if set(labels) & POTENTIAL else "not_counted")
+            small = bool(min_group) and 0 < len(devices) < min_group
+            by_person = named.get(catalog) if not teams else None
             rows.append({"catalog": catalog, "standing": standing, "confirmed_agent": False,
-                         "accountable_team": ", ".join(teams) or None,
+                         "accountable_team": ", ".join(teams) or (by_person["team"] if by_person else None),
+                         # Who says so: the source that sent the signal, or a person who named a team here.
+                         "team_basis": "source" if teams else "person" if by_person else None,
+                         "team_named_by": by_person["recorded"] if by_person else None,
                          "labels": labels, "completed_generations": completed,
-                         "devices": len(devices), "workloads": len({e["workload"] for e in events if e["workload"]}),
+                         "devices": None if small else len(devices),
+                         "devices_says": f"fewer than {min_group}" if small else str(len(devices)),
+                         "workloads": len({e["workload"] for e in events if e["workload"]}),
                          "last_observed": max(e["bucket"] for e in events),
                          "says": " ".join(signals.SAYS[label] for label in labels)})
         managed = self.ws._summary(view).devices_managed or None       # None: no device inventory was imported
@@ -808,6 +832,11 @@ class Connectors:
                       "devices_with_fresh_launch_feed": len(launch),
                       "workloads_with_response_telemetry": len(telemetry)},
             unverified=unverified, rejected=rejected,
+            rules={"retention_days": retention, "min_group": min_group, "left_out_by_age": aged_out,
+                   "says": rules._signal_rule_says(retention, min_group)
+                   + (f" {aged_out} signal{'' if aged_out == 1 else 's'} older than the rule "
+                      f"{'is' if aged_out == 1 else 'are'} left out of this page." if aged_out else ""),
+                   "can_name_team": ctx.allows("signals.manage") and not view.tenant.synthetic},
             statement="Installed, started, attempted and completed are separate facts, each with its own count of "
                       "what reported. A device or a workload that sent nothing is unknown, not zero and not clean. "
                       "No script, prompt or response is held, and none of this is an agent or a violation by "
