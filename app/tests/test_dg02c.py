@@ -674,11 +674,12 @@ def test_dg02c_nothing_is_sent_anywhere_and_no_text_claims_otherwise(r):
 
 def test_dg02c_console_counsel_places_a_hold_it_reads_a_neutral_block_and_a_backup_route_delivers(browser):
     seen = browser["dg02c"]
-    assert seen["hold_state"] == "In force" and seen["bindings"] == ["Requested", "Requested"]
+    # A new hold starts with nobody told: DeputyGuard sends nothing, and counsel records each step by hand.
+    assert seen["hold_state"] == "In force" and seen["bindings"] == ["Not yet sent", "Not yet sent"]
     assert seen["it_restriction"] == "Preservation required. Contact Legal."
     assert seen["it_sees_title"] is False and seen["it_matter_page"] == "Not available"
     assert seen["route_states"] == ["Teams · failed: app not installed", "Slack · accepted"]
-    assert seen["attention_before"] == "Not acknowledged" and seen["attention_after"] == "Acknowledged"
+    assert seen["attention_before"] == "Not yet marked as seen" and seen["attention_after"].startswith("Seen by ")
     assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
     assert set(seen["writes"]) <= set(seen["allowed_writes"])
 

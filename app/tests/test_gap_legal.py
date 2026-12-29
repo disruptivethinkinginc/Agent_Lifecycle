@@ -706,7 +706,23 @@ def test_g085_an_exemption_is_counsels_record_with_where_the_basis_is_kept_and_i
 
 # --- in a browser ------------------------------------------------------------------------------------------------
 
-BROWSER_PHASES = ("matter",)
+BROWSER_PHASES = ("routes", "matter", "notices")
+
+
+def _before_phase(world, phase: str) -> None:
+    """What happens on the server's side between two phases, where no browser request reaches."""
+    if phase == "routes":
+        # A second operator's own workspace uses the destination the first is about to choose as its backup.
+        other = create(world, OP2, name="Kestrel Dental")
+        plan(world, other, "Professional")
+        ok(send(world, "/v1/notifications/routes", {"expected_revision": 0, **{f"primary_{k}": v for k, v in SLACK.items()}}, OP2))
+    if phase == "matter":
+        # The chat app is removed from the primary conversation. Only the simulated destination knows.
+        world.service.workspace.notify.sinks["teams"].uninstall("19:finance-ops@thread.v2")
+    if phase == "notices":
+        ok(send(world, "/v1/outbox", {"key": "handoff:demo-1", "to": "Cy Okoro", "about": "Payroll runner: remove its schedule",
+                                      "text": "Please remove the schedule of Payroll runner and tell me when it is done.",
+                                      "step": "sent", "method": "chat"}))
 
 
 @pytest.fixture(scope="module")
@@ -744,6 +760,7 @@ def seen():
     found = {"world": world, "workspace": workspace, "client": client}
     try:
         for phase in BROWSER_PHASES:
+            _before_phase(world, phase)
             run = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME,
                                   f"legal:{phase}"], capture_output=True, text=True, timeout=300)
             found[phase] = json.loads(run.stdout) if run.returncode == 0 else _Failed(run.stderr[-3000:] or run.stdout[-3000:])
@@ -794,3 +811,52 @@ def test_browser_counsel_places_a_wider_hold_copies_the_notice_and_records_by_ha
     assert m["counsel_sees_title"] is True and m["it_sees_title"] is False
     assert m["it_restriction"] and "Supplier" not in m["it_restriction"]
     assert m["it_matter_page"] != TITLE
+
+
+def test_browser_a_route_is_named_belongs_to_one_workspace_and_a_shared_destination_is_reported(seen):
+    v = seen["routes"]
+    assert clean(v), (v["dead_controls"], v["console_errors"], v["requests_elsewhere"])
+    assert v["belongs"].startswith("These routes belong to Hale & Co only.") and v["says_nothing_sent"] is True
+    assert v["saved"] == ["Not tested", "Not tested"] and "team and channel not named" in v["unnamed"]
+    # G-097: client, team and channel by name, with the identifiers beneath and who typed the names.
+    assert v["named"] == "Hale & Co · Teams · Finance · finance-ops"
+    assert "19:finance-ops@thread.v2" in v["ids"] and "not verified" in v["names_say"]
+    # The destination another workspace also uses is reported, and that workspace is not named.
+    assert v["clash"].startswith("Used by two workspaces.") and "Kestrel" not in v["clash"]
+    assert "not named" in v["all_routes"] and "Kestrel" not in v["all_routes"]
+    # G-096: a role's own route, tried first; the picture and the table beneath say the same.
+    assert v["own_before"] == "Not tested"
+    own = only(row for row in v["audience_rows"] if row.startswith("Security"))
+    assert "security-duty@company.test" in own and "Tested and accepted" in own
+    assert any(row.startswith("Compliance") and "None. The workspace's routes are used." in row for row in v["audience_rows"])
+    assert any(row.startswith("Counsel") and "Never handed to a route." in row for row in v["audience_rows"])
+    for word in ("Security on call's own", "Primary route", "Backup route", "Today, in DeputyGuard", "Counsel", "never handed to a route"):
+        assert word in v["picture"], word
+    assert v["picture"].count("Counsel") == 1
+    assert "The table shows the same" in v["picture_label"]
+    assert [row[:7] for row in v["route_table"]] == ["Primary", "BackupH", "Securit"]
+    assert any("No quiet hours are set." in line for line in v["settings_before"])
+    assert any("Quiet hours 22:00-07:00" in line for line in v["settings_after"])
+    assert any("weekly" in line and "no digest is sent" in line for line in v["settings_after"])
+    assert {"POST /v1/notifications/route-names", "POST /v1/notifications/audience-routes",
+            "POST /v1/notifications/audience-routes/test", "POST /v1/settings"} <= set(v["writes"])
+
+
+def test_browser_a_failed_route_is_marked_and_a_notice_says_where_it_went_and_who_has_seen_it(seen):
+    n = seen["notices"]
+    assert clean(n), (n["dead_controls"], n["console_errors"], n["requests_elsewhere"])
+    # G-097: the route whose last delivery failed no longer reads "Tested and accepted".
+    assert n["primary_mark"] == "Last delivery failed" and n["primary_failing"].startswith("Last delivery failed.")
+    assert n["fallback_mark"] == "Tested and accepted"
+    # G-098: what happened, in a sentence that says nothing was sent.
+    assert n["attempts"] == ["Teams · failed: app not installed", "Slack · accepted"]
+    assert n["notice_state"] == "Notice delivered to Slack (backup; Teams failed). Simulated: nothing was sent."
+    assert "What happened" in n["columns"] and "Seen" in n["columns"]
+    assert n["notice_cells"][-1] == "Not yet marked as seen"
+    # G-090: a message a person sent by hand is listed with its state. Counsel's own message is not shown to IT.
+    assert len(n["by_hand"]) == 1 and "Payroll runner: remove its schedule" in n["by_hand"][0]
+    assert "Sent by" in n["by_hand"][0] and "not verified" in n["by_hand"][0] and "incident" not in n["by_hand"][0]
+    assert n["attention_before"] == "Not yet marked as seen" and n["attention_button"] == "Mark as seen"
+    assert n["attention_after"].startswith("Seen by ")
+    # G-089: nothing on Today is tagged "Normal".
+    assert "Normal" not in n["priorities"]

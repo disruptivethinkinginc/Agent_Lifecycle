@@ -20,6 +20,79 @@ export function phases(t) {
   const api = (path, who) => t.js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
 
   return {
+    // G-096, G-097: the operator sets two routes and a role's own, tests them and names their team and channel.
+    // One destination is also a route of a workspace this operator is not a member of.
+    routes: async () => {
+      const { out, d } = await start("operator");
+      await d.fresh("#/notifications?as=operator", 'document.getElementById("routes-save")', "the notification routes");
+      out.belongs = await first("#routes-belong");
+      await d.set("primary-service", "teams");
+      await d.set("primary-workspace", "9f3c1a52-7b1e-4a0e-9a55-0c2d6e7f8a91");
+      await d.set("primary-conversation", "19:finance-ops@thread.v2");
+      await d.set("fallback-service", "slack");
+      await d.set("fallback-workspace", "T04DEPUTY01");
+      await d.set("fallback-conversation", "C07ONCALL22");
+      await d.record("routes-save", 'document.getElementById("primary-test") && document.getElementById("fallback-test")', "the saved routes");
+      out.saved = await d.texts("#primary-verified, #fallback-verified");
+      out.unnamed = await first("#route-primary .route-named");
+      await d.record("primary-test", '(document.getElementById("primary-verified") || {}).textContent === "Tested and accepted"', "the primary route's test");
+      await d.record("fallback-test", '(document.getElementById("fallback-verified") || {}).textContent === "Tested and accepted"', "the backup route's test");
+      await d.set("primary-team", "Finance");
+      await d.set("primary-channel", "finance-ops");
+      await d.record("primary-name", '(document.querySelector("#route-primary .route-named") || { textContent: "" }).textContent.includes("finance-ops")', "the named route");
+      out.named = await first("#route-primary .route-named");
+      out.ids = await first("#route-primary .route-ids");
+      out.names_say = await first("#route-primary .route-names");
+      out.clash = await first("#route-fallback .route-clash");
+      out.all_routes = await first("#all-routes-says");
+      // A route of the security lead's own, by mail.
+      await d.set("audience-role", "security");
+      await d.set("audience-service", "email");
+      await d.set("audience-workspace", "mail");
+      await d.set("audience-conversation", "security-duty@company.test");
+      await d.record("audience-save", 'document.getElementById("for_security-test")', "the role's own route");
+      out.own_before = await first("#for_security-verified");
+      await d.record("for_security-test", '(document.getElementById("for_security-verified") || {}).textContent === "Tested and accepted"', "the test of the role's own route");
+      out.audience_rows = await d.texts("#audience-routes tbody tr");
+      out.picture = await t.js('Array.from(document.querySelectorAll("#route-picture svg text")).map((e) => e.textContent.trim()).filter(Boolean)');
+      out.picture_label = await t.js('(document.querySelector("#route-picture svg") || { getAttribute: () => null }).getAttribute("aria-label")');
+      out.route_table = await d.texts("#route-picture tbody tr");
+      // The workspace's own choices: quiet hours and what happens to everyday notices.
+      out.settings_before = await d.texts("#notice-settings-says li");
+      await d.set("notice-everyday", "weekly");
+      await d.set("notice-quiet", "22:00-07:00");
+      await d.record("notice-settings-save", 'Array.from(document.querySelectorAll("#notice-settings-says li")).some((e) => e.textContent.includes("22:00-07:00"))', "the saved notice settings");
+      out.settings_after = await d.texts("#notice-settings-says li");
+      out.says_nothing_sent = (await d.shown()).includes("sends nothing");
+      return d.finish();
+    },
+
+    // G-089, G-097, G-098: after a hold, the notice went to the backup because the first route failed, and the
+    // route that failed is marked. Today says who has seen what, and no deadline is tagged Normal.
+    notices: async () => {
+      const { out, d } = await start("operator");
+      await d.fresh("#/notifications?as=operator", 'document.querySelector("#deliveries .attempt")', "the deliveries with their attempts");
+      out.primary_mark = await first("#primary-verified");
+      out.primary_failing = await first("#route-primary .route-failing");
+      out.fallback_mark = await first("#fallback-verified");
+      const row = `Array.from(document.querySelectorAll("#deliveries tbody tr")).find((r) => r.textContent.includes("Preservation required for ${HELD}"))`;
+      out.attempts = await t.js(`Array.from(${row}.querySelectorAll(".attempt")).map((e) => e.textContent.trim())`);
+      out.notice_state = await t.js(`${row}.querySelector(".notice-state").textContent.trim()`);
+      out.notice_cells = await t.js(`Array.from(${row}.cells).map((c) => c.textContent.trim().replace(/\\s+/g, " "))`);
+      out.columns = await d.texts("#deliveries thead th");
+      out.by_hand = await d.texts("#messages-by-hand tbody tr");
+      await d.fresh("#/today?as=operator", 'document.querySelector("#attention .attention-state")', "what is waiting for IT");
+      const mine = `Array.from(document.querySelectorAll("#attention li")).find((r) => r.textContent.includes("Preservation required for ${HELD}"))`;
+      out.attention_before = await t.js(`${mine}.querySelector(".attention-state").textContent.trim()`);
+      out.attention_button = await t.js(`${mine}.querySelector("button").textContent.trim()`);
+      await t.js(`(${mine}.querySelector("button").click(), true)`);
+      await t.until(`(${mine} || { querySelector: () => null }).querySelector(".attention-state") && ${mine}.querySelector(".attention-state").textContent.includes("Seen by")`, "the notice marked as seen");
+      await d.scan();
+      out.attention_after = await t.js(`${mine}.querySelector(".attention-state").textContent.trim().replace(/\\s+/g, " ")`);
+      out.priorities = await d.texts("#attention li .tag");
+      return d.finish();
+    },
+
     // G-060, G-061, G-064, G-090, G-093: counsel opens a matter, places a wider hold, copies a notice and records
     // that a custodian was told. IT then sees the neutral block and no title.
     matter: async () => {

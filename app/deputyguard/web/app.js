@@ -465,9 +465,10 @@ const NOTICE = {
   calculation_review: "Calculation to review", applicability_question: "Applicability question",
   applicability_dispute: "Disputed classification",
 };
-const PRIORITY = { immediate: ["Immediate", "high"], high: ["High", "high"], normal: ["Normal", "plain"] };
+// A legal deadline is never tagged "Normal": it carries its own tag. An everyday notice carries no priority tag.
+const PRIORITY = { immediate: ["Immediate", "high"], high: ["High", "high"], legal_deadline: ["Legal deadline", "high"], normal: ["Routine", "plain"] };
 
-// What is waiting for the signed-in person's role. Acknowledging says "seen" and does nothing else.
+// What is waiting for the signed-in person's role. Marking a notice as seen says "seen" and does nothing else.
 function attentionCard(page, elsewhere = 0) {
   return h("div", { id: "attention" },
     h("h2", {}, "Notices for your role"),
@@ -476,11 +477,12 @@ function attentionCard(page, elsewhere = 0) {
       return h("li", { class: item.priority === "normal" ? "medium" : "high" },
         h("div", { class: "q-body" },
           h("div", { class: "q-title" }, item.text),
-          h("div", { class: "row" }, tag(...pair(PRIORITY, item.priority)), tag(NOTICE[item.event] || cap(words(item.event)), "plain"),
-            h("span", { class: `tag ${item.acknowledged ? "ok" : "medium"} attention-state` }, item.acknowledged ? "Acknowledged" : "Not acknowledged"),
+          h("div", { class: "row" }, item.priority === "normal" ? null : h("span", { class: `tag ${pair(PRIORITY, item.priority)[1]} attention-priority` }, item.priority_words || pair(PRIORITY, item.priority)[0]),
+            tag(item.kind_words || NOTICE[item.event] || cap(words(item.event)), "plain"),
+            h("span", { class: `tag ${item.acknowledged ? "ok" : "medium"} attention-state` }, item.state_words ? `${item.state_words}${item.seen_at ? `, ${when(item.seen_at)}` : ""}` : item.acknowledged ? "Seen" : "Not yet marked as seen"),
             h("span", { class: "muted small" }, `${cap(item.channel_state)}${item.deadline ? ` · due ${day(item.deadline)}` : ""}`)),
           item.can_acknowledge && !item.acknowledged
-            ? h("div", { class: "row" }, recorder(`ack-${item.id}`, "Acknowledge", false, () => ({}), `/v1/me/attention/${item.id}/acknowledge`)) : null),
+            ? h("div", { class: "row" }, recorder(`ack-${item.id}`, "Mark as seen", false, () => ({}), `/v1/me/attention/${item.id}/acknowledge`)) : null),
         open ? h("a", { class: "next quiet q-next", href: open }, "Open") : null);
     })) : h("p", { class: "empty" }, elsewhere ? `No notice has been routed to your role. ${count(elsewhere, "open item")} found in the records ${elsewhere === 1 ? "is" : "are"} listed below.` : "No notice has been routed to your role."),
     h("p", { class: "muted small" }, page.says));
@@ -3827,9 +3829,39 @@ async function viewMatter(id) {
 
 // --- notifications: simulated routes and what they took ------------------------------------------------
 
-const DELIVERY = { queued: ["Queued", "plain"], accepted: ["Accepted by the provider", "ok"], failed: ["Not delivered", "high"], acknowledged: ["Acknowledged", "ok"] };
+const DELIVERY = { queued: ["Waiting", "plain"], accepted: ["Delivered to a route (simulated)", "ok"], failed: ["Not delivered", "high"], acknowledged: ["Marked as seen", "ok"], held: ["Held for quiet hours", "plain"], digest: ["Kept for the digest", "plain"] };
 const AUDIENCE = { technician: "IT", security: "Security", compliance: "Compliance", legal: "Legal", reviewer: "Reviewer", auditor: "Audit" };
 const attempt = (a) => `${cap(a.service)} · ${a.state}${a.reason ? `: ${words(a.reason)}` : ""}`;
+const ROUTE_TONE = { "Tested and accepted": "ok", "Last delivery failed": "high", "Last test failed": "high" };
+const routeTag = (route, id) => h("span", { class: `tag ${ROUTE_TONE[route.mark] || "medium"} route-mark`, ...(id ? { id } : {}) }, route.mark);
+const outcome = (label, entry) => `${label} ${when(entry.at)}: ${entry.state}${entry.reason ? ` (${words(entry.reason)})` : ""}.`;
+
+// A destination in words: the workspace it belongs to, then the team and channel as a person typed them, with the
+// identifiers a provider issued beneath. A name is never looked up, so it is shown as entered and not verified.
+function routeWords(route) {
+  return [h("div", { class: "route-named" }, h("strong", {}, route.client), ` · ${cap(route.service)} · `,
+    route.team_name ? `${route.team_name} · ${route.channel_name}` : "team and channel not named"),
+  h("div", { class: "mono small route-ids" }, `${route.workspace_ref} · ${route.conversation_ref}`)];
+}
+
+function routeFlags(route) {
+  return [
+    route.failing ? h("p", { class: "verdict high route-failing" }, h("strong", {}, "Last delivery failed. "), route.says) : h("p", { class: "muted small" }, route.says),
+    h("p", { class: "muted small" }, route.last_test ? outcome("Last test", route.last_test) : "No test has been sent.", " ",
+      route.last_delivery ? outcome("Last notice handed to it", route.last_delivery) : "No notice has been handed to it yet."),
+    route.clash ? h("p", { class: "verdict high route-clash" }, h("strong", {}, "Used by two workspaces. "), route.clash.says) : null,
+    h("p", { class: "muted small route-names" }, route.name_says)];
+}
+
+function routeNames(name, route) {
+  const team = text(`${name}-team`, { maxlength: "80", value: route.team_name });
+  const channel = text(`${name}-channel`, { maxlength: "80", value: route.channel_name });
+  return h("details", { class: "evidence" },
+    h("summary", {}, "Name its team and channel"),
+    h("p", { class: "muted small" }, "Type what your team calls them. They are shown as entered by you, not verified: DeputyGuard looks nothing up at a provider."),
+    h("div", { class: "row" }, field(`${name}-team`, "Team, as you call it", team), field(`${name}-channel`, "Channel or mailbox, as you call it", channel),
+      recorder(`${name}-name`, "Save names", false, () => ({ route: name, team_name: team.value.trim(), channel_name: channel.value.trim() }), "/v1/notifications/route-names")));
+}
 
 function routeCard(name, label, route, can) {
   const service = h("select", { id: `${name}-service` }, [["", "None"], ["slack", "Slack"], ["teams", "Teams"], ["email", "Email"]]
@@ -3837,16 +3869,42 @@ function routeCard(name, label, route, can) {
   const space = text(`${name}-workspace`, { maxlength: "80", value: route ? route.workspace_ref : null });
   const conversation = text(`${name}-conversation`, { maxlength: "120", value: route ? route.conversation_ref : null });
   return { inputs: { service, space, conversation }, node: h("div", { class: "route", id: `route-${name}` },
-    h("h4", {}, label, " ", route ? h("span", { class: `tag ${route.verified ? "ok" : "medium"}`, id: `${name}-verified` }, route.verified ? "Tested and accepted" : "Not tested yet") : tag("Not set", "plain")),
-    route ? h("p", { class: "muted small" }, route.says, route.last_test ? ` Last test ${when(route.last_test.at)}: ${route.last_test.state}${route.last_test.reason ? ` (${words(route.last_test.reason)})` : ""}.` : "") : null,
+    h("h4", {}, label, " ", route ? routeTag(route, `${name}-verified`) : tag("Not set", "plain")),
+    route ? [routeWords(route), routeFlags(route)] : null,
     can ? [field(`${name}-service`, "Service", service), field(`${name}-workspace`, "Workspace or tenant identifier", space),
-      field(`${name}-conversation`, "Conversation identifier", conversation)]
-      : route ? h("p", { class: "mono small" }, `${route.service} · ${route.workspace_ref} · ${route.conversation_ref}`) : null,
-    can && route ? h("div", { class: "row" }, recorder(`${name}-test`, `Test the ${label.toLowerCase()}`, false, () => ({ route: name }), "/v1/notifications/routes/test")) : null) };
+      field(`${name}-conversation`, "Conversation identifier", conversation)] : null,
+    can && route ? h("div", { class: "row" }, recorder(`${name}-test`, `Test the ${label.toLowerCase()}`, false, () => ({ route: name }), "/v1/notifications/routes/test")) : null,
+    can && route ? routeNames(name, route) : null) };
+}
+
+// Who a notice is for, which route is tried, and where it always ends up. The table beneath says the same.
+function routePicture(routes) {
+  const tone = (route) => (route.mark === "Tested and accepted" ? "ok" : route.mark === "Not tested" ? "unknown" : "danger");
+  const own = routes.audience_routes.filter((a) => a.route);
+  const tried = [...own.map((a) => ({ id: `r-${a.audience}`, label: `${a.words}'s own`, sub: a.route.mark, tone: tone(a.route) })),
+    ...(routes.primary ? [{ id: "r-primary", label: "Primary route", sub: routes.primary.mark, tone: tone(routes.primary) }] : []),
+    ...(routes.fallback ? [{ id: "r-fallback", label: "Backup route", sub: routes.fallback.mark, tone: tone(routes.fallback) }] : [])];
+  const first = routes.primary ? "r-primary" : routes.fallback ? "r-fallback" : null;
+  const edges = [];
+  for (const a of routes.audience_routes) {
+    edges.push({ from: `a-${a.audience}`, to: "today" });
+    if (a.audience === "legal") continue;
+    if (a.route) edges.push({ from: `a-${a.audience}`, to: `r-${a.audience}` }, ...(first ? [{ from: `r-${a.audience}`, to: first, inferred: true, label: "if it fails" }] : []));
+    else if (first) edges.push({ from: `a-${a.audience}`, to: first });
+  }
+  if (routes.primary && routes.fallback) edges.push({ from: "r-primary", to: "r-fallback", inferred: true, label: "if it fails" });
+  return flow({ wide: true, label: `Which route a notice of ${routes.workspace.label} is tried on, by the role it is for. The table shows the same.`, edges, columns: [
+    { title: "A notice for", nodes: routes.audience_routes.map((a) => ({ id: `a-${a.audience}`, label: a.words,
+      sub: a.audience === "legal" ? "never handed to a route" : a.holders ? `${a.holders} here now` : "nobody holds it now", tone: a.holders ? null : "unknown" })) },
+    ...(tried.length ? [{ title: "Is tried on (simulated)", nodes: tried }] : []),
+    { title: "And is always kept", nodes: [{ id: "today", label: "Today, in DeputyGuard", sub: "whatever a route does" }] }] });
 }
 
 async function viewNotifications() {
-  const [routes, sent] = await Promise.all([get("/v1/notifications/routes"), get("/v1/notifications/deliveries")]);
+  const quiet = (promise) => promise.catch(() => null);
+  const [routes, sent, prefs, messages] = await Promise.all([get("/v1/notifications/routes"), get("/v1/notifications/deliveries"),
+    quiet(get("/v1/settings")), quiet(get("/v1/outbox"))]);
+  const all = routes.can_change ? await quiet(get("/v1/notifications/routes/all")) : null;
   const primary = routeCard("primary", "Primary route", routes.primary, routes.can_change);
   const fallback = routeCard("fallback", "Backup route", routes.fallback, routes.can_change);
   const body = () => {
@@ -3859,26 +3917,97 @@ async function viewNotifications() {
     }
     return out;
   };
+  // A route of one role's own, tried before the workspace's two.
+  const role = choice("audience-role", routes.audience_routes.filter((a) => a.audience !== "legal").map((a) => [a.audience, a.words]));
+  const roleService = choice("audience-service", [["", "None: remove this role's own route"], ["slack", "Slack"], ["teams", "Teams"], ["email", "Email"]]);
+  const roleSpace = text("audience-workspace", { maxlength: "80" });
+  const roleConversation = text("audience-conversation", { maxlength: "120" });
+  const listed = [["Primary", routes.primary], ["Backup", routes.fallback], ...routes.audience_routes.map((a) => [`${a.words}'s own`, a.route])].filter(([, route]) => route);
+  // The workspace's own choices about notices. They are settings, kept with who chose them.
+  const set = routes.settings;
+  const everyday = choice("notice-everyday", [["each", "Hand each one to the routes as it arises"], ["daily", "Keep them for a daily digest"], ["weekly", "Keep them for a weekly digest"]]);
+  everyday.value = set.notice_everyday;
+  const hours = text("notice-quiet", { maxlength: "11", placeholder: "22:00-07:00", value: set.notice_quiet_hours || "" });
+  const retest = h("input", { type: "number", id: "notice-retest", min: "0", max: "365", value: String(set.notice_retest_days) });
+  const backup = choice("notice-backup", [["technician", "IT"], ["security", "Security"], ["compliance", "Compliance"]]);
+  backup.value = set.notice_backup_role;
   return h("div", {},
     head("Settings · Notifications", routes.says, h("a", { href: link("/sources") }, "Settings")),
     h("div", { class: "card", id: "routes" },
       h("h3", {}, "Routes"),
-      h("p", { class: "muted" }, "A destination is an identifier, never a display name: a channel can be renamed or reused. Everything that needs someone is also kept on Today, on every plan, whatever happens to a route."),
+      h("p", { class: "verdict plain", id: "routes-belong" }, routes.belongs_to),
+      h("p", { class: "muted" }, "A destination is an identifier a provider issued, never a display name: a channel can be renamed or reused. Everything that needs someone is also kept on Today, on every plan, whatever happens to a route."),
+      h("p", { class: "muted small" }, routes.lookup_says),
       routes.plan_note ? h("p", { class: "muted", id: "routes-plan" }, routes.plan_note) : null,
       primary.node, fallback.node,
       routes.can_change ? h("div", { class: "row" }, recorder("routes-save", "Save routes", true, body, "/v1/notifications/routes")) : null),
+    h("div", { class: "card", id: "audience-routes" },
+      h("h3", {}, "A route of one role's own"),
+      h("p", { class: "muted" }, "Tried first for a notice meant for that role, before the workspace's two routes. A task for counsel is never handed to a route: it is kept in DeputyGuard only."),
+      table([
+        { label: "Role", cell: (a) => [a.words, h("div", { class: "muted small" }, a.holders_says)] },
+        { label: "Its own route", cell: (a) => (a.route ? routeWords(a.route) : a.audience === "legal" ? "Never handed to a route. A task for counsel is kept in DeputyGuard only." : "None. The workspace's routes are used.") },
+        { label: "State", cell: (a) => (a.route ? [routeTag(a.route, `for_${a.audience}-verified`), a.route.clash ? [" ", tag("Used by two workspaces", "high")] : null, h("div", { class: "muted small" }, a.route.says)] : "") },
+        ...(routes.can_change ? [{ label: "Test", cell: (a) => (a.route ? recorder(`for_${a.audience}-test`, "Send a test", false, () => ({ audience: a.audience }), "/v1/notifications/audience-routes/test") : "") }] : []),
+      ], routes.audience_routes),
+      routes.can_change ? h("details", { class: "evidence", id: "audience-form" },
+        h("summary", {}, "Set or remove a role's own route"),
+        h("div", { class: "row" }, field("audience-role", "Role", role), field("audience-service", "Service", roleService),
+          field("audience-workspace", "Workspace or tenant identifier", roleSpace), field("audience-conversation", "Conversation identifier", roleConversation)),
+        h("div", { class: "row" }, recorder("audience-save", "Save this role's route", false, () => (roleService.value
+          ? { audience: role.value, service: roleService.value, workspace_ref: roleSpace.value.trim(), conversation_ref: roleConversation.value.trim() }
+          : { audience: role.value }), "/v1/notifications/audience-routes"))) : null),
+    h("div", { class: "card", id: "route-picture" },
+      h("h3", {}, "Which route a notice is tried on"),
+      h("div", { class: "diagram" }, h("div", { class: "graph-scroll" }, routePicture(routes))),
+      table([
+        { label: "Route", cell: ([label]) => label },
+        { label: "Belongs to", cell: ([, route]) => route.client },
+        { label: "Destination", cell: ([, route]) => [`${cap(route.service)} · ${route.team_name ? `${route.team_name} · ${route.channel_name}` : "team and channel not named"}`, h("div", { class: "mono small" }, `${route.workspace_ref} · ${route.conversation_ref}`)] },
+        { label: "State", cell: ([, route]) => [h("span", { class: `tag ${ROUTE_TONE[route.mark] || "medium"}` }, route.mark), route.clash ? [" ", tag("Used by two workspaces", "high")] : null] },
+        { label: "Last notice handed to it", cell: ([, route]) => (route.last_delivery ? `${cap(route.last_delivery.state)}, ${when(route.last_delivery.at)}` : "None yet") },
+      ], listed, "No route is set. Every notice is kept on Today, in DeputyGuard.")),
+    all && all.workspaces.length > 1 || (all && (all.clashes || all.elsewhere)) ? h("div", { class: "card", id: "all-routes" },
+      h("h3", {}, "Every route of the workspaces you administer"),
+      h("p", { class: all.clashes || all.elsewhere ? "verdict high" : "muted", id: "all-routes-says" }, all.says),
+      all.workspaces.map((space) => [h("h4", {}, space.label, space.here ? [" ", tag("This workspace", "plain")] : null),
+        table([
+          { label: "Route", cell: (r) => r.words },
+          { label: "Destination", cell: (r) => routeWords(r.route) },
+          { label: "State", cell: (r) => [h("span", { class: `tag ${ROUTE_TONE[r.route.mark] || "medium"}` }, r.route.mark), r.route.clash ? h("div", { class: "small" }, r.route.clash.says) : null] },
+        ], space.routes, "No route is set in this workspace.")])) : null,
+    h("div", { class: "card", id: "notice-settings" },
+      h("h3", {}, "When a notice is held, and who is next"),
+      h("ul", { class: "plain-list", id: "notice-settings-says" }, set.says.map((line) => h("li", {}, line))),
+      set.quiet_now ? h("p", { class: "verdict plain" }, "Quiet hours are running now. A notice that is not urgent is being held.") : null,
+      prefs && prefs.can_change ? h("details", { class: "evidence", id: "notice-settings-form" },
+        h("summary", {}, "Change these"),
+        h("div", { class: "row" }, field("notice-everyday", "Everyday notices, such as an overdue review", everyday),
+          field("notice-quiet", "Quiet hours, as HH:MM-HH:MM in the workspace's time zone (empty for none)", hours)),
+        h("div", { class: "row" }, field("notice-retest", "Ask for a route to be tested again after this many days (0 never asks)", retest),
+          field("notice-backup", "Who takes an urgent alert nobody marked as seen", backup)),
+        h("div", { class: "row" }, recorder("notice-settings-save", "Save these settings", false, () => ({
+          notice_everyday: everyday.value, notice_quiet_hours: hours.value.trim(), notice_retest_days: Number(retest.value || 0), notice_backup_role: backup.value }), "/v1/settings"))) : null),
     h("div", { class: "card", id: "deliveries" },
-      h("h3", {}, "What was raised, and whether a route took it"),
+      h("h3", {}, "What was raised, and what happened to it"),
       h("p", { class: "muted" }, sent.says),
       table([
-        { label: "Notice", cell: (n) => [n.text, h("div", { class: "muted small" }, `${NOTICE[n.event] || cap(words(n.event))} · raised ${when(n.created_at)}${n.stage ? ` · escalation ${n.stage}` : ""}`)] },
-        { label: "For", cell: (n) => AUDIENCE[n.audience] || cap(n.audience) },
-        { label: "State", cell: (n) => [tag(...pair(DELIVERY, n.state)), n.resolved ? [" ", tag("No longer applies", "plain")] : null] },
-        { label: "Attempts", cell: (n) => (n.attempts.length ? h("ul", { class: "attempts" }, n.attempts.map((a) => h("li", { class: "attempt" }, attempt(a))))
-          : h("span", { class: "muted small" }, n.delivered_by === "in_app_only" ? "Kept in this console only" : "")) },
-        { label: "Acknowledged", cell: (n) => (n.acknowledged_by ? `${n.acknowledged_by}, ${when(n.acknowledged_at)}` : "Not yet") },
+        { label: "Notice", cell: (n) => [n.text, h("div", { class: "muted small" }, `${n.kind_words || NOTICE[n.event] || cap(words(n.event))} · raised ${when(n.created_at)}${n.stage ? ` · escalation ${n.stage}` : ""}`)] },
+        { label: "For", cell: (n) => [n.audience_words || AUDIENCE[n.audience] || cap(n.audience), n.nobody_holds ? h("div", { class: "small" }, tag("Nobody holds this role now", "high")) : null] },
+        { label: "What happened", cell: (n) => [tag(...pair(DELIVERY, n.state)), n.resolved ? [" ", tag("No longer applies", "plain")] : null, h("div", { class: "small notice-state" }, n.state_words)] },
+        { label: "Attempts (simulated)", cell: (n) => (n.attempts.length ? h("ul", { class: "attempts" }, n.attempts.map((a) => h("li", { class: "attempt" }, attempt(a))))
+          : h("span", { class: "muted small" }, "None")) },
+        { label: "Seen", cell: (n) => (n.acknowledged_by ? `Seen by ${n.acknowledged_by}, ${when(n.acknowledged_at)}` : "Not yet marked as seen") },
       ], sent.notices, "Nothing has been raised for this sign-in's role."),
-      routes.can_change ? h("div", { class: "row" }, recorder("dispatch", "Deliver what is due", false, () => ({}), "/v1/notifications/dispatch")) : null));
+      routes.can_change ? h("div", { class: "row" }, recorder("dispatch", "Deliver what is due", false, () => ({}), "/v1/notifications/dispatch")) : null),
+    messages && messages.messages.length ? h("div", { class: "card", id: "messages-by-hand" },
+      h("h3", {}, "Messages people sent by hand"),
+      h("p", { class: "muted" }, messages.says),
+      table([
+        { label: "About", cell: (m) => [m.about || "Not said", h("div", { class: "muted small" }, `To: ${m.to || "nobody named"}`)] },
+        { label: "State", cell: (m) => [tag(m.state === "not_recorded" ? "Not sent" : cap(m.state), m.state === "done" ? "ok" : "plain"), h("div", { class: "small" }, m.state_words)] },
+        { label: "Steps recorded", cell: (m) => h("ul", { class: "plain-list small" }, m.steps.map((step) => h("li", {}, step.says))) },
+      ], messages.messages)) : null);
 }
 
 function planned(items) {
