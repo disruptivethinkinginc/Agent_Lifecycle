@@ -452,7 +452,7 @@ class Service:
         if v.hold["held"]:
             lines.append(f"  A preservation hold is in force on this system (reference {v.hold['reference']}).")
         lines += ["", "CHECKS", f"  {v.count_says}"]
-        how = {"system": "read from {source} by a connected source", "file": "from a file a person brought in, "
+        how = {"system": "read from {source} by a connected source", "file": "from an uploaded file, "
                "reporting for {source}"}
         lines += [f"  {k['ref']}  {k['label']}: {k['state_says']}"
                   + (f" ({how[k['basis']['basis']].format(source=k['basis']['source'])}; collected "

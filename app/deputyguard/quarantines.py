@@ -1177,7 +1177,7 @@ class Quarantines:
         count_says = f"{len(confirmed)} of {len(checks)} checks {word}"
         if confirmed:
             count_says += (f": {basis_counts['system']} read from the governing system by a connected source, "
-                           f"{basis_counts['file']} from a file a person brought in")
+                           f"{basis_counts['file']} from an uploaded file")
         count_says += ". " + " · ".join(f"{a['title']} {a['confirmed']} of {a['of']}" for a in answers) + "."
 
         # One plain sentence on what is not shown to be stopped.
@@ -1424,7 +1424,7 @@ class Quarantines:
         done = [c for c in v["checks"] if c["state"] in ("verified", "reported")]
         rest = [c for c in v["checks"] if c["state"] not in ("verified", "reported")]
         lines.append("CONFIRMED" if v["verification"]["in_plan"] else "REPORTED")
-        how = {"system": "read from it by a connected source", "file": "from a file a person brought in"}
+        how = {"system": "read from it by a connected source", "file": "from an uploaded file"}
         lines += [f"  {c['ref']}  {c['label']} (by {c['authority']}; {how.get(c['basis']['basis'], 'no report kept')})"
                   for c in done] or ["  Nothing yet."]
         lines.append("STILL OPEN")

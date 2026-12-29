@@ -24,8 +24,8 @@ export const WRITES = [
 const PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const CASE_PAGE = { quarantine: "quarantine", retirement: "retirement", destruction: "destruction" };
 const HOW = {
-  system: "Read from its own system", file: "From a file a person brought in", person: "A person's word, not verified",
-  asked: "Asked for, no answer yet", open: "Nothing yet", unknown: "Not known",
+  system: "Read from the system itself (a scripted connection in this build)", file: "From an uploaded file", person: "Entered by a person, not verified",
+  asked: "Asked, not confirmed", open: "Not confirmed", unknown: "Not known",
 };
 const ANSWERS = [["capture_first", "Capture first, then this may go ahead"], ["may_proceed", "This may go ahead"], ["do_not_proceed", "Do not start this"]];
 const WATCH = { nothing_new: ["Nothing new", "ok"], changed: ["Something changed", "high"], blind: ["Cannot see everything", "medium"], not_watched: ["Not watched", "plain"] };

@@ -125,7 +125,7 @@ def test_g034_a_report_keeps_who_brought_it_in_from_what_and_whether_it_was_acce
     assert good["brought_by_says"] == f"{DANA}, IT operator" and good["recorded_at"]
     assert (good["accepted"], good["accepted_says"]) == (True, "Accepted as evidence")
     assert (wrong["accepted"], wrong["accepted_says"]) == (False, "Not accepted: wrong source")
-    # The check says what stands behind it: a file a person brought in, not a read of the system itself.
+    # The check says what stands behind it: an uploaded file, not a read of the system itself.
     c1 = check(after, "start")
     assert c1["state"] == "verified" and c1["basis"] == {
         "basis": "file", "by": f"{DANA}, IT operator", "source": "Scheduler", "at": t(120),
@@ -133,9 +133,9 @@ def test_g034_a_report_keeps_who_brought_it_in_from_what_and_whether_it_was_acce
     assert [r["id"] for r in c1["reports"]] == [good["id"]]
     assert check(after, "launch")["basis"]["basis"] == "open"
     assert after["basis_counts"] == {"system": 0, "file": 1}
-    assert "0 read from the governing system by a connected source, 1 from a file a person brought in" in (
+    assert "0 read from the governing system by a connected source, 1 from an uploaded file" in (
         after["count_says"])
-    assert "from a file a person brought in" in after["status_report"]
+    assert "from an uploaded file" in after["status_report"]
 
     # A file name is a name: no path, no markup. Nothing is stored when it is not.
     kept = len(events(q, q.ws))
@@ -437,7 +437,7 @@ def test_g053_a_report_assembles_scope_checks_evidence_exposure_and_who_decided(
     assert report["limits"][0].startswith("Simulation.")
     text = report["text"]
     for part in ("OUT-OF-SERVICE (QUARANTINE) REPORT    Case DG-1042", "SCOPE", "CHECKS", "EVIDENCE", "STILL EXPOSED",
-                 "WHO DECIDED", "LIMITS", "from a file a person brought in, reporting for Scheduler"):
+                 "WHO DECIDED", "LIMITS", "from an uploaded file, reporting for Scheduler"):
         assert part in text, part
     assert not re.search(r"100% safe|fully compliant|all traces erased|certif(y|ies|ied)\b", text)
     # A read. Nothing is recorded by assembling it, and another workspace's case is not found.
@@ -1105,7 +1105,7 @@ def test_g136_console_the_case_opens_on_its_checks_by_group_what_is_exposed_and_
     # The map of what is being cut has a table of the same facts: the check rows, each with how it is known.
     assert first["map"] is True and "The table of checks below gives the same facts" in first["map_label"]
     assert first["columns"] == ["Ref", "Check", "Result", "Source, time and how it arrived", "With", "Hand-off"]
-    assert first["rows"] == 7 and "No report yet." in first["first_row"] and "Nothing yet" in first["first_row"]
+    assert first["rows"] == 7 and "No report yet." in first["first_row"] and "Not confirmed" in first["first_row"]
     assert first["task_controls"] == 7 and first["copy_buttons"] == 7
     assert first["record_all"] == "Record all 7 as asked"
     assert first["watch"].startswith("Still watching") and first["report_link"] is True
@@ -1159,7 +1159,8 @@ def test_g044_g034_console_asking_names_who_to_ask_and_a_report_shows_its_file_a
     assert seen["imported"]["note"] == "1 reading imported."
     row_text = seen["imported"]["row"]
     assert "File: queue export.csv" in row_text and "Brought in by Dana Whitfield, IT operator" in row_text
-    assert "from a file a person brought in" in row_text.lower() or "From a file a person brought in" in row_text
+    # One scale of how firmly a thing is known, shared with every other page.
+    assert "From an uploaded file" in row_text
     assert seen["reviewer"]["controls"] == [] or set(seen["reviewer"]["controls"]) <= {"download-status"}
     assert set(seen["writes"]) <= {"POST /v1/quarantines/{id}/assignments", "POST /v1/quarantines/{id}/tasks/all",
                                    "POST /v1/quarantines/{id}/rechecks", "POST /v1/quarantines/{id}/reports",

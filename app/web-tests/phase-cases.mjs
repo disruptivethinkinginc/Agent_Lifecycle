@@ -36,7 +36,7 @@ export function phases(t) {
         map: await has("#cut-map svg"), map_label: await js('(document.querySelector("#cut-map svg") || { getAttribute: () => null }).getAttribute("aria-label")'),
         columns: await d.texts("#case-checks thead th"), rows: await count("#case-checks tbody tr"),
         first_row: await text("#case-checks tbody tr"), hold_notes: await count("#case-checks .hold-note"),
-        copy_buttons: await count('#case-checks button[id^="copy-"]'), task_controls: await count(".task-control"),
+        copy_buttons: await count('#case-checks button[id^="outbox-copy-"]'), task_controls: await count(".task-control"),
         record_all: await text("#record-all"), watch: await text("#case-watch"), chrono_rows: await count("#case-chronology .chrono-row"),
         chrono_kinds: await js('Array.from(new Set(Array.from(document.querySelectorAll("#case-chronology .chrono-kind")).map((e) => e.textContent.trim())))'),
         plan_words: await js('/Premium|Essentials|upgrade|when the plan changed/i.test(document.getElementById("main").textContent)'),
@@ -49,9 +49,11 @@ export function phases(t) {
         near: await text("#holds-near"), ask_form: await has("#ask-counsel"), answer_form: await has('[id^="hold-answer-text-"]'),
       };
       // The message for one administrator is there to copy. Pressing sends nothing.
-      await d.press("copy-C1");
+      // The message goes through the outbox, whose key names this case and this check.
+      const copyC1 = '#case-checks button[id^="outbox-copy-"][id$="-C1"]';
+      await js(`(document.querySelector(${JSON.stringify(copyC1)}).click(), true)`);
       await t.sleep(300);
-      out.copied = { status: await text("#copy-C1 + [role=status]"), posts: t.requests.filter((r) => r.method !== "GET").length };
+      out.copied = { status: await text(`${copyC1} + [role=status]`), posts: t.requests.filter((r) => r.method !== "GET").length };
       // Name who a check is with, and a day to answer by.
       await d.pick("assign-C3", "Ana");
       await d.set("assign-due-C3", "2026-12-31");

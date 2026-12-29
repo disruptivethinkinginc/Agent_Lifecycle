@@ -2647,7 +2647,7 @@ async function viewQuarantine(id) {
   if (offers.has("hand_off")) {
     for (const k of c.checks.filter((x) => !done(x) && x.handoff_text)) {
       const to = (k.person && (k.person.name || k.person)) || k.administrator;
-      messages.set(k.ref, (await kit.slot("outbox", { to, about: `${c.number} ${k.ref} ${k.label}`, text: k.handoff_text, id: `copy-${k.ref}` }))
+      messages.set(k.ref, (await kit.slot("outbox", { to, about: `${c.number} ${k.ref} ${k.label}`, text: k.handoff_text, id: `${c.id}:${k.ref}` }))
         || h("div", { class: "row" }, copyButton(`copy-${k.ref}`, "Copy message", k.handoff_text)));
     }
   }
