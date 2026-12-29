@@ -109,7 +109,7 @@ export function evidenceNames(ids, label = "Evidence") {
       if (sources.size) {
         const named = [...sources].map(([source, at]) => `${source} (${at.slice(0, 10)})`);
         K.fill(summary, `${label}: ${named.slice(0, 3).join(", ")}${named.length > 3 ? ` and ${named.length - 3} more` : ""}`,
-          ids.length > 1 ? h("span", { class: "hint" }, K.count(ids.length, "record")) : null);
+          ids.length > 1 ? ` · ${K.count(ids.length, "record")}` : null);
       }
     } });
     if (!asking) asking = setTimeout(askNames, 0);
@@ -206,7 +206,7 @@ export function stopsCard(card) {
     view.known ? h("p", {}, chip(view.known)) : null,
     view.also_affected.length ? h("p", { class: "muted" }, `Also leaning on the same things: ${K.list(view.also_affected)}.`) : null,
     view.recorded ? h("p", { class: "muted small" }, K.recordedLine(view.recorded, "Entered")) : null,
-    form, personNote(view));
+    form, view.state === "on_record" || view.can_record ? personNote(view) : null);
 }
 
 // Who approved it, when, which version, and where the approval itself is kept.
@@ -243,7 +243,7 @@ export function approvalCard(card) {
     view.recorded ? h("p", { class: "muted small" }, K.recordedLine(view.recorded, "Entered")) : null,
     view.earlier.length ? h("details", { class: "evidence" }, h("summary", {}, `Earlier entries (${view.earlier.length})`),
       h("ul", {}, view.earlier.map((e) => h("li", {}, `${e.approver} on ${e.at}${e.version ? `, version ${e.version}` : ""}${e.kept_in ? `, kept in ${e.kept_in}` : ""}. `, K.recordedLine(e.recorded, "Entered"))))) : null,
-    form, personNote(view));
+    form, view.state === "on_record" || view.can_record ? personNote(view) : null);
 }
 
 // Version history: what a source reported and what a person entered, and links to the systems it came from.
