@@ -95,12 +95,14 @@ def test_the_console_sends_data_through_one_door_only():
                      # The regulated extension (DG-02C): matters and holds, simulated routes, an acknowledgement,
                      # examinations, samples, exception cases, document requests and productions.
                      *(re.sub(r"\{([a-z_]+)\}", lambda m: {"matter_id": "mtr", "notice_id": "ntc", "exam_id": "exm",
-                                                          "exception_id": "exc", "request_id": "erq"}[m.group(1)]
+                                                          "exception_id": "exc", "request_id": "erq",
+                                                          "incident_id": "inc", "clock_id": "clk",
+                                                          "applicability_id": "apd", "report_id": "rpt"}[m.group(1)]
                               + "_[0-9a-f]{20}", path) for path in COMPLIANCE_WRITES)])
     world = World()
     served = {re.sub(r"\{[a-z_]+\}", "{}", r.path) for r in create_app(world.store, world.service).routes
               if "POST" in getattr(r, "methods", ())}
-    assert {re.sub(r"(agt|grp|req|fnd|qtn|ret|mtr|ntc|exm|exc|erq)_\[0-9a-f\]\{20\}", "{}", p)
+    assert {re.sub(r"(agt|grp|req|fnd|qtn|ret|mtr|ntc|exm|exc|erq|inc|clk|apd|rpt)_\[0-9a-f\]\{20\}", "{}", p)
             for p in wrote} == served                                                # no more, no fewer
     for token in ("sendBeacon", "WebSocket", "XMLHttpRequest", "EventSource", "innerHTML", "outerHTML",
                   "insertAdjacentHTML", "document.write", "eval(", "localStorage"):

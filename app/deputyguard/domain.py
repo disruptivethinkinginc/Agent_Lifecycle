@@ -97,7 +97,7 @@ class ScopeStatus(StrEnum):
 
 
 PERMISSIONS = ("inventory.read", "inventory.import", "evidence.read", "evidence.source", "compliance.read",
-               "matters.read")
+               "matters.read", "incidents.read")
 ESTABLISHING = (AssertionClass.DECLARED, AssertionClass.AUTHORIZED, AssertionClass.OBSERVED)
 
 ACTION_PREDICATE = {
@@ -154,7 +154,7 @@ def sha256(text: str) -> str:
 
 
 ID_PATTERN = re.compile(
-    r"^(agt|dep|res|edg|ev|scp|rev|prd|per|fnd|imp|grp|req|qtn|rdg|ret|exm|dcn|mtr|hld|exc|smp|erq|ntc)_[0-9a-f]{20}$")
+    r"^(agt|dep|res|edg|ev|scp|rev|prd|per|fnd|imp|grp|req|qtn|rdg|ret|exm|dcn|mtr|hld|exc|smp|erq|ntc|inc|clk|apd|rpt)_[0-9a-f]{20}$")
 
 
 def make_id(prefix: str, *parts: str) -> str:
@@ -450,7 +450,7 @@ class PrincipalConfig(Strict):
     label: Text | None = None
     token: Annotated[str, StringConstraints(min_length=16, max_length=200)]
     permissions: tuple[Literal["inventory.read", "inventory.import", "evidence.read", "evidence.source",
-                               "compliance.read", "matters.read"], ...]
+                               "compliance.read", "matters.read", "incidents.read"], ...]
     environments: tuple[Token | Literal["*"], ...] = ("*",)
 
 

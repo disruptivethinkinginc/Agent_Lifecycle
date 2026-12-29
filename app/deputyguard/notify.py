@@ -6,7 +6,8 @@ delivered and answers as a provider would: accepted, or failed with a reason. No
 address outside it is ever resolved, and this module holds no client for any network service.
 
 What a notice is. It is derived from the records themselves: a hold in force on an asset, a retirement that was
-reopened by fresh activity, an exception case and its due date. There is no moment at which the record exists
+reopened by fresh activity, an exception case and its due date, a reporting clock and its due time, a question
+about whether a requirement reaches a system. There is no moment at which the record exists
 and its notice does not, because the notice is computed from the record. What is appended to the log is each
 delivery attempt, under a key derived from the workspace, the subject and its generation, the event, the
 audience, the route and the escalation stage. An attempt that was accepted is never made again, so a replay or
@@ -25,6 +26,7 @@ from __future__ import annotations
 
 import re
 from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
@@ -65,6 +67,16 @@ EVENTS = [
     {"event": "missing_evidence", "audience": "compliance", "urgency": "normal", "acknowledge_within_minutes": None,
      "then": "compliance", "says": "An exception case: a request, a reminder before it is due, and an escalation "
                                    "when it is overdue."},
+    {"event": "short_clock", "audience": "security", "urgency": "immediate", "acknowledge_within_minutes": 5,
+     "then": "technician", "says": "A reporting clock of a day or less, or one running on an unconfirmed fact: to "
+                                   "the incident commander and the compliance duty officer at once, on every "
+                                   "route together."},
+    {"event": "deadline", "audience": "compliance", "urgency": "normal", "acknowledge_within_minutes": None,
+     "then": "compliance", "says": "A running legal deadline: raised when it starts, again at the internal target "
+                                   "and again when it is overdue. A change of deadline replaces the reminder."},
+    {"event": "applicability_dispute", "audience": "compliance", "urgency": "high", "acknowledge_within_minutes": None,
+     "then": None, "says": "A disputed classification, routed to the responsible official. Counsel's own questions "
+                           "stay in the console."},
 ]
 
 
@@ -370,7 +382,82 @@ class Notify:
                 add("missing_evidence", "compliance", case["id"], 1, 2,
                     f"{what}. Overdue since {case['due']}. Escalated to the compliance officer.", case["at"], "high",
                     f"/exception/{case['id']}", posted=f"{neutral} Overdue since {case['due']}.", **common)
+
+        self._clock_notices(tenant_id, now, acks, add)
         return out
+
+    def _clock_notices(self, tenant_id: str, now: datetime, acks: dict, add) -> None:
+        """Clocks and applicability. Worked out from the records by the server: no assistant is in this path.
+
+        A clock of a day or less, or one running on an unconfirmed fact, goes to the incident commander and the
+        compliance duty officer at once. The others are the compliance officer's and step up at the internal
+        target and when overdue. A notice is keyed to the calculation and the due time it was raised for, so a
+        changed deadline is a new notice and the earlier one is kept, resolved. The times of day here are the
+        legal due times; the five-minute window is the fixture's internal policy.
+        """
+        from . import clocks as clk, obligations as obl
+
+        board = self.ws.clocks
+        recorded = {(inc["id"], calc["number"]): calc["at"]
+                    for inc in clk.incidents(self.store, tenant_id).values() for calc in inc["calculations"]}
+        minutes = int(ACK_WINDOW.total_seconds() // 60)
+        for row in board.rows(tenant_id, now):
+            if row.status not in clk.OPEN or row.legal_due_utc is None:
+                continue
+            due, there = clk._moment(row.legal_due_utc), ZoneInfo(row.zone)        # noqa: SLF001
+            when = (f"{due.astimezone(there).strftime('%H:%M %Z')} ({due.strftime('%H:%M')} UTC) on "
+                    f"{due.astimezone(there).strftime('%a %d %b')}")
+            generation = f"{row.calculation}:{row.legal_due_utc}"
+            if row.incident is None:
+                target = clk._moment(row.internal_target_utc)                      # noqa: SLF001
+                if now < target:
+                    continue                          # a yearly filing is raised from its internal target on
+                label, where, created, short = f"Filing for {row.covers_year}", "/deadlines", target, False
+            else:
+                label, where = row.incident["number"], f"/incident/{row.incident['id']}"
+                created = recorded.get((row.incident["id"], row.calculation), now)
+                started = clk._moment(row.trigger["at_utc"])                        # noqa: SLF001
+                short = row.uncertain or due - started <= clk.SHORT
+            if short:
+                text = (f"{label} · A reporting clock {'may be' if row.uncertain else 'is'} running. Legal due "
+                        f"{when}. Acknowledge and open the incident.")
+                first = []
+                for audience in ("security", "compliance"):
+                    add("short_clock", audience, row.id, generation, 0, text, created, "immediate", where,
+                        deadline=row.legal_due_utc, needs="incidents.read")
+                    first.append(make_id("ntc", tenant_id, row.id, generation, "short_clock", audience, "0"))
+                in_time = any(acks[i]["at"] - created <= ACK_WINDOW for i in first if i in acks)
+                if not in_time and now - created > ACK_WINDOW:
+                    neutral = (f"{label} · An urgent alert was not acknowledged within {minutes} minutes. Find the "
+                               "incident commander or the compliance duty officer now.")
+                    add("short_clock", "technician", row.id, generation, 1, neutral, created + ACK_WINDOW,
+                        "immediate", where, needs="incidents.read", posted=neutral)
+                continue
+            target = clk._moment(row.internal_target_utc)                          # noqa: SLF001
+            stage, urgency, lead = ((2, "immediate", "Past the legal due time") if now > due else
+                                    (1, "high", "The internal target has passed") if now >= target else
+                                    (0, "normal", "Running"))
+            add("deadline", "compliance", row.id, generation, stage,
+                f"{label} · {row.obligation['title']}. {lead}: legal due {when}.", created, urgency, where,
+                deadline=row.legal_due_utc, needs="incidents.read",
+                posted=f"{label} · A deadline needs attention. Open Deadlines in the console.")
+        for item in board.pending(tenant_id):
+            if item["what"] == "unreviewed_calculation":
+                add("calculation_review", "legal", item["incident"]["id"], item["calculation"], 0,
+                    "A deadline calculation is waiting for your review. Open it in the console.",
+                    parse_timestamp(item["at"]), "high", f"/incident/{item['incident']['id']}")
+        for row in obl.routed(self.store, tenant_id):
+            if row["state"] == "with_counsel":
+                add("applicability_question", "legal", row["id"], row["revision"], 0,
+                    "A question about whether a requirement reaches a system is waiting for you. Open Obligations "
+                    "in the console.", row["decided_at"], "normal", "/obligations")
+            else:
+                official = (row.get("routed_official") or {}).get("name")
+                add("applicability_dispute", "compliance", row["id"], row["revision"], 0,
+                    f"A classification is disputed. It goes to {official or 'the responsible official'}, and neither "
+                    "party to the dispute settles it. Open Obligations.", row["reviewed_at"], "high", "/obligations",
+                    assignee=official, needs="compliance.read",
+                    posted="A classification is disputed. Open Obligations in the console.")
 
     def _acks(self, tenant_id: str) -> dict[str, dict]:
         return {e.subject: {"by": e.actor, "at": e.at} for e in self.store.events(tenant_id, "notice_acknowledged")}
@@ -473,6 +560,7 @@ class Notify:
     def _attention(self, ctx: AuthContext, view: View) -> AttentionView:
         mine = self._audience(ctx)
         items = []
+        deadlines = {d["id"]: d["deadline"] for d in self._due(view)}
         for n in self._notices(ctx, view):
             if n.resolved or n.audience != mine:
                 continue
@@ -483,7 +571,7 @@ class Notify:
                        "not delivered outside this console" if n.attempts else "in this console only")
             items.append(AttentionItem(
                 id=n.id, event=n.event, priority=n.urgency, text=n.text,
-                deadline=next((d["deadline"] for d in self._due(view) if d["id"] == n.id), None),
+                deadline=deadlines.get(n.id),
                 channel_state=channel, acknowledged=n.acknowledged_by is not None,
                 can_acknowledge=n.acknowledged_by is None and ctx.allows("attention.acknowledge"),
                 destination=n.destination))

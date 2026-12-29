@@ -188,8 +188,8 @@ def test_dg03c_a_new_version_is_activated_by_counsel_again_and_never_overwrites_
     # No operation takes the content of a rule. The only write is counsel activating a catalogue version.
     for op in OPERATIONS:
         if op.method == "POST":
-            assert not {p.name for p in op.params} & {"hours", "days", "method", "citation", "source_url", "authority",
-                                                      "trigger", "recipient", "clock"}, op.name
+            assert not {p.name for p in op.params} & {"hours", "days", "lead", "citation", "source_url", "authority",
+                                                      "trigger", "condition", "clock"}, op.name
     assert err(activate(x, "insurer-example", "2026.2", who=CCO)) == (403, "forbidden")
     x.clock.set("2026-12-28T15:00:00Z")
     after = ok(activate(x, "insurer-example", "2026.2"))
@@ -765,7 +765,8 @@ def test_dg03c_the_annual_filing_covers_the_year_before_and_one_year_s_receipt_d
     x.clock.set("2027-04-20T15:00:00Z")
     ok(send(x, f"/v1/deadlines/{annual['id']}/receipt",
             {"done_at": "2027-04-20T10:00:00-04:00", "covers_year": 2026, **receipt}, CCO))
-    rows = [c for c in deadlines(x)["clocks"] if c["obligation"]["key"] == "annual-certification"]
+    rows = sorted((c for c in deadlines(x)["clocks"] if c["obligation"]["key"] == "annual-certification"),
+                  key=lambda c: c["covers_year"])
     assert [(c["covers_year"], c["status"]) for c in rows] == [(2026, "late"), (2027, "running")]
     assert rows[0]["receipt"]["submitted_by_deputyguard"] is False and rows[1]["legal_due_local"].startswith("2028-04-15")
 
@@ -842,15 +843,19 @@ def test_dg03c_a_running_clock_and_its_alert_survive_a_downgrade_and_new_work_wa
 def test_dg03c_nothing_submits_to_a_regulator_and_no_assistant_decides_reviews_or_records_a_fact(r):
     names = {op.name for op in OPERATIONS}
     assert {"obligations_list", "deadlines_list", "report_preview", "incident_open", "incident_record",
-            "calculation_review", "clock_decide", "clock_receipt", "pack_activate", "profile_save",
-            "applicability_decide", "applicability_review"} <= names
+            "calculation_review", "notice_decision", "clock_receipt", "pack_activate", "profile_save",
+            "applicability_classify", "applicability_review"} <= names
+    new = [op for op in OPERATIONS if any(part in op.path for part in (
+        "/v1/profile", "/v1/obligations", "/v1/applicability", "/v1/incidents", "/v1/deadlines", "/v1/reports/"))]
+    assert len(new) == 17
+    for op in new:      # nothing in this slice files, submits, certifies or tells an authority anything
+        assert not any(word in op.name for word in ("submit", "certify", "filing", "notify", "send")), op.name
     for op in OPERATIONS:
-        assert not any(word in op.name for word in ("submit", "certify", "file_with", "notify_regulator")), op.name
         assert "/submissions" not in op.path and "/filings" not in op.path, op.path
     new_tools = {"obligations_list", "deadlines_list", "report_preview"}
     assert new_tools <= set(MCP_TOOLS)
-    assert not set(MCP_TOOLS) & {"incident_open", "incident_record", "calculation_review", "clock_decide",
-                                 "clock_receipt", "pack_activate", "profile_save", "applicability_decide",
+    assert not set(MCP_TOOLS) & {"incident_open", "incident_record", "calculation_review", "notice_decision",
+                                 "clock_receipt", "pack_activate", "profile_save", "applicability_classify",
                                  "applicability_review", "incident_get", "incidents_list"}
     # A sample sign-in reads and writes nothing, here as everywhere.
     for who in (S_CCO, S_COUNSEL, S_AUDIT, S_IT):
@@ -950,7 +955,8 @@ def test_dg03c_the_sample_insurer_shows_its_clocks_its_obligations_and_its_appen
     row = only(week["clocks"])
     assert row["incident"]["number"] == "INC-0001" and row["obligation"]["key"] == "incident-notice"
     assert row["legal_due_utc"] == "2026-12-30T14:30:00Z" and row["status"] == "running" and row["review"] == "confirmed"
-    annual = [c for c in deadlines(w, S_CCO)["clocks"] if c["obligation"]["key"] == "annual-certification"]
+    annual = sorted((c for c in deadlines(w, S_CCO)["clocks"] if c["obligation"]["key"] == "annual-certification"),
+                    key=lambda c: c["covers_year"])
     assert [(c["covers_year"], c["status"]) for c in annual] == [(2025, "met"), (2026, "running")]
     reports = read(w, "/v1/reports/previews", S_CCO)["reports"]
     appendix = only(p for p in reports if p["kind"] == "ai_governance_appendix")
@@ -963,3 +969,50 @@ def test_dg03c_the_sample_insurer_shows_its_clocks_its_obligations_and_its_appen
     assert result.structuredContent == week
     assert status(w, "/v1/deadlines", S_IT) == (403, "forbidden")
     assert [i for i in attention(w, S_COUNSEL) if i["event"] == "applicability_question"]
+
+
+# --- the console -------------------------------------------------------------------------------------------------
+
+def test_dg03c_console_a_profile_activates_nothing_and_counsel_activates_the_pack(browser):
+    seen = browser["dg03c"]
+    assert seen["before"] == {"requirements": 0, "compliance_activates": False,
+                              "empty": "No pack is active, so no requirement is in force here."}
+    assert seen["after_profile"] == 0                        # an insurer in New York, and still nothing in force
+    assert "Active" in seen["pack_states"] and seen["requirements"] == 7
+    assert seen["soft"] and set(seen["soft"]) == {"No legal due time"}          # guidance and policy carry none
+    assert seen["not_assessed"] is True                      # nothing is inferred from the profile
+    assert (seen["decided"], seen["unknown"]) == ("Decided, not reviewed", "With counsel")
+    assert "counsel" in seen["unknown_with"].lower() or "legal" in seen["unknown_with"].lower()
+    assert seen["own_review"] == 0                           # nobody reviews a decision of their own
+    assert seen["auditor_buttons"] == ["Agree", "Dispute"] and seen["reviewed"] == "Reviewed"
+    assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
+    assert set(seen["writes"]) <= set(seen["allowed_writes"])
+
+
+def test_dg03c_console_a_clock_runs_from_a_fact_loosens_only_on_review_and_a_preview_is_never_final(browser):
+    seen = browser["dg03c"]
+    assert seen["yearly"] == ["Yearly filing covering 2026 | Running"]
+    assert seen["opened"] == "Not started"                   # opening an incident starts no clock
+    first = seen["first"]
+    assert (first["state"], first["due"]) == ("Running", "2026-12-30 09:30 (America/New_York)")
+    assert first["utc"] == "2026-12-30 14:30 UTC" and first["awaiting"] is True and seen["method"] is True
+    assert seen["compliance_confirms"] is False and seen["counsel_records"] is False
+    assert len(seen["attention"]) == 1 and "legal due 09:30 EST (14:30 UTC)" in seen["attention"][0]
+    assert seen["confirmed"]["awaiting"] is False
+    # A later trigger would loosen the deadline. The earlier one governs until counsel has reviewed the change.
+    assert seen["second"]["due"] == first["due"] and seen["first"]["proposed"] == ""
+    assert seen["second"]["proposed"] == ("Change awaiting counsel's review Calculation 2 would move it to 2026-12-30 "
+                                          "11:30 (America/New_York). Until it is reviewed, this due time stands.")
+    assert len(seen["pending"]) == 1 and seen["pending"][0].startswith("INC-0001")
+    assert seen["third"]["due"] == "2026-12-30 11:30 (America/New_York)" and seen["third"]["awaiting"] is False
+    assert seen["third"]["proposed"] == ""
+    assert seen["kept"] == [True, False]                     # the first calculation is superseded and kept
+    assert seen["met"]["state"] == "Done on time" and seen["receipt"] is True
+    assert seen["subjects"] == ["Appendix · EX-21 Underwriting review, practice run", "Deadline record · INC-0001"]
+    words = "Preview · not final, not signed, not submitted"
+    assert seen["record"]["state"] == words and seen["record"]["sections"] and seen["record"]["omissions"] >= 1
+    assert seen["appendix"]["state"] == words and seen["appendix"]["testing"] == "Not held"
+    assert seen["appendix"]["signatories"] and set(seen["appendix"]["signatories"]) == {"Open"}
+    assert seen["appendix"]["unresolved"] >= 1 and seen["no_percentage"] is True
+    assert seen["it_deadlines_link"] is False
+    assert (seen["it_incident"], seen["it_deadlines"]) == ("Not available", "Not available")

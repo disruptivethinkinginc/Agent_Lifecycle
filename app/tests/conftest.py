@@ -67,7 +67,10 @@ COMPLIANCE_PATHS = ("/v1/sources/coverage", "/v1/ai-use", "/v1/assets/{asset_id}
                     # sample, the exception cases and the document request list.
                     "/v1/matters/{matter_id}", "/v1/notifications/routes", "/v1/notifications/deliveries",
                     "/v1/me/attention", "/v1/samples/{sample_id}", "/v1/exceptions",
-                    "/v1/exceptions/{exception_id}", "/v1/exams/{exam_id}/requests")
+                    "/v1/exceptions/{exception_id}", "/v1/exams/{exam_id}/requests",
+                    # DG-03C: the profile, the requirements in force, incidents and their clocks, report previews.
+                    "/v1/profile", "/v1/obligations", "/v1/incidents", "/v1/incidents/{incident_id}", "/v1/deadlines",
+                    "/v1/reports/previews", "/v1/reports/previews/{report_id}")
 # DG-02C: the regulated extension's writes. Each records in the workspace's own log: a matter and its holds, a
 # route and its test, a delivery attempt to a simulated destination, an acknowledgement, an examination, a frozen
 # sample, an exception case, a document request and a production. None sends anything, preserves anything in
@@ -79,9 +82,14 @@ COMPLIANCE_WRITES = (
     "/v1/me/attention/{notice_id}/acknowledge",
     "/v1/exams", "/v1/exams/{exam_id}/samples", "/v1/exams/{exam_id}/productions",
     "/v1/exceptions", "/v1/exceptions/{exception_id}/decision", "/v1/exceptions/{exception_id}/closure",
-    "/v1/evidence-requests/drafts", "/v1/evidence-requests/{request_id}/status")
+    "/v1/evidence-requests/drafts", "/v1/evidence-requests/{request_id}/status",
+    # DG-03C: a profile, counsel's activation of an example pack, applicability, an incident and what is recorded
+    # on it, a review, a decision, a receipt a person records, and a report preview. Nothing is submitted anywhere.
+    "/v1/profile", "/v1/obligations/packs", "/v1/applicability", "/v1/applicability/{applicability_id}/review",
+    "/v1/incidents", "/v1/incidents/{incident_id}/record", "/v1/incidents/{incident_id}/review",
+    "/v1/deadlines/{clock_id}/decision", "/v1/deadlines/{clock_id}/receipt", "/v1/reports/previews")
 _NOTHING = {"matter_id": "mtr", "notice_id": "ntc", "exam_id": "exm", "exception_id": "exc", "request_id": "erq",
-            "sample_id": "smp"}
+            "sample_id": "smp", "incident_id": "inc", "clock_id": "clk", "applicability_id": "apd", "report_id": "rpt"}
 
 
 def nowhere(path: str) -> str:
@@ -444,6 +452,18 @@ def browser():
                 f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
         except Exception as problem:  # noqa: BLE001  (reported by the tests that read this phase)
             seen["dg02c"] = _Failed(f"{type(problem).__name__}: {problem}")
+        # DG-03C. Counsel moves to the second workspace, beside its compliance officer and its auditor: a sign-in
+        # belongs to one workspace. Again on the server's side, where no browser request reaches.
+        try:
+            accounts.revoke(world.store, workspace, "counsel", actor="fixture", now=world.clock())
+            accounts.grant(world.store, practice, "counsel", "legal", actor="fixture", now=world.clock())
+            clocks = subprocess.run([*script, "dg03c"], capture_output=True, text=True, timeout=300)
+            assert clocks.returncode == 0, clocks.stderr[-3000:] or clocks.stdout[-3000:]
+            seen["dg03c"] = json.loads(clocks.stdout)
+            seen["dg03c"]["allowed_writes"] = sorted(
+                f"POST {re.sub(r'{[a-z_]+}', '{id}', op.path)}" for op in OPERATIONS if op.method == "POST")
+        except Exception as problem:  # noqa: BLE001  (reported by the tests that read this phase)
+            seen["dg03c"] = _Failed(f"{type(problem).__name__}: {problem}")
         yield seen
     finally:
         server.should_exit = True

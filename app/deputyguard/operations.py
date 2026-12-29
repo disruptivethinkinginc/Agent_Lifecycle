@@ -5,7 +5,7 @@ cannot disagree about names, inputs, permissions, plan checks or the service cal
 them. Most operations are reads. Those that write (an owner and their answer, a keep
 decision, a saved group, an access request and its review, a retirement contract, a
 quarantine case and what is recorded on it) write only to the workspace's own records. The
-operations named in ``MCP_TOOLS`` are also MCP tools: the reads, and five that record a
+operations named in ``MCP_TOOLS`` are also MCP tools: the reads, and six that record a
 draft or a list of readings to ask for and nothing else. Sending a draft for review,
 confirming a plan, importing a reading, deciding, approving, closing and withdrawing are
 never offered to an MCP caller.
@@ -1087,6 +1087,198 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("recipient", "Who it was handed to.", required=True, max_length=120),
             Param("note", "A note for the record.", max_length=300),
         )),
+    # --- DG-03C: obligations, clocks and report previews -------------------------------------------------------------
+    Operation(
+        name="profile_get", path="/v1/profile", permission="compliance.read", title="Show the workspace's profile",
+        description="What kind of entity this workspace is, where, and in which time zone its deadlines are read. "
+                    "A profile activates nothing.",
+        call=lambda service, ctx, **a: service.workspace.obligations.profile_get(ctx, **a)),
+    Operation(
+        name="profile_save", path="/v1/profile", permission="compliance.manage", method="POST", feature="compliance",
+        title="Record the workspace's profile",
+        description="Record the kind of entity, its time zone, its jurisdictions and its responsible official. No "
+                    "requirement follows from a profile until counsel activates a pack.",
+        call=lambda service, ctx, **a: service.workspace.obligations.profile_save(ctx, **a),
+        params=(
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("entity", "insurer, adviser, provider, utility or other.", required=True, max_length=16),
+            Param("zone", "A time zone name such as America/New_York.", required=True, max_length=64),
+            Param("jurisdictions", "Short codes such as US-NY.", type="strings", maximum=8),
+            Param("responsible_official_id", "The responsible official, from owners_list.", max_length=64),
+        )),
+    Operation(
+        name="obligations_list", path="/v1/obligations", permission="compliance.read",
+        title="List the requirements in force",
+        description="The requirements a named approver activated, from synthetic example packs: what kind each is "
+                    "(a rule, a rule on a condition, guidance or internal policy), its source, its owner, who it "
+                    "goes to and what starts its clock, and which systems a named person brought under each pack. "
+                    "Nothing is inferred from a company's name, place or size. Guidance is never a filing "
+                    "requirement. Not a legal conclusion.",
+        call=lambda service, ctx, **a: service.workspace.obligations.obligations_list(ctx, **a),
+        params=(
+            Param("asset_id", "Only what a person brought this system under. From agents_list.", max_length=64),
+        )),
+    Operation(
+        name="pack_activate", path="/v1/obligations/packs", permission="obligations.approve", method="POST",
+        feature="compliance", title="Activate a version of an example pack",
+        description="Counsel activates one catalogue version of a pack for this workspace, naming a legal approver "
+                    "and an owner. The earlier version is kept, retired. Nothing can edit a requirement.",
+        call=lambda service, ctx, **a: service.workspace.obligations.pack_activate(ctx, **a),
+        params=(
+            Param("pack", "The pack, from obligations_list.", required=True, max_length=40),
+            Param("version", "The catalogue version.", required=True, max_length=16),
+            Param("approver_id", "The named legal approver, from owners_list.", required=True, max_length=64),
+            Param("owner_id", "Who owns these requirements here, from owners_list.", required=True, max_length=64),
+        )),
+    Operation(
+        name="applicability_classify", path="/v1/applicability", permission="applicability.decide", method="POST",
+        feature="compliance", title="Decide whether a pack reaches a system",
+        description="Record that a pack applies to one system, does not, or that it is not known, for a business "
+                    "activity and on a stated basis. Not knowing goes to counsel. A disputed decision is settled "
+                    "in the responsible official's name by someone who was not a party to it.",
+        call=lambda service, ctx, **a: service.workspace.obligations.applicability_classify(ctx, **a),
+        params=(
+            Param("asset_id", "Asset identifier from agents_list.", required=True, max_length=64),
+            Param("pack", "The pack, from obligations_list.", required=True, max_length=40),
+            Param("decision", "applies, does_not_apply or unknown.", required=True, max_length=16),
+            Param("activity", "The business activity, from obligations_list.", max_length=32),
+            Param("basis", "The evidence or reasoning, in one line. Never a record's content.", max_length=300),
+            Param("decided_for_id", "The official in whose name a dispute is settled, from owners_list.",
+                  max_length=64),
+        )),
+    Operation(
+        name="applicability_review", path="/v1/applicability/{applicability_id}/review",
+        permission="applicability.review", method="POST", feature="compliance",
+        title="Review somebody else's applicability decision",
+        description="Agree with a decision another person recorded, or dispute it. A dispute goes to the "
+                    "responsible official the profile names.",
+        call=lambda service, ctx, **a: service.workspace.obligations.applicability_review(ctx, **a),
+        params=(
+            Param("applicability_id", "Decision identifier from obligations_list.", required=True, in_path=True,
+                  max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("outcome", "agree or dispute.", required=True, max_length=8),
+            Param("note", "Why, in one line. Required for a dispute.", max_length=300),
+        )),
+    Operation(
+        name="incidents_list", path="/v1/incidents", permission="incidents.read", title="List incidents",
+        description="The events a person recorded in this workspace, with how many clocks are running on each.",
+        call=lambda service, ctx, **a: service.workspace.clocks.incidents_list(ctx, **a)),
+    Operation(
+        name="incident_get", path="/v1/incidents/{incident_id}", permission="incidents.read",
+        title="Show an incident",
+        description="One incident: its facts, each with its own time and zone, the counts of people, every "
+                    "calculation as it was worked out, and its clocks.",
+        call=lambda service, ctx, **a: service.workspace.clocks.incident_get(ctx, **a),
+        params=(Param("incident_id", "Incident identifier.", required=True, in_path=True, max_length=64),)),
+    Operation(
+        name="incident_open", path="/v1/incidents", permission="incidents.manage", method="POST",
+        feature="compliance", title="Open an incident",
+        description="Record an event under an activated pack, in a time zone. It starts no clock: a clock starts "
+                    "from a fact.",
+        call=lambda service, ctx, **a: service.workspace.clocks.incident_open(ctx, **a),
+        params=(
+            Param("pack", "An activated pack, from obligations_list.", required=True, max_length=40),
+            Param("title", "A working title. It stays in the console and is never put in a notice.", required=True,
+                  max_length=160),
+            Param("event", "How the event is classified, if it has been.", max_length=32),
+            Param("zone", "A time zone name. The profile's zone when left out.", max_length=64),
+        )),
+    Operation(
+        name="incident_record", path="/v1/incidents/{incident_id}/record", permission="incidents.manage",
+        method="POST", title="Record facts, counts or a classification",
+        description="Record what is now known about an incident. Every call is a new calculation and the earlier "
+                    "ones are kept. A change that would move a due time later, or end a running clock, is a "
+                    "proposal until counsel reviews it.",
+        call=lambda service, ctx, **a: service.workspace.clocks.incident_record(ctx, **a),
+        params=(
+            Param("incident_id", "Incident identifier.", required=True, in_path=True, max_length=64),
+            Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
+            Param("reason", "Why this is being recorded, in one line.", required=True, max_length=300),
+            Param("facts", "Facts: each {fact, at} with an optional zone, precision, confirmed and source.",
+                  type="list", maximum=10),
+            Param("event", "How the event is classified.", max_length=32),
+            Param("in_scope", "How many people are in scope.", type="integer", minimum=0, maximum=50_000_000),
+            Param("exclusions", "People excluded on evidence: each {count, evidence}.", type="list", maximum=20),
+            Param("attributable", "How many can be tied to individual records.", type="integer", minimum=0,
+                  maximum=50_000_000),
+            Param("unlogged", "How many have no log either way. They stay in.", type="integer", minimum=0,
+                  maximum=50_000_000),
+            Param("by_state", "Counts by state: each {state, count}.", type="list", maximum=60),
+        )),
+    Operation(
+        name="calculation_review", path="/v1/incidents/{incident_id}/review", permission="clocks.review",
+        method="POST", title="Review a calculation",
+        description="Counsel confirms the newest calculation, or sends it back. Until then nothing it would "
+                    "loosen applies.",
+        call=lambda service, ctx, **a: service.workspace.clocks.calculation_review(ctx, **a),
+        params=(
+            Param("incident_id", "Incident identifier.", required=True, in_path=True, max_length=64),
+            Param("calculation", "The calculation's number.", type="integer", required=True, minimum=1),
+            Param("outcome", "confirmed or returned.", required=True, max_length=12),
+            Param("note", "A note for the record.", max_length=300),
+        )),
+    Operation(
+        name="deadlines_list", path="/v1/deadlines", permission="incidents.read", title="List deadlines",
+        description="Every clock in this workspace: what started it, who owns it, who it goes to, the legal due "
+                    "time in the recorded zone and in UTC, the internal target, and what still waits for a named "
+                    "person. Due times are worked out from facts a person recorded under example rules. Relay "
+                    "them as given: not a legal conclusion, and nothing here was filed or sent to anyone.",
+        call=lambda service, ctx, **a: service.workspace.clocks.deadlines_list(ctx, **a),
+        params=(
+            Param("before", "Only open clocks due before this date (YYYY-MM-DD).", max_length=10),
+        )),
+    Operation(
+        name="notice_decision", path="/v1/deadlines/{clock_id}/decision", permission="clocks.review", method="POST",
+        title="Record the decision to notify or not",
+        description="Counsel records that a notice is to be given, or that none is required, with where the "
+                    "reasoning is kept. It sends nothing.",
+        call=lambda service, ctx, **a: service.workspace.clocks.notice_decision(ctx, **a),
+        params=(
+            Param("clock_id", "Clock identifier from deadlines_list.", required=True, in_path=True, max_length=64),
+            Param("decision", "notice or no_notice.", required=True, max_length=12),
+            Param("reason_ref", "Where the reasoning is kept. Never the reasoning itself.", max_length=200),
+        )),
+    Operation(
+        name="clock_receipt", path="/v1/deadlines/{clock_id}/receipt", permission="incidents.manage", method="POST",
+        title="Record that something was done",
+        description="Record when a person gave the notice or made the filing, elsewhere, and where the receipt is "
+                    "kept. DeputyGuard files nothing. An action recorded late stays late.",
+        call=lambda service, ctx, **a: service.workspace.clocks.clock_receipt(ctx, **a),
+        params=(
+            Param("clock_id", "Clock identifier from deadlines_list.", required=True, in_path=True, max_length=64),
+            Param("done_at", "When it was done, with its offset.", required=True, max_length=35),
+            Param("reference", "Where the receipt is kept.", max_length=200),
+            Param("covers_year", "For a yearly filing: the calendar year it covers.", type="integer", minimum=2000,
+                  maximum=2100),
+        )),
+    Operation(
+        name="reports_list", path="/v1/reports/previews", permission="compliance.read",
+        title="List report previews",
+        description="The report previews drawn in this workspace, newest first, each saying what it replaced.",
+        call=lambda service, ctx, **a: service.workspace.reports.reports_list(ctx, **a)),
+    Operation(
+        name="report_get", path="/v1/reports/previews/{report_id}", permission="compliance.read",
+        title="Show a report preview",
+        description="One preview as it was drawn: its sections, what is unresolved, what was left out and who is "
+                    "named to review it. Never final, signed, released or submitted.",
+        call=lambda service, ctx, **a: service.workspace.reports.report_get(ctx, **a),
+        params=(Param("report_id", "Preview identifier.", required=True, in_path=True, max_length=64),)),
+    Operation(
+        name="report_preview", path="/v1/reports/previews", permission="compliance.manage", method="POST",
+        feature="compliance", title="Draw a report preview",
+        description="Draw a preview for a named person to review: the AI governance evidence appendix for an "
+                    "examination, or the deadline record of one incident. It is a snapshot of what DeputyGuard "
+                    "holds, with what it does not hold said plainly. Never a filing, a signed certification or a "
+                    "conclusion about compliance, and nothing is sent to anyone.",
+        call=lambda service, ctx, **a: service.workspace.reports.report_preview(ctx, **a),
+        params=(
+            Param("kind", "ai_governance_appendix or deadline_record.", required=True, max_length=32),
+            Param("reviewer_id", "The person named to review it, from owners_list.", required=True, max_length=64),
+            Param("exam_id", "For the appendix: the examination, from exams_list.", max_length=64),
+            Param("incident_id", "For the deadline record: the incident.", max_length=64),
+            Param("redaction", "working or board.", max_length=12),
+        )),
 )
 
 # The case tools. Quarantine: three reads, two drafts and a request for fresh readings. Retirement: two reads, and
@@ -1105,7 +1297,11 @@ CASE_TOOLS: tuple[str, ...] = ("quarantine_preview", "quarantine_request", "quar
 OPEN_TOOLS: tuple[str, ...] = ("source_coverage", "ai_use_list", "disposition_constraints", "my_attention")
 COMPLIANCE_TOOLS: tuple[str, ...] = (*OPEN_TOOLS, "exams_list", "audit_population", "evidence_gaps",
                                      "decision_trace", "evidence_request_draft")
+# Clocks and reports: two reads and one draft. No tool opens an incident, records a fact, reviews a calculation,
+# decides whether to notify, records a receipt, activates a pack or decides applicability, and nothing anywhere
+# submits to an authority.
+CLOCK_TOOLS: tuple[str, ...] = ("obligations_list", "deadlines_list", "report_preview")
 MCP_TOOLS: tuple[str, ...] = ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
-                              "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS)
+                              "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS, *CLOCK_TOOLS)
 MCP_OPERATIONS: tuple[Operation, ...] = tuple(
     next(op for op in OPERATIONS if op.name == name) for name in MCP_TOOLS)

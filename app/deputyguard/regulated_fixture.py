@@ -57,9 +57,11 @@ TEAMS_ROUTE = ("5d1f0c8e-2b7a-4c11-9e36-a40b7c2d9f10", "19:underwriting-ops@thre
 SLACK_ROUTE = ("T04TIDEWTR1", "C07ITDUTY01")
 
 ROLES = (("it", "IT generalist (regulated sample, read only)", ()),
-         ("cco", "Compliance officer (regulated sample, read only)", ("compliance.read",)),
-         ("counsel", "Counsel (regulated sample, read only)", ("compliance.read", "matters.read")),
-         ("audit", "Internal auditor (regulated sample, read only)", ("compliance.read",)))
+         ("cco", "Compliance officer (regulated sample, read only)", ("compliance.read", "incidents.read")),
+         ("counsel", "Counsel (regulated sample, read only)", ("compliance.read", "matters.read", "incidents.read")),
+         ("audit", "Internal auditor (regulated sample, read only)", ("compliance.read", "incidents.read")))
+PACK = "insurer-example"
+INCIDENT_TITLE = "Vendor score feed: credential exposure (synthetic)"
 
 
 def tenant(tenant_id: str = TENANT, *, prefix: str | None = None, label: str = LABEL,
@@ -379,9 +381,33 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
                            permissions=frozenset({"inventory.read", "evidence.read", "compliance.read", *held}))
 
     it = actor("fixture-it", "routes.manage")
-    counsel = actor("fixture-counsel", "matters.read", "matters.manage")
-    auditor = actor("fixture-auditor", "audit.sample")
-    cco = actor("fixture-compliance", "compliance.manage")
+    counsel = actor("fixture-counsel", "matters.read", "matters.manage", "incidents.read", "obligations.approve",
+                    "clocks.review", "applicability.decide")
+    auditor = actor("fixture-auditor", "audit.sample", "applicability.review")
+    cco = actor("fixture-compliance", "compliance.manage", "incidents.read", "incidents.manage",
+                "applicability.decide")
+
+    # Earlier in the year: the profile, the example pack counsel activated, which systems it reaches, and the
+    # receipt a person recorded for last year's filing. All of it synthetic, and none of it a legal conclusion.
+    view, an = ws._open(counsel)                             # noqa: SLF001
+    people = {person.display_name: person.id for person in an.people_by_ref.values()}
+    systems = {a.key: a.id for a in view.agents()}
+    at("2026-03-02T15:00:00Z")
+    ws.obligations.profile_save(cco, 0, "insurer", "America/New_York", ["US-NY"], people["Imani Castellanos"])
+    ws.obligations.pack_activate(counsel, PACK, "2026.1", people["Imani Castellanos"], people["Soren Halvorsen"])
+    at("2026-03-09T15:00:00Z")
+    for key, basis in (("UW-07", "Model register entry UW-07: drafts renewal pricing"),
+                       ("UW-12", "Model register entry UW-12: rates by payroll class"),
+                       ("UW-15", "Release archive entry UW-15: quoted and declined submissions")):
+        made = ws.obligations.applicability_classify(cco, systems[key], PACK, "applies", "underwriting_pricing", basis)
+        if key != "UW-12":
+            ws.obligations.applicability_review(auditor, made.id, made.revision, "agree")
+    ws.obligations.applicability_classify(cco, systems["UW-11"], PACK, "unknown", None,
+                                        "Brokers sometimes ask it what a risk would cost")
+    at("2026-04-09T15:00:00Z")
+    last_year = next(c for c in ws.clocks.rows(tenant_id, moment[0]) if c.covers_year == 2025)
+    ws.clocks.clock_receipt(cco, last_year.id, "2026-04-09T10:00:00-04:00", "Filing receipt FR-2026-0412 (synthetic)",
+                            2025)
 
     at("2026-12-09T09:00:00Z")
     ws.notify.routes_save(it, 0, "teams", TEAMS_ROUTE[0], TEAMS_ROUTE[1], "slack", SLACK_ROUTE[0], SLACK_ROUTE[1])
@@ -389,8 +415,7 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
     ws.notify.route_test(it, "fallback")
     ws.notify.sinks["teams"].uninstall(TEAMS_ROUTE[1])       # the app was later removed from that conversation
 
-    view, an = ws._open(counsel)                             # noqa: SLF001
-    held = next(a.id for a in view.agents() if a.key == "UW-15")
+    held = systems["UW-15"]
     at("2026-12-10T09:00:00Z")
     matter = ws.preservation.matter_open(counsel, MATTER_TITLE)
     placed = ws.preservation.hold_place(counsel, matter.id, held, ["Underwriting decision file", "Quote Assistant export"], [
@@ -409,7 +434,6 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
     ws.examinations.sample_freeze(auditor, exam_id, "judgment", selected=[row[0] for row in SAMPLED],
                                   rationale="Twelve decisions chosen by the examiner across outcomes and issuing systems.")
     at("2026-12-15T09:00:00Z")
-    people = {person.display_name: person.id for person in an.people_by_ref.values()}
     gaps = ws.compliance.evidence_gaps(cco, exam_id)
     gap = next(d for d in gaps.decisions if d.ref == DECLINED_NO_REVISION)
     ws.examinations.exception_open(cco, exam_id, gap.id, "vendor_revision", people["Soren Halvorsen"],
@@ -427,5 +451,17 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
     ws.examinations.evidence_request_status(cco, first.id, first.revision, "approved", redaction="identifiers_removed")
     at("2026-12-22T10:00:00Z")
     ws.examinations.production_record(cco, exam_id, "Examiner (synthetic)", "First set")
+
+    # Yesterday: an incident, the determination that starts its clock, counsel's review, and two previews.
+    at("2026-12-27T14:40:00Z")
+    opened = ws.clocks.incident_open(cco, PACK, INCIDENT_TITLE, "cyber_incident")
+    ws.clocks.incident_record(cco, opened.id, opened.revision, "Determined by the incident team", facts=[
+        {"fact": "detected", "at": "2026-12-26T18:05:00-05:00", "source": "Vendor's notice"},
+        {"fact": "determined", "at": "2026-12-27T09:30:00-05:00", "source": "Incident log"}])
+    at("2026-12-27T15:30:00Z")
+    ws.clocks.calculation_review(counsel, opened.id, 1, "confirmed")
+    at("2026-12-27T16:00:00Z")
+    ws.reports.report_preview(cco, "ai_governance_appendix", people["Imani Castellanos"], exam_id=exam_id)
+    ws.reports.report_preview(cco, "deadline_record", people["Dana Okafor"], incident_id=opened.id)
     moment[0] = received
     ws.notify.dispatch(tenant_id)

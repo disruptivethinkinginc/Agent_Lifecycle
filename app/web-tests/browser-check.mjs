@@ -1086,9 +1086,153 @@ async function dg02c() {
   return d.finish();
 }
 
+// DG-03C, in the second workspace, where counsel has now joined the compliance officer and the auditor. A profile
+// activates nothing; counsel activates an example pack; a named person says which system it reaches and another
+// agrees; an incident's clock runs from a recorded fact; a later trigger loosens nothing until counsel reviews it;
+// a person records that the notice was made; and a preview is drawn for a named reviewer. Nothing is filed.
+const INCIDENT_TITLE = "Vendor portal incident (synthetic)";
+
+async function dg03c() {
+  await connect();
+  const out = { dead_controls: [] };
+  const d = driver(out);
+  const one = (selector) => js(textOf(selector));
+  // The text of one cell of the row that mentions something, or "" while the table is being redrawn.
+  const cell = (table, text, selector) => `(() => { const r = Array.from(document.querySelectorAll(${JSON.stringify(`${table} tbody tr`)})).find((x) => x.textContent.includes(${JSON.stringify(text)}));
+    const el = r && r.querySelector(${JSON.stringify(selector)}); return el ? el.textContent.trim().replace(/\\s+/g, " ") : ""; })()`;
+  const NOTICE = "Notice of a cybersecurity incident";
+  const clockState = cell("#incident-clocks", NOTICE, ".clock-state");
+  const due = cell("#incident-clocks", NOTICE, ".legal-due");
+
+  // The compliance officer records the profile. No requirement follows from it.
+  await send("Page.navigate", { url: `${base}/#/reports?as=compliance` });
+  await until('document.getElementById("obligations-link")', "Reports with the way to obligations");
+  await d.fresh("#/obligations?as=compliance", 'document.getElementById("profile-save")', "obligations with the profile form");
+  out.before = { requirements: (await d.texts("#requirements tbody tr")).length, empty: await one("#requirements .empty"),
+    compliance_activates: await js('Boolean(document.getElementById("pack-activate"))') };
+  await d.set("profile-entity", "insurer");
+  await d.set("profile-zone", "America/New_York");
+  await d.set("profile-places", "US-NY");
+  await d.pick("profile-official", "Imani Castellanos");
+  await d.record("profile-save", '(document.getElementById("profile-kind") || {}).textContent === "Insurer"', "the recorded profile");
+  out.after_profile = (await d.texts("#requirements tbody tr")).length;
+
+  // Counsel activates a version of the example pack, naming an approver and an owner.
+  await d.fresh("#/obligations?as=counsel", 'document.getElementById("pack-activate")', "obligations as counsel");
+  await d.set("pack-version", "insurer-example|2026.1");
+  await d.pick("pack-approver", "Imani Castellanos");
+  await d.pick("pack-owner", "Soren Halvorsen");
+  await d.record("pack-activate", 'document.querySelectorAll("#requirements tbody tr").length > 0', "the activated pack");
+  out.pack_states = await d.texts("#packs .pack-state");
+  out.requirements = (await d.texts("#requirements tbody tr")).length;
+  out.soft = await js(`Array.from(document.querySelectorAll("#requirements tbody tr")).filter((r) => /Guidance|Internal policy/.test(r.cells[1].textContent)).map((r) => r.cells[3].textContent.trim())`);
+  out.not_assessed = (await d.texts("#applicability .apply-state")).every((t) => t === "Not assessed");
+
+  // The compliance officer says the pack reaches one system. For another, nobody knows: that goes to counsel.
+  await d.fresh("#/obligations?as=compliance", 'document.getElementById("apply-decide")', "obligations with the applicability form");
+  await d.pick("apply-asset", "UW-07");
+  await d.set("apply-decision", "applies");
+  await d.set("apply-activity", "underwriting_pricing");
+  await d.set("apply-basis", "Prices new business in the underwriting workflow");
+  await d.record("apply-decide", `${cell("#applicability", "UW-07", ".apply-state")} === "Decided, not reviewed"`, "the first decision");
+  await d.pick("apply-asset", "UW-11");
+  await d.set("apply-decision", "unknown");
+  await d.set("apply-activity", "general_office");
+  await d.set("apply-basis", "Used by several teams; nobody has said whether pricing work passes through it");
+  await d.record("apply-decide", `${cell("#applicability", "UW-11", ".apply-state")} === "With counsel"`, "the open question");
+  out.decided = await js(cell("#applicability", "UW-07", ".apply-state"));
+  out.unknown = await js(cell("#applicability", "UW-11", ".apply-state"));
+  out.unknown_with = await js(cell("#applicability", "UW-11", "td:nth-child(6)"));
+  out.own_review = await js('document.querySelectorAll(\'#applicability button[id^="agree-"]\').length');
+  // The auditor, a second person, agrees with the first.
+  await d.fresh("#/obligations?as=auditor", 'document.querySelector(\'#applicability button[id^="agree-"]\')', "obligations as the auditor");
+  out.auditor_buttons = await d.texts("#main button");
+  await js('(window.__before = document.querySelector("#main > *"), document.querySelector(\'#applicability button[id^="agree-"]\').click(), true)');
+  await until(`document.querySelector("#main > *") !== window.__before && ${cell("#applicability", "UW-07", ".apply-state")} === "Reviewed"`, "the reviewed decision");
+  await d.scan();
+  out.reviewed = await js(cell("#applicability", "UW-07", ".apply-state"));
+
+  // An incident. Opening it starts nothing; the determination starts the 72-hour clock.
+  await d.fresh("#/deadlines?as=compliance", 'document.getElementById("incident-open")', "deadlines with the incident form");
+  out.yearly = await js(`Array.from(document.querySelectorAll("#clocks tbody tr")).filter((r) => r.textContent.includes("Yearly filing")).map((r) => r.cells[0].textContent.trim() + " | " + r.querySelector(".clock-state").textContent.trim())`);
+  await d.set("incident-kind", "insurer-example|cyber_incident");
+  await d.set("incident-title", INCIDENT_TITLE);
+  await d.record("incident-open", 'location.hash.includes("/incident/inc_") && document.getElementById("record-save")', "the new incident");
+  const incident = (await js("location.hash")).match(/inc_[0-9a-f]{20}/)[0];
+  out.opened = await js(clockState);
+  const fact = async (at, why, ready, what) => {
+    await d.set("record-reason", why);
+    await d.set("record-fact", "determined");
+    await d.set("record-at", at);
+    await d.set("record-confirmed", "yes");
+    await d.record("record-save", ready, what);
+  };
+  await fact("2026-12-27T09:30", "Determination recorded by the incident lead", `${due} !== ""`, "the running clock");
+  const reading = async () => ({ state: await js(clockState), due: await js(due), utc: await js(cell("#incident-clocks", NOTICE, ".legal-utc")),
+    awaiting: (await js(cell("#incident-clocks", NOTICE, "td:nth-child(6)"))).includes("Awaiting counsel's review"),
+    proposed: await js(cell("#incident-clocks", NOTICE, ".proposed")) });
+  out.first = await reading();
+  out.method = (await js(cell("#incident-clocks", NOTICE, "td:nth-child(2)"))).includes("72 hours after the determination");
+  out.compliance_confirms = await js('Boolean(document.getElementById("calculation-confirm"))');
+  await d.fresh("#/today?as=compliance", 'document.querySelector("#attention li")', "what is waiting for the compliance officer");
+  out.attention = (await d.texts("#attention li")).filter((t) => t.includes("INC-0001"));
+
+  // Counsel confirms it. Then a later determination time is recorded: looser, so nothing moves yet.
+  await d.fresh(`#/incident/${incident}?as=counsel`, 'document.getElementById("calculation-confirm")', "the incident as counsel");
+  out.counsel_records = await js('Boolean(document.getElementById("record-save"))');
+  await d.record("calculation-confirm", `${clockState} !== "" && !document.getElementById("calculation-confirm")`, "the confirmed calculation");
+  out.confirmed = await reading();
+  await d.fresh(`#/incident/${incident}?as=compliance`, 'document.getElementById("record-save")', "the incident again");
+  await fact("2026-12-27T11:30", "The determination was signed two hours later than first recorded", 'document.querySelectorAll("#calculations li.calculation").length === 2', "the second calculation");
+  out.second = await reading();
+  await d.fresh("#/deadlines?as=compliance", 'document.getElementById("pending")', "deadlines with what is waiting");
+  out.pending = await d.texts("#pending li");
+  await d.fresh(`#/incident/${incident}?as=counsel`, 'document.getElementById("calculation-confirm")', "the incident as counsel, again");
+  await d.record("calculation-confirm", `${due} !== "" && ${due} !== ${JSON.stringify(out.second.due)}`, "the reviewed change");
+  out.third = await reading();
+  out.kept = (await d.texts("#calculations li.calculation")).map((t) => /Superseded, kept/.test(t));
+
+  // A person records that the notice was made, and where the receipt is kept. DeputyGuard sent nothing.
+  await d.fresh(`#/incident/${incident}?as=compliance`, 'document.querySelector(\'#incident-clocks button[id^="receive-"]\')', "the incident with a receipt to record");
+  const clock = await js(`Array.from(document.querySelectorAll("#incident-clocks tbody tr")).find((r) => r.textContent.includes(${JSON.stringify(NOTICE)})).querySelector('button[id^="receive-"]').id.slice("receive-".length)`);
+  await d.set(`done-${clock}`, "2026-12-28T08:00");
+  await d.set(`receipt-${clock}`, "FIL-2291 in the filing system");
+  await d.record(`receive-${clock}`, `${clockState} === "Done on time"`, "the recorded receipt");
+  out.met = await reading();
+  out.receipt = (await js(cell("#incident-clocks", NOTICE, "td:nth-child(6)"))).includes("Receipt kept at: FIL-2291 in the filing system");
+
+  // A preview of the deadline record, and of the appendix for the examination opened earlier.
+  await d.fresh("#/previews?as=compliance", 'document.getElementById("preview-draw")', "report previews");
+  out.subjects = await js('Array.from(document.getElementById("preview-subject").options).map((o) => o.textContent.trim())');
+  await d.pick("preview-subject", "Deadline record");
+  await d.pick("preview-reviewer", "Imani Castellanos");
+  await d.record("preview-draw", 'location.hash.includes("/report/rpt_") && document.getElementById("report-state")', "the deadline record");
+  const read = [await d.shown()];
+  out.record = { state: await one("#report-state"), sections: await d.texts(".report-section h3"), omissions: (await d.texts("#omissions li")).length };
+  await d.fresh("#/previews?as=compliance", 'document.getElementById("preview-draw")', "report previews, again");
+  await d.pick("preview-subject", "Appendix");
+  await d.pick("preview-reviewer", "Imani Castellanos");
+  await d.set("preview-redaction", "board");
+  await d.record("preview-draw", 'location.hash.includes("/report/rpt_") && document.getElementById("signatories")', "the appendix");
+  out.appendix = { state: await one("#report-state"), testing: await one("#section-testing .section-state"),
+    signatories: await js('Array.from(document.querySelectorAll("#signatories tbody tr")).map((r) => r.cells[1].textContent.trim())'),
+    unresolved: (await d.texts("#unresolved li")).length };
+  read.push(await d.shown());
+  out.no_percentage = read.every((text) => !/%|percent|compliance score|pass rate|fully compliant/i.test(text));
+
+  // IT reads no incident and no deadline.
+  await d.fresh("#/reports?as=operator-2", 'document.querySelector("#main h1")', "Reports as IT");
+  out.it_deadlines_link = await js('Boolean(document.getElementById("deadlines-link"))');
+  await d.fresh(`#/incident/${incident}?as=operator-2`, 'document.querySelector("#main h1")', "the incident as IT");
+  out.it_incident = await one("#main h1");
+  await d.fresh("#/deadlines?as=operator-2", 'document.querySelector("#main h1")', "deadlines as IT");
+  out.it_deadlines = await one("#main h1");
+  return d.finish();
+}
+
 let code = 0;
 try {
-  const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c };
+  const phases = { dg03, dg04, dg05, dg01c, "dg02c-routes": dg02cRoutes, dg02c, dg03c };
   console.log(JSON.stringify(await (phases[phase] || run)(), null, 2));
 } catch (error) {
   console.error(String(error && error.stack ? error.stack : error));

@@ -610,6 +610,7 @@ class WorkspaceService:
         self._history = self._groups = self._requests = self._contracts = self._quarantines = None
         self._retirements = self._compliance = None
         self._preservation = self._notify = self._examinations = None
+        self._obligations = self._clocks = self._reports = None
 
     @property
     def history(self):
@@ -685,6 +686,30 @@ class WorkspaceService:
             from .examinations import Examinations
             self._examinations = Examinations(self)
         return self._examinations
+
+    @property
+    def obligations(self):
+        """The profile, the activated example packs and which systems a person brought under them."""
+        if self._obligations is None:
+            from .obligations import Obligations
+            self._obligations = Obligations(self)
+        return self._obligations
+
+    @property
+    def clocks(self):
+        """Incidents, their facts and the due times worked out from them. Nothing is submitted."""
+        if self._clocks is None:
+            from .clocks import Clocks
+            self._clocks = Clocks(self)
+        return self._clocks
+
+    @property
+    def reports(self):
+        """Report previews: snapshots for a named person to review, never a filing."""
+        if self._reports is None:
+            from .reports import Reports
+            self._reports = Reports(self)
+        return self._reports
 
     # -- shared --
 

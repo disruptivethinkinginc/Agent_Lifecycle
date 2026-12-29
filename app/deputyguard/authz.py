@@ -28,11 +28,19 @@ ROLE_PERMISSIONS = {
     # Who writes what: a compliance officer opens examinations, exception cases and document requests; counsel
     # alone opens a matter and places or releases a hold; an auditor freezes a sample and edits nothing that
     # operations own. Routes for notifications are the technician's, as the workspace's administrator.
+    # Clocks: a compliance officer and the security lead record an incident's facts; counsel alone activates a
+    # pack, reviews a calculation and decides whether to notify; an auditor reads, and may review somebody else's
+    # applicability decision. IT is not on the incident team and reads none of it.
     "compliance": frozenset({"inventory.read", "evidence.read", "compliance.read", "compliance.manage",
-                             "audit.sample"}),
-    "legal": frozenset({"inventory.read", "evidence.read", "compliance.read", "matters.read", "matters.manage"}),
-    "auditor": frozenset({"inventory.read", "evidence.read", "compliance.read", "audit.sample"}),
-    "security": frozenset({"inventory.read", "evidence.read", "quarantine.manage"}),
+                             "audit.sample", "incidents.read", "incidents.manage", "applicability.decide",
+                             "applicability.review"}),
+    "legal": frozenset({"inventory.read", "evidence.read", "compliance.read", "matters.read", "matters.manage",
+                        "incidents.read", "clocks.review", "obligations.approve", "applicability.decide",
+                        "applicability.review"}),
+    "auditor": frozenset({"inventory.read", "evidence.read", "compliance.read", "audit.sample", "incidents.read",
+                          "applicability.review"}),
+    "security": frozenset({"inventory.read", "evidence.read", "quarantine.manage", "incidents.read",
+                           "incidents.manage"}),
 }
 # Every member can say they have seen what is waiting for their role. It does nothing else, and a sample sign-in,
 # which is not a member of anything, cannot.

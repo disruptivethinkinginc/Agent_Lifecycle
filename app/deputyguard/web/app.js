@@ -59,8 +59,15 @@ const WRITES = [/^\/v1\/workspaces$/, /^\/v1\/imports$/, /^\/v1\/groups$/, /^\/v
   /^\/v1\/me\/attention\/ntc_[0-9a-f]{20}\/acknowledge$/,
   /^\/v1\/exams$/, /^\/v1\/exams\/exm_[0-9a-f]{20}\/samples$/, /^\/v1\/exams\/exm_[0-9a-f]{20}\/productions$/,
   /^\/v1\/exceptions$/, /^\/v1\/exceptions\/exc_[0-9a-f]{20}\/decision$/, /^\/v1\/exceptions\/exc_[0-9a-f]{20}\/closure$/,
-  /^\/v1\/evidence-requests\/drafts$/, /^\/v1\/evidence-requests\/erq_[0-9a-f]{20}\/status$/];
-const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req|qtn|ret|exm|dcn|mtr|hld|exc|smp|erq|ntc)_[0-9a-f]{20}$/;
+  /^\/v1\/evidence-requests\/drafts$/, /^\/v1\/evidence-requests\/erq_[0-9a-f]{20}\/status$/,
+  // Clocks and reports (DG-03C): a profile, counsel's activation of an example pack, applicability decisions,
+  // incidents and their facts, reviews, decisions, receipts a person records, and report previews. Nothing is
+  // submitted to anyone.
+  /^\/v1\/profile$/, /^\/v1\/obligations\/packs$/, /^\/v1\/applicability$/, /^\/v1\/applicability\/apd_[0-9a-f]{20}\/review$/,
+  /^\/v1\/incidents$/, /^\/v1\/incidents\/inc_[0-9a-f]{20}\/record$/, /^\/v1\/incidents\/inc_[0-9a-f]{20}\/review$/,
+  /^\/v1\/deadlines\/clk_[0-9a-f]{20}\/decision$/, /^\/v1\/deadlines\/clk_[0-9a-f]{20}\/receipt$/,
+  /^\/v1\/reports\/previews$/];
+const ID = /^(?:agt|per|prd|ev|fnd|res|dep|req|qtn|ret|exm|dcn|mtr|hld|exc|smp|erq|ntc|inc|clk|apd|rpt)_[0-9a-f]{20}$/;
 const CONSOLE_PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const SCREEN = /^\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?$/;
 const FILE_LIMIT = 5 * 1024 * 1024;
@@ -307,7 +314,9 @@ function findingItem(f) {
 
 const NOTICE = {
   preservation_restriction: "Preservation", restricted_task: "Restricted task", recurrence: "Activity after retirement",
-  missing_evidence: "Missing evidence",
+  missing_evidence: "Missing evidence", short_clock: "Reporting clock", deadline: "Deadline",
+  calculation_review: "Calculation to review", applicability_question: "Applicability question",
+  applicability_dispute: "Disputed classification",
 };
 const PRIORITY = { immediate: ["Immediate", "high"], high: ["High", "high"], normal: ["Normal", "plain"] };
 
@@ -2597,6 +2606,361 @@ function planned(items) {
   return h("ul", { class: "unknowns" }, items.map(([name, text]) => h("li", {}, h("strong", {}, `${name}: `), text)));
 }
 
+// --- clocks and reports (DG-03C) ---------------------------------------------------------------------------
+
+const PACK_STATE = { available: ["Not activated", "plain"], active: ["Active", "ok"] };
+const AUTHORITY = { rule: ["Rule", "plain"], conditional_rule: ["Rule, on a condition", "plain"], guidance: ["Guidance", "medium"], policy: ["Internal policy", "medium"] };
+const APPLIES = { applies: "Applies", does_not_apply: "Does not apply", unknown: "Not known" };
+const APPLY_STATE = {
+  not_assessed: ["Not assessed", "plain"], decided: ["Decided, not reviewed", "medium"], reviewed: ["Reviewed", "ok"],
+  with_counsel: ["With counsel", "medium"], disputed: ["Disputed", "high"],
+};
+const CLOCK = {
+  waiting: ["Not started", "plain"], not_opened: ["Not opened", "plain"], running: ["Running", "medium"],
+  precautionary: ["Running as a precaution", "high"], overdue: ["Overdue", "high"], met: ["Done on time", "ok"],
+  late: ["Done late", "high"], no_notice: ["No notice required", "plain"],
+};
+const SECTION_STATE = { supported: ["Held", "ok"], partial: ["Held in part", "medium"], unsupported: ["Not held", "high"] };
+const REPORT_KIND = { ai_governance_appendix: "AI governance evidence appendix", deadline_record: "Decision and deadline record" };
+const there = (local, zone) => (local ? `${local.slice(0, 10)} ${local.slice(11, 16)} (${zone})` : "");
+const named = (who) => (who && who.name ? who.name : "Nobody named");
+
+// What a sign-in may read of the regulated record beyond examinations: requirements, clocks and previews.
+async function regulatoryCard() {
+  const quiet = (promise) => promise.catch((error) => { if (error.status !== 403) throw error; return null; });
+  const [duties, clocks] = await Promise.all([quiet(get("/v1/obligations")), quiet(get("/v1/deadlines"))]);
+  if (!duties && !clocks) return null;
+  const open = clocks ? clocks.clocks.filter((c) => ["running", "precautionary", "overdue"].includes(c.status)) : [];
+  const active = duties ? duties.packs.filter((p) => p.state === "active") : [];
+  return h("div", { class: "card", id: "regulatory" },
+    h("h3", {}, "Obligations, deadlines and report previews"),
+    h("p", { class: "muted" }, "Requirements a named approver activated, the clocks that run from facts a person recorded, and previews for a named person to review. The rules are synthetic examples. Nothing here is a legal conclusion and nothing is filed or sent."),
+    h("dl", { class: "facts" },
+      duties ? h("div", {}, h("dt", {}, "Example packs active"), h("dd", { class: "num" }, active.length)) : null,
+      clocks ? h("div", {}, h("dt", {}, "Clocks running"), h("dd", { class: "num", id: "clocks-open" }, open.length)) : null,
+      clocks && open.length ? h("div", {}, h("dt", {}, "Next legal due time"), h("dd", {}, there(open[0].legal_due_local, open[0].zone))) : null),
+    h("p", {},
+      duties ? [h("a", { class: "next quiet", id: "obligations-link", href: link("/obligations") }, "Obligations and scope"), " "] : null,
+      clocks ? [h("a", { class: "next quiet", id: "deadlines-link", href: link("/deadlines") }, "Deadlines and incidents"), " "] : null,
+      duties ? h("a", { class: "next quiet", id: "previews-link", href: link("/previews") }, "Report previews") : null));
+}
+
+async function viewObligations() {
+  const [page, owners] = await Promise.all([get("/v1/obligations"), get("/v1/owners")]);
+  const people = roster(owners);
+  const me = state.principal;
+  const prof = page.profile;
+  const entity = choice("profile-entity", [["insurer", "Insurer"], ["adviser", "Investment adviser"], ["provider", "Healthcare provider"], ["utility", "Electric utility"], ["other", "Something else"]]);
+  if (prof.entity) entity.value = prof.entity;
+  const zone = text("profile-zone", { maxlength: "64", placeholder: "America/New_York", value: prof.zone || "" });
+  const places = text("profile-places", { maxlength: "80", placeholder: "US-NY", value: prof.jurisdictions.join(", ") });
+  const official = h("select", { id: "profile-official" }, options(people, "Nobody named"));
+  const versions = page.packs.flatMap((p) => p.versions.map((v) => [`${p.id}|${v}`, `${p.title} · version ${v}`]));
+  const which = choice("pack-version", versions);
+  const approver = h("select", { id: "pack-approver" }, options(people, "Choose the legal approver"));
+  const owner = h("select", { id: "pack-owner" }, options(people, "Choose the owner"));
+  const live = page.packs.filter((p) => p.state === "active");
+  const systems = [...new Map(page.applicability.map((a) => [a.asset.id, a.asset])).values()];
+  const asset = h("select", { id: "apply-asset" }, systems.map((a) => h("option", { value: a.id }, `${a.key || ""} ${a.name || ""}`.trim())));
+  const pack = choice("apply-pack", live.map((p) => [p.id, p.title]));
+  const decision = choice("apply-decision", Object.entries(APPLIES));
+  const activity = choice("apply-activity", page.activities.map((a) => [a.activity, a.words]));
+  const basis = text("apply-basis", { maxlength: "300" });
+  const forWhom = h("select", { id: "apply-for" }, options(people, "Not a disputed decision"));
+  const review = (row) => {
+    if (!page.can.review || row.state !== "decided" || row.decided_by === me) return null;
+    const note = text(`note-${row.id}`, { maxlength: "300", placeholder: "Why, if you dispute it", "aria-label": "Why, if you dispute it" });
+    const act = (id, label, outcome) => recorder(`${id}-${row.id}`, label, false,
+      () => ({ expected_revision: row.revision, outcome, ...(note.value ? { note: note.value } : {}) }), `/v1/applicability/${row.id}/review`);
+    return h("div", { class: "row" }, act("agree", "Agree", "agree"), note, act("dispute", "Dispute", "dispute"));
+  };
+  return h("div", {},
+    head("Obligations", page.says, [h("a", { href: link("/reports") }, "Reports"), " / Obligations"]),
+    h("div", { class: "card", id: "profile" },
+      h("h3", {}, "Profile"),
+      h("dl", { class: "facts" },
+        h("div", {}, h("dt", {}, "Kind of entity"), h("dd", { id: "profile-kind" }, prof.entity_words || "Not recorded")),
+        h("div", {}, h("dt", {}, "Time zone"), h("dd", {}, prof.zone || "Not recorded")),
+        h("div", {}, h("dt", {}, "Jurisdictions"), h("dd", {}, prof.jurisdictions.join(", ") || "None recorded")),
+        h("div", {}, h("dt", {}, "Responsible official"), h("dd", {}, named(prof.responsible_official)))),
+      h("p", { class: "muted small" }, "A profile activates nothing. No requirement follows from it until counsel activates a pack."),
+      page.can.profile ? h("details", { class: "evidence", id: "profile-form" },
+        h("summary", {}, "Record the profile"),
+        field("profile-entity", "Kind of entity", entity), field("profile-zone", "Time zone its deadlines are read in", zone),
+        field("profile-places", "Jurisdictions, as short codes", places), field("profile-official", "Responsible official", official),
+        h("div", { class: "row" }, recorder("profile-save", "Record profile", false, () => ({
+          expected_revision: prof.revision, entity: entity.value, zone: zone.value, jurisdictions: pieces(places.value),
+          ...(official.value ? { responsible_official_id: official.value } : {}) }), "/v1/profile"))) : null),
+    h("div", { class: "card", id: "packs" },
+      h("h3", {}, "Example packs"),
+      h("p", { class: "muted" }, page.packs[0].says),
+      table([
+        { label: "Pack", cell: (p) => [p.title, p.note ? h("div", { class: "muted small" }, p.note) : null] },
+        { label: "Written for", cell: (p) => p.entity_words },
+        { label: "State", cell: (p) => [h("span", { class: `tag ${pair(PACK_STATE, p.state)[1]} pack-state` }, pair(PACK_STATE, p.state)[0]), p.review_due ? [" ", tag("Review overdue", "high")] : null] },
+        { label: "Version", cell: (p) => [p.version || `Available: ${p.versions.join(", ")}`, p.earlier.length ? h("div", { class: "muted small" }, `Earlier, kept: ${p.earlier.map((e) => `${e.version}, retired ${day(e.retired_at)}`).join("; ")}`) : null] },
+        { label: "Legal approver", cell: (p) => (p.approver ? p.approver.name : "") },
+        { label: "Owner", cell: (p) => (p.owner ? p.owner.name : "") },
+        { label: "Review by", cell: (p) => p.review_by || "" },
+      ], page.packs),
+      page.can.activate ? h("details", { class: "evidence", id: "activate-form" },
+        h("summary", {}, "Activate a version"),
+        h("p", { class: "muted small" }, "Counsel activates a catalogue version for the kind of entity it was written for, naming a legal approver and an owner. Nothing can edit a requirement, and the earlier version is kept."),
+        field("pack-version", "Pack and version", which), field("pack-approver", "Legal approver", approver), field("pack-owner", "Owner", owner),
+        h("div", { class: "row" }, recorder("pack-activate", "Activate", false, () => {
+          const [id, version] = which.value.split("|");
+          return { pack: id, version, approver_id: approver.value, owner_id: owner.value };
+        }, "/v1/obligations/packs"))) : null),
+    h("div", { class: "card", id: "requirements" },
+      h("h3", {}, "Requirements in force"),
+      table([
+        { label: "Requirement", cell: (o) => [o.title, h("div", { class: "muted small" }, o.citation), o.source_url ? h("div", { class: "muted small mono" }, o.source_url) : null] },
+        { label: "What it is", cell: (o) => [tag(...pair(AUTHORITY, o.authority)), h("div", { class: "muted small" }, o.output_words)] },
+        { label: "Goes to", cell: (o) => o.recipient || "" },
+        { label: "Clock", cell: (o) => o.clock || "No legal due time" },
+        { label: "Owner", cell: (o) => named(o.owner) },
+        { label: "Note", cell: (o) => h("span", { class: "muted small" }, o.says) },
+      ], page.obligations, "No pack is active, so no requirement is in force here.")),
+    h("div", { class: "card", id: "applicability" },
+      h("h3", {}, "Which systems a pack reaches"),
+      h("p", { class: "muted" }, "Decided by a named person, system by system, for a business activity. Nothing is inferred from where the company is, what it is or what a system is called."),
+      table([
+        { label: "System", cell: (a) => h("a", { href: link(`/asset/${a.asset.id}`) }, `${a.asset.key || ""} ${a.asset.name || ""}`.trim()) },
+        { label: "State", cell: (a) => h("span", { class: `tag ${pair(APPLY_STATE, a.state)[1]} apply-state` }, pair(APPLY_STATE, a.state)[0]) },
+        { label: "Decision", cell: (a) => [a.decision ? APPLIES[a.decision] : "", a.activity_words ? h("div", { class: "muted small" }, a.activity_words) : null] },
+        { label: "Basis", cell: (a) => [a.basis || "", a.note ? h("div", { class: "muted small" }, `Reviewer: ${a.note}`) : null] },
+        { label: "By", cell: (a) => [a.decided_by || "", a.decided_for ? h("div", { class: "muted small" }, `For ${a.decided_for.name}`) : null, a.reviewed_by ? h("div", { class: "muted small" }, `Reviewed by ${a.reviewed_by}`) : null] },
+        { label: "With", cell: (a) => (a.routed_to ? `${a.routed_to.role}${a.routed_to.name ? `: ${a.routed_to.name}` : ""}` : "") },
+        ...(page.can.review ? [{ label: "Review", cell: review }] : []),
+      ], page.applicability, "Applicability is decided once a pack is active."),
+      page.can.decide && live.length ? h("details", { class: "evidence", id: "apply-form" },
+        h("summary", {}, "Record a decision"),
+        field("apply-asset", "System", asset), field("apply-pack", "Pack", pack), field("apply-decision", "Decision", decision),
+        field("apply-activity", "Business activity", activity), field("apply-basis", "Basis: the evidence or the reasoning, in one line", basis),
+        field("apply-for", "Settling a dispute: in whose name", forWhom),
+        h("div", { class: "row" }, recorder("apply-decide", "Record decision", false, () => ({
+          asset_id: asset.value, pack: pack.value, decision: decision.value, activity: activity.value, basis: basis.value,
+          ...(forWhom.value ? { decided_for_id: forWhom.value } : {}) }), "/v1/applicability"))) : null));
+}
+
+function clockColumns(withIncident) {
+  return [
+    ...(withIncident ? [{ label: "For", cell: (c) => (c.incident ? h("a", { href: link(`/incident/${c.incident.id}`) }, c.incident.number) : `Yearly filing covering ${c.covers_year}`) }] : []),
+    { label: "Requirement", cell: (c) => [c.obligation.title, h("div", { class: "muted small" }, c.obligation.citation)] },
+    { label: "Started by", cell: (c) => (c.trigger ? [c.trigger.words, h("div", { class: "muted small" }, `${there(c.trigger.at_local, c.trigger.zone)}${c.trigger.confirmed ? "" : " · not confirmed"}`),
+      h("div", { class: "muted small" }, c.method_words || "")] : c.method_words || "") },
+    { label: "Goes to", cell: (c) => c.recipient || "" },
+    { label: "Legal due", cell: (c) => (c.legal_due_local ? [h("strong", { class: "legal-due" }, there(c.legal_due_local, c.zone)), h("div", { class: "muted small legal-utc" }, when(c.legal_due_utc))] : "") },
+    { label: "Internal target", cell: (c) => (c.internal_target_local ? there(c.internal_target_local, c.zone) : "") },
+    { label: "Status", cell: (c) => [h("span", { class: `tag ${pair(CLOCK, c.status)[1]} clock-state` }, pair(CLOCK, c.status)[0]),
+      c.review === "awaiting" && c.legal_due_utc ? [" ", tag("Awaiting counsel's review", "medium")] : null,
+      h("div", { class: "muted small" }, c.says),
+      // A change that would loosen the clock is shown beside it and moves nothing until counsel has reviewed it.
+      c.proposed ? h("div", { class: "small proposed" }, tag("Change awaiting counsel's review", "medium"), " ",
+        c.proposed.effect === "would_end" ? `Calculation ${c.proposed.calculation} would end this clock. Until it is reviewed, this due time stands.`
+          : `Calculation ${c.proposed.calculation} would move it to ${there(c.proposed.legal_due_local, c.zone)}. Until it is reviewed, this due time stands.`) : null,
+      c.receipt ? h("div", { class: "muted small" }, `Receipt kept at: ${c.receipt.reference}`) : null] },
+  ];
+}
+
+function clockActions(c, can) {
+  const out = [];
+  if (can.decide && c.legal_due_utc && !c.receipt && !c.decision) {
+    const what = h("select", { id: `decision-${c.id}`, "aria-label": "Decision" }, h("option", { value: "notice" }, "Notify"), h("option", { value: "no_notice" }, "No notice required"));
+    const ref = text(`reason-${c.id}`, { maxlength: "200", placeholder: "Where the reasoning is kept", "aria-label": "Where the reasoning is kept" });
+    out.push(h("div", { class: "row" }, what, ref, recorder(`decide-${c.id}`, "Record decision", false,
+      () => ({ decision: what.value, reason_ref: ref.value }), `/v1/deadlines/${c.id}/decision`)));
+  }
+  if (can.receipt && c.legal_due_utc && !c.receipt && c.status !== "no_notice") {
+    const done = h("input", { type: "datetime-local", id: `done-${c.id}`, "aria-label": "When it was done, in the incident's zone" });
+    const ref = text(`receipt-${c.id}`, { maxlength: "200", placeholder: "Where the receipt is kept", "aria-label": "Where the receipt is kept" });
+    out.push(h("div", { class: "row" }, done, ref, recorder(`receive-${c.id}`, "Record as done", false,
+      () => ({ done_at: done.value, reference: ref.value, ...(c.covers_year ? { covers_year: c.covers_year } : {}) }), `/v1/deadlines/${c.id}/receipt`)));
+  }
+  return out.length ? out : null;
+}
+
+async function viewDeadlines() {
+  const before = state.query.get("before");
+  const [page, cases] = await Promise.all([get("/v1/deadlines", before ? { before } : undefined), get("/v1/incidents")]);
+  const until = date("deadlines-before");
+  if (before) until.value = before;
+  const show = h("button", { type: "button", id: "deadlines-show" }, "Show");
+  show.addEventListener("click", () => { location.hash = link("/deadlines", until.value ? { before: until.value } : undefined); });
+  const packs = cases.packs.flatMap((p) => [[`${p.id}|`, `${p.title} · not classified yet`], ...p.events.map((e) => [`${p.id}|${e.event}`, `${p.title} · ${e.words}`])]);
+  const kind = choice("incident-kind", packs);
+  const title = text("incident-title", { maxlength: "160" });
+  const zone = text("incident-zone", { maxlength: "64", placeholder: cases.zone || "America/New_York" });
+  const acting = page.can.decide || page.can.receipt;
+  return h("div", {},
+    head("Deadlines", page.says, [h("a", { href: link("/reports") }, "Reports"), " / Deadlines"]),
+    h("div", { class: "card", id: "clocks" },
+      h("h3", {}, before ? `Open clocks due before ${before}` : "Every clock"),
+      h("div", { class: "row" }, h("label", { for: "deadlines-before" }, "Only open clocks due before"), until, show,
+        before ? h("a", { href: link("/deadlines") }, "Show every clock") : null),
+      table([...clockColumns(true), ...(acting ? [{ label: "Record", cell: (c) => (c.incident ? null : clockActions(c, page.can)) }] : [])],
+        page.clocks, before ? "No open clock is due before that date." : "No clock is recorded. A clock exists once a pack is active and a fact is recorded.")),
+    page.pending.length ? h("div", { class: "card", id: "pending" },
+      h("h3", {}, "Waiting for a named person"),
+      h("ul", { class: "unknowns" }, page.pending.map((p) => h("li", {}, h("a", { href: link(`/incident/${p.incident.id}`) }, p.incident.number), `: ${p.says}`)))) : null,
+    h("div", { class: "card", id: "incidents" },
+      h("h3", {}, "Incidents"),
+      h("p", { class: "muted" }, cases.says),
+      cases.plan_note ? h("p", { class: "muted small" }, cases.plan_note) : null,
+      table([
+        { label: "Incident", cell: (i) => h("a", { href: link(`/incident/${i.id}`) }, `${i.number} · ${i.title}`) },
+        { label: "Classified as", cell: (i) => i.event_words || "Not classified yet" },
+        { label: "Zone", cell: (i) => i.zone },
+        { label: "Clocks running", num: true, cell: (i) => i.open_clocks },
+        { label: "Next legal due", cell: (i) => there(i.next_due_local, i.zone) },
+        { label: "Review", cell: (i) => (i.awaiting_review ? tag("Awaiting counsel's review", "medium") : "") },
+      ], cases.incidents, "No incident is recorded in this workspace."),
+      cases.can.open ? h("details", { class: "evidence", id: "incident-form" },
+        h("summary", {}, "Open an incident"),
+        h("p", { class: "muted small" }, "Opening an incident starts no clock. A clock starts from a fact you record next. The title stays in this console."),
+        field("incident-kind", "Pack and classification", kind), field("incident-title", "Working title", title),
+        field("incident-zone", "Time zone, if not the profile's", zone),
+        h("div", { class: "row" }, recorder("incident-open", "Open incident", false, () => {
+          const [pack, event] = kind.value.split("|");
+          return { pack, title: title.value, ...(event ? { event } : {}), ...(zone.value ? { zone: zone.value } : {}) };
+        }, "/v1/incidents", (made) => goTo(`/incident/${made.id}`)))) : null));
+}
+
+async function viewIncident(id) {
+  const inc = await get(`/v1/incidents/${id}`);
+  const me = state.principal;
+  const people = inc.population;
+  const newest = inc.calculations[inc.calculations.length - 1];
+  const reason = text("record-reason", { maxlength: "300" });
+  const which = choice("record-fact", [["", "No new fact"], ...inc.fact_names.map((f) => [f.fact, f.words])]);
+  const at = h("input", { type: "datetime-local", id: "record-at" });
+  const sure = choice("record-confirmed", [["yes", "Confirmed"], ["no", "Not confirmed yet"]]);
+  const source = text("record-source", { maxlength: "120" });
+  const kind = choice("record-event", [["", "Leave the classification as it is"], ...inc.events.map((e) => [e.event, e.words])]);
+  const number = (fid) => h("input", { type: "number", id: fid, min: "0" });
+  const [scope, excluded, attributable, unlogged] = ["record-scope", "record-excluded", "record-attributable", "record-unlogged"].map(number);
+  const proof = text("record-evidence", { maxlength: "200" });
+  const states = text("record-states", { maxlength: "200", placeholder: "US-IL:320, US-WI:180" });
+  const build = () => {
+    const body = { expected_revision: inc.revision, reason: reason.value };
+    if (which.value) body.facts = [{ fact: which.value, at: at.value, confirmed: sure.value === "yes", ...(source.value ? { source: source.value } : {}) }];
+    if (kind.value) body.event = kind.value;
+    if (scope.value !== "") {
+      body.in_scope = Number(scope.value);
+      if (excluded.value !== "") body.exclusions = [{ count: Number(excluded.value), evidence: proof.value }];
+      if (attributable.value !== "") body.attributable = Number(attributable.value);
+      if (unlogged.value !== "") body.unlogged = Number(unlogged.value);
+      const rows = pieces(states.value).map((part) => part.split(":")).map(([st, n]) => ({ state: (st || "").trim(), count: Number(n) }));
+      if (rows.length) body.by_state = rows;
+    }
+    return body;
+  };
+  const reviewing = inc.can.review && newest && !newest.review && newest.by !== me;
+  const act = (bid, label, outcome) => recorder(bid, label, false, () => ({ calculation: newest.number, outcome }), `/v1/incidents/${id}/review`);
+  return h("div", {},
+    head(`${inc.number} · ${inc.title}`, inc.says, [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link("/deadlines") }, "Deadlines"), ` / ${inc.number}`]),
+    h("div", { class: "card", id: "incident-clocks" },
+      h("h3", {}, "Clocks"),
+      h("p", { class: "muted" }, `Classified as: ${inc.event_words || "not classified yet"}. Times are read in ${inc.zone} and given in UTC beside it.`),
+      table([...clockColumns(false), ...(inc.can.decide || inc.can.receipt ? [{ label: "Record", cell: (c) => clockActions(c, inc.can) }] : [])], inc.clocks, "This pack has no clock.")),
+    h("div", { class: "card", id: "facts" },
+      h("h3", {}, "Facts, each with its own time"),
+      table([
+        { label: "Fact", cell: (f) => cap((inc.fact_names.find((n) => n.fact === f.fact) || { words: f.fact }).words) },
+        { label: "There", cell: (f) => `${there(f.local, f.zone)}${f.precision === "date" ? " · the day only" : ""}` },
+        { label: "UTC", cell: (f) => when(f.utc) },
+        { label: "Confirmed", cell: (f) => tag(f.confirmed ? "Confirmed" : "Not confirmed", f.confirmed ? "ok" : "high") },
+        { label: "Source", cell: (f) => f.source || "" },
+        { label: "Recorded", cell: (f) => `${f.recorded_by}, calculation ${f.calculation}` },
+      ], inc.facts, "No fact has been recorded, so no clock has started.")),
+    people ? h("div", { class: "card", id: "population" },
+      h("h3", {}, "People potentially affected: counts only"),
+      h("p", { id: "population-says" }, people.says),
+      h("dl", { class: "facts" },
+        h("div", {}, h("dt", {}, "In scope"), h("dd", { class: "num" }, people.in_scope)),
+        h("div", {}, h("dt", {}, "Excluded on evidence"), h("dd", { class: "num" }, people.excluded)),
+        h("div", {}, h("dt", {}, "Potentially affected"), h("dd", { class: "num", id: "potential" }, people.potential)),
+        people.attributable === null ? null : h("div", {}, h("dt", {}, "Tied to individual records"), h("dd", { class: "num" }, people.attributable))),
+      people.exclusions.length ? h("ul", { class: "unknowns" }, people.exclusions.map((x) => h("li", {}, `${x.count} excluded: ${x.evidence}`))) : null,
+      people.by_state.length ? h("p", { class: "muted small" }, `By state: ${people.by_state.map((x) => `${x.state} ${x.count}`).join(", ")}.`) : null) : null,
+    h("div", { class: "card", id: "calculations" },
+      h("h3", {}, "Every calculation, as it was worked out"),
+      h("p", { class: "muted" }, "A change is a new calculation. Nothing gets looser until counsel reviews it; anything stricter applies at once."),
+      inc.calculations.length ? h("ol", { class: "unknowns" }, inc.calculations.map((c) => h("li", { class: "calculation" },
+        h("strong", {}, `Calculation ${c.number}`), ` · ${when(c.at)} · ${c.by} · pack version ${c.pack_version}. ${c.reason}. `,
+        c.review ? tag(c.review.outcome === "confirmed" ? `Confirmed by ${c.review.by}` : `Sent back by ${c.review.by}`, c.review.outcome === "confirmed" ? "ok" : "medium") : tag("Not reviewed", "medium"),
+        c.in_force ? [" ", tag("In force", "ok")] : null, c.superseded ? [" ", tag("Superseded, kept", "plain")] : null,
+        h("div", { class: "muted small" }, c.clocks.filter((k) => k.legal_due_utc).map((k) => `${k.key}: ${when(k.legal_due_utc)}`).join(" · ") || "No clock started in this calculation.")))) : h("p", { class: "empty" }, "Nothing has been worked out yet."),
+      reviewing ? h("div", { class: "row", id: "review-row" }, act("calculation-confirm", `Confirm calculation ${newest.number}`, "confirmed"), act("calculation-return", "Send it back", "returned")) : null),
+    inc.can.record ? h("div", { class: "card", id: "record" },
+      h("h3", {}, "Record what is now known"),
+      h("p", { class: "muted small" }, "Give a fact, a classification or the counts, with why. A time typed here is read in the incident's zone. People are excluded only on evidence: a missing log excludes nobody."),
+      field("record-reason", "Why this is being recorded", reason),
+      field("record-fact", "Fact", which), field("record-at", "When, in the incident's zone", at), field("record-confirmed", "Is it confirmed", sure), field("record-source", "Source", source),
+      field("record-event", "Classification", kind),
+      field("record-scope", "People in scope", scope), field("record-excluded", "Excluded on evidence: how many", excluded), field("record-evidence", "The evidence for that exclusion", proof),
+      field("record-attributable", "Tied to individual records", attributable), field("record-unlogged", "With no log either way (they stay in)", unlogged),
+      field("record-states", "Counts by state, as CODE:number", states),
+      h("div", { class: "row" }, recorder("record-save", "Record", false, build, `/v1/incidents/${id}/record`))) : null);
+}
+
+async function viewPreviews() {
+  const quiet = (promise, empty) => promise.catch((error) => { if (error.status !== 403) throw error; return empty; });
+  const [page, exams, cases, owners] = await Promise.all([get("/v1/reports/previews"), quiet(get("/v1/exams"), { exams: [] }),
+    quiet(get("/v1/incidents"), { incidents: [] }), get("/v1/owners")]);
+  const subjects = [...exams.exams.map((e) => [`ai_governance_appendix|${e.id}`, `Appendix · ${e.ref} ${e.title}`]),
+    ...cases.incidents.map((i) => [`deadline_record|${i.id}`, `Deadline record · ${i.number}`])];
+  const subject = choice("preview-subject", subjects);
+  const reviewer = h("select", { id: "preview-reviewer" }, options(roster(owners), "Choose the reviewer"));
+  const redaction = choice("preview-redaction", page.redactions.map((r) => [r.redaction, r.words]));
+  return h("div", {},
+    head("Report previews", page.says, [h("a", { href: link("/reports") }, "Reports"), " / Report previews"]),
+    h("div", { class: "card", id: "previews" },
+      page.plan_note ? h("p", { class: "muted small" }, page.plan_note) : null,
+      table([
+        { label: "Preview", cell: (r) => h("a", { href: link(`/report/${r.id}`) }, `${r.number} · ${REPORT_KIND[r.kind] || r.title}`) },
+        { label: "For", cell: (r) => r.scope.exam || r.scope.incident || "" },
+        { label: "Drawn", cell: (r) => when(r.generated_at) },
+        { label: "Named reviewer", cell: (r) => named(r.reviewer) },
+        { label: "Copy", cell: (r) => cap(r.redaction) },
+        { label: "State", cell: (r) => (r.superseded_by ? tag(`Replaced by ${r.superseded_by}`, "plain") : tag("Newest", "ok")) },
+      ], page.reports, "No preview has been drawn in this workspace."),
+      page.can.preview && subjects.length ? h("details", { class: "evidence", id: "preview-form" },
+        h("summary", {}, "Draw a preview"),
+        h("p", { class: "muted small" }, "A preview is a snapshot for a named person to review. It is never final, signed or submitted, and nothing is sent to anyone."),
+        field("preview-subject", "What to draw", subject), field("preview-reviewer", "Named reviewer", reviewer), field("preview-redaction", "Copy", redaction),
+        h("div", { class: "row" }, recorder("preview-draw", "Draw preview", false, () => {
+          const [kind, id] = subject.value.split("|");
+          return { kind, reviewer_id: reviewer.value, redaction: redaction.value, ...(kind === "deadline_record" ? { incident_id: id } : { exam_id: id }) };
+        }, "/v1/reports/previews", (made) => goTo(`/report/${made.id}`)))) : null));
+}
+
+async function viewReport(id) {
+  const r = await get(`/v1/reports/previews/${id}`);
+  return h("div", {},
+    head(`${r.number} · ${REPORT_KIND[r.kind] || r.title}`, r.says, [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link("/previews") }, "Report previews"), ` / ${r.number}`]),
+    h("div", { class: "card", id: "report-facts" },
+      h("p", {}, h("span", { class: "tag medium", id: "report-state" }, "Preview · not final, not signed, not submitted"),
+        r.superseded_by ? [" ", tag(`Replaced by ${r.superseded_by}`, "plain")] : null, r.supersedes ? [" ", tag(`Replaces ${r.supersedes}`, "plain")] : null),
+      h("dl", { class: "facts" },
+        h("div", {}, h("dt", {}, "For"), h("dd", {}, r.scope.exam || r.scope.incident || "")),
+        h("div", {}, h("dt", {}, "Drawn"), h("dd", {}, `${when(r.generated_at)} · ${there(r.generated_local, r.zone)}`)),
+        h("div", {}, h("dt", {}, "Prepared by"), h("dd", {}, r.prepared_by)),
+        h("div", {}, h("dt", {}, "Named reviewer"), h("dd", {}, named(r.reviewer))),
+        h("div", {}, h("dt", {}, "Copy"), h("dd", {}, r.redaction_says))),
+      h("p", { class: "muted small mono" }, r.digest)),
+    r.sections.map((sec) => h("div", { class: "card report-section", id: `section-${sec.key}` },
+      h("h3", {}, sec.title, " ", h("span", { class: `tag ${pair(SECTION_STATE, sec.state)[1]} section-state` }, pair(SECTION_STATE, sec.state)[0])),
+      h("ul", { class: "unknowns" }, sec.lines.map((line) => h("li", {}, line))))),
+    r.unresolved.length ? h("div", { class: "card", id: "unresolved" }, h("h3", {}, "Unresolved"), h("ul", { class: "unknowns" }, r.unresolved.map((line) => h("li", {}, line)))) : null,
+    h("div", { class: "card", id: "omissions" }, h("h3", {}, "Left out"), h("ul", { class: "unknowns" }, r.omissions.map((line) => h("li", {}, line)))),
+    r.signatories.length ? h("div", { class: "card", id: "signatories" },
+      h("h3", {}, "Signatures and the company-wide basis"),
+      h("p", { class: "muted" }, "Never ticked from here. These belong to named people and to the rest of the company."),
+      table([{ label: "What", cell: (x) => x.what }, { label: "State", cell: () => tag("Open", "medium") }, { label: "Where", cell: (x) => x.note }], r.signatories)) : null,
+    r.sources.length ? h("div", { class: "card", id: "report-sources" }, h("h3", {}, "Sources"), h("ul", { class: "unknowns" }, r.sources.map((line) => h("li", { class: "small" }, line)))) : null);
+}
+
 // What a plan does not include is said in words, with no control that looks live and is not.
 function planGate(title, error, id) {
   return h("div", { class: "card", id },
@@ -2624,7 +2988,7 @@ async function digestCard() {
 
 async function viewReports() {
   const space = await workspace().catch(() => null);
-  const [digest, compliance] = [await digestCard(), await complianceCard(space)];
+  const [digest, compliance, regulatory] = [await digestCard(), await complianceCard(space), await regulatoryCard()];
   const status = h("p", { class: "muted small", role: "status" });
   const button = h("button", { type: "button", class: "primary" }, "Download inventory (CSV)");
   button.addEventListener("click", async () => {
@@ -2647,6 +3011,7 @@ async function viewReports() {
       button, status),
     digest,
     compliance,
+    regulatory,
     h("h2", {}, "Planned, not in this build"),
     planned([
       ["Sending the digest", "the digest is a preview on this page. Nothing is emailed or posted."],
@@ -3144,6 +3509,11 @@ const ROUTES = [
   [/^\/matter\/(mtr_[0-9a-f]{20})$/, viewMatter, "reports"],
   [/^\/sample\/(smp_[0-9a-f]{20})$/, viewSample, "reports"],
   [/^\/exception\/(exc_[0-9a-f]{20})$/, viewException, "reports"],
+  [/^\/obligations$/, viewObligations, "reports"],
+  [/^\/deadlines$/, viewDeadlines, "reports"],
+  [/^\/incident\/(inc_[0-9a-f]{20})$/, viewIncident, "reports"],
+  [/^\/previews$/, viewPreviews, "reports"],
+  [/^\/report\/(rpt_[0-9a-f]{20})$/, viewReport, "reports"],
   [/^\/notifications$/, viewNotifications, "settings"],
   [/^\/sources$/, viewSources, "settings"],
   [/^\/preview$/, viewPreview, "preview"],

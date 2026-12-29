@@ -14,7 +14,7 @@ import re
 import pytest
 
 from deputyguard import accounts
-from deputyguard.operations import CASE_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS, OPERATIONS
+from deputyguard.operations import CASE_TOOLS, CLOCK_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS, OPERATIONS
 
 from conftest import CASE_WRITES, COMPLIANCE_WRITES, RETIREMENT_WRITES, only
 from test_dg02 import (OP, OP2, _demo, asset_id, auth, create, events, imp, mcp, ok, person_id, plan, read,
@@ -236,16 +236,17 @@ def test_dg03_02_the_mcp_tool_drafts_the_same_proposal_and_can_do_nothing_more(o
 
     # Everything an assistant can be offered, less the four reads that need the compliance role.
     assert listed == [*READS, "access_propose", *CASE_TOOLS, *OPEN_TOOLS]
-    assert tuple(listed) == tuple(n for n in MCP_TOOLS if n not in COMPLIANCE_TOOLS or n in OPEN_TOOLS)
+    assert tuple(listed) == tuple(n for n in MCP_TOOLS
+                                  if n not in CLOCK_TOOLS and (n not in COMPLIANCE_TOOLS or n in OPEN_TOOLS))
     draft = made.structuredContent
     assert not made.isError and (draft["state"], draft["requested"]["client"]) == ("draft", "mcp")
     assert get(owned, draft["id"]) == {**draft, "replayed": False}
     assert ok(propose(owned, "k-mcp"))["replayed"] is True               # one proposal, whichever client asked
     # Nothing on the MCP surface submits, decides, withdraws, approves or removes. What writes records a draft,
-    # or (DG-04) a list of readings to ask for.
+    # (DG-04) a list of readings to ask for, or (DG-03C) a report preview for a named person to review.
     writes = {op.name for op in OPERATIONS if op.method == "POST"}
     assert writes & set(MCP_TOOLS) == {"access_propose", "quarantine_request", "quarantine_recheck",
-                                       "quarantine_release_draft", "evidence_request_draft"}
+                                       "quarantine_release_draft", "evidence_request_draft", "report_preview"}
     assert not [name for name in MCP_TOOLS
                 if re.search(r"submit|decid|approv|withdraw|delete|remove|execute|confirm|close", name)]
     _, (refused,) = mcp(owned, OP, [("access_request_decide", {"request_id": draft["id"], "decision": "approve"})])

@@ -24,7 +24,7 @@ from deputyguard import smb_fixture as fx
 from deputyguard import synthetic as syn
 from deputyguard.errors import NotFound
 from deputyguard.mcp_server import build_server
-from deputyguard.operations import CASE_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS, OPERATIONS
+from deputyguard.operations import CASE_TOOLS, CLOCK_TOOLS, COMPLIANCE_TOOLS, MCP_TOOLS, OPEN_TOOLS, OPERATIONS
 from deputyguard.rest import create_app
 
 from conftest import (CASE_WRITES, COMPLIANCE_WRITES, NO_CASE, NO_RETIREMENT, RETIREMENT_WRITES, nowhere, only,
@@ -365,8 +365,11 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
     # reads for the regulated extension: three for anyone who reads the inventory, four for the compliance role.
     # The matter list is not among them. DG-02C adds a read of what is waiting for the caller's role, and one tool
     # that drafts a document request for the compliance role. A draft asks nobody for anything.
+    # DG-03C adds two reads, of the requirements in force and of the deadlines, and one tool that draws a report
+    # preview for a named person to review. Nothing an assistant can reach records a fact, reviews, decides or files.
     assert MCP_TOOLS == ("findings_list", "agents_list", "agent_dependencies", "owner_impact", "changes_list",
-                         "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS)
+                         "change_compare", "access_propose", *CASE_TOOLS, *COMPLIANCE_TOOLS, *CLOCK_TOOLS)
+    assert CLOCK_TOOLS == ("obligations_list", "deadlines_list", "report_preview")
     assert COMPLIANCE_TOOLS == (*OPEN_TOOLS, "exams_list", "audit_population", "evidence_gaps", "decision_trace",
                                 "evidence_request_draft")
     assert OPEN_TOOLS == ("source_coverage", "ai_use_list", "disposition_constraints", "my_attention")
@@ -375,7 +378,7 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
                           "retirement_preview", "case_status")
     assert [op.name for op in OPERATIONS if op.name in MCP_TOOLS and op.method != "GET"] == [
         "access_propose", "quarantine_request", "quarantine_recheck", "quarantine_release_draft",
-        "evidence_request_draft"]
+        "evidence_request_draft", "report_preview"]
     by_name = {op.name: op for op in OPERATIONS}
     assert by_name["owner_impact"].path == "/v1/owners/{owner_id}/impact"
     assert all(by_name[name].method == "GET" for name in COMPLIANCE_TOOLS if name != "evidence_request_draft")
@@ -421,7 +424,8 @@ def test_dg01_08_a_real_stdio_handshake_returns_what_rest_returns(demo, client):
     assert hello.serverInfo.name == "deputyguard"
     # A sample sign-in is offered the reads, the case reads among them. It holds no permission to draft anything.
     # It is not a compliance officer either, so the four compliance reads are not offered to it.
-    reads = {op.name for op in OPERATIONS if op.method == "GET" and op.permission != "compliance.read"}
+    reads = {op.name for op in OPERATIONS if op.method == "GET"
+             and op.permission not in ("compliance.read", "incidents.read")}
     assert [t.name for t in tools] == [name for name in MCP_TOOLS if name in reads]
     assert set(OPEN_TOOLS) <= {t.name for t in tools}
     assert {"quarantine_request", "quarantine_recheck", "quarantine_release_draft", "access_propose"}.isdisjoint(

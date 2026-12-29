@@ -4,8 +4,8 @@
 
 Find the AI your business uses. See what it can do. Turn it off safely when the work is done.
 
-This folder is the DeputyGuard prototype at slice **DG-05**, with the first slice of the regulated
-extension, **DG-01C**. It has six parts.
+This folder is the DeputyGuard prototype at slice **DG-05**, with the three slices of the regulated
+extension, **DG-01C**, **DG-02C** and **DG-03C**. It has eight parts.
 
 - **Sample workspaces** (DG-01): read-only, on synthetic fixtures. In five minutes they show a
   generalist why a departing contractor's invoice agent is not safe to destroy, and why disabling
@@ -35,6 +35,13 @@ extension, **DG-01C**. It has six parts.
   to seventeen distinct systems. A compliance officer asks which of twelve sampled decisions have
   their support on record and gets the same counts over MCP, REST and the console. IT is told that
   preservation is required and nothing about why. Every sign-in in it only reads.
+- **Attention and preservation** (DG-02C): counsel's matters and holds, a neutral block for
+  everyone else, simulated notification routes with a backup, frozen samples, a case per evidence
+  gap and a document request list.
+- **Clocks and report previews** (DG-03C): synthetic example rule packs that only counsel
+  activates, a named person's decision on which system a pack reaches, incidents whose clocks run
+  from facts recorded one by one, each due time given in its own zone and in UTC, and previews
+  that are never final. Nothing is filed, and no deadline here is legal advice.
 
 It is not a release. It connects to no live system, authenticates nobody, changes nothing outside
 its own local data file, bills nothing, sends nothing to a model and issues no certificate. The
@@ -466,7 +473,7 @@ synthetic archive over stdio and nothing else.
 
 What this slice does not do: it reads no decision's content. A decision is a set of references.
 Its reason, its score and the people involved stay in the business system. Holds, samples,
-exception cases and routes are the next section; deadlines are DG-03C.
+exception cases and routes are the next section; deadlines are the one after.
 
 ## Attention and preservation (DG-02C)
 
@@ -598,9 +605,150 @@ caller can read `my_attention`, and an assistant acting for a compliance officer
 | Examinations, samples, exception cases, document requests | Compliance officer; an auditor freezes samples | Professional sample plan and above |
 
 What this slice does not do: it contacts no chat service, mail server or custodian; it computes no
-regulatory deadline (DG-03C); it keeps no document, only where one is kept; it has one pair of
+deadline (that is the next section); it keeps no document, only where one is kept; it has one pair of
 routes per workspace, not one per audience; and it has no trail of what an assistant read.
 
+
+## Clocks and report previews (DG-03C)
+
+The third slice of the regulated extension, again a **fixture demonstration**. A company records
+what kind of entity it is, counsel activates an example rule pack, a named person says which
+system the pack reaches, and an incident's reporting clocks run from facts that people record,
+each with its own time. A compliance officer draws a preview of an evidence appendix or of a
+deadline record for a named reviewer.
+
+Read this first. The four packs are **synthetic examples written for this demonstration**. Their
+citations are labelled *example reading*, they are not legal advice, and they are not a statement
+of what applies to any company. DeputyGuard **files nothing, certifies nothing and notifies nobody
+outside the company**: a receipt is a person's record that something was done elsewhere, with
+where the receipt is kept. A due time is arithmetic on a recorded fact, not a legal conclusion.
+Every notification route is still simulated and sends nothing.
+
+| Who | Writes | Never |
+|---|---|---|
+| Compliance officer (`compliance`) | The profile, which system a pack reaches, an incident and what is known about it, a receipt, a report preview | Activates a pack, reviews a calculation, decides that no notice is required |
+| Counsel (`legal`) | Activates a pack version, reviews a calculation, records the notice decision, settles an open applicability question | Records a fact or a count |
+| Security lead (`security`) | Opens an incident and records what is known about it | Reads a legal matter |
+| Auditor (`auditor`) | Agrees with, or disputes, somebody else's applicability decision | Anything else |
+| IT (`technician`) | Nothing here | Reads an incident, a deadline or an obligation |
+
+The rules it holds, with tests in `tests/test_dg03c.py`:
+
+- **A profile activates nothing.** An insurer in New York has no requirement in force until
+  counsel activates a pack version written for that kind of entity, naming a legal approver and an
+  owner. No operation takes a rule, a citation, a number of hours or a link from a caller: a
+  version comes from the catalogue or not at all. Activating a newer version keeps the earlier
+  one as retired, and calculations already made keep the version they used.
+- **Guidance is not a filing.** Each requirement is a rule, a rule on a condition, guidance or
+  internal policy. Guidance and policy carry no legal due time and never become a clock.
+- **Applicability is decided, never inferred.** Every system starts *not assessed*. A pack reaches
+  a system only for a business activity the pack covers, on a stated basis. *Not known* goes to
+  counsel and nobody else settles it. A second person agrees or disputes; nobody reviews their own
+  decision; a dispute goes to the profile's responsible official and neither party settles it.
+- **Separate facts, separate clocks.** Occurrence, detection, discovery, a provider's awareness,
+  the firm's own awareness, determination, payment, filing and acknowledgement are recorded one
+  by one, each with its zone, its UTC time and whether it is confirmed. A provider's awareness and
+  the firm's own start two clocks with two recipients.
+- **A change is a new calculation.** Every recording is a numbered calculation and the earlier
+  ones are kept. Anything stricter applies at once. Anything that would move a deadline later, or
+  end a clock, waits for counsel's review, and until then the earlier time governs.
+- **Uncertainty starts the clock.** An unconfirmed fact, a date with no time of day, an
+  unclassified incident or counts nobody has recorded all start a clock *as a precaution* and ask
+  for review at once. A date without a time is read as the first minute of that day there.
+- **Time is the time there.** Hours are elapsed hours, across a daylight saving change. A calendar
+  day is the day in the incident's zone, to the end of that day. A local time that never happened,
+  or happened twice, is refused until its offset is given. Every due time is shown there and in
+  UTC, and the legal due time and the internal target are two fields.
+- **Counts, and only counts.** People potentially affected are the people in scope less those
+  excluded on evidence. A missing log excludes nobody. Five hundred people across two states open
+  the large path and not the media path; 501 in one state opens both; 499 opens neither and is due
+  after the end of the year. No list of people is taken or kept.
+- **Late stays late.** A receipt records when a person says it was done, against the due time in
+  force at that moment. Nothing recorded afterwards makes a late action on time. A message to
+  staff is never evidence that a person, a customer or an authority was told.
+- **A short clock alerts at once.** A clock of 24 hours or less, or an uncertain one, goes to
+  security and compliance immediately, without any assistant, and to the backup route when the
+  primary fails. A changed deadline replaces its reminders and keeps the earlier ones on record.
+- **The yearly filing covers the year before.** One cycle per covered year, due on a fixed date
+  the year after. One year's receipt does not close another's.
+- **A preview is never final.** Every preview has a number, a scope, a named reviewer, UTC and
+  local times, a redaction profile, source references, what is unresolved, what was left out and
+  what it replaces. `final`, `signed`, `released` and `submitted` are always false. The appendix
+  reports testing evidence as *not held*, because DeputyGuard holds none, and its signatory
+  checklist is always open: coverage of what DeputyGuard sees is never a statement about the
+  whole company.
+
+The fixture policies here are examples, not anyone's deadline: the internal targets inside each
+pack, the 24-hour line for an immediate alert and the 5-minute acknowledgement window.
+
+### See it in the regulated sample
+
+The sample is read-only, so its state is seeded: the work below was done before today.
+
+1. **Regulated sample · compliance officer → Reports → Obligations and scope.** The profile is an
+   insurer in `America/New_York`, and the insurer example pack is *Active*, version 2026.1, with
+   its legal approver and its owner. Seven requirements are listed; the guidance and policy rows
+   read *No legal due time*. Two systems are *Reviewed*, one is *Decided, not reviewed*, one is
+   *With counsel*, and the rest are *Not assessed*.
+2. **Reports → Deadlines and incidents.** INC-0001 has one running clock: the determination was
+   recorded at 09:30 on 27 December there, so the notice is due at *2026-12-30 09:30
+   (America/New_York)*, which is 14:30 UTC, and counsel confirmed the calculation. The two clocks
+   that run from a payment read *Not started*. The yearly filing covering 2025 is *Done on time*
+   with where its receipt is kept; the one covering 2026 is running.
+3. **Open INC-0001.** Facts with their own times, every calculation as it was worked out, and no
+   button: a sample sign-in records nothing.
+4. **Reports → Report previews.** RP-0001 is the evidence appendix for EX-17 and RP-0002 the
+   deadline record for INC-0001. Each reads *Preview · not final, not signed, not submitted*.
+   The appendix says *17 systems* and *9 of 12*, reports testing evidence as *Not held* and lists
+   signatures that stay *Open*.
+5. **Regulated sample · IT operator.** No such card on Reports, and the incident answers *Not
+   available*.
+
+### Do it yourself
+
+In a workspace of your own on the Professional sample plan, with the people from the DG-02C
+section granted their roles on this computer:
+
+1. **Compliance officer → Reports → Obligations and scope → Record the profile.** Kind of entity,
+   a time zone such as `America/New_York`, jurisdictions as short codes, a responsible official.
+   Nothing is in force afterwards.
+2. **Counsel → Obligations and scope → Activate a version.** Choose the pack written for that kind
+   of entity, a legal approver and an owner.
+3. **Compliance officer → Record a decision.** Say that the pack applies to one system for an
+   activity, with a basis. For another choose *Not known*: it is now with counsel. As the
+   **auditor**, agree with the first.
+4. **Compliance officer → Deadlines and incidents → Open an incident.** It starts no clock. On its
+   page record the determination with a time: the clock runs, and the page shows the due time
+   there and in UTC, *Awaiting counsel's review*.
+5. **Counsel** confirms the calculation. Record a later time for the same fact as the compliance
+   officer: a second calculation appears and the due time does not move until counsel confirms
+   that one too. The first is marked *Superseded, kept*.
+6. **Compliance officer → Record as done**, with when and where the receipt is kept. Then **Report
+   previews → Draw a preview** of the deadline record.
+
+The other three packs work the same way, each for its own kind of entity: an adviser's provider
+and firm clocks with the affected population, a provider's counts by state, and a utility's
+one-hour clock with its separate rule for an attempt.
+
+Over REST the reads are `GET /v1/profile`, `/v1/obligations`, `/v1/incidents`,
+`/v1/incidents/{id}`, `/v1/deadlines` (`before` takes a date), `/v1/reports/previews` and
+`/v1/reports/previews/{id}`. The writes are `POST /v1/profile`, `/v1/obligations/packs`,
+`/v1/applicability`, `/v1/applicability/{id}/review`, `/v1/incidents`,
+`/v1/incidents/{id}/record` and `/review`, `/v1/deadlines/{id}/decision` and `/receipt`, and
+`/v1/reports/previews`. Over MCP there are three additions and no more: `obligations_list`,
+`deadlines_list` and `report_preview`, which draws a preview for a named reviewer. No tool
+records a fact, classifies a system, reviews a calculation, decides or files.
+
+| Operation | Who | Plan |
+|---|---|---|
+| Reading the profile, obligations, incidents, deadlines and previews | Compliance officer, counsel, auditor; incidents and deadlines also the security lead | Every plan |
+| Recording on an open incident, reviewing a calculation, the notice decision, a receipt | As in the table above | Every plan. A running clock is never stranded by a plan. |
+| The profile, activating a pack, applicability, opening an incident, drawing a preview | As in the table above | Professional sample plan and above |
+
+What this slice does not do: it submits nothing to an authority and sends no notice to anyone; it
+holds no rule that a lawyer has reviewed; it takes no list of people, only counts; it keeps no
+accounting of disclosures and no retention schedule; it exports no binder; and only the insurer
+has a sample workspace, so the other three packs are reached in a workspace of your own.
 
 ## Sample requests
 
@@ -649,7 +797,8 @@ Ten reads are MCP tools on a local stdio server for anyone who reads the invento
 (`asset_id`) and `my_attention`. They return the same facts, blockers and scope as the REST routes
 and the console. There is no approve, execute or delete tool. A compliance officer, counsel or
 auditor is also offered `exams_list`, `audit_population`, `evidence_gaps` and `decision_trace`,
-and a compliance officer `evidence_request_draft`, which records a draft. On the Professional sample plan an operator's workspace
+and a compliance officer `evidence_request_draft`, which records a draft. The same three roles read
+`obligations_list` and `deadlines_list`, and a compliance officer can call `report_preview`. On the Professional sample plan an operator's workspace
 also offers the case tools; for a retirement those are two reads, `retirement_preview` (`asset_id`)
 and `case_status` (`case_id`). The sample workspaces answer over MCP on every plan; MCP
 reads of an operator's own workspace are part of the Essentials sample plan.
@@ -759,6 +908,11 @@ to C06, a hold placed while disposal is pending, the separate Legal and IT views
 accepting and the other failing, the backup delivering, acknowledgement and replay, isolation
 between workspaces, that no sample sign-in can make any of the writes, that nothing is sent
 anywhere, the local command that loads the practice sources, and the console.
+`tests/test_dg03c.py` holds the DG-03C acceptance tests: the stories C02, L05, F01, F02, H01, E01
+and E02, a pack that only counsel activates, guidance that never becomes a filing, the clock
+fixtures around daylight saving, midnight, 499, 500 and 501 people, an unconfirmed trigger, 24 and
+72 hours and the prior-year filing, a late action that stays late, the alert that survives a route
+outage, the two previews, the role and plan rules, that nothing submits anywhere, and the console.
 `tests/test_dg05.py` holds the DG-05 acceptance tests: the preview, a draft approved by someone
 else by its digest, the four answers, the seven snapshots of the kit's lab reproduced through the
 product with their history kept across a restart, the twelve retirement failure cases, two holds
@@ -777,7 +931,10 @@ server's side, and a second run drives the DG-03 section. A third run drives the
 screens, after the fixture has registered two more assets there, and a fourth retires one of them.
 A fifth reads the regulated sample as each of its four roles. A sixth and a seventh drive DG-02C:
 the operator saves and tests two routes, the fixture removes the chat app from one of them, and
-counsel, IT, a compliance officer and an auditor do the rest in two workspaces.
+counsel, IT, a compliance officer and an auditor do the rest in two workspaces. An eighth drives
+DG-03C in the second of them, after the fixture has moved counsel there: the profile, counsel's
+activation, applicability, an incident whose deadline loosens only on review, a receipt and two
+previews.
 Set
 `DEPUTYGUARD_CHROME` to a browser path if Chrome is not in the usual place. Without Node or Chrome
 those tests are skipped and reported as skipped. The tests never touch `app/var/`.
@@ -824,18 +981,18 @@ node endpoint-fixtures.mjs
 | Holds, and what remains | Built, on every plan. A hold stops every hand-off for the item and is lifted only by whoever placed it. Something kept, transferred or still recoverable is listed with its custodian and a review date; a date that passes escalates and assumes nothing. |
 | Reopening | Built. Attributed activity after retirement, a restored copy or a contradicting reading opens a new generation, supersedes the earlier record and keeps it. |
 | Independent verification of a retirement | Professional and above: the Retirement Evidence Record, and a reviewer's sign-off when nothing remains. Below that the same receipts are shown as reported and a finished case is a completed checklist. No certificate is issued on any plan. |
-| REST, and twenty-four MCP tools | Built: six reads, four more that are open on every plan (`source_coverage`, `ai_use_list`, `disposition_constraints`, `my_attention`), four reads and one draft (`evidence_request_draft`) for the compliance role (Professional and above), `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
+| REST, and twenty-seven MCP tools | Built: six reads, four more that are open on every plan (`source_coverage`, `ai_use_list`, `disposition_constraints`, `my_attention`), four reads and one draft (`evidence_request_draft`) for the compliance role (Professional and above), two more reads (`obligations_list`, `deadlines_list`) and one preview (`report_preview`) for the same roles, `access_propose`, and eight case tools (Professional and above): five reads (`retirement_preview` and `case_status` among them), a draft quarantine case, a draft release plan and a request for fresh readings. No MCP tool drafts a retirement, sends for review, confirms or approves a plan, hands anything off, imports a reading or a receipt, decides, signs off, closes, withdraws, records an owner's answer or a contract. |
 | Collected sources (DG-01C) | Built as a fixture demonstration, for the regulated sample only. A paged API fixture and an approved read-only MCP inventory are read by the server at start. No operator workspace collects anything, and no caller can start a collection. |
 | Compliance workspace reads (DG-01C) | Built: review population, sampled decisions with named gaps, a decision's chain as references, AI use in scripts and jobs, what each source covers, and a neutral disposal restriction. Reads only. |
+| Example rule packs, applicability, incident clocks, report previews (DG-03C) | Built as a fixture demonstration: four synthetic packs that only counsel activates, applicability decided per system by a named person and reviewed by another, incidents whose clocks run from separately recorded facts in their own zone and in UTC, calculations that are kept and loosen only on counsel's review, receipts a person records, and previews that are never final. Nothing is filed and no deadline is legal advice. |
 | Holds, exception cases, frozen samples, document requests (DG-02C) | Built as a fixture demonstration: counsel's matters and holds with four states per custodian, a block on disposal hand-offs on every plan, a neutral view for everyone else, frozen samples with rerun and delta, a case per gap, and a document request list with partial productions. |
 | Notification routes (DG-02C) | Simulated. Routes bound to identifiers, a test before use, fallback, bounded retries, one delivery per event, acknowledgement, and an in-app queue on every plan. Nothing is sent anywhere. |
-| Deadline clocks, thresholds, a filing appendix | Not built. They are DG-03C. |
 | Quarantine decision model (`deputyguard/quarantine.py`) | The rules every quarantine case is replayed through. Its destruction and certificate parts are reached by no surface of this build. Retirement has its own rules in `deputyguard/retirements.py`. |
 | Containing or retiring anything in another system | Not built. DeputyGuard changes no schedule, account, grant, credential or stored data anywhere. A case records what people did and what systems reported. |
 | Destruction, certificates | Not built. The console lists destroy as planned and offers no control for it. A case says why nothing can be disposed of and names what is known to remain. |
 | Granting, changing or removing access anywhere | Not built, and not planned for this prototype. |
 | Sign-in (including one for owners), billing, sending a notification to any real service, scheduled or background collection, team ownership, live connectors | Not built |
-| The regulated extension beyond DG-01C and DG-02C: deadline clocks and thresholds, a filing appendix, a trail of what an assistant read, routes per audience | Not built. DG-03C is the next slice, on request (last section). |
+| The regulated extension beyond its three slices: submitting or sending anything, rules a lawyer has reviewed, an accounting of disclosures, a retention schedule, an exported binder, a trail of what an assistant read, routes per audience | Not built |
 
 How the plan wording was read, where it left a choice:
 
@@ -951,7 +1108,7 @@ conclusion. A simulated gate is never described as a production control.
 |---|---|---|
 | DG-01C | **Built as a fixture demonstration** (see *The regulated sample* above). An approved read-only MCP inventory collected beside an API fixture and reconciled; an examination sample answered the same way over MCP, REST and the console; restricted detail withheld from operations | DG-01 to DG-03 (built) |
 | DG-02C | **Built as a fixture demonstration** (see *Attention and preservation* above). Preservation holds that block disposal without returning anything to service, separate legal and operations views, exception cases, frozen samples, document requests, simulated notification routes with fallback and replay | DG-04 and DG-05 (built). Disposal is the retirement case's hand-offs until DG-06 exists |
-| DG-03C | Deadline clocks with their separate starting facts, sector thresholds, a filing evidence appendix | Simulates incident and retirement records until DG-05 exists |
+| DG-03C | **Built as a fixture demonstration** (see *Clocks and report previews* above). Synthetic example rule packs that only counsel activates, applicability decided per system, incident clocks with their separate starting facts, sector thresholds on counts, and previews of an evidence appendix and of a deadline record | DG-01C and DG-02C (built) |
 | Pilot readiness | The remaining stories, and sandboxes that are separately authorized | DG-07 |
 
 What already holds in this build, with tests in `tests/test_regulated.py` and the acceptance files:
@@ -991,9 +1148,21 @@ DG-02C adds, with tests in `tests/test_dg02c.py`:
 - A frozen sample that reruns to the same decisions, a case per gap in which an accepted risk is
   never a passed test, and a document request list whose productions name what is missing.
 
+DG-03C adds, with tests in `tests/test_dg03c.py`:
+
+- Example rule packs that stay inactive until counsel activates a version for the right kind of
+  entity, with guidance and internal policy kept apart from rules and never given a due time.
+- Applicability decided for each system by a named person, reviewed by another, and never inferred.
+- Clocks that run from facts recorded separately, in the incident's zone and in UTC, with every
+  calculation kept and nothing loosened until counsel has reviewed it.
+- Counts of people, never lists; thresholds applied to the counts; a late action that stays late.
+- Previews of an evidence appendix and of a deadline record that are never final, signed or
+  submitted, and that certify nothing about the company.
+
 The examination and the matter in the regulated sample are supplied facts, and so is the casework
-seeded on it. Nothing in this build is an obligation register or a deadline calculator, no message
-leaves it, and no row of any audit register is marked as met.
+seeded on it. The rule packs are synthetic examples, not a register of anyone's obligations, and a
+due time here is arithmetic on a recorded fact, not legal advice. No message leaves this build, and
+no row of any audit register is marked as met.
 
 ## Brand files
 
