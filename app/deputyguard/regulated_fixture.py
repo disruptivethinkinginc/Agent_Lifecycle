@@ -473,7 +473,8 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
         {"fact": "determined", "at": "2026-12-27T09:30:00-05:00", "source": "Incident log"}])
     at("2026-12-27T15:30:00Z")
     ws.clocks.calculation_review(counsel, opened.id, 1, "confirmed")
-    at("2026-12-27T16:00:00Z")
+    at("2026-12-28T09:00:00Z")                        # after every source was last complete, never before
+    ws.ext("compliance").seed_sample(tenant_id, exam_id, compliance=cco, people=people, incident_id=opened.id)
     ws.reports.report_preview(cco, "ai_governance_appendix", people["Imani Castellanos"], exam_id=exam_id)
     ws.reports.report_preview(cco, "deadline_record", people["Dana Okafor"], incident_id=opened.id)
     moment[0] = received

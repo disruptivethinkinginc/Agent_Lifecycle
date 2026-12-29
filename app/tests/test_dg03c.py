@@ -890,7 +890,7 @@ def test_dg03c_the_appendix_is_a_preview_of_what_is_held_and_never_a_filing_or_a
         assert phrase in first["says"].lower()
     sections = {s["key"]: s for s in first["sections"]}
     assert list(sections) == ["inventory", "applicability", "decisions", "exceptions", "preservation", "testing",
-                              "deadlines"]
+                              "oversight", "deadlines"]
     assert sections["inventory"]["state"] == "partial"
     assert "17 systems" in " ".join(sections["inventory"]["lines"])
     assert "9 of 12" in " ".join(sections["decisions"]["lines"]) and "not a rate" in " ".join(sections["decisions"]["lines"])

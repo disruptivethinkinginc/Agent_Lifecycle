@@ -739,39 +739,46 @@ class Service:
     def released(self, tenant_id: str, subject_id: str) -> list[dict]:
         return [row for row in self.releases(tenant_id) if row["subject_id"] == subject_id]
 
+    # -- supplied facts of the regulated sample. No REST route and no MCP tool calls this. ---------------------
 
-def seed_sample(workspace, tenant_id: str, exam_id: str, *, compliance: AuthContext, people: dict) -> None:
-    """Supplied facts of the regulated sample: the mark on the sample relied on, the review's stated scope, one
-    looked-up review, where two pieces of evidence are kept, who owes a third, and one provider.
+    def seed_sample(self, tenant_id: str, exam_id: str, *, compliance: AuthContext, people: dict,
+                    incident_id: str | None = None) -> None:
+        """The mark on the sample relied on, the review's stated scope, where two pieces of evidence are kept, who
+        owes a third, one looked-up review and one provider.
 
-    Called by the sample's own set-up, through the same service methods a person would use. Everything is
-    invented, and none of it is a finding about anyone.
-    """
-    service = workspace.ext(NAME)
-    exams = workspace.examinations
-    from ..examinations import samples
+        Called by the sample's own set-up, through the same methods a person would use. Everything is invented,
+        and none of it is a finding about anyone.
+        """
+        from ..examinations import samples
 
-    first = samples(workspace.inv.store, tenant_id)[exam_id][0]
-    exams.sample_rely(compliance, exam_id, first["id"],
-                      "The examiner chose these twelve. It is the sample the request letter refers to.")
-    service.review_scope_record(
-        compliance, exam_id, "Underwriting and pricing decisions issued in 2026",
-        outside=[{"what": "Claims", "why": "No decision source is connected for claims. The only claims system "
-                                           "listed is in development."}],
-        control_total=20, control_source="Underwriting system, decisions issued in 2026")
-    view = workspace.inv.view(compliance)
-    systems = {a.key: a.id for a in view.agents()}
-    service.assurance_evidence_record(compliance, "validation", "DOC-7781 in the document system", "2026-03-18",
-                                      asset_id=systems["UW-07"], covers="Version V7, before release")
-    service.assurance_evidence_ask(compliance, "drift_monitoring", people["Dana Okafor"], "2027-01-15",
-                                   asset_id=systems["UW-07"])
-    service.assurance_evidence_record(compliance, "policy_approval", "Board minutes 2026-02, item 6", "2026-02-24",
-                                      covers="2026")
-    service.provider_record(compliance, "credit-score-vendor", "The outside credit score used in underwriting",
-                            contract_ref="Contract CT-2025-031 in the contract register",
-                            notice_terms="Tells us of an incident within 72 hours of becoming aware (clause 14.2)",
-                            diligence_date="2026-05-12", diligence_ref="Vendor review VR-2026-07",
-                            asset_ids=[systems["UW-05"]])
+        exams = self.ws.examinations
+        first = samples(self.store, tenant_id)[exam_id][0]
+        exams.sample_rely(compliance, exam_id, first["id"],
+                          "The examiner chose these twelve. It is the sample the request letter refers to.")
+        self.review_scope_record(
+            compliance, exam_id, "Underwriting and pricing decisions issued in 2026",
+            outside=[{"what": "Claims", "why": "No decision source is connected for claims. The only claims system "
+                                               "in the register is in development."}],
+            control_total=20, control_source="Underwriting system, decisions issued in 2026")
+        view = self.inv.view(compliance)
+        systems = {a.key: a.id for a in view.agents()}
+        self.assurance_evidence_record(compliance, "validation", "DOC-7781 in the document system", "2026-03-18",
+                                       asset_id=systems["UW-07"], covers="Version V7, before release")
+        self.assurance_evidence_ask(compliance, "drift_monitoring", people["Dana Okafor"], "2027-01-15",
+                                    asset_id=systems["UW-07"])
+        self.assurance_evidence_record(compliance, "policy_approval", "Board minutes 2026-02, item 6", "2026-02-24",
+                                       covers="2026")
+        self.provider_record(compliance, "credit-score-vendor", "The outside credit score used in underwriting",
+                             contract_ref="Contract CT-2025-031 in the contract register",
+                             notice_terms="Tells us of an incident within 72 hours of becoming aware (clause 14.2)",
+                             diligence_date="2026-05-12", diligence_ref="Vendor review VR-2026-07",
+                             asset_ids=[systems["UW-15"], systems["UW-07"]],
+                             incident_ids=[incident_id] if incident_id else None)
+        decision = next(e for e in self.reads._decisions(view).values() if e["ref"] == "UWD-0412")
+        self.decision_lookup_record(compliance, decision["id"], "human_review",
+                                    "Reviewed by a second underwriter, who agreed with the decline.",
+                                    kept_in="Underwriting system", reviewer="A second underwriter (name in the file)",
+                                    outcome="agreed", dated="2026-03-11")
 
 
 def _own(method: str):

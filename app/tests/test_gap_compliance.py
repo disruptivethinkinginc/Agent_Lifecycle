@@ -599,3 +599,273 @@ def test_g056_a_release_record_names_who_handed_what_to_whom_and_sends_nothing(n
     whole = ok(send(x, "/v1/releases", {"kind": "review", "subject_id": made["id"], "recipient": "Examiner",
                                         "format": "pdf"}, CCO))
     assert whole["releases"][0]["title"].startswith("EX-21") and len(events(x, x.ws, "release_recorded")) == 3
+
+
+# --- reports: assembled from what is on record, and each says what is missing -----------------------------------
+
+def preview(world, kind: str, who: str = CCO, **over):
+    body = {"kind": kind, "reviewer_id": person(world, "Imani Castellanos"), **over}
+    return send(world, "/v1/reports/previews", body, who)
+
+
+def sections_of(report: dict) -> dict:
+    return {s["key"]: s for s in report["sections"]}
+
+
+@pytest.fixture
+def reviewed(named):
+    """The practice workspace with a review, the examiner's twelve frozen, and one gap given to a person."""
+    x = named  # noqa: F811
+    made = ok(exam(x))
+    sample = ok(judgment(x, made["id"]))
+    case = open_case(x, made["id"])
+    x.exam, x.sample, x.case = made, sample, case
+    return x
+
+
+def test_g041_a_preview_is_never_drawn_before_one_of_its_own_sources_was_last_complete(reviewed):
+    x = reviewed  # noqa: F811
+    x.clock.set("2026-12-27T16:00:00Z")                      # the day before the sources were last complete
+    refused = preview(x, "ai_governance_appendix", exam_id=x.exam["id"])
+    assert err(refused) == (409, "sources_newer")
+    message = refused.json()["error"]["message"]
+    assert "2026-12-27T16:00:00Z" in message and "2026-12-28T06:00:00Z" in message
+    assert events(x, x.ws, "report_previewed") == []
+    x.clock.set("2026-12-28T14:00:00Z")
+    assert ok(preview(x, "ai_governance_appendix", exam_id=x.exam["id"]))["generated_at"] == "2026-12-28T14:00:00Z"
+
+
+def test_g041_the_sample_insurers_previews_are_drawn_after_its_sources(w):  # noqa: F811
+    sources = read(w, "/v1/sources/coverage", SAMPLE["cco"])["sources"]
+    newest = max(s["last_complete_at"] for s in sources if s["last_complete_at"])
+    drawn = read(w, "/v1/reports/previews", SAMPLE["cco"])["reports"]
+    assert drawn and all(row["generated_at"] >= newest for row in drawn)
+
+
+def test_g082_the_appendix_lists_the_systems_every_sampled_decision_and_every_clock_it_counts(reviewed):
+    x = reviewed  # noqa: F811
+    first = ok(preview(x, "ai_governance_appendix", exam_id=x.exam["id"]))
+    parts = sections_of(first)
+    systems = parts["inventory"]["table"]
+    assert systems["columns"] == ["Key", "System", "State in the register", "What the register calls it",
+                                  "Signs of AI use seen", "Accountable person"]
+    assert len(systems["rows"]) == 17 and all(len(row) == 6 for row in systems["rows"])
+    decisions = parts["decisions"]["table"]
+    assert decisions["columns"][:3] == ["Decision", "Outcome", "Decided"] and len(decisions["rows"]) == 12
+    by_ref = {row[0]: dict(zip(decisions["columns"], row)) for row in decisions["rows"]}
+    gap = by_ref[rf.DECLINED_NO_REVISION]
+    assert (gap["Outside score revision"], gap["Support"], gap["Gap is with"], gap["Due"]) == (
+        "missing", "Incomplete", "Soren Halvorsen", "2027-01-11")
+    assert by_ref["UWD-0981"]["Gap is with"] == "Nobody named"
+    assert by_ref[rf.DECLINED_COMPLETE]["Review record"] == "HR-0412" and by_ref["UWD-0519"]["Outside score revision"] == "does not apply"
+    # Nothing reads "Held" or "Not held": those words were taken for legal holds.
+    text = str(first)
+    assert "Not held" not in text and "not held" not in text and "Held in part" not in text
+    # The board copy keeps the counts and drops the table of decisions and the people.
+    board = ok(preview(x, "ai_governance_appendix", exam_id=x.exam["id"], redaction="board"))
+    cut = sections_of(board)
+    assert cut["decisions"]["table"] is None and "Accountable person" not in cut["inventory"]["table"]["columns"]
+    assert "Asked of" not in cut["testing"]["table"]["columns"] and "UWD-" not in str(board)
+
+
+def test_g082_every_clock_the_appendix_counts_is_listed(w):  # noqa: F811
+    listed = read(w, "/v1/reports/previews", SAMPLE["cco"])["reports"]
+    appendix = only(p for p in listed if p["kind"] == "ai_governance_appendix")
+    whole = read(w, f"/v1/reports/previews/{appendix['id']}", SAMPLE["audit"])
+    lines = sections_of(whole)["deadlines"]["lines"]
+    counted = sum(int(n) for n in re.findall(r"(\d+) (?:met|running|overdue|late|precautionary|no notice)", lines[0]))
+    assert counted == len(lines) - 1 == 3
+    assert any("INC-0001" in line for line in lines) and sum("covering" in line for line in lines) == 2
+
+
+def test_g079_the_appendix_reads_the_register_and_says_who_owes_what_instead_of_a_flat_not_held(reviewed):
+    x = reviewed  # noqa: F811
+    bare = sections_of(ok(preview(x, "ai_governance_appendix", exam_id=x.exam["id"])))
+    assert bare["testing"]["state"] == "unsupported" and bare["oversight"]["state"] == "unsupported"
+    assert any("actuarial" in line for line in bare["testing"]["lines"]) and bare["testing"]["missing"]
+    asset = system(x, "UW-07")
+    ok(send(x, "/v1/assurance-evidence", {"kind": "validation", "reference": "DOC-7781 in the document system",
+                                          "dated": "2026-03-18", "asset_id": asset}, CCO))
+    ok(send(x, "/v1/assurance-evidence/requests", {"kind": "drift_monitoring", "owner_id": person(x, "Dana Okafor"),
+                                                   "due": "2027-01-15", "asset_id": asset}, CCO))
+    ok(send(x, "/v1/assurance-evidence", {"kind": "policy_approval", "reference": "Board minutes 2026-02, item 6",
+                                          "dated": "2026-02-24"}, CCO))
+    x.clock.set("2026-12-28T15:00:00Z")
+    after = ok(preview(x, "ai_governance_appendix", exam_id=x.exam["id"]))
+    parts = sections_of(after)
+    assert parts["testing"]["state"] == "partial" and parts["oversight"]["state"] == "partial"
+    rows = [dict(zip(parts["testing"]["table"]["columns"], row)) for row in parts["testing"]["table"]["rows"]]
+    on = only(r for r in rows if r["On record"] == "On record")
+    assert (on["Kind of evidence"], on["Where it is kept"], on["Dated"]) == (
+        "Validation before release", "DOC-7781 in the document system", "2026-03-18")
+    owed = only(r for r in rows if r["Asked of"])
+    assert (owed["Asked of"], owed["Due"], owed["On record"]) == ("Dana Okafor", "2027-01-15", "Not on record: asked")
+    assert any("1 asked of a named person" in line for line in after["unresolved"])
+    assert "1 of 3 pieces of evidence of oversight asked about is on record" in parts["oversight"]["lines"][0]
+    # Nothing here is marked as met: a reference is on record, typed by a person, and that is all it says.
+    assert "not verified" in " ".join(parts["oversight"]["lines"]) and "compliant" not in str(after).lower()
+
+
+def test_g083_the_examiner_package_is_assembled_from_what_is_on_record_and_says_what_is_missing(reviewed):
+    x = reviewed  # noqa: F811
+    assert err(preview(x, "examiner_package", AUD, exam_id=x.exam["id"])) == (403, "forbidden")
+    assert err(preview(x, "examiner_package")) == (400, "invalid_request")
+    assert err(preview(x, "examiner_package", exam_id=x.exam["id"], redaction="board")) == (400, "invalid_request")
+    made = ok(preview(x, "examiner_package", exam_id=x.exam["id"]))
+    parts = sections_of(made)
+    assert list(parts) == ["scope", "systems", "not_covered", "population", "sample", "decisions", "gaps", "sources",
+                           "handed_over"]
+    assert made["title"] == "Examiner package" and made["subject_kind"] == "exam" and made["final"] is False
+    # Scope: nobody has stated it and nothing is reconciled, and the package says so.
+    assert parts["scope"]["state"] == "unsupported" and len(parts["scope"]["missing"]) == 2
+    assert len(parts["systems"]["table"]["rows"]) == 17 and "Accountable person" in parts["systems"]["table"]["columns"]
+    assert any("Any other kind of business has no decision source" in line for line in parts["not_covered"]["lines"])
+    sample_lines = " ".join(parts["sample"]["lines"])
+    assert "EX-21:r1: 12 of 20 decisions" in sample_lines and "Chosen by judgment" in sample_lines
+    assert AUDITOR_NAME in sample_lines and x.sample["digest"] in sample_lines
+    assert len(parts["sample"]["table"]["rows"]) == 20
+    assert sum(row[1] == "Yes" for row in parts["sample"]["table"]["rows"]) == 12
+    assert len(parts["decisions"]["table"]["rows"]) == 12 and "9 of 12" in parts["decisions"]["lines"][0]
+    gap_rows = {row[0]: row for row in parts["gaps"]["table"]["rows"]}
+    assert gap_rows[rf.DECLINED_NO_REVISION][2:5] == ["Soren Halvorsen", "2027-01-11", x.case["number"]]
+    assert gap_rows["UWD-0981"][2] == "Nobody named" and parts["gaps"]["state"] == "partial"
+    assert parts["gaps"]["missing"] == ["2 gaps have nobody named."]
+    assert all(row[2] for row in parts["sources"]["table"]["rows"])           # every source carries its date
+    assert parts["handed_over"]["state"] == "unsupported"
+    assert made["unresolved"] == [line for s in made["sections"] for line in s["missing"]]
+    assert made["signatories"] == [] and "not a filing" in made["says"].lower()
+
+    # Once the scope is stated and reconciled, and something was handed over, the next package says that.
+    ok(send(x, f"/v1/exams/{x.exam['id']}/scope", {
+        "covers": "Underwriting and pricing decisions issued in 2026",
+        "outside": [{"what": "Claims", "why": "No decision source is connected for claims"}],
+        "control_total": 20, "control_source": "Underwriting system"}, CCO))
+    ok(send(x, "/v1/releases", {"kind": "sample", "subject_id": x.sample["id"], "recipient": "Examiner (synthetic)",
+                                "format": "csv"}, CCO))
+    x.clock.set("2026-12-28T15:00:00Z")
+    second = ok(preview(x, "examiner_package", exam_id=x.exam["id"]))
+    later = sections_of(second)
+    assert second["supersedes"] == made["number"] and later["scope"]["state"] == "supported"
+    assert any("Outside the review, as stated: Claims" in line for line in later["scope"]["lines"])
+    assert any("RL-0001" in line and "Examiner (synthetic)" in line for line in later["handed_over"]["lines"])
+    assert "DeputyGuard sent nothing" in later["handed_over"]["lines"][-1]
+
+
+def test_g078_the_annual_review_has_scope_population_sample_test_result_exceptions_and_an_open_sign_off(reviewed):
+    x = reviewed  # noqa: F811
+    made = ok(preview(x, "annual_review", exam_id=x.exam["id"]))
+    parts = sections_of(made)
+    assert list(parts) == ["scope", "population", "sample", "test", "result", "exceptions", "sign_off"]
+    assert "What was not tested" in parts["test"]["lines"][1]
+    assert "9 of 12 sampled decisions" in parts["result"]["lines"][0] and parts["result"]["state"] == "partial"
+    assert len(parts["result"]["table"]["rows"]) == 12
+    assert x.case["number"] in " ".join(parts["exceptions"]["lines"]) and "No retest recorded" in " ".join(parts["exceptions"]["lines"])
+    assert parts["sign_off"]["state"] == "unsupported" and parts["sign_off"]["missing"]
+    assert len(made["signatories"]) == 3 and {item["state"] for item in made["signatories"]} == {"open"}
+    assert any("adequate and effective" in item["what"] for item in made["signatories"])
+    text = str(made).lower()
+    for banned in ("fully compliant", "100%", "certified", "effective." ):
+        assert banned not in text, banned
+    assert made["final"] is False and made["signed"] is False and made["submitted"] is False
+
+
+def test_g059_the_four_linked_reports_each_open_and_each_lists_the_others(reviewed):
+    x = reviewed  # noqa: F811
+    page = read(x, "/v1/reports/previews", CCO)
+    assert [k["kind"] for k in page["kinds"]] == [
+        "ai_governance_appendix", "deadline_record", "examiner_package", "annual_review", "provider_accountability",
+        "records_disposition"]
+    assert {k["kind"]: k["subject"] for k in page["kinds"]}["records_disposition"] == "workspace"
+    assert [(row["kind"], row["latest"]) for row in page["linked"]] == [
+        ("annual_review", None), ("provider_accountability", None), ("deadline_record", None),
+        ("records_disposition", None)]
+    assert err(preview(x, "provider_accountability", exam_id=x.exam["id"])) == (400, "invalid_request")
+
+    providers = ok(preview(x, "provider_accountability"))
+    parts = sections_of(providers)
+    assert parts["providers"]["state"] == "unsupported" and parts["providers"]["lines"] == ["No provider is on record."]
+    assert parts["not_recorded"]["state"] == "unsupported"
+    assert any("credit-score-vendor is named by a source and has no provider record" in line
+               for line in providers["unresolved"])
+    ok(send(x, "/v1/providers", {"name": "credit-score-vendor", "provides": "The outside credit score",
+                                 "asset_ids": [system(x, "UW-15")]}, CCO))
+    x.clock.set("2026-12-28T15:00:00Z")
+    again = ok(preview(x, "provider_accountability"))
+    row = dict(zip(sections_of(again)["providers"]["table"]["columns"], only(sections_of(again)["providers"]["table"]["rows"])))
+    assert row["Provider"] == "credit-score-vendor" and row["Contract kept in"] == "" and row["Entered by"].startswith(OFFICER_NAME)
+    assert sections_of(again)["providers"]["state"] == "partial" and again["supersedes"] == providers["number"]
+
+    manifest = ok(preview(x, "records_disposition"))
+    kept = sections_of(manifest)
+    assert list(kept) == ["preservation", "cases", "disposition", "certificates"]
+    assert kept["cases"]["lines"] == ["No retirement or destruction case is recorded in this workspace."]
+    assert "no certificate of destruction is ever issued from here" in kept["certificates"]["lines"][0]
+    ok(preview(x, "annual_review", exam_id=x.exam["id"]))
+    linked = read(x, f"/v1/reports/previews/{manifest['id']}", AUD)["linked"]
+    assert [(row["kind"], bool(row["latest"])) for row in linked] == [
+        ("annual_review", True), ("provider_accountability", True), ("deadline_record", False),
+        ("records_disposition", True)]
+    assert linked[1]["latest"]["number"] == again["number"]
+
+
+def test_g056_a_preview_shows_who_handed_it_over_and_is_still_never_released_by_deputyguard(reviewed):
+    x = reviewed  # noqa: F811
+    made = ok(preview(x, "examiner_package", exam_id=x.exam["id"]))
+    assert made["handed_over"] == [] and made["prepared_by_says"].startswith(OFFICER_NAME) and made["recorded_at"]
+    page = ok(send(x, "/v1/releases", {"kind": "report", "subject_id": made["id"], "recipient": "Examiner (synthetic)",
+                                       "format": "pdf"}, CCO))
+    row = only(page["releases"])
+    assert (row["fingerprint"], row["same_person"], row["named_reviewer"]) == (made["digest"], True, "Imani Castellanos")
+    seen = read(x, f"/v1/reports/previews/{made['id']}", AUD)
+    handed = only(seen["handed_over"])
+    assert (handed["recipient"], handed["format_says"]) == ("Examiner (synthetic)", "Saved as PDF from the browser")
+    assert handed["by_says"].startswith(OFFICER_NAME) and handed["sent_by_deputyguard"] is False
+    assert seen["released"] is False and seen["final"] is False and seen["submitted"] is False
+
+
+def test_g084_an_audit_room_also_limits_previews_and_releases_to_its_review(reviewed):
+    x = reviewed  # noqa: F811
+    other = ok(exam(x, ref="EX-22", title="Claims handling review"))
+    mine = ok(preview(x, "examiner_package", exam_id=x.exam["id"]))
+    theirs = ok(preview(x, "examiner_package", exam_id=other["id"]))
+    wide = ok(preview(x, "records_disposition"))
+    ok(send(x, "/v1/audit-rooms", {"member": AUD, "exam_id": x.exam["id"], "ends_on": "2027-01-10"}, CCO))
+    listed = read(x, "/v1/reports/previews", AUD)["reports"]
+    assert [row["number"] for row in listed] == [mine["number"]]
+    assert status(x, f"/v1/reports/previews/{theirs['id']}", AUD) == (404, "not_found")
+    assert status(x, f"/v1/reports/previews/{wide['id']}", AUD) == (404, "not_found")
+    assert read(x, f"/v1/reports/previews/{mine['id']}", AUD)["number"] == mine["number"]
+
+
+# --- the regulated sample: what a first visitor reads ------------------------------------------------------------
+
+def test_the_sample_insurer_shows_a_marked_sample_a_stated_scope_evidence_owed_and_a_provider(w):  # noqa: F811
+    cco, audit = SAMPLE["cco"], SAMPLE["audit"]
+    review = only(read(w, "/v1/exams", cco)["exams"])
+    assert (review["ref"], review["snapshot"], review["relied_how"], review["revisions"]) == ("EX-17", "EX-17:r1", "marked", 1)
+    listed = read(w, f"/v1/exams/{review['id']}/sample-revisions", audit)
+    assert listed["relied"]["by_says"].startswith("Priya Nair") and only(listed["revisions"])["frozen_by_says"].startswith("Noah Brandt")
+    assert listed["can"] == {"freeze": False, "working": False, "rely": False}          # a sample is read-only
+    population = read(w, f"/v1/exams/{review['id']}/decision-population", cco)
+    assert only(population["stated"]["outside"])["what"] == "Claims" and population["reconciliation"]["state"] == "matches"
+    assert population["can"] == {"state_scope": False}
+    evidence = read(w, "/v1/assurance-evidence", cco)
+    assert evidence["summary"]["testing"]["on_record"] == 1 and evidence["summary"]["testing"]["asked"] == 1
+    assert evidence["summary"]["oversight"]["on_record"] == 1 and "brought under an active rule set" in evidence["scope_says"]
+    provider = only(read(w, "/v1/providers", cco)["providers"])
+    assert provider["name"] == "credit-score-vendor" and only(provider["incidents"])["number"] == "INC-0001"
+    assert {s["key"] for s in provider["systems"]} == {"UW-07", "UW-15"}
+    decisions = read(w, f"/v1/exams/{review['id']}/gaps", cco)["decisions"]
+    complete = only(d for d in decisions if d["ref"] == rf.DECLINED_COMPLETE)
+    trace = read(w, f"/v1/decisions/{complete['id']}/trace", audit)
+    looked = {link["link"]: link for link in trace["chain"]}["human_review"]["lookup"]
+    assert looked["outcome"] == "agreed" and looked["basis"].startswith("Entered by Priya Nair")
+    with_case = only(d for d in decisions if d["ref"] == rf.DECLINED_NO_REVISION)
+    assert with_case["assigned"]["name"] == "Soren Halvorsen"
+    # Nothing in the sample can be written: every one of these is refused for a sample sign-in.
+    for path, body in ((f"/v1/exams/{review['id']}/relied-sample", {"sample_id": review["sample_id"], "reason": "x"}),
+                       (f"/v1/exams/{review['id']}/working-samples", {"method": "random", "size": 3, "seed": "s"}),
+                       ("/v1/releases", {"kind": "review", "subject_id": review["id"], "recipient": "x", "format": "pdf"}),
+                       ("/v1/audit-rooms", {"member": audit, "exam_id": review["id"], "ends_on": "2027-01-10"})):
+        assert err(send(w, path, body, cco)) == (403, "forbidden"), path
+        assert err(send(w, path, body, audit)) == (403, "forbidden"), path
