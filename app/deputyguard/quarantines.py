@@ -29,6 +29,7 @@ from . import entitlements
 from . import quarantine as model
 from .authz import AuthContext
 from .domain import EDITIONS, canonical_json, iso, make_id, parse_timestamp, sha256
+from .exposure import STARTS
 from .errors import (CaseRefused, Forbidden, InvalidRequest, KeyConflict, NotConfirmed, NotFound, NotPending,
                      SelfApproval, StaleRevision)
 from .projection import Agent
@@ -98,15 +99,55 @@ HISTORY = {
     "quarantine_requested": "Case drafted",
     "quarantine_confirmed": "Plan confirmed",
     "quarantine_task": "Hand-off recorded",
-    "quarantine_readings": "Readings imported",
-    "quarantine_recheck": "Fresh readings asked for",
+    "quarantine_readings": "Reports brought in",
+    "quarantine_recheck": "Fresh reports asked for",
     "quarantine_outcome": "Work in flight decided",
     "quarantine_match": "Possible copy reviewed",
     "quarantine_extended": "Review date extended",
     "quarantine_release_drafted": "Release plan drafted",
     "quarantine_release_decided": "Release plan reviewed",
     "quarantine_closed": "Case closed",
+    "quarantine_assigned": "Hand-off given to a named person",
 }
+# Checks are counted in four groups, never as one number: a count of very different things says little.
+GROUPS = (("execution", "Execution"), ("access", "Access"), ("data", "Data"), ("coverage", "Coverage"))
+GROUP_OF = {"execution": "execution", "access": "access", "data": "data", "continuity": "coverage"}
+STOPPING = ("pause", "block", "detach", "restrict")     # steps that switch something off or take access away
+NOBODY = "Workspace technician"                         # kept in a frozen scope where no source names anyone
+FILE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._()+-]{0,119}")
+# The decision model words a lapse in monitoring by its cause. A risk record says what is known and what is not;
+# why the workspace stopped reading is said once, in the plan sentence, and nowhere else.
+PLAIN = (
+    ("Monitoring ended with the plan change; no later reading.",
+     "No report has been read since monitoring stopped. What it showed then is not known to hold now."),
+    ("Monitoring ended with the plan change. Continuing assurance is unverified.",
+     "Monitoring has stopped, so no later report is read. Continuing assurance is unverified."),
+)
+HOLD_SAYS = ("A preservation hold is in force on this system. Taking it out of service is not refused because of "
+             "the hold, but no step is to be started as if nothing were held: capture what the hold covers first, "
+             "and ask counsel before anything is switched off or removed. A vendor may delete data when an account "
+             "or a subscription is switched off.")
+CHRONO = {"quarantine_requested": "decision", "quarantine_confirmed": "decision", "quarantine_task": "handoff",
+          "quarantine_assigned": "handoff", "quarantine_readings": "evidence", "quarantine_recheck": "handoff"}
+# Named review cadences. A template fills in a review date and how often fresh reports are asked for; it decides
+# nothing, and no timer acts when a date passes.
+TEMPLATES = (
+    {"key": "owner_leaving", "name": "Owner leaving", "cycle": "Owner handover", "review_after_days": 7,
+     "recheck_every_days": 1,
+     "says": "Review after a week, once a new owner has had time to accept it. Ask for fresh reports daily."},
+    {"key": "incident", "name": "Incident containment", "cycle": "Incident review", "review_after_days": 2,
+     "recheck_every_days": 1,
+     "says": "Review within two days, with the people working the incident. Ask for fresh reports daily."},
+    {"key": "vendor_review", "name": "Vendor under review", "cycle": "Vendor review", "review_after_days": 14,
+     "recheck_every_days": 2,
+     "says": "Review after two weeks, when the vendor has answered. Ask for fresh reports every two days."},
+    {"key": "month_end", "name": "Month-end close", "cycle": "Month-end close", "review_after_days": 35,
+     "recheck_every_days": 7,
+     "says": "Review after the next month-end close has run without it. Silence before the close proves nothing."},
+    {"key": "quarter_end", "name": "Quarter-end close", "cycle": "Quarter-end close", "review_after_days": 95,
+     "recheck_every_days": 14,
+     "says": "Review after the next quarter-end close has run without it. Ask for fresh reports every two weeks."},
+)
 
 
 def next_number(store, tenant_id: str) -> str:
@@ -143,6 +184,10 @@ class CaseRow(BaseModel):
     assurance: str
     headline: str
     review_due: str | None
+    review_on: str | None = None     # the review day, as the case itself prints it. One date, not two
+    review_says: str | None = None
+    deployment: str | None = None    # the one deployment this case covers, where it does not cover the system
+    waits_on: str | None = None
     overdue: bool
     console: str
 
@@ -169,6 +214,7 @@ class Preview(BaseModel):
     plan_note: str | None
     changes_nothing: bool
     simulation: str
+    hold: dict = {}                  # whether a preservation hold stands on it, and what that means for the steps
 
 
 class CaseView(BaseModel):
@@ -233,6 +279,17 @@ class CaseView(BaseModel):
     offers: list[str]                # what this caller could record on the case as it stands, and nothing else
     status_report: str
     simulation: str
+    review: dict = {}                # the one review date: the day, when it becomes overdue, and a sentence
+    deployment: dict | None = None   # the one deployment this case covers, and which are outside it
+    hold: dict = {}                  # a preservation hold on the system, and counsel's latest answer to IT
+    waits_on: list[dict] = []        # who the case waits on: a named person, or a role with nobody named
+    still_exposed: str = ""          # one plain sentence: what is not shown to be stopped
+    answers: list[dict] = []         # the count, group by group: Execution, Access, Data, Coverage
+    basis_counts: dict = {}          # of the confirmed checks, how many rest on a system's read and how many on a file
+    count_says: str = ""
+    asked_for: dict | None = None    # the last time fresh reports were asked for: who to ask for what
+    watch: dict = {}                 # what changed since the list of checks was frozen, and what no source shows
+    chronology: list[dict] = []      # what happened in order, with what is still to come
 
 
 class ReadingsResult(BaseModel):
@@ -303,6 +360,9 @@ class _Run:
     release_note: dict | None = None
     retry: dict | None = None
     manual_release: bool = False
+    assigned: dict = field(default_factory=dict)     # check key -> the person a hand-off was given to
+    asked: dict = field(default_factory=dict)        # check key -> the last hand-off step recorded
+    rechecked: dict | None = None                    # the last time fresh reports were asked for
 
     def tick(self, at: datetime) -> None:
         # Strictly later than the step before it, so two steps recorded in the same second keep their order.
@@ -341,7 +401,42 @@ class Quarantines:
 
     # -- the scope: what would have to be stopped, kept and checked --
 
-    def _scope(self, view: View, an, agent: Agent) -> dict:
+    def _steps(self, view: View, an, agent: Agent, deployment) -> list:
+        """The steps of the exit plan, or only those of one deployment where a case covers one.
+
+        The exit plan works its steps out deployment by deployment and does not say which is which, so a step is
+        kept when what it is on can be reached from that deployment's runtime or starts it. A step with nothing
+        it is on applies to the system as a whole and is kept."""
+        steps = list(an.exit_plan(agent).steps)
+        if deployment is None:
+            return steps
+        nodes = view.p.nodes
+        inside = {deployment.runtime_id, *an.reach(deployment.runtime_id).nodes}
+        for edge_id in view.p.in_edges.get(deployment.runtime_id, []):
+            inside.add(view.p.edges[edge_id].from_id)
+        native = {nodes[n].native.id for n in inside if n in nodes}
+        kept, seen = [], set()
+        for step in steps:
+            if step.target is not None and (step.target not in native or (step.kind, step.target) in seen):
+                continue
+            seen.add((step.kind, step.target))
+            kept.append(step)
+        return kept
+
+    def _deployment(self, view: View, an, agent: Agent, deployment_id):
+        """One established deployment of this system by its identifier. Another system's looks like none."""
+        found = next((d for d in an.deployments(agent) if d.id == deployment_id), None) \
+            if valid_id(deployment_id, "dep") else None
+        if found is None:
+            raise NotFound()
+        return found
+
+    @staticmethod
+    def deployment_label(view: View, deployment) -> str:
+        node = view.p.nodes.get(deployment.runtime_id)
+        return (node.native.id if node is not None else None) or deployment.id
+
+    def _scope(self, view: View, an, agent: Agent, deployment=None) -> dict:
         plan = an.exit_plan(agent)
         asset = agent.display_name or agent.key or "this asset"
         answers = (an.decisions.contracts.get(agent.key) if an.decisions and agent.key else None) or {}
@@ -363,7 +458,7 @@ class Quarantines:
                 "survivor": survivor, "trigger": trigger, "reversible": True, "source_not_current": blocked})
 
         by_kind: dict[str, list] = {}
-        for step in plan.steps:
+        for step in self._steps(view, an, agent, deployment):
             by_kind.setdefault(step.kind, []).append(step)
 
         for step in by_kind.get("disable_trigger", []):
@@ -476,10 +571,43 @@ class Quarantines:
             "The record of what was decided, by whom and on what evidence."]
         for spec in controls:
             spec.pop("source_not_current")
-        return {"revision": 1, "controls": controls, "preserve": preserve,
-                "affected": [{"name": e["name"], "because": e["because"]} for _, e in sorted(affected.items())],
-                "cannot_verify": cannot, "survivor_owners": owners,
-                "configuration_reference": f"ref:register/{agent.key or agent.id}"}
+        scope = {"revision": 1, "controls": controls, "preserve": preserve,
+                 "affected": [{"name": e["name"], "because": e["because"]} for _, e in sorted(affected.items())],
+                 "cannot_verify": cannot, "survivor_owners": owners,
+                 "configuration_reference": f"ref:register/{agent.key or agent.id}"}
+        if deployment is not None:
+            others = [self.deployment_label(view, d) for d in an.deployments(agent) if d.id != deployment.id]
+            scope["deployment"] = {"id": deployment.id, "label": self.deployment_label(view, deployment),
+                                   "revision": deployment.revision_label, "environment": deployment.environment,
+                                   "outside": sorted(others)}
+        return scope
+
+    # -- a hold on the system: what it means for the steps of a case --
+
+    def _hold(self, view: View, asset_id: str | None) -> dict:
+        """Whether a preservation hold stands on this system now, with counsel's latest answer to IT.
+
+        Read on every plan and at every retry: nothing a plan includes or leaves out changes it. The matter
+        itself is counsel's, and nothing of it is here."""
+        from . import preservation
+
+        if not asset_id or asset_id not in preservation.in_force(self.inv.store, view.tenant.id, view.now):
+            return {"held": False, "reference": None, "says": None, "answer": None}
+        return {"held": True, "reference": preservation.reference(view.tenant.id, asset_id), "says": HOLD_SAYS,
+                "answer": self.ws.ext("cases").counsel_answer(view.tenant.id, asset_id)}
+
+    @staticmethod
+    def _hold_note(hold: dict, effect: str) -> str | None:
+        """What a step that switches something off or takes access away says while a hold stands."""
+        if not hold.get("held") or effect not in STOPPING:
+            return None
+        answer = hold.get("answer")
+        if answer is None:
+            return ("Hold in force. Not to be started until counsel has answered: capture what the hold covers "
+                    "first, and ask before anything is switched off or removed.")
+        said = {"may_proceed": "this may go ahead", "capture_first": "capture first, then this may go ahead",
+                "do_not_proceed": "do not start this"}[answer["decision"]]
+        return f"Hold in force. {answer['by_says']} answered on {answer['at'][:10]}: {said}. {answer['text']}"
 
     def _plan_note(self, view: View) -> str | None:
         return None if entitlements.includes(view.tenant.edition, "verified_quarantine") else PLAN_NOTE
@@ -489,9 +617,11 @@ class Quarantines:
         view, an = self.ws._open(ctx)
         agent = self.ws._agent(view, asset_id)
         scope = self._scope(view, an, agent)
+        hold = self._hold(view, agent.id)
         stop = [{"key": c["key"], "label": c["label"], "effect": c["effect"], "native_control": c["native_control"],
                  "who_can_change_it": c["administrator"], "reversible": True, "how_to_reverse": REVERSE[c["effect"]],
-                 "confirmed_by": c["authority"], "listed_by": c["listed_by"]}
+                 "confirmed_by": c["authority"], "listed_by": c["listed_by"],
+                 "hold_note": self._hold_note(hold, c["effect"])}
                 for c in scope["controls"] if c["path"] in ("execution", "access")]
         checks = [{"ref": f"C{n}", "key": c["key"], "label": c["label"], "confirmed_by": c["authority"]}
                   for n, c in enumerate(scope["controls"], start=1)]
@@ -502,7 +632,7 @@ class Quarantines:
             cannot_verify_yet=scope["cannot_verify"], required_checks=checks,
             not_authorized_here=list(NOT_AUTHORIZED_HERE), open_case=self.brief(view, an, agent),
             can_request=ctx.allows("quarantine.manage") and agent.lifecycle == "registered" and bool(agent.key),
-            plan_note=self._plan_note(view), changes_nothing=True, simulation=SIMULATION)
+            plan_note=self._plan_note(view), changes_nothing=True, simulation=SIMULATION, hold=hold)
 
     # -- the log, and one case replayed from it --
 
@@ -541,6 +671,12 @@ class Quarantines:
         kind, p = event.kind, event.payload
         if kind == "quarantine_requested":
             return
+        origin = {"by": event.actor, "name": getattr(event, "actor_name", None), "at": _stamp(run.clock.now()),
+                  "recorded_at": getattr(event, "recorded_at", None)}
+        if kind == "quarantine_assigned":
+            run.assigned[p["control"]] = {**origin, "ref": p["person_ref"], "person": p["person_name"],
+                                          "due_on": p.get("due_on")}
+            return
         if kind == "quarantine_confirmed":
             if run.case is None:
                 body = run.record.body
@@ -561,13 +697,15 @@ class Quarantines:
                 run.retry = sim.retry(case, p["control"], p["key"])
             else:
                 sim.provider_response(case, p["control"], "acknowledged" if p["state"] == "acknowledged" else "timeout")
+            run.asked[p["control"]] = {**origin, "state": p["state"]}
         elif kind == "quarantine_readings":
             collected = parse_timestamp(p["collected_at"])
             for row in p["rows"]:
-                self._ingest(run, row, collected)
+                self._ingest(run, row, collected, {**origin, "file": p.get("file")})
         elif kind == "quarantine_recheck":
             for key in p["controls"]:
                 sim.recheck(case, key)
+            run.rechecked = {**origin, "controls": list(p["controls"])}
         elif kind == "quarantine_outcome":
             sim.set_outcome(case, p["item"], p["outcome"], by=event.actor)
         elif kind == "quarantine_match":
@@ -596,14 +734,14 @@ class Quarantines:
             run.closed = {"at": _stamp(run.clock.now()), "by": event.actor, "note": p["note"],
                           "handover": {"id": None, "name": p["handover_name"], "ref": p["handover_ref"]}}
 
-    def _ingest(self, run: _Run, row: dict, collected: datetime) -> None:
+    def _ingest(self, run: _Run, row: dict, collected: datetime, origin: dict | None = None) -> None:
         sim, case = run.sim, run.case
         kind, source, rid = row["kind"], row["source"], row["id"]
         occurred = parse_timestamp(row["occurred_at"])
         through = parse_timestamp(row["covers_through"]) if row.get("covers_through") else None
         deployment = sim.estate.deployment
         attributed = deployment if row.get("attributed") == "yes" else None
-        entry = {**row, "collected_at": _stamp(collected), "counted": True, "why": None}
+        entry = {**row, "collected_at": _stamp(collected), "counted": True, "why": None, "_origin": origin or {}}
         if kind in ON_A_CHECK:
             control = next(c for c in case.controls if c.key == row["control"])
             governing = control.change_source if kind == "change" else control.authority
@@ -748,7 +886,7 @@ class Quarantines:
                         "work_in_flight": [], "preserved": list(record.scope["preserve"])}
             review_due, generation, previous = body["review_at"], 1, []
         else:
-            s = run.sim.status(run.case)
+            s = _plain(run.sim.status(run.case))
             states = {c["key"]: c for c in [*s["confirmed"], *s["still_open"]]}
             checks = []
             for spec in specs:
@@ -823,9 +961,16 @@ class Quarantines:
             run.closed["statement"] = ("Nothing was released, restored or removed by closing this case. Any control "
                                        "that was put in place stays as it is, and the person named here looks after it.")
         refs = {spec["key"]: spec for spec in specs}
-        history = [{"at": iso(e.at), "type": e.kind, "by": e.actor, "text": self._told(e, refs)} for e in record.events]
-        readings = [{**r, "via": r.get("via"), "check": refs[r["control"]]["ref"] if r["control"] in refs else None,
-                     "label": refs[r["control"]]["label"] if r["control"] in refs else None} for r in run.readings]
+        base = self.ws.ext("base")
+        known = base._known(view.tenant.id)                                 # noqa: SLF001  (one read for the page)
+        says = lambda key, name=None: base.person(view.tenant.id, key, name=name, known=known).says   # noqa: E731
+        history = [{"at": iso(e.at), "type": e.kind, "by": e.actor, "text": self._told(e, refs),
+                    "by_says": says(e.actor, e.actor_name),
+                    "recorded_at": iso(e.recorded_at) if e.recorded_at else None,
+                    "checks": self._about(e, refs), "why": self._why(e, body)} for e in record.events]
+        readings = [self._reading(r, refs, says) for r in run.readings]
+        extra = self._extra(view, an, record, run, agent, checks, readings, state, s, clocks, decision_owner, says,
+                            history, independent)
         manage, review = ctx.allows("quarantine.manage"), ctx.allows("quarantine.review")
         guided = entitlements.includes(view.tenant.edition, "guided_release")
         offers: list[str] = []
@@ -883,9 +1028,288 @@ class Quarantines:
                 "unresolved." if waiting and state != "draft" else reasons[0])},
             next_actions=next_actions, handoffs=handoffs, notices=list(run.sim.notices) if run.sim else [],
             readings=readings, history=history, can={"manage": manage, "review": review}, offers=offers,
-            status_report="", simulation=SIMULATION)
+            status_report="", simulation=SIMULATION, **extra)
         out["status_report"] = self._report(out)
         return CaseView(**out)
+
+    # -- what a reader needs beside the model's answer: who, from what, how firmly, and what is still exposed --
+
+    @staticmethod
+    def _reading(r: dict, refs: dict, says) -> dict:
+        """One report as a reader sees it: what it said, who brought it in, from what, and whether it was accepted."""
+        origin = r.get("_origin") or {}
+        via, spec = r.get("via"), refs.get(r["control"]) if r.get("control") else None
+        who = says(origin["by"], origin.get("name")) if origin.get("by") else None
+        if via:
+            how, told = "system", f"Read from {r['source']} by a connected source" + (f", asked by {who}" if who else "")
+        elif origin.get("file"):
+            how, told = "file", f"From the file {origin['file']}, brought in by {who or 'a member'}"
+        else:
+            how, told = "file", f"Sent in by {who or 'a member'}; no file was named"
+        out = {k: v for k, v in r.items() if k != "_origin"}
+        out.update(via=via, check=spec["ref"] if spec else None, label=spec["label"] if spec else None, how=how,
+                   how_says=told + ".", brought_by=origin.get("by"), brought_by_says=who, file=origin.get("file"),
+                   recorded_at=iso(origin["recorded_at"]) if origin.get("recorded_at") else None,
+                   accepted=r["counted"],
+                   accepted_says="Accepted as evidence" if r["counted"] else "Not accepted: " + (
+                       "wrong source" if "does not govern" in (r["why"] or "") else "it says a request was received"))
+        return out
+
+    @staticmethod
+    def _about(event, refs: dict) -> list[str]:
+        """The checks one recorded step is about, by reference."""
+        p = event.payload
+        keys = ([p["control"]] if event.kind in ("quarantine_task", "quarantine_assigned") else
+                [row["control"] for row in p["rows"] if row.get("control")] if event.kind == "quarantine_readings" else
+                list(p["controls"]) if event.kind == "quarantine_recheck" else [])
+        return list(dict.fromkeys(refs[key]["ref"] for key in keys if key in refs))
+
+    @staticmethod
+    def _why(event, body: dict) -> str | None:
+        """The reason a person typed with a step, where the step takes one."""
+        p = event.payload
+        return {"quarantine_requested": body["reason"], "quarantine_extended": p.get("reason"),
+                "quarantine_release_drafted": p.get("resolution"), "quarantine_release_decided": p.get("note"),
+                "quarantine_closed": p.get("note")}.get(event.kind)
+
+    def _handoff_text(self, record: CaseRecord, k: dict, who: str | None, hold_note: str | None, asker: str) -> str:
+        """A message for the administrator of one check. A person copies it and sends it; nothing here does."""
+        body = record.body
+        lines = [hold_note] if hold_note else []
+        lines += [
+            f"To: {who or k['administrator']}",
+            f"About: {record.number}, {body['asset_name']}: {k['label']}",
+            f"Please: {k['native_control']}",
+            f"Why: {body['reason']} (out-of-service case {record.number}, asked by {asker}).",
+        ]
+        if k.get("how_to_reverse"):
+            lines.append(f"To undo it later: {k['how_to_reverse']}")
+        lines.append(f"What we need back: a report from {k['authority']} showing \"{k['desired']}\""
+                     + (", covering the time until access already handed out has run out." if k["residual_minutes"]
+                        else "."))
+        lines.append("DeputyGuard sent nothing and changed nothing. This message is for a person to send.")
+        return "\n".join(lines)
+
+    def _extra(self, view: View, an, record: CaseRecord, run: _Run, agent: Agent | None, checks: list[dict],
+               readings: list[dict], state: str, s, clocks: dict, decision_owner, says, history: list[dict],
+               independent: bool) -> dict:
+        body = record.body
+        done = ("verified", "reported")
+        hold = self._hold(view, agent.id if agent else None)
+        roster = {p.display_name for p in an.people_by_ref.values() if p.display_name}
+        asker = says(record.by, record.events[0].actor_name)
+        by_check: dict[str, list[dict]] = {}
+        for r in readings:
+            if r.get("check"):
+                by_check.setdefault(r["check"], []).append(r)
+        for k in checks:
+            k["group"] = GROUP_OF.get(k["path"], "coverage")
+            mine = by_check.get(k["ref"], [])
+            k["reports"] = [{f: r[f] for f in ("id", "source", "kind", "result", "occurred_at", "collected_at", "how",
+                                               "how_says", "brought_by_says", "file", "accepted", "accepted_says",
+                                               "why")} for r in mine]
+            given = run.assigned.get(k["key"])
+            person = an.people_by_ref.get(given["ref"]) if given else None
+            k["who"] = {"id": person.id if person else None, "name": given["person"], "since": given["at"],
+                        "due_on": given["due_on"], "by_says": says(given["by"], given["name"])} if given else None
+            asked = run.asked.get(k["key"])
+            k["asked"] = {"state": asked["state"], "at": asked["at"],
+                          "by_says": says(asked["by"], asked["name"])} if asked else None
+            role = "IT operator" if k["administrator"] == NOBODY else k["administrator"]
+            if given:
+                k["who_says"] = f"{given['person']}, named on {given['at'][:10]}" + (
+                    f", due {given['due_on']}" if given["due_on"] else "")
+            elif k["administrator"] in roster:
+                k["who_says"] = f"{k['administrator']}, named by the source that lists it"
+            else:
+                k["who_says"] = f"Nobody named yet. Role: {role}"
+            proof = [r for r in mine if r["id"] in k["evidence"]]
+            newest = max(proof, key=lambda r: (r["collected_at"], r["id"]), default=None)
+            if k["state"] in done and newest is not None:
+                k["basis"] = {"basis": newest["how"], "by": newest["brought_by_says"], "source": newest["source"],
+                              "at": newest["collected_at"], "file": newest["file"]}
+            else:
+                basis = ("unknown" if k["state"] == "unknown" else
+                         "asked" if k["task"] in ("change_requested", "provider_acknowledged", "uncertain") else "open")
+                k["basis"] = {"basis": basis, "by": k["asked"]["by_says"] if k["asked"] else None, "source": None,
+                              "at": k["asked"]["at"] if k["asked"] else None, "file": None}
+            k["hold_note"] = self._hold_note(hold, k["effect"])
+            k["handoff_text"] = self._handoff_text(record, k, given["person"] if given else None, k["hold_note"], asker)
+
+        # Who the case waits on: a named person where there is one, a role with nobody named where there is not.
+        waits: dict[tuple, dict] = {}
+        for k in checks:
+            if k["state"] in done or state not in ("draft", "open"):
+                continue
+            named = k["who"] is not None or k["administrator"] in roster
+            who = k["who"]["name"] if k["who"] else k["administrator"] if named else None
+            role = "IT operator" if k["administrator"] == NOBODY else k["administrator"]
+            entry = waits.setdefault((who, None if named else role), {
+                "who": who, "role": None if named else role, "named": named, "checks": [], "since": None,
+                "asked_at": None, "due_on": None})
+            entry["checks"].append(k["ref"])
+            asked_at = (k["asked"] or {}).get("at")
+            if asked_at and (entry["asked_at"] is None or asked_at < entry["asked_at"]):
+                entry["asked_at"] = asked_at
+            since = (k["who"] or {}).get("since") or asked_at
+            if since and (entry["since"] is None or since < entry["since"]):
+                entry["since"] = since
+            due = (k["who"] or {}).get("due_on")
+            if due and (entry["due_on"] is None or due < entry["due_on"]):
+                entry["due_on"] = due
+        for entry in waits.values():
+            about = _names(entry["checks"])
+            asked = f"asked {entry['asked_at'][:10]}" if entry["asked_at"] else "not asked yet"
+            entry["says"] = (f"{entry['who']} for {about}: {asked}"
+                             + (f", due {entry['due_on']}" if entry["due_on"] else "") + "."
+                             if entry["named"] else f"Nobody named yet for {about}. Role: {entry['role']}; {asked}.")
+        waits_on = sorted(waits.values(), key=lambda e: (not e["named"], e["checks"]))
+
+        # The count, group by group, and how the confirmed checks are known.
+        answers = [{"group": key, "title": title,
+                    "confirmed": sum(1 for k in checks if k["group"] == key and k["state"] in done),
+                    "of": sum(1 for k in checks if k["group"] == key)} for key, title in GROUPS]
+        confirmed = [k for k in checks if k["state"] in done]
+        basis_counts = {"system": sum(1 for k in confirmed if k["basis"]["basis"] == "system"),
+                        "file": sum(1 for k in confirmed if k["basis"]["basis"] == "file")}
+        word = "confirmed" if independent else "reported"
+        count_says = f"{len(confirmed)} of {len(checks)} checks {word}"
+        if confirmed:
+            count_says += (f": {basis_counts['system']} read from the governing system by a connected source, "
+                           f"{basis_counts['file']} from a file a person brought in")
+        count_says += ". " + " · ".join(f"{a['title']} {a['confirmed']} of {a['of']}" for a in answers) + "."
+
+        # One plain sentence on what is not shown to be stopped.
+        exposed = [k for k in checks if k["path"] in ("execution", "access") and k["state"] not in done]
+        waiting_until = clocks["technical"]["waiting_until"]
+        unreadable = len(record.scope["cannot_verify"])
+        if state == "closed":
+            still = "This case is closed and no longer tracked here. What was put in place stays as it was."
+        elif state == "draft":
+            still = "Still exposed: everything. This is a draft, and nothing has been handed off."
+        elif s and s["assurance"] == "contradicted":
+            still = ("Still exposed: activity attributed to it was reported after the checks were confirmed. Treat "
+                     "every path as open until each system reports again.")
+        elif exposed:
+            still = ("Still exposed: no report from its own system yet shows "
+                     + _names(f'"{k["label"]}"' for k in exposed)
+                     + (f". Access already handed out may work until {waiting_until}" if waiting_until else "") + ".")
+        else:
+            still = ("Nothing in the checked scope is shown as still exposed. "
+                     + (f"{unreadable} thing{'' if unreadable == 1 else 's'} no source can show "
+                        f"{'is' if unreadable == 1 else 'are'} listed under Cannot verify yet."
+                        if unreadable else "Nothing is listed as unreadable."))
+
+        # The last time fresh reports were asked for: who to ask for what.
+        asked_for = None
+        if run.rechecked:
+            by_key = {k["key"]: k for k in checks}
+            asked_for = {"at": run.rechecked["at"], "by_says": says(run.rechecked["by"], run.rechecked["name"]),
+                         "items": [{"ref": by_key[key]["ref"], "label": by_key[key]["label"],
+                                    "from": by_key[key]["authority"], "who": by_key[key]["who_says"]}
+                                   for key in run.rechecked["controls"] if key in by_key]}
+
+        # One review date. The day is what a person reads; the moment after it is when it becomes overdue.
+        business = clocks["business"]
+        if business["review_on"]:
+            review_says = f"Review on {business['review_on']}. It becomes overdue when that day has ended."
+        else:
+            review_says = f"First review by {business['review_due']}: an emergency case is reviewed within the hour."
+        review = {"on": business["review_on"], "at": None if business["review_on"] else business["review_due"],
+                  "overdue_from": business["review_due"], "state": business["state"], "says": review_says}
+
+        # What happened, in order, with what is still to come.
+        chronology = [{"at": line["at"], "kind": CHRONO.get(line["type"], "decision"), "text": line["text"],
+                       "who": line["by_says"], "source": None, "recorded_at": line["recorded_at"]} for line in history]
+        for r in readings:
+            chronology.append({"at": r["occurred_at"], "kind": "fact", "who": None, "recorded_at": r["recorded_at"],
+                               "source": r["source"], "text": (f"{r['check']} {r['label']}: " if r["check"] else "")
+                               + f"{r['source']} reports {r['result']}."})
+        if state in ("draft", "open"):
+            chronology.append({"at": f"{business['review_on']}T12:00:00Z" if business["review_on"] else
+                               business["review_due"], "kind": "due", "who": decision_owner.name, "source": None,
+                               "recorded_at": None, "text": review_says})
+            if waiting_until:
+                chronology.append({"at": waiting_until, "kind": "due", "who": None, "source": None,
+                                   "recorded_at": None, "text": "Earliest the open access check can be confirmed: "
+                                   "access already handed out could work until then."})
+        chronology.sort(key=lambda row: row["at"])
+        return dict(review=review, deployment=record.scope.get("deployment"), hold=hold, waits_on=waits_on,
+                    still_exposed=still, answers=answers, basis_counts=basis_counts, count_says=count_says,
+                    asked_for=asked_for, chronology=chronology,
+                    watch=self._watch(view, an, record, run, agent, state, readings))
+
+    def _watch(self, view: View, an, record: CaseRecord, run: _Run, agent: Agent | None, state: str,
+               readings: list[dict]) -> dict:
+        """What the sources show now, set against the list of checks frozen when the case was drafted.
+
+        Worked out each time the case is read. No timer acts, and nothing is added to the case by it: a new path
+        is shown to a person, who decides what to do about it."""
+        cycle = (record.body.get("expected_cycle") or "").strip().casefold()
+        template = next((t for t in TEMPLATES if t["cycle"].casefold() == cycle), None)
+        every = template["recheck_every_days"] if template else 7
+        last = max((r["collected_at"] for r in readings), default=None)
+        start = parse_timestamp(last).date() if last else record.at.date()
+        nxt = start + timedelta(days=every)
+        cadence = {"template": template["key"] if template else None,
+                   "name": template["name"] if template else "No template: fresh reports weekly",
+                   "recheck_every_days": every, "last_report_at": last, "next_recheck_on": nxt.isoformat(),
+                   "due": state == "open" and view.now.date() >= nxt}
+        empty = {"state": "not_watched", "as_of": iso(view.now), "new_paths": [], "gone": [], "changed": [],
+                 "blind": [], "coverage": [], "cadence": cadence,
+                 "says": "This case is no longer open, so the sources are not compared with it."}
+        if agent is None or state not in ("draft", "open"):
+            return empty
+        frozen = {c["key"]: c for c in record.scope["controls"]}
+        chosen = record.scope.get("deployment")
+        deployment = next((d for d in an.deployments(agent) if chosen and d.id == chosen["id"]), None)
+        if chosen and deployment is None:
+            return {**empty, "state": "blind", "says": "The deployment this case covers is no longer listed by its "
+                                                       "source, so nothing can be compared with it."}
+        current = self._scope(view, an, agent, deployment)
+        now = {c["key"]: c for c in current["controls"]}
+        new_paths = [{"key": key, "label": c["label"], "listed_by": c["listed_by"],
+                      "says": f"{c['label']}: listed now" + (f" by {c['listed_by']}" if c["listed_by"] else "")
+                              + ", and not on this case's list of checks."}
+                     for key, c in now.items() if key not in frozen]
+        gone = [{"key": key, "label": c["label"],
+                 "says": f"{c['label']}: no longer listed by a source. That is a report of the source, not a check."}
+                for key, c in frozen.items() if key not in now]
+        changed = [{"key": key, "label": c["label"], "was": c["generation"], "now": now[key]["generation"],
+                    "says": f"{c['label']}: its source now lists generation {now[key]['generation']}, where the "
+                            f"case froze {c['generation']}. It may have been deployed again."}
+                   for key, c in frozen.items()
+                   if key in now and c["generation"] and now[key]["generation"]
+                   and c["generation"] != now[key]["generation"]]
+        blind = list(an.exit_plan(agent).blocked_by)
+        with_generation = sum(1 for c in frozen.values() if c["generation"])
+        started = sorted({view.p.nodes[view.p.edges[e].to_id].display_name or view.p.nodes[view.p.edges[e].to_id].native.id
+                          for d in an.deployments(agent) for e in view.p.out_edges.get(d.runtime_id, [])
+                          if view.p.edges[e].predicate in STARTS and view.p.edges[e].to_id in view.p.nodes})
+        coverage = [
+            {"key": "child_agents", "title": "Agents and jobs it starts", "state": "listed" if started else "not_known",
+             "says": ("It starts " + _names(started) + ". They are not part of this case: open a case for each "
+                      "that has to stop too." if started else
+                      "No source read here lists an agent or a job started by this one. That is not known to be none.")},
+            {"key": "redeployment", "title": "Deployed again", "state": "partly" if with_generation else "not_known",
+             "says": (f"A redeployment would show as a changed generation on {with_generation} of {len(frozen)} "
+                      "checks. The others have no generation from their source, so a redeployment there would not "
+                      "be seen." if with_generation else
+                      "No source gives a generation for what this case covers, so a redeployment would not be seen.")},
+            {"key": "pipelines", "title": "Build and release pipelines", "state": "not_known",
+             "says": "No connected source lists build or release pipelines, so a pipeline that deploys it again "
+                     "would not be seen here."},
+            {"key": "direct_routes", "title": "Direct routes", "state": "not_known",
+             "says": "Calls made straight to a model provider with a key, outside the systems read here, are not "
+                     "covered by any source."},
+        ]
+        kind = "changed" if (new_paths or changed) else "blind" if blind else "nothing_new"
+        says = {"changed": "What the sources show no longer matches the list of checks this case froze. Nothing was "
+                           "added to the case: review what is new, then draft a case that covers it or close this one.",
+                "blind": "Sources out of date: " + _names(blind) + ". A new path listed there would not be seen.",
+                "nothing_new": "The sources show nothing beyond the list of checks this case froze."}[kind]
+        return {"state": kind, "as_of": iso(view.now), "new_paths": new_paths, "gone": gone, "changed": changed,
+                "blind": blind, "coverage": coverage, "cadence": cadence, "says": says}
 
     @staticmethod
     def _told(event, refs: dict) -> str:
@@ -897,11 +1321,21 @@ class Quarantines:
             said = {"requested": "handed to its administrator", "retry": "asked for again after a fresh reading",
                     "acknowledged": "acknowledged by its administrator", "no_response": "no response"}[p["state"]]
             return f"{label(p['control'])}: {said}. Nothing was sent by DeputyGuard, and this confirms nothing."
+        if kind == "quarantine_assigned":
+            return (f"{label(p['control'])}: given to {p['person_name']}"
+                    + (f", due {p['due_on']}" if p.get("due_on") else "") + ". Nothing was sent by DeputyGuard.")
         if kind == "quarantine_readings":
             n = len(p["rows"])
-            return f"{n} reading{'' if n == 1 else 's'} imported, taken at {p['collected_at']}."
+            about = [f"{refs[row['control']]['ref']} {refs[row['control']]['label']}: {row['source']} reports "
+                     f"{row['result']}" if row.get("control") in refs
+                     else f"{row.get('item') or 'the case'}: {row['source']} reports {row['result']}"
+                     for row in p["rows"]]
+            came = (" Read from a connected source." if p.get("via") else
+                    f" From the file {p['file']}." if p.get("file") else " No file was named.")
+            return (f"{n} report{'' if n == 1 else 's'} brought in, taken at {p['collected_at']}.{came} "
+                    + "; ".join(about[:8]) + (f"; and {len(about) - 8} more" if len(about) > 8 else "") + ".")
         if kind == "quarantine_recheck":
-            return "Fresh readings asked for: " + _names(label(key) for key in p["controls"]) + "."
+            return "Fresh reports asked for: " + _names(label(key) for key in p["controls"]) + "."
         if kind == "quarantine_outcome":
             return f"Work in flight {p['item']}: {p['outcome'].replace('_', ' ')}."
         if kind == "quarantine_match":
@@ -977,21 +1411,21 @@ class Quarantines:
             reasons.append(f"{residual['item']} is still recoverable{until}; {residual['custodian']} holds it.")
         reasons.append("Irreversible work needs a verified retirement and the exact manifest cleared by an "
                        "independent reviewer. Neither is part of a quarantine case.")
-        if not entitlements.includes(view.tenant.edition, "destroy"):
-            reasons.append("Destruction planning is a Premium capability. What is known to remain is shown on every "
-                           "plan.")
         return reasons
 
     @staticmethod
     def _report(v: dict) -> str:
         business = v["clocks"]["business"]
         lines = [f"{(v['asset'].name or 'Asset').upper()}    Case {v['number']}", v["headline"],
-                 f"Requested by: {v['requested_by']}    Review: {business['review_on'] or business['review_due']}",
+                 f"Requested by: {v['history'][0]['by_says']}    "
+                 f"Review: {business['review_on'] or business['review_due']}",
                  f"As of {v['as_of']}. Reason: {v['reason']}", v["summary"], ""]
         done = [c for c in v["checks"] if c["state"] in ("verified", "reported")]
         rest = [c for c in v["checks"] if c["state"] not in ("verified", "reported")]
         lines.append("CONFIRMED" if v["verification"]["in_plan"] else "REPORTED")
-        lines += [f"  {c['ref']}  {c['label']} (by {c['authority']})" for c in done] or ["  Nothing yet."]
+        how = {"system": "read from it by a connected source", "file": "from a file a person brought in"}
+        lines += [f"  {c['ref']}  {c['label']} (by {c['authority']}; {how.get(c['basis']['basis'], 'no report kept')})"
+                  for c in done] or ["  Nothing yet."]
         lines.append("STILL OPEN")
         lines += [f"  {c['ref']}  {c['label']}: {c['reason']}" for c in rest] or ["  Nothing."]
         if v["other_services_affected"]:
@@ -1003,7 +1437,8 @@ class Quarantines:
             lines += ["WHAT REMAINS", *kept]
         lines += ["", "NEXT: " + " | ".join(NEXT_WORDS.get(a, a.replace("_", " ")) for a in v["next_actions"]),
                   "Destruction unavailable: " + v["destruction"]["reason"],
-                  f"Review due: {business['review_due']} ({business['state']}). Decision owner: {v['decision_owner'].name}.",
+                  f"{v['review']['says']} ({business['state']}). Decision owner: {v['decision_owner'].name}.",
+                  v["still_exposed"],
                   "", SIMULATION]
         return "\n".join(lines)
 
@@ -1025,7 +1460,10 @@ class Quarantines:
         view, an = self.ws._open(ctx)
         rows = [CaseRow(id=v.id, number=v.number, asset=v.asset, mode=v.mode, state=v.state,
                         operating_state=v.operating_state, assurance=v.assurance, headline=v.headline,
-                        review_due=v.clocks["business"]["review_due"],
+                        review_due=v.clocks["business"]["review_due"], review_on=v.review["on"],
+                        review_says=v.review["says"],
+                        deployment=v.deployment["label"] if v.deployment else None,
+                        waits_on=" ".join(w["says"] for w in v.waits_on) or None,
                         overdue=v.clocks["business"]["state"] == "overdue", console=f"/#/quarantine/{v.id}")
                 for _, v in self._rows(ctx, view, an)]
         return CasesPage(context=self.ws._context(view, "/#/requests"), cases=rows,
@@ -1135,6 +1573,8 @@ class Quarantines:
         agent = ws._agent(view, raw.get("asset_id"))
         if agent.lifecycle != "registered" or not agent.key:
             raise InvalidRequest("Only an asset in the register can be quarantined here.")
+        deployment = (self._deployment(view, an, agent, raw["deployment_id"])
+                      if raw.get("deployment_id") is not None else None)
         now = self.inv.clock()
         accountable = an.accountable(agent)
         refs = {p.id: p for p in view.p.people.values()}
@@ -1169,7 +1609,7 @@ class Quarantines:
         self.inv.store.append_event(
             view.tenant.id, "quarantine_requested", subject=case_id, actor=ctx.principal, at=now,
             payload={"key": key, "digest": digest, "client": ctx.client, "number": next_number(self.inv.store, view.tenant.id),
-                     "body": body, "scope": self._scope(view, an, agent)})
+                     "body": body, "scope": self._scope(view, an, agent, deployment)})
         return self.status(ctx, case_id)
 
     def _record_step(self, ctx: AuthContext, case_id: str, permission: str, kind: str, build, *,
@@ -1317,13 +1757,48 @@ class Quarantines:
             accepted.append(row)
         return accepted, rejected
 
+    def assign(self, ctx: AuthContext, case_id: str, control: str, person_id: str,
+               due_on: str | None = None) -> CaseView:
+        """Name the person a hand-off is with, and when it is due. A record of who was asked; it confirms nothing."""
+        due = self.ws.future_date(due_on, "due_on") if due_on is not None else None
+
+        def build(view, an, record, run):
+            key = run.key_of(control)
+            if key is None:
+                raise NotFound()
+            person = self.ws.person_on_roster(view, an, person_id)
+            return {"control": key, "person_ref": person.person_id, "person_name": person.display_name,
+                    **({"due_on": due} if due else {})}
+        return self._record_step(ctx, case_id, "quarantine.manage", "quarantine_assigned", build)
+
+    def tasks_all(self, ctx: AuthContext, case_id: str, operation_key: str) -> CaseView:
+        """Record every hand-off that has not been made yet as asked, in one step. Nothing is sent by it."""
+        if not isinstance(operation_key, str) or not KEY.fullmatch(operation_key) or len(operation_key) > 56:
+            raise InvalidRequest("operation_key is not valid.")
+        view, an = self.ws._open(ctx, "quarantine.manage")
+        record, run, _ = self._load(view, case_id)
+        if self._state(run) in ("closed", "released"):
+            raise NotPending("This case is closed. Open a new one if it is needed again.")
+        if run.case is None:
+            raise NotConfirmed()
+        waiting = [spec["ref"] for spec in run.specs() if run.case.tasks[spec["key"]]["state"] == "open_native_control"]
+        result = self._view(ctx, view, an, record, run)
+        for ref in waiting:
+            result = self.task(ctx, case_id, ref, f"{operation_key}:{ref}")
+        return result
+
     def readings(self, ctx: AuthContext, case_id: str, collected_at: str, rows: list,
-                 via: str | None = None) -> ReadingsResult:
+                 via: str | None = None, file_name: str | None = None) -> ReadingsResult:
         """Import what the governing systems reported. Each reading is weighed by the rules, never taken on trust.
 
         ``via`` is set by the service when a connected adapter read the source, and by nothing a caller sends.
-        It says how a reading arrived. It changes nothing about whether the reading counts.
+        It says how a reading arrived. It changes nothing about whether the reading counts. ``file_name`` is the
+        name of the file a person chose, kept as data so that a reader knows what a report came from.
         """
+        if file_name is not None and (not isinstance(file_name, str) or not FILE_NAME.fullmatch(file_name)
+                                      or ".." in file_name):
+            raise InvalidRequest("file_name is the name of the file the reports came from: letters, digits, spaces "
+                                 "and . _ - ( ) +, at most 120 characters, and no path.")
         view, an = self.ws._open(ctx, "quarantine.manage")
         record, run, plans = self._load(view, case_id)
         if self._state(run) in ("closed", "released"):
@@ -1344,6 +1819,8 @@ class Quarantines:
         payload = {"collected_at": iso(collected), "rows": accepted, "digest": sha256(canonical_json(accepted))}
         if via is not None:
             payload["via"] = via
+        if file_name is not None:
+            payload["file"] = file_name
         replayed = any(e.kind == "quarantine_readings" and e.payload["collected_at"] == payload["collected_at"]
                        and e.payload["digest"] == payload["digest"] for e in record.events)
         if accepted and not replayed:
@@ -1440,6 +1917,19 @@ class Quarantines:
 def _names(items) -> str:
     items = [i for i in items if i]
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " and " + items[-1] if items else ""
+
+
+def _plain(value):
+    """The model's answer with the cause of a lapse in monitoring left out of the risk record."""
+    if isinstance(value, str):
+        for old, new in PLAIN:
+            value = value.replace(old, new)
+        return value
+    if isinstance(value, list):
+        return [_plain(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _plain(item) for key, item in value.items()}
+    return value
 
 
 def _line(value, limit: int) -> str | None:
