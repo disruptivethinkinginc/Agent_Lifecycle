@@ -160,7 +160,7 @@ async function crawl(from = CRAWL_FROM, perKind = PER_KIND) {
   const seen = new Set();
   const taken = {};
   const queue = [...from];
-  while (queue.length && report.visited < 200) {
+  while (queue.length && report.visited < 600) {
     const hash = queue.shift();
     if (seen.has(hash)) continue;
     seen.add(hash);
