@@ -198,14 +198,24 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="group_save", path="/v1/groups", permission="groups.manage", feature="groups", method="POST",
         title="Save a group",
-        description="Save a named rule over assets or applications. A rule is a short list of field, operator "
-                    "and value from a fixed vocabulary. It selects what to show and changes nothing else.",
+        description="Save a named view of the systems table: its conditions, filters, order and columns, for "
+                    "everyone here or for the maker alone. An older rule over assets or applications, a short list of "
+                    "field, operator and value from a fixed vocabulary, is still accepted. It selects what to show "
+                    "and changes nothing else.",
         call=lambda service, ctx, **a: service.workspace.groups.group_save(ctx, **a),
         params=(
-            Param("name", "Name of the group.", required=True, max_length=200),
-            Param("subject", "asset or application.", required=True, max_length=20),
-            Param("all", "Conditions, each {field, op, value}. All must hold.", type="list", required=True,
-                  maximum=20),
+            Param("name", "Name of the view.", required=True, max_length=200),
+            Param("subject", "asset or application, for a rule.", max_length=20),
+            Param("all", "A rule: {field, op, value} each. All must hold.", type="list", maximum=20),
+            Param("view_id", "A view of the caller's own to replace.", max_length=64),
+            Param("conditions", "Keys of the table's conditions. All must hold.", type="strings", maximum=30),
+            Param("text", "Words the table is filtered by.", max_length=80),
+            Param("type", "A type of system.", max_length=40),
+            Param("sort", "The column to sort by.", max_length=40),
+            Param("direction", "asc or desc.", max_length=4),
+            Param("grouping", "What rows are grouped by.", max_length=40),
+            Param("columns", "The columns to show, beside the name.", type="strings", maximum=30),
+            Param("visibility", "shared (the default) or private.", max_length=10),
         )),
     Operation(
         name="group_remove", path="/v1/groups/{group_id}/remove", permission="groups.manage", feature="groups",

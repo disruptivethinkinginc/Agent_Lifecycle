@@ -908,7 +908,7 @@ class WorkspaceService:
             was = max(higher, key=lambda h: order.index(h.edition))
             notices.append(f"This workspace was on the {was.edition} plan and is now on {edition}. Nothing was "
                            "deleted: every record, warning, earlier import and export is still here.")
-            groups = self._saved_group_count(tenant.id)
+            groups = self._saved_group_count(view.ctx)
             if groups and not entitlements.includes(edition, "groups"):
                 notices.append(f"{_plural(groups, 'saved group')} {'is' if groups == 1 else 'are'} kept and will "
                                "work again on a plan that includes groups.")
@@ -933,14 +933,9 @@ class WorkspaceService:
             note="The plan is read from the workspace record. Known risks, source gaps, shared users, earlier "
                  "evidence, the change comparison and exports are shown on every plan.")
 
-    def _saved_group_count(self, tenant_id: str) -> int:
-        saved: set[str] = set()
-        for event in self.inv.store.events(tenant_id):
-            if event.kind == "group_saved":
-                saved.add(event.subject)
-            elif event.kind == "group_removed":
-                saved.discard(event.subject)
-        return len(saved)
+    def _saved_group_count(self, ctx: AuthContext) -> int:
+        """The saved views this reader may see. Another member's private view is never counted for them."""
+        return self.groups.held_for(ctx)
 
     # -- Today --
 

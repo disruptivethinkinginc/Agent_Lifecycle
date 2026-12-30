@@ -20,6 +20,7 @@ class Param:
     minimum: int | None = None
     maximum: int | None = None
     max_length: int = 512
+    in_header: str | None = None    # GET only: it arrives percent-encoded in this header, never in the address
 
     def schema(self) -> dict:
         body: dict[str, Any] = {"type": "array" if self.type in ("list", "strings") else self.type,

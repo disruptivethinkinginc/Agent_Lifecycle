@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from urllib.parse import unquote
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -135,9 +136,17 @@ def create_app(store: Store, service) -> FastAPI:
         return {"status": "ok", "product": brand.NAME, "synthetic": True}
 
     def add(operation: Operation) -> None:
+        by_header = {p.name: p.in_header for p in operation.params if p.in_header}
+
         def read(request: Request):
             ctx = caller(store, request)
-            result = execute(operation, service, ctx, {**query_arguments(request), **request.path_params})
+            asked = query_arguments(request)
+            if set(asked) & set(by_header):         # what somebody typed is never taken from an address
+                raise InvalidRequest("Unknown parameter.")
+            for name, header in by_header.items():
+                if header in request.headers:
+                    asked[name] = unquote(request.headers[header], errors="replace")
+            result = execute(operation, service, ctx, {**asked, **request.path_params})
             return JSONResponse(result.model_dump(mode="json"))
 
         async def write(request: Request):
@@ -154,7 +163,8 @@ def create_app(store: Store, service) -> FastAPI:
 
         in_path = [p for p in operation.params if p.in_path]
         extra: dict = {"parameters": [
-            {"name": p.name, "in": "path" if p.in_path else "query", "required": p.required,
+            {"name": p.in_header or p.name, "in": "path" if p.in_path else "header" if p.in_header else "query",
+             "required": p.required,
              "description": p.description, "schema": p.schema()}
             for p in (operation.params if operation.method == "GET" else in_path)]}
         if operation.method == "POST":

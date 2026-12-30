@@ -44,7 +44,8 @@ SAMPLE_READS = frozenset({"log.read"})
 # What the brief may count for a reader who holds nothing but the brief. It is used inside the brief and nowhere else.
 BRIEF_READS = frozenset({"inventory.read", "evidence.read", "incidents.read", "compliance.read"})
 # Reads the console's own frame makes on every screen. They say nothing about what a person looked at.
-QUIET = frozenset({"workspace_get", "settings_get", "members_list", "my_attention", "desk_get", "workbench_get"})
+QUIET = frozenset({"workspace_get", "settings_get", "members_list", "my_attention", "desk_get", "workbench_get",
+                   "pins_list", "views_list"})
 SAFE_SUBJECT = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 MARKS = ("looked", "weekly_check", "greeted")
 WEEK = timedelta(days=7)
@@ -384,7 +385,8 @@ def _days(later: str | None, earlier: str | None) -> int | None:
 # of entry that start with these words, the words a person reads, and the permission a member needs before an
 # entry of that kind is counted for them at all. The first row that matches wins.
 _SINCE_SKIPPED = frozenset({"person_mark", "period_snapshot", "delivery_attempt", "notice_recorded",
-                            "notice_acknowledged", "item_snoozed", "item_assigned", "item_commented"})
+                            "notice_acknowledged", "item_snoozed", "item_assigned", "item_commented",
+                            "person_pins", "view_saved", "view_removed"})
 _SINCE_GROUPS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
     ("legal", ("matter_", "hold_", "counsel_", "outbox_"), "about matters and holds", "matters.read"),
     ("incidents", ("incident_", "clock_"), "about incidents and their dates", "incidents.read"),
@@ -1081,6 +1083,7 @@ class Service:
                     "Entries held by counsel, the incident team and the compliance officer are not in this export and "
                     "are not counted in it. Ask each of them for their own.",
                     "Imported source rows are summarised by the inventory, not repeated here.",
+                    "Pins and views that a member keeps to themselves are not in this export.",
                     "A sign-in is a stand-in: a name is what a person typed about themselves."])
 
 
