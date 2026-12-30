@@ -17,6 +17,8 @@ export function phases(t) {
   const tick = (keys) => t.js(`(() => { const want = ${q(keys)}; let n = 0;
     for (const b of document.querySelectorAll("[data-pick]")) if (!b.disabled && (!want || want.includes(b.dataset.pick))) { b.checked = true; n += 1; } return n; })()`);
   const inView = (selector) => t.js(`(() => { const e = document.querySelector(${q(selector)}); if (!e) return false; const r = e.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight; })()`);
+  // A page that never answers is named, and does not hold the walk for ever.
+  const inTime = (where, answer) => Promise.race([answer, t.sleep(60000).then(() => { throw new Error(`no answer from ${where}`); })]);
   const small = () => t.send("Emulation.setDeviceMetricsOverride", { width: 1100, height: 700, deviceScaleFactor: 1, mobile: false });
   const posts = () => t.requests.filter((r) => r.method === "POST").length;
   const CARD = 'document.querySelector("#queue > li.q-card, #queue")';
@@ -194,7 +196,7 @@ export function phases(t) {
 
     shut: async () => {
       const { out, d } = await begin("#/workbench?as=ins-cco", `document.querySelector("#queue") && ${settled}`, "the sample's workbench");
-      Object.assign(out, { pages: 0, pressed: 0, refused: [], live: [], shut: [], fields: [], unexplained: [], roles: {}, no_way: [] });
+      Object.assign(out, { pages: 0, pressed: 0, refused: [], live: [], shut: [], detours: [], fields: [], unexplained: [], roles: {}, no_way: [] });
       const start = posts();
       const keep = new Set();
       const off = new Set();
@@ -207,9 +209,19 @@ export function phases(t) {
           const hash = queue.shift();
           if (seen.has(hash)) continue;
           seen.add(hash);
-          // A press on the page before may have led here already, and then a new address draws nothing.
-          await t.js(`(window.__before = document.querySelector("#main > *"), location.hash === ${q(hash)} ? dispatchEvent(new HashChangeEvent("hashchange")) : (location.hash = ${q(hash)}), true)`);
-          await t.until('document.querySelector("#main > *") !== window.__before && document.querySelector("#main h1") && !document.getElementById("demo-bar").hidden', `${hash}`);
+          // A press on the page before may have led here already, or to the same page with other filters, which it then
+          // changes in place and draws nothing new. If so: by way of another page.
+          const drawn = 'document.querySelector("#main > *") !== window.__before && document.querySelector("#main h1") && !document.getElementById("demo-bar").hidden';
+          const to = (where) => t.js(`(window.__before = document.querySelector("#main > *"), location.hash === ${q(where)} ? dispatchEvent(new HashChangeEvent("hashchange")) : (location.hash = ${q(where)}), true)`);
+          await to(hash);
+          const there = await t.js(`(async () => { for (let n = 0; n < 160; n += 1) { if (${drawn}) return true; await new Promise((r) => setTimeout(r, 50)); } return false; })()`);
+          if (!there) {
+            out.detours.push(hash);
+            await to(`#/settings/glossary?as=${who}`);
+            await t.until(drawn, "a page between two");
+            await to(hash);
+            await t.until(drawn, hash);
+          }
           totals.pages += 1;
           const links = await t.js(`Array.from(document.querySelectorAll('#main a[href^="#/"]')).map((a) => a.getAttribute("href"))`);
           for (const next of links) {
@@ -222,7 +234,7 @@ export function phases(t) {
             queue.push(next);
           }
           // Open whatever the page folds away, then press every control on it, first the shut ones and then the live ones.
-          const found = await t.js(`(async () => {
+          const found = await inTime(hash, t.js(`(async () => {
             const main = document.getElementById("main"), here = location.hash, wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
             for (const part of main.querySelectorAll("details")) part.open = true;
             await wait();
@@ -236,13 +248,12 @@ export function phases(t) {
             const live = Array.from(main.querySelectorAll("button:not([aria-disabled]):not(:disabled)"));
             const labels = live.map(label);
             const fields = Array.from(main.querySelectorAll("input:not([aria-disabled]), select:not([aria-disabled]), textarea:not([aria-disabled])")).filter((e) => !e.matches(":disabled")).map((e) => e.id.replace(/\\d+/g, "#") || e.className || e.type);
-            const print = window.print; window.print = () => {};
+            window.print = () => {};                       // for good: a page may ask for it a moment later
             for (const e of live) { if (location.hash !== here || !e.isConnected || /Close|Start again/.test(label(e))) continue; e.click(); await wait(0); }
             await wait();
-            window.print = print;
             const said = Array.from(main.querySelectorAll("[role=status], .error")).map(label).filter((s) => /read-only, so what would|Not recorded|Not removed|Not read|forbidden|not permitted/i.test(s));
             return { off: off.length, names: off.map((e) => (e.tagName === "BUTTON" ? label(e) : "field " + (e.id || e.getAttribute("aria-label") || e.type)).replace(/[0-9a-f_]{12,}|\\d+/g, "#")), unexplained, changed, live: labels, fields, said, way: Boolean(document.getElementById("demo-try")), reasons: document.querySelectorAll("#demo-reason").length };
-          })()`);
+          })()`));
           out.pressed += found.off;
           totals.shut += found.off;
           for (const l of found.live) keep.add(l);
