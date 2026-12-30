@@ -1161,17 +1161,21 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("due", "When it is due (YYYY-MM-DD).", required=True, max_length=10),
         )),
     Operation(
-        name="exception_accept", path="/v1/exceptions/{exception_id}/decision", permission="compliance.manage",
-        method="POST", feature="compliance", title="Accept a risk until a date",
-        description="Record that the risk of a gap is accepted until a date. It supplies no evidence: the gap is "
-                    "still counted as a gap, and the case reopens when the date passes.",
+        name="exception_accept", path="/v1/exceptions/{exception_id}/decision", permission="desk.record",
+        method="POST", feature="compliance", title="Accept a risk until a date, or refuse it",
+        description="Record that the risk owner accepts the risk of a gap until a date, or refuses it. It supplies no "
+                    "evidence: the gap is still counted as a gap, and the case reopens when the date passes. The "
+                    "person who opened the case does not decide it. Where nobody holds the risk owner role, a "
+                    "compliance officer records who decided.",
         call=lambda service, ctx, **a: service.workspace.examinations.exception_accept(ctx, **a),
         params=(
             Param("exception_id", "Exception case identifier.", required=True, in_path=True, max_length=64),
             Param("expected_revision", "The revision that was read.", type="integer", required=True, minimum=0),
-            Param("outcome", "risk_accepted.", required=True, max_length=20),
-            Param("until", "The date the acceptance ends (YYYY-MM-DD).", required=True, max_length=10),
+            Param("outcome", "risk_accepted or risk_refused.", required=True, max_length=20),
+            Param("until", "The date the acceptance ends (YYYY-MM-DD). Not for a refusal.", max_length=10),
             Param("note", "Who decided and why.", required=True, max_length=300),
+            Param("retest_due", "When someone independent retests what the acceptance stands on (YYYY-MM-DD). The "
+                                "day it ends, when left out.", max_length=10),
         )),
     Operation(
         name="exception_close", path="/v1/exceptions/{exception_id}/closure", permission="compliance.manage",
@@ -1386,10 +1390,11 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("reason_ref", "Where the reasoning is kept. Never the reasoning itself.", max_length=200),
         )),
     Operation(
-        name="clock_receipt", path="/v1/deadlines/{clock_id}/receipt", permission="incidents.manage", method="POST",
+        name="clock_receipt", path="/v1/deadlines/{clock_id}/receipt", permission="desk.record", method="POST",
         title="Record that something was done",
         description="Record when a person gave the notice or made the filing, elsewhere, and where the receipt is "
-                    "kept. DeputyGuard files nothing. An action recorded late stays late.",
+                    "kept. Recorded by whoever manages incidents, or by the person named to send that notice. "
+                    "DeputyGuard files nothing. An action recorded late stays late.",
         call=lambda service, ctx, **a: service.workspace.clocks.clock_receipt(ctx, **a),
         params=(
             Param("clock_id", "Clock identifier from deadlines_list.", required=True, in_path=True, max_length=64),

@@ -165,7 +165,7 @@ async function forms(assetId) {
   if (page.steps.length) {
     out.push(h("div", { class: "lc-next", id: "lc-next" }, h("h3", {}, "What happens next"), h("ul", { class: "plain-list" },
       page.steps.filter((s) => s.mine).map((s) => h("li", { class: "mine" }, tag("You", "yours"), " ", h("strong", {}, s.ask), s.due ? ` · by ${K.day(s.due)}` : "", h("div", { class: "muted small" }, s.why),
-        s.key === "not_allowed" ? h("div", {}, h("a", { class: "next", id: "lc-open-case", href: K.link(s.href) }, s.action)) : null)),
+        s.key === "not_allowed" || !s.at ? h("div", {}, h("a", { class: "next", id: s.key === "not_allowed" ? "lc-open-case" : `lc-go-${s.key}`, href: elsewhere(s.href) }, s.action)) : null)),
       others.map((s) => h("li", {}, tag(s.who, "plain"), ` ${s.ask}`, s.due ? ` · by ${K.day(s.due)}` : "", h("div", { class: "muted small" }, s.why))))));
   }
   if (page.stage.stage === "found") { out.push(await triageCard(assetId)); return out; }
@@ -414,6 +414,12 @@ function newOwner(select) {
 }
 
 // --- install ----------------------------------------------------------------------------------------------------------
+
+// A step that is done on another page: its address, with what that page is asked to show and where to land.
+function elsewhere(href) {
+  const [path, query = ""] = href.split("?");
+  return K.link(path, Object.fromEntries(new URLSearchParams(query)));
+}
 
 export function install(kit) {
   K = kit;

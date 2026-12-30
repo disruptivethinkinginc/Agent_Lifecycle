@@ -727,6 +727,21 @@ class Obligations:
                              activity: str | None = None, basis: str | None = None,
                              decided_for_id: str | None = None) -> ApplicabilityRow:
         view, an = self.ws._open(ctx, "applicability.decide")
+        row_id, payload = self.classification(ctx, view, an, asset_id, pack, decision, activity, basis, decided_for_id)
+        self.keep_classifications(ctx, [(row_id, payload)])
+        return next(r for r in self._rows(self.inv.view(ctx)) if r.id == row_id)
+
+    def keep_classifications(self, ctx: AuthContext, decided: list[tuple[str, dict]]) -> None:
+        for row_id, payload in decided:
+            self.store.append_event(ctx.tenant_id, "applicability_decided", subject=row_id, actor=ctx.principal,
+                                    at=self.inv.clock(), payload=payload)
+        self.ws.notify.dispatch(ctx.tenant_id)
+
+    def classification(self, ctx: AuthContext, view, an, asset_id: str, pack: str, decision: str,
+                       activity: str | None = None, basis: str | None = None,
+                       decided_for_id: str | None = None) -> tuple[str, dict]:
+        """Every check on one decision, and what would be stored. Nothing is stored here, so that a list of
+        decisions is recorded whole or not at all."""
         tenant_id = view.tenant.id
         agent = self.ws._agent(view, asset_id)
         if pack not in CATALOGUE:
@@ -759,16 +774,25 @@ class Obligations:
             covered = " and ".join(ACTIVITIES[a].lower() for a in CATALOGUE[pack]["covers"])
             raise CaseRefused("activity_not_covered", f"This rule set covers {covered}. Where the company is does not "
                                                       f"bring {ACTIVITIES[activity].lower()} under it.")
-        self.store.append_event(tenant_id, "applicability_decided", subject=row_id, actor=ctx.principal,
-                                at=self.inv.clock(), payload={
-                                    "asset_id": agent.id, "pack": pack, "decision": decision, "activity": activity,
-                                    "basis": why, "decided_for": for_whom})
-        self.ws.notify.dispatch(tenant_id)
-        return next(r for r in self._rows(self.inv.view(ctx)) if r.id == row_id)
+        return row_id, {"asset_id": agent.id, "pack": pack, "decision": decision, "activity": activity,
+                        "basis": why, "decided_for": for_whom}
 
     def applicability_review(self, ctx: AuthContext, applicability_id: str, expected_revision: int, outcome: str,
                              note: str | None = None) -> ApplicabilityRow:
         view, _ = self.ws._open(ctx, "applicability.review")
+        self.keep_checks(ctx, [(applicability_id, self.second_check(
+            ctx, view, applicability_id, expected_revision, outcome, note))])
+        return next(r for r in self._rows(self.inv.view(ctx)) if r.id == applicability_id)
+
+    def keep_checks(self, ctx: AuthContext, checked: list[tuple[str, dict]]) -> None:
+        for row_id, payload in checked:
+            self.store.append_event(ctx.tenant_id, "applicability_reviewed", subject=row_id, actor=ctx.principal,
+                                    at=self.inv.clock(), payload=payload)
+        self.ws.notify.dispatch(ctx.tenant_id)
+
+    def second_check(self, ctx: AuthContext, view, applicability_id: str, expected_revision: int, outcome: str,
+                     note: str | None = None) -> dict:
+        """Every check on one second check, and what would be stored. Never by the person who decided."""
         tenant_id = view.tenant.id
         row = decisions(self.store, tenant_id).get(applicability_id) if valid_id(applicability_id, "apd") else None
         if row is None or row["asset_id"] not in {a.id for a in view.agents()}:
@@ -782,9 +806,4 @@ class Obligations:
         if row["decided_by"] == ctx.principal:
             raise CaseRefused("own_decision", "A review is somebody else's. You recorded this decision.")
         words = self.ws.typed_text(note, "note", 300, required=outcome == "dispute")
-        self.store.append_event(tenant_id, "applicability_reviewed", subject=applicability_id, actor=ctx.principal,
-                                at=self.inv.clock(), payload={
-                                    "outcome": outcome, "note": words,
-                                    "official": profile(self.store, tenant_id)["responsible_official"]})
-        self.ws.notify.dispatch(tenant_id)
-        return next(r for r in self._rows(self.inv.view(ctx)) if r.id == applicability_id)
+        return {"outcome": outcome, "note": words, "official": profile(self.store, tenant_id)["responsible_official"]}

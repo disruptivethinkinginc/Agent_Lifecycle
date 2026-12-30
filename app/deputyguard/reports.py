@@ -461,7 +461,7 @@ class Reports:
         sample = self.ws.examinations.sample_get(ctx, relied["sample_id"]) if relied else None
         return {"gaps": gaps, "population": population, "revisions": revisions, "relied": relied, "sample": sample,
                 "people": self.ws.compliance.audit_population(ctx, exam_id),
-                "cases": [c for c in self.ws.examinations.exceptions_list(ctx).cases if c.exam.id == exam_id],
+                "cases": [c for c in self.ws.examinations.exceptions_list(ctx).cases if c.exam and c.exam.id == exam_id],
                 "requests": self.ws.examinations.evidence_requests_list(ctx, exam_id),
                 "releases": [r for r in package.releases(view.tenant.id) if r.get("exam_id") == exam_id]}
 

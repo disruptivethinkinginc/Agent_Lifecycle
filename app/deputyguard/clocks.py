@@ -35,7 +35,7 @@ from pydantic import BaseModel
 from . import obligations as ob
 from .authz import AuthContext
 from .domain import iso, make_id
-from .errors import CaseRefused, InvalidRequest, NotFound, StaleRevision
+from .errors import CaseRefused, Forbidden, InvalidRequest, NotFound, StaleRevision
 from .service import valid_id
 from .workspace import WorkspaceRef
 
@@ -315,6 +315,7 @@ class IncidentView(IncidentRow):
     client_information: list[dict] = []
     rule_sets: list[dict] = []       # the active rule sets it could be put under, while it has none
     no_rule_set: str | None = None
+    sender: dict | None = None       # {id, name}: the person who gives the notice. DeputyGuard sends nothing.
 
 
 class NextLegalDate(BaseModel):
@@ -363,18 +364,23 @@ def incidents(store, tenant_id: str) -> dict[str, dict]:
                 "id": event.subject, "number": p["number"], "title": p["title"], "pack": p["pack"], "zone": p["zone"],
                 "event": p["event"], "opened_at": event.at, "opened_by": event.actor, "facts": {}, "population": None,
                 "calculations": [], "decisions": {}, "receipts": {}, "revision": 0, "account": None,
+                "sender": None, "targets": {},       # who gives the notice, and this workspace's own earlier date for it
                 "origin": p.get("origin"), "log": [event]}
             continue
         inc = found.get(p.get("incident") if isinstance(p, dict) else None) or found.get(event.subject)
         if inc is None:
             continue
         if event.kind in ("incident_recorded", "calculation_reviewed", "clock_decided", "clock_receipt",
-                          "incident_account"):
+                          "incident_account", "incident_notice_plan"):
             inc["log"].append(event)
         if event.kind == "incident_account":
             inc["account"] = {**p["account"], "event": event}
+            inc["sender"] = p["account"]["sender"] or inc["sender"]
             if p.get("pack"):
                 inc["pack"] = p["pack"]
+        elif event.kind == "incident_notice_plan":
+            inc["sender"] = p["sender"] or inc["sender"]
+            inc["targets"].update({t["clock_id"]: t["at_utc"] for t in p["targets"]})
         elif event.kind == "incident_recorded":
             inc["facts"], inc["population"], inc["event"] = p["facts"], p["population"], p["event"]
             inc["calculations"].append({**p, "number": len(inc["calculations"]) + 1, "at": event.at, "by": event.actor,
@@ -489,14 +495,18 @@ class Clocks:
                      if force["proposed"]["effect"] == "would_end" else
                      " The newest calculation would move the due time later. The earlier one stays in force until "
                      "counsel reviews that.")
+        # A target a person set stands for as long as it is not after the legal date. That date is never moved by it.
+        chosen = inc["targets"].get(clock_id)
+        chosen = chosen if started and chosen and _moment(chosen) <= _moment(entry["legal_due_utc"]) else None
         return ClockView(
             id=clock_id, incident={"id": inc["id"], "number": inc["number"]},
             obligation=self._requirement(rule, inc["pack"]), recipient=rule["recipient"], owner=live["owner"],
             trigger=trigger, method=rule["method"]["kind"], method_words=ob.clock_words(rule), status=status,
             uncertain=uncertain, legal_due_utc=entry["legal_due_utc"] if started else None,
             legal_due_local=entry["legal_due_local"] if started else None, zone=inc["zone"],
-            internal_target_utc=entry["internal_target_utc"] if started else None,
-            internal_target_local=entry["internal_target_local"] if started else None,
+            internal_target_utc=chosen or (entry["internal_target_utc"] if started else None),
+            internal_target_local=local(_moment(chosen), inc["zone"]) if chosen else
+            entry["internal_target_local"] if started else None,
             calculation=calc["number"] if calc else None, review=force["review"], proposed=force["proposed"],
             decision=decision, receipt=receipt, covers_year=None, says=says)
 
@@ -633,7 +643,7 @@ class Clocks:
         own = not view.tenant.synthetic
         base = self.ws.ext("base")
         running = sorted((c for c in row["clocks"] if c.status in OPEN), key=lambda c: c.legal_due_utc)
-        sender = (inc["account"] or {}).get("sender")
+        sender = inc["sender"]
         return IncidentView(
             **{k: v for k, v in row.items() if k != "clocks"}, workspace=self.ws._workspace(view),
             account=self._account(view, inc), origin=self._origin(inc),
@@ -660,8 +670,8 @@ class Clocks:
             can={"record": own and ctx.allows("incidents.manage") and bool(inc["pack"]),
                  "review": own and ctx.allows("clocks.review"),
                  "decide": own and ctx.allows("clocks.review"), "receipt": own and ctx.allows("incidents.manage"),
-                 "account": own and ctx.allows("incidents.manage")},
-            says=SAYS)
+                 "account": own and ctx.allows("incidents.manage"), "plan": own and ctx.allows("incidents.manage")},
+            says=SAYS, sender=sender)
 
     # -- the account of an incident, where it came from, and what happened in order --
 
@@ -680,7 +690,7 @@ class Clocks:
                 "systems_outside_view": len(kept["asset_ids"]) - len(systems),
                 "client_information": kept["client_information"],
                 "client_information_words": CLIENT_INFORMATION[kept["client_information"]],
-                "sender": kept["sender"], "recorded": recorded,
+                "sender": inc["sender"], "recorded": recorded,
                 "says": f"Entered by {recorded['by_says']}, not verified. It is that person's account and no "
                         "finding of fact."}
 
@@ -722,6 +732,14 @@ class Clocks:
                 if p.get("pack"):
                     rows.append({**row, "kind": "decision",
                                  "text": f"Put under the rule set {ob.CATALOGUE[p['pack']]['title']}."})
+            elif event.kind == "incident_notice_plan":
+                if p["sender"]:
+                    rows.append({**row, "kind": "decision",
+                                 "text": f"{p['sender']['name']} is named to give the notice. DeputyGuard sends nothing."})
+                for target in p["targets"]:
+                    rows.append({**row, "kind": "decision",
+                                 "text": f"Internal target set to {target['at_words']}: "
+                                         f"{titles.get(target['clock_id'], 'a requirement')}. Not a legal date."})
             elif event.kind == "incident_recorded":
                 number = sum(1 for e in inc["log"] if e.kind == "incident_recorded" and e.seq <= event.seq)
                 for name, fact in p["facts"].items():
@@ -835,7 +853,7 @@ class Clocks:
         return self.incident_get(ctx, incident_id)
 
     def _account_body(self, view, an, what_happened, provider, provider_told_at, asset_ids, client_information,
-                      sender_id, before: dict | None) -> dict:
+                      sender_id, before: dict | None, named: dict | None = None) -> dict:
         """Check an account. What is left out keeps what was recorded before."""
         before = before or {"what_happened": None, "provider": None, "provider_told_at": None, "asset_ids": [],
                             "client_information": "not_known", "sender": None}
@@ -860,7 +878,7 @@ class Clocks:
         involved = client_information if client_information is not None else before["client_information"]
         if involved not in CLIENT_INFORMATION:
             raise InvalidRequest("client_information must be yes, no or not_known.")
-        sender = before["sender"]
+        sender = named or before["sender"]
         if sender_id not in (None, ""):
             person = self.ws.person_on_roster(view, an, sender_id)
             sender = {"id": person.id, "name": person.display_name}
@@ -921,7 +939,7 @@ class Clocks:
         inc = self._incident(view, incident_id)
         before = inc["account"]
         account = self._account_body(view, an, what_happened, provider, provider_told_at, asset_ids,
-                                     client_information, sender_id, before)
+                                     client_information, sender_id, before, inc["sender"])
         chosen = None
         if pack is not None:
             from . import entitlements
@@ -937,6 +955,45 @@ class Clocks:
         self.store.append_event(view.tenant.id, "incident_account", subject=incident_id, actor=ctx.principal,
                                 at=self.inv.clock(), payload={"account": account, "pack": chosen})
         return self.incident_get(ctx, incident_id)
+
+    def incident_notice_plan(self, ctx: AuthContext, incident_id: str, sender_id: str | None = None,
+                             targets: list | None = None) -> IncidentView:
+        """Name who gives the notice, and this workspace's own earlier date for each clock. The legal date stays as
+        it was calculated, and nobody is notified."""
+        self.inv.require(ctx, "incidents.manage")
+        view, an = self.ws._open(ctx)
+        inc = self._incident(view, incident_id)
+        sender = None
+        if sender_id not in (None, ""):
+            person = self.ws.person_on_roster(view, an, sender_id)
+            sender = {"id": person.id, "name": person.display_name}
+        rows = {c.id: c for c in self._incident_clocks(view.tenant.id, inc, view.now)}
+        chosen = []
+        for target in targets or []:
+            if not isinstance(target, dict) or set(target) != {"clock_id", "at"}:
+                raise InvalidRequest("Each target is {clock_id, at}.")
+            clock = rows.get(target["clock_id"]) if isinstance(target["clock_id"], str) else None
+            if clock is None:
+                raise NotFound()
+            if clock.status not in OPEN:
+                raise CaseRefused("not_running", "That clock is not running, so it has no target to set.")
+            moment = instant(target["at"], clock.zone, name="The internal target")
+            if moment > _moment(clock.legal_due_utc):
+                raise InvalidRequest("The internal target is after the legal date. It is a date of your own, before it.")
+            chosen.append({"clock_id": clock.id, "at_utc": iso(moment),
+                           "at_words": f"{moment.astimezone(ZoneInfo(clock.zone)):%-d %b %Y, %H:%M}, {clock.zone.replace('_', ' ')} time"})
+        if sender is None and not chosen:
+            raise InvalidRequest("Name who gives the notice, or set an internal target.")
+        self.store.append_event(view.tenant.id, "incident_notice_plan", subject=incident_id, actor=ctx.principal,
+                                at=self.inv.clock(), payload={"sender": sender, "targets": chosen})
+        return self.incident_get(ctx, incident_id)
+
+    def notices_to_give(self, view, person) -> list[ClockView]:
+        """The open clocks this person is named to give the notice for, soonest first."""
+        found = [c for inc in incidents(self.store, view.tenant.id).values()
+                 if person is not None and inc["sender"] and inc["sender"]["id"] == person.id
+                 for c in self._incident_clocks(view.tenant.id, inc, view.now) if c.status in OPEN]
+        return sorted(found, key=lambda c: c.legal_due_utc)
 
     def _fact(self, row, inc: dict, now: datetime) -> dict:
         allowed = {"fact", "at", "zone", "precision", "confirmed", "source"}
@@ -1051,8 +1108,14 @@ class Clocks:
 
     def clock_receipt(self, ctx: AuthContext, clock_id: str, done_at: str, reference: str | None = None,
                       covers_year: int | None = None):
-        self.inv.require(ctx, "incidents.manage")
-        view = self.inv.view(ctx)
+        """Record that a notice was given. Whoever manages incidents does it, or the person named to give this one,
+        whatever their role: that person reads the notice they give and nothing else of the incident."""
+        view, an = self.ws._open(ctx)
+        sender = None
+        if not ctx.allows("incidents.manage"):
+            sender = self.ws.ext("record").linked_person(view, an, ctx.principal)
+            if clock_id not in {c.id for c in self.notices_to_give(view, sender)}:
+                raise Forbidden()
         row, inc = self._find(view, clock_id)
         kept = self.ws.typed_text(reference, "reference", 200)
         moment = instant(done_at, row.zone, name="done_at")
@@ -1081,4 +1144,7 @@ class Clocks:
                    "calculation": row.calculation, "recorded_by": ctx.principal, "submitted_by_deputyguard": False}
         self.store.append_event(view.tenant.id, "clock_receipt", subject=clock_id, actor=ctx.principal, at=now,
                                 payload={"incident": inc["id"] if inc else None, "receipt": receipt})
+        if sender is not None and not ctx.allows("incidents.read"):
+            self.ws.notify.dispatch(ctx.tenant_id)
+            return self.ws.ext("casework").me_asked(ctx)
         return self._after(ctx, inc)

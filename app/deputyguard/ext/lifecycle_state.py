@@ -141,6 +141,7 @@ class State:
         else:
             says = "A rule-set decision is still open. The compliance officer records it."
         return {"of": len(rows), "decided": len(done), "settled": len(done) == len(rows), "says": says,
+                "not_assessed": sum(r.state == "not_assessed" for r in rows),
                 "at": _latest(r.decided_at for r in done)}
 
     # -- evidence, by reference --

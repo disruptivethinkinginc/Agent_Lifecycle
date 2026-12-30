@@ -132,6 +132,12 @@ class Service:
             facts["stage"].update(says=cells["stage"]["says"], stage=cells["stage"]["stage"], since=cells["stage"]["since"])
             if cells["tier"]:
                 facts["tier"].update({k: cells["tier"][k] for k in ("says", "tier", "reason")})
+        # A sampled decision with no support is not an open item of the workbench. "None" beside it would still mislead.
+        sampled = self._exams(ctx, view, agent)
+        lacking = None if sampled is None else len({d["id"] for _, ds in sampled for d in ds if not d["supported"]})
+        facts["open_items"]["gaps"] = lacking
+        if lacking and not findings:
+            facts["open_items"]["says"] = _n(lacking, "decision lacks evidence", "decisions lack evidence")
         role = self._role(ctx)
         return Page(
             asset={"id": agent.id, "name": agent.display_name, "key": agent.key, "purpose": agent.purpose,
@@ -339,7 +345,7 @@ class Service:
             sets = (facts["rules"] or {}).get("sets") or []
             if any(s["state"] == "not_assessed" for s in sets):
                 return step("assess", "Assess it against a rule set", "Nobody has said whether one applies to it.",
-                            needs="applicability.decide", href="/obligations?at=applicability")
+                            needs="applicability.decide", href="/obligations?show=not_assessed&at=assess-form")
             gap = self._gap(ctx, view, agent)
             if gap is not None:
                 exam, decision = gap
@@ -350,7 +356,7 @@ class Service:
             sets = (facts["rules"] or {}).get("sets") or []
             if any(s["state"] == "decided" for s in sets):
                 return step("second_check", "Give the second check", "A rule-set decision has had one person's word.",
-                            needs="applicability.review", href="/obligations?at=applicability")
+                            needs="applicability.review", href="/obligations?show=decided&at=second-check-form")
         if role == "security":
             return step("reach", "See what it can reach", "Nothing on this record waits on the security lead.",
                         at="connections-top", kind="read")
@@ -450,11 +456,18 @@ class Service:
             exceptions = self._read("exceptions_list", ctx)
             if exceptions is not None:
                 visible = {e["id"] for e, _ in exams}
+
+                def about_it(c: dict) -> bool:
+                    """A case is about one sampled decision, or about evidence of testing for one system."""
+                    if c["evidence"]:
+                        return c["evidence"]["asset_id"] == agent.id
+                    return c["exam"]["id"] in visible and c["decision"]["id"] in sampled
+
                 put("exceptions", "Exception cases", [
-                    item(f"{c['number']}: {c['decision']['ref']}", f"{c['gap_says'][:1].upper()}{c['gap_says'][1:]}. {c['says']}",
+                    item(f"{c['number']}: {c['decision']['ref'] if c['decision'] else c['about']['text']}",
+                         f"{c['gap_says'][:1].upper()}{c['gap_says'][1:]}. {c['says']}",
                          href=f"/exception/{c['id']}", id=c["id"], state=c["state"], due=c["due"])
-                    for c in exceptions["cases"] if c["exam"]["id"] in visible and c["decision"]["id"] in sampled],
-                    "No exception case is about a decision of this system.")
+                    for c in exceptions["cases"] if about_it(c)], "No exception case is about this system.")
 
         incidents = self._read("incidents_list", ctx)
         if incidents is not None:

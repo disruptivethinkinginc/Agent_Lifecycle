@@ -1379,7 +1379,7 @@ async function dg03c() {
   out.own_review = await js('document.querySelectorAll(\'#applicability button[id^="agree-"]\').length');
   // The auditor, a second person, agrees with the first.
   await d.fresh("#/obligations?as=auditor", 'document.querySelector(\'#applicability button[id^="agree-"]\')', "obligations as the auditor");
-  out.auditor_buttons = await d.texts("#main button");
+  out.auditor_buttons = await d.texts("#applicability button");
   await js('(window.__before = document.querySelector("#main > *"), document.querySelector(\'#applicability button[id^="agree-"]\').click(), true)');
   await until(`document.querySelector("#main > *") !== window.__before && ${cell("#applicability", "UW-07", ".apply-state")} === "Reviewed"`, "the reviewed decision");
   await d.scan();
@@ -1431,7 +1431,7 @@ async function dg03c() {
   const clock = await js(`Array.from(document.querySelectorAll("#incident-clocks tbody tr")).find((r) => r.textContent.includes(${JSON.stringify(NOTICE)})).querySelector('button[id^="receive-"]').id.slice("receive-".length)`);
   await d.set(`done-${clock}`, "2026-12-28T08:00");
   await d.set(`receipt-${clock}`, "FIL-2291 in the filing system");
-  await d.record(`receive-${clock}`, `${clockState} === "Done on time"`, "the recorded receipt");
+  await d.record(`receive-${clock}`, `${clockState} === "Met"`, "the recorded receipt");
   out.met = await reading();
   out.receipt = (await js(cell("#incident-clocks", NOTICE, "td:nth-child(6)"))).includes("Receipt kept at: FIL-2291 in the filing system");
 

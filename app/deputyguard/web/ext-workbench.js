@@ -14,6 +14,8 @@
 // existing path for it.
 export const WRITES = [];
 
+import { itemControls, itemLine } from "./ext-casework.js";
+
 let K = null;
 let inflight = null;
 
@@ -186,7 +188,8 @@ function rowCard(row, page, first, extras) {
         age ? h("span", { class: "q-age" }, age) : null,
         row.held ? tag("Under a hold", "hold") : null,
         seenState(row.notices, false),
-        marks.length ? h("span", { class: "q-mark" }, markSeen(marks)) : null),
+        marks.length ? h("span", { class: "q-mark" }, markSeen(marks)) : null,
+        itemLine(row), itemControls(row)),
       extras ? extras(row) : null),
     act ? h("a", { class: `next ${row.tab === "needs" && !page.read_only ? "" : "quiet "}q-next`, id: row.id === "workspace:first-list:first_list" ? "add-first" : null, href: act }, row.action.label || "Open") : null);
 }
@@ -236,7 +239,7 @@ function panel(m) {
     h("h3", {}, m.title),
     m.bar ? [h("p", { class: "wb-bar-says" }, m.bar.label), h("meter", { class: "wb-meter", min: "0", max: String(Math.max(1, m.bar.of)), value: String(m.bar.figure), "aria-label": m.bar.label })] : null,
     m.lines.length ? h("ul", { class: "plain-list wb-lines" }, m.lines.map((line) => h("li", {},
-      line.href ? h("a", { href: toHref(line.href) }, line.text) : h("span", {}, line.text),
+      line.href ? h("a", { href: toHref(line.href, line.query) }, line.text) : h("span", {}, line.text),
       line.due_local ? h("span", { class: "wb-line-when" }, ` ${K.there(line.due_local, line.zone)}`) : null,
       line.detail ? h("span", { class: "muted small wb-line-says" }, ` ${line.detail}`) : null))) : null,
     m.empty ? h("p", { class: "muted small wb-none" }, m.empty) : null,
@@ -257,7 +260,7 @@ export function quick(page) {
   return h("section", { class: "card wb-quick", id: "quick-actions" },
     h("h3", {}, "Quick actions"),
     h("ul", { class: "plain-list wb-quick-list" },
-      open.map((q) => h("li", {}, h("a", { class: "next quiet wb-quick-link", href: toHref(q.href) }, q.label))),
+      open.map((q) => h("li", {}, h("a", { class: "next quiet wb-quick-link", href: toHref(q.href, q.query) }, q.label))),
       shut.map((q) => h("li", { class: "wb-quick-said" }, q.label))),
     reasons.map((text) => h("p", { class: "muted small wb-quick-why" }, text)));
 }

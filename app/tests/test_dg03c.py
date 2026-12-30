@@ -998,8 +998,10 @@ def test_dg03c_console_a_clock_runs_from_a_fact_loosens_only_on_review_and_a_pre
     assert (first["state"], first["due"]) == ("Running", "Wed 30 Dec 2026, 09:30 ET")
     assert first["utc"] == "Wed 30 Dec 2026, 14:30 UTC" and first["awaiting"] is True and seen["method"] is True
     assert seen["compliance_confirms"] is False and seen["counsel_records"] is False
-    # One row for the incident, with its notice folded in. The time is said once, in the alerts strip.
-    assert len(seen["attention"]) == 1 and "Legal deadline, in the alert above" in seen["attention"][0]
+    # Two asks of one incident: naming the sender is this officer's, and the check is counsel's. The time is said once,
+    # in the alerts strip.
+    assert len(seen["attention"]) == 2 and all("Legal deadline, in the alert above" in row for row in seen["attention"])
+    assert "Name sender" in seen["attention"][0] and "Counsel" in seen["attention"][1]
     assert "Wed 30 Dec 2026, 09:30 ET" in seen["attention_alert"]          # another zone than the page, so it is named
     assert seen["confirmed"]["awaiting"] is False
     # A later trigger would loosen the deadline. The earlier one governs until counsel has reviewed the change.
@@ -1010,7 +1012,7 @@ def test_dg03c_console_a_clock_runs_from_a_fact_loosens_only_on_review_and_a_pre
     assert seen["third"]["due"] == "Wed 30 Dec 2026, 11:30 ET" and seen["third"]["awaiting"] is False
     assert seen["third"]["proposed"] == ""
     assert seen["kept"] == [True, False]                     # the first calculation is superseded and kept
-    assert seen["met"]["state"] == "Done on time" and seen["receipt"] is True
+    assert seen["met"]["state"] == "Met" and seen["receipt"] is True
     assert seen["subjects"] == ["Appendix · EX-21 Underwriting review, practice run", "Deadline record · INC-0001"]
     words = "Preview · not final, not signed, not submitted"
     assert seen["record"]["state"] == words and seen["record"]["sections"] and seen["record"]["omissions"] >= 1

@@ -584,6 +584,7 @@ def test_console_w1_is_followed_from_the_first_step_to_the_last_with_a_sign_in_f
     assert s["accepted_from_workbench"] is True and s["deputy"] is True
     assert s["attached"]["missing_after"] == 0 and s["attached"]["asked"] == 3
     assert s["proposer_may_approve"] is False
+    assert s["rule_row_lands"] is True and s["ticked"] is True and s["rule_said"]     # by screen, from their own row
     assert "grants no access" in s["approval_text"] and s["approval_text"].count("grants no access") == 1
     assert s["next_review"]
 

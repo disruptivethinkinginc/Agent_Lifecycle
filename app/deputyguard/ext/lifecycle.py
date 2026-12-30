@@ -614,8 +614,10 @@ class Service(State):
                 ask("tier", f"Set the tier of {name}", "The approver decides by tier, and it says which evidence is needed.",
                     role="technician", at="lc-tier", action="Answer the questions")
             if not st["rules"]["settled"]:
+                # One already sent to counsel waits on counsel, whose row the rule sets themselves make.
                 ask("rules", f"Decide which rule sets reach {name}", "Every active rule set needs a decision before approval.",
-                    role="compliance", queue=False)
+                    role="compliance", queue=st["rules"]["not_assessed"] > 0, action="Assess it",
+                    href="/obligations?show=not_assessed&at=assess-form")
             if holder is not None and evidence["missing"]:
                 ask("evidence", f"Attach {_n(len(evidence['missing']), 'piece')} of evidence for {name}",
                     f"Still to attach by reference: {_join(evidence['missing'])}.", person=holder, at="lc-evidence", due=planned,

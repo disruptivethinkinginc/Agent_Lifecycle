@@ -562,6 +562,10 @@ def test_g029_a_task_is_assigned_dated_ticked_and_the_record_is_closed(leaver):
     ok(send(leaver, path, {"task": second, "state": "done"}))
     for rest in ticked["tasks"][2:]:
         ok(send(leaver, path, {"task": rest["key"], "state": "done"}))
+    # W7: a tick is a person's word. Each system also needs its one outcome, settled, before the record closes.
+    for system in ticked["systems"]:
+        ok(send(leaver, f"/v1/offboardings/{record['id']}/outcomes", {"asset_id": system["asset"]["id"], "outcome": "transfer", "new_owner_id": leaver.cy}))
+        ok(send(leaver, f"/v1/assets/{system['asset']['id']}/owner/response", {"role": "owner", "response": "accept", "note": "By email", "next_review": "2027-06-30"}))
     closed = ok(send(leaver, f"/v1/offboardings/{record['id']}/closure", {"note": "Everything handed over"}))
 
     assert task["assignee"]["name"] == "Cy Okoro" and task["due"] == "2027-01-10"

@@ -95,10 +95,16 @@ export function phases(t) {
       await act(d, "lc-deputy-go");
       out.deputy = (await one("#lc-done")).includes("Cy Okoro");
 
-      // The rule-set decision is recorded the way it is today, as the compliance officer.
-      const activity = await t.js(`fetch("/v1/inventory/systems", { headers: { Authorization: "Bearer local-fixture-compliance" } }).then((r) => r.json()).then((p) => p.rule_sets[0].covers[0].activity)`);
-      out.rule_set = await t.js(`fetch("/v1/applicability", { method: "POST", headers: { Authorization: "Bearer local-fixture-compliance", "Content-Type": "application/json" },
-        body: JSON.stringify({ asset_id: ${JSON.stringify(id)}, pack: "insurer-example", decision: "applies", activity: ${JSON.stringify(activity)}, basis: "It informs refunds" }) }).then((r) => r.status)`);
+      // The compliance officer follows their own row to the assessing form, ticks this one system and says why.
+      await follow(d, "compliance", "Decide which rule sets reach Refund helper", 'document.getElementById("assess-save")');
+      out.rule_row_lands = await t.js('(() => { const r = document.getElementById("assess-form").getBoundingClientRect(); return r.top >= 0 && r.top < 400; })()');
+      out.ticked = await t.js(`(() => { const box = Array.from(document.querySelectorAll("#assess-form [data-pick]")).find((b) => b.getAttribute("aria-label") === "Tick Refund helper"); box.checked = true; return !box.disabled; })()`);
+      await change("assess-decision", "applies");
+      await t.js('(() => { const s = document.getElementById("assess-activity"); s.value = Array.from(s.options).find((o) => o.value).value; s.dispatchEvent(new Event("change")); })()');
+      await d.set("assess-basis", "It informs refunds");
+      await d.set("assess-due", "2027-01-10");
+      await d.record("assess-save", 'document.querySelector(".cw-said")', "the rule-set decision");
+      out.rule_said = await one(".cw-said");
       await record("operator");
       out.stages.push(await stage());
       out.proposer_may_approve = await has("#lc-approve-go");

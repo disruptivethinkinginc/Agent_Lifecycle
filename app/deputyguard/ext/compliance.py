@@ -52,6 +52,13 @@ RELEASE_KINDS = {"report": "Report preview", "sample": "Frozen sample", "review"
 RELEASE_FORMATS = {"print": "Printed", "pdf": "Saved as PDF from the browser", "csv": "Spreadsheet (CSV)",
                    "text": "Text file"}
 NOT_VERIFIED = "Entered by {who}, not verified"
+
+
+def owed_at(kind: str, asset_id: str | None) -> str:
+    """The control for one piece of evidence on the evidence page: what a link to it lands on."""
+    return f"owed-{kind.replace('_', '-')}-{asset_id.split('_')[1][:12] if asset_id else 'organisation'}"
+
+
 ROOM_ID = re.compile(r"arm_[0-9a-f]{20}")         # this package's own identifier, checked here
 
 
@@ -488,6 +495,36 @@ class Service:
                 asked.setdefault((event.payload["kind"], event.payload["asset_id"]), []).append(event)
         return recorded, asked
 
+    def _cannot(self, tenant_id: str, ask) -> dict | None:
+        """What was said about the newest ask: that it cannot be supplied, by whom and why. A later ask clears it."""
+        said = next((e for e in reversed(self.store.events(tenant_id, "assurance_declined"))
+                     if e.subject == ask.subject), None)
+        if said is None or said.seq < ask.seq:
+            return None
+        who, on = self._who(tenant_id, said.actor, said.actor_name), said.payload["on_behalf_of"]
+        return {"reason": said.payload["reason"], "by_says": who, "at": iso(said.at),
+                "says": f"Entered by {who}{f' for {on}' if on else ''}, not verified"}
+
+    def on_record(self, tenant_id: str, kind: str, asset_id: str | None) -> bool:
+        return (kind, asset_id) in self._assurance(tenant_id)[0]
+
+    def asked(self, tenant_id: str, kind: str, asset_id: str | None):
+        """The newest ask for one piece of evidence that is not on record, or None."""
+        recorded, asked = self._assurance(tenant_id)
+        return None if (kind, asset_id) in recorded else (asked.get((kind, asset_id)) or [None])[-1]
+
+    def owed_by(self, view, person) -> list[dict]:
+        """What this person was asked for and is not on record."""
+        if person is None:
+            return []
+        recorded, asked = self._assurance(view.tenant.id)
+        agents = {a.id: a for a in view.agents()}
+        words = {**TESTING, **OVERSIGHT}
+        return [self._assurance_row(view, kind, words[kind], agents.get(asset_id), recorded, asked)
+                for (kind, asset_id), asks in asked.items()
+                if (kind, asset_id) not in recorded and asks[-1].payload["owner_ref"] == person.person_id
+                and (asset_id is None or asset_id in agents)]
+
     def _assured_systems(self, view) -> tuple[list, str]:
         """The systems evidence of testing is asked about: those a person brought under a rule set, else those
         that issued a decision. Never every system the sources list."""
@@ -515,7 +552,8 @@ class Service:
         last, ask = (have[-1] if have else None), (want[-1] if want else None)
         row = {"kind": kind, "kind_says": words,
                "asset": {"id": agent.id, "key": agent.key, "name": agent.display_name or agent.key} if agent else None,
-               "reference": None, "dated": None, "covers": None, "entered": None, "asked": None}
+               "reference": None, "dated": None, "covers": None, "entered": None, "asked": None, "cannot": None,
+               "at": owed_at(kind, agent.id if agent else None)}
         if ask:
             due = ask.payload["due"]
             row["asked"] = {"of": ask.payload["owner_name"], "due": due, **self._stamp(tenant_id, ask),
@@ -525,8 +563,8 @@ class Service:
                        covers=last.payload["covers"], entered=self._entered(tenant_id, last),
                        says=f"On record: a reference to where it is kept. {NOT_VERIFIED.format(who=self._who(tenant_id, last.actor, last.actor_name))}.")
         elif ask:
-            row.update(state="asked", says=f"Asked of {ask.payload['owner_name']}, due {ask.payload['due']}. "
-                                           "Not on record yet.")
+            row.update(state="asked", cannot=self._cannot(tenant_id, ask),
+                       says=f"Asked of {ask.payload['owner_name']}, due {ask.payload['due']}. Not on record yet.")
         else:
             row.update(state="not_on_record", says="Not on record. Nobody has been asked for it.")
         return row
@@ -542,9 +580,15 @@ class Service:
     def assurance_evidence_list(self, ctx: AuthContext) -> AssurancePage:
         view = self.reads._view(ctx, "compliance.read")
         testing, oversight, systems, scope_says = self.assurance_rows(view)
+        from .. import examinations
+        cases = {(c["evidence"]["kind"], c["evidence"]["asset_id"]): c
+                 for c in examinations.exceptions(self.store, view.tenant.id, view.now.date()).values() if c.get("evidence")}
+        case = lambda row: cases.get((row["kind"], row["asset"]["id"] if row["asset"] else None))       # noqa: E731
         owed = [{"area": area, "kind_says": row["kind_says"], "asset": row["asset"], "state": row["state"],
                  "who": row["asked"]["of"] if row["asked"] else None, "due": row["asked"]["due"] if row["asked"] else None,
-                 "overdue": bool(row["asked"] and row["asked"]["overdue"]), "kind": row["kind"]}
+                 "overdue": bool(row["asked"] and row["asked"]["overdue"]), "kind": row["kind"],
+                 "at": row["at"], "cannot": row["cannot"],
+                 "case": {"id": case(row)["id"], "number": case(row)["number"], "state": case(row)["state"]} if case(row) else None}
                 for area, rows in (("testing", testing), ("oversight", oversight)) for row in rows
                 if row["state"] != "on_record"]
         count = lambda rows, state: sum(1 for row in rows if row["state"] == state)       # noqa: E731
@@ -578,13 +622,17 @@ class Service:
         """Record where one piece of evidence is kept. The reference is typed by a person and is not verified."""
         view = self.reads._view(ctx, "compliance.manage")
         agent = self._assurance_subject(view, kind, asset_id)
+        self.keep_reference(ctx, view, kind, agent, reference, dated, covers)
+        return self.assurance_evidence_list(ctx)
+
+    def keep_reference(self, ctx: AuthContext, view, kind: str, agent, reference, dated, covers=None) -> None:
+        """Append one reference. The caller has already decided who may."""
         self.store.append_event(view.tenant.id, "assurance_recorded", actor=ctx.principal, at=self.inv.clock(),
                                 subject=f"{kind}|{agent.id if agent else 'organisation'}", payload={
                                     "kind": kind, "asset_id": agent.id if agent else None,
                                     "reference": self.ws.typed_text(reference, "reference", 200),
                                     "dated": self._past_date(dated, "dated", view.now.date()),
                                     "covers": self.ws.typed_text(covers, "covers", 120, required=False)})
-        return self.assurance_evidence_list(ctx)
 
     def assurance_evidence_ask(self, ctx: AuthContext, kind: str, owner_id: str, due: str,
                                asset_id: str | None = None) -> AssurancePage:

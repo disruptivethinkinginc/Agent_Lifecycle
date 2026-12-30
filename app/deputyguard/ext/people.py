@@ -384,7 +384,7 @@ def _days(later: str | None, earlier: str | None) -> int | None:
 # of entry that start with these words, the words a person reads, and the permission a member needs before an
 # entry of that kind is counted for them at all. The first row that matches wins.
 _SINCE_SKIPPED = frozenset({"person_mark", "period_snapshot", "delivery_attempt", "notice_recorded",
-                            "notice_acknowledged"})
+                            "notice_acknowledged", "item_snoozed", "item_assigned", "item_commented"})
 _SINCE_GROUPS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
     ("legal", ("matter_", "hold_", "counsel_", "outbox_"), "about matters and holds", "matters.read"),
     ("incidents", ("incident_", "clock_"), "about incidents and their dates", "incidents.read"),

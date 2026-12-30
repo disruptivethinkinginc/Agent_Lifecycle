@@ -120,7 +120,7 @@ async function facts(page) {
       applies.length ? applies.map((s) => K.cap(s.title.replace(/^Example rule set: /, ""))).join("; ") : null, rules ? more(rules, "its rule sets", rules.sets.map((s) => h("p", {}, h("strong", {}, `${s.title}. `), s.says, s.basis ? ` ${s.basis}.` : ""))) : null),
     cell("review", "Next review", review.date ? day(review.date) : h("span", { class: "unset" }, review.says),
       review.overdue ? h("span", { class: "flag" }, "Overdue") : review.asked ? `Asked for by ${review.asked.by_says}` : null, more(review, "its next review")),
-    cell("items", "Open items", f.open_items.count ? goesTo(h("a", { id: "open-items", href: K.link(`/asset/${id}`, { at: "open-here" }) }, f.open_items.says), "open-here") : f.open_items.says, f.open_items.count ? f.open_items.items[0].title : null, null)) };
+    cell("items", "Open items", f.open_items.count ? goesTo(h("a", { id: "open-items", href: K.link(`/asset/${id}`, { at: "open-here" }) }, f.open_items.says), "open-here") : f.open_items.gaps ? h("a", { id: "open-items", href: K.link(`/asset/${id}`, { part: "linked" }) }, f.open_items.says) : f.open_items.says, f.open_items.count ? f.open_items.items[0].title : f.open_items.gaps ? "In an examination, listed under Linked" : null, null)) };
 }
 
 function conflictLine(c) {

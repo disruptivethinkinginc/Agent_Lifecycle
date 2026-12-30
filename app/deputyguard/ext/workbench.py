@@ -21,6 +21,7 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 from typing import Any
+from urllib.parse import parse_qsl
 
 from pydantic import BaseModel
 
@@ -52,13 +53,25 @@ NOTICE_ASK = {"deadline": "incident_notice", "short_clock": "incident_notice", "
               "source_stale": "refresh"}
 STEP_KIND = {"accept": "Ownership", "owner": "Ownership", "tier": "Proposed", "evidence": "Proposed", "more": "Proposed",
              "deputy": "Ownership", "approve": "Approval", "golive": "Approved", "review": "Review due",
-             "not_allowed": "Not allowed"}
+             "not_allowed": "Not allowed", "rules": "Rule sets"}
 GAP_ASK = {"vendor_revision": "Chase the vendor score revision", "notice_reference": "Chase the notice reference",
            "input_record": "Chase the input record", "model_version": "Chase the model version",
            "reviewer_record": "Chase the reviewer's record"}
 GAP_WORDS = {"vendor_revision": "the vendor score's revision", "notice_reference": "the notice reference",
              "input_record": "the input record", "model_version": "the model version",
              "reviewer_record": "the reviewer's record"}
+# A reader's own step on a case: the control that records it, and what its button says.
+DESK = {"access_request": ("decide", "Decide the request"), "access_draft": ("submit", "Send for review"),
+        "release_plan": ("release-decide", "Review the release plan"), "draft_case": ("confirm", "Confirm the plan"),
+        "overdue_review": ("extend", "Extend the review"), "case_changed": ("case-watch", "Review what is new"),
+        "retirement_plan": ("approve", "Review the plan"), "retirement_sign": ("sign", "Read and sign"),
+        "disposal_clearance": ("clear", "Read the list and decide"), "disposal_sign": ("sign", "Compare and sign"),
+        "hold_question": ("hold-questions", "Answer the question")}
+# What a button says where the step is somebody else's: it opens the thing and promises nothing more.
+READS = re.compile(r"^(Open|See|Read)\b")
+OPENS = {"exception": "case", "incident": "incident", "matter": "matter", "quarantine": "case", "retirement": "case",
+         "destruction": "case", "requests": "request", "applicability": "rule sets", "asset": "record", "product": "application",
+         "applications": "list", "evidence": "evidence", "person": "record", "decision": "decision"}
 SAMPLE_READ_ONLY = "This sample is read-only. Create a workspace of your own to do this."
 
 # The owner's table, "Target workbench by role": the panels a role is given, in order. A panel is drawn only from
@@ -79,35 +92,48 @@ MODULES = {
     "viewer": ("sources", "unowned"),
 }
 # Quick actions: (label, where it is done today, the permission the action itself needs or None for a read).
-# Only actions that work today are listed. A step of the lifecycle is a row of the queue, on the system it is about.
+# Only actions that work today are listed. A "#" names the control on that screen, so that a button lands on what it
+# says (QUE-4). An action done on one object at a time lands on the first that waits for it: see ONE_OF.
+ONE_OF = {
+    "exception": (("exception", "exception", "/reports/reviews"), "No exception case is waiting for your decision."),
+    "request": (("requests", "case", "/requests"), "No request is waiting for your decision."),
+    "question": (("asset", "case", "/matters"), "IT has asked no question that is still open."),
+    "calculation": (("incident", "calculation", "/deadlines"), "No deadline calculation is waiting for a check."),
+    "disposal": (("destruction", "case", "/requests"), "No disposal list is waiting for your decision."),
+}
+# Two controls that stand on one card share the row that leads to it.
+BESIDE = {"refuse-risk": "accept-risk"}
 QUICK = {
-    "compliance": (("Open an examination", "/reports/reviews", "compliance.manage"),
-                   ("Record an incident", "/deadlines", "incidents.manage"),
-                   ("Ask for evidence", "/assurance", "compliance.manage")),
-    "legal": (("Place a hold", "/matters", "matters.manage"),
-              ("Switch on a rule set", "/obligations", "obligations.approve"),
-              ("Check a deadline calculation", "/deadlines", "clocks.review")),
-    "technician": (("Propose an agent", "/propose", "agents.propose"), ("Import a list", "/add", "inventory.import"),
-                   ("Name an owner", "/inventory/assets", "ownership.assign"),
-                   ("Start a retirement", "/inventory/contracts", "retirement.manage")),
-    "security": (("Take a system out of service", "/inventory/assets", "quarantine.manage"),
-                 ("Record an incident", "/deadlines", "incidents.manage"),
-                 ("Add a rule about one operation", "/rules", "operation_rules.manage")),
-    "owner": (("Answer what is asked of me", "/mine", "ownership.answer"), ("Propose an agent", "/propose", "agents.propose"),
-              ("Open my systems", "/mine", None), ("Read the one-page brief", "/brief", None)),
-    "risk": (("Read the exception cases", "/reports/reviews", None), ("Read the evidence of testing", "/assurance", None),
-             ("Read the one-page brief", "/brief", None)),
-    "reviewer": (("Decide a request", "/requests", "requests.decide"), ("Read the inventory", "/inventory", None),
-                 ("Read the one-page brief", "/brief", None)),
-    "auditor": (("Freeze a sample", "/sampling", "audit.sample"), ("Open a decision trace", "/reports/reviews", None),
+    "compliance": (("Assess a system", "/obligations?show=not_assessed#assess-form", "applicability.decide"),
+                   ("Open an examination", "/reports/reviews#open-exam", "compliance.manage"),
+                   ("Record an incident", "/deadlines#incident-report-form", "incidents.manage"),
+                   ("Ask for evidence", "/assurance/evidence#ask-form", "compliance.manage")),
+    "legal": (("Place a hold", "/matters?for=hold#choose-one", "matters.manage"),
+              ("Switch on a rule set", "/obligations#activate-form", "obligations.approve"),
+              ("Check a deadline calculation", "calculation#review-row", "clocks.review"),
+              ("Answer IT's question", "question#hold-questions", "hold_questions.answer")),
+    "technician": (("Propose an agent", "/propose#lp-name", "agents.propose"), ("Import a list", "/add", "inventory.import"),
+                   ("Name an owner", "/inventory/assets?for=owner#choose-one", "ownership.assign"),
+                   ("Start a retirement", "/inventory/contracts?for=retirement#choose-one", "retirement.manage")),
+    "security": (("Take a system out of service", "/inventory/assets?for=quarantine#choose-one", "quarantine.manage"),
+                 ("Record an incident", "/deadlines#incident-report-form", "incidents.manage"),
+                 ("Add a rule about one operation", "/rules#rule-form", "operation_rules.manage")),
+    "owner": (("Answer what is asked of me", "/mine", "ownership.answer"), ("Propose an agent", "/propose#lp-name", "agents.propose"),
+              ("Open my systems", "/mine", None),
+              ("Read the one-page brief", "/brief", None)),
+    "risk": (("Accept a risk", "exception#accept-risk", "risk.accept"), ("Refuse a risk", "exception#refuse-risk", "risk.accept"),
+             ("Read the exception cases", "/reports/reviews", None), ("Read the evidence of testing", "/assurance", None)),
+    "reviewer": (("Approve a request", "request#decide", "requests.decide"), ("Refuse a request", "request#decide", "requests.decide"),
+                 ("Ask for more on a request", "request#decide", "requests.decide"), ("Read the inventory", "/inventory", None)),
+    "auditor": (("Freeze a sample", "examination#freeze", "audit.sample"), ("Open a decision trace", "/reports/reviews", None),
                 ("Read the workspace log", "/log", "log.read")),
     "board": (("Print the brief", "/brief", None), ("Compare with earlier periods", "/trend", None),
               ("Read the words used here", "/words", None)),
-    "records": (("Review a disposal list", "/requests", "destruction.review"),
-                ("Record retention", "/retention", "records.manage"), ("Read the disposition log", "/retention", None)),
-    "privacy": (("Record an incident's facts", "/deadlines", "incidents.manage"),
-                ("Record retention", "/retention", "records.manage"), ("Read the one-page brief", "/brief", None)),
-    "steward": (("Record retention", "/retention", "records.manage"), ("Read the inventory", "/inventory", None),
+    "records": (("Review a disposal list", "disposal#clear", "destruction.review"),
+                ("Record retention", "/retention?for=records#choose-one", "records.manage"), ("Read the disposition log", "/retention", None)),
+    "privacy": (("Record an incident", "/deadlines#incident-report-form", "incidents.manage"),
+                ("Record retention", "/retention?for=records#choose-one", "records.manage"), ("Read the one-page brief", "/brief", None)),
+    "steward": (("Record retention", "/retention?for=records#choose-one", "records.manage"), ("Read the inventory", "/inventory", None),
                 ("Read the one-page brief", "/brief", None)),
     "viewer": (("Read the inventory", "/inventory", None), ("Read the one-page brief", "/brief", None),
                ("See what changed", "/inventory/changes", None)),
@@ -249,6 +275,8 @@ class Service:
         now = self.inv.clock()
         seen = _Gather(self, ctx, tenant, role, me, read_only, now)
         rows, alerts = seen.rows(), seen.alerts
+        # A row somebody took over or put off says so before anything is counted (casework).
+        self.ws.ext("casework").overlay(ctx, tenant, rows, now)
         for row in rows:
             row["tab"] = "watching" if row.pop("watch") else "needs" if row["mine"] else "others"
         rows.sort(key=_order)
@@ -256,7 +284,7 @@ class Service:
         # Where each legal date is stated. The alert comes first; then the Deadlines panel; then the row itself.
         in_panel = {line["deadline"] for m in modules if m["key"] == "deadlines" for line in m["lines"]}
         in_alert = {a["deadline"] for a in alerts if a["kind"] == "legal_deadline"}
-        clocks = {c["id"]: c for c in getattr(seen, "running", [])}
+        clocks = {**getattr(seen, "asked_clocks", {}), **{c["id"]: c for c in getattr(seen, "running", [])}}
         for row in rows:
             row["due_shown_in"] = ("alert" if row["deadline"] in in_alert else "panel" if row["deadline"] in in_panel
                                    else "row")
@@ -271,20 +299,42 @@ class Service:
                   {"key": "others", "label": "Waiting on others", "count": counts["others"]},
                   {"key": "watching", "label": "Watching", "count": counts["watching"]}],
             order_rule=ORDER_RULE, alerts=alerts, rows=rows, no_date=sum(1 for row in rows if row["no_date"]),
-            modules=modules, quick_actions=self._quick(ctx, tenant, role),
+            modules=modules, quick_actions=self._quick(ctx, tenant, role, seen),
             next_step={"ask": first["ask"], "why": first["why"], "action": first["action"]} if first else None,
             says="Worked out from what this sign-in may read. A row is one object and one ask; notices about the same "
                  "thing are folded into it. Marking a notice as seen does not do the work.")
 
-    def _quick(self, ctx: AuthContext, tenant, role: str) -> list[dict]:
+    def own_rows(self, ctx: AuthContext) -> list[dict]:
+        """The rows of one member, as their workbench lists them. Read by the records laid over a row (casework)."""
+        tenant, role = self.inv.view(ctx).tenant, self.ws.ext("people")._role(ctx) or "viewer"
+        me, now = self.ws.ext("base").person(tenant.id, ctx.principal, viewer=ctx.principal), self.inv.clock()
+        rows = _Gather(self, ctx, tenant, role, me, role in READ_ONLY, now).rows()
+        self.ws.ext("casework").overlay(ctx, tenant, rows, now)
+        return rows
+
+    def _quick(self, ctx: AuthContext, tenant, role: str, seen: "_Gather") -> list[dict]:
         out = []
         for label, href, needs in QUICK.get(role, QUICK["viewer"]):
             # A read is offered to whoever holds it. Anything that records is never offered in a read-only sample.
             reads = needs is None or needs.endswith(".read")
             allowed = (needs is None or ctx.allows(needs)) and (reads or not tenant.synthetic)
             why = None if allowed else SAMPLE_READ_ONLY if tenant.synthetic else "Your role here does not do this."
-            out.append({"key": re.sub(r"[^a-z]+", "-", label.lower()).strip("-"), "label": label, "href": href,
-                        "allowed": allowed, "why_not": why})
+            path, _, control = href.partition("#")
+            path, _, extra = path.partition("?")
+            query = dict([extra.split("=")]) if extra else {}
+            if path == "examination":                   # a sample is drawn from one examination: the first on the list
+                exams = (seen.read("exams_list") or {}).get("exams", []) if allowed else []
+                path = f"/exam/{exams[0]['id']}" if exams else "/reports/reviews"
+                allowed, why = bool(exams), why if exams or not allowed else "No examination is open to draw a sample from."
+            elif path in ONE_OF and not allowed:
+                path = ONE_OF[path][0][2]
+            elif path in ONE_OF:                        # done on one object: the first that waits for it, or none
+                kind, none = ONE_OF[path]
+                row = next((r for r in seen.folded if r["mine"] and r["object"]["type"] == kind[0]
+                            and r["ask_key"] == kind[1] and (r["action"]["query"] or {}).get("at") == BESIDE.get(control, control)), None)
+                allowed, path, why = row is not None, row["href"] if row else kind[2], None if row else none
+            out.append({"key": re.sub(r"[^a-z]+", "-", label.lower()).strip("-"), "label": label, "href": path,
+                        "query": {**query, "at": control} if control and allowed else None, "allowed": allowed, "why_not": why})
         return out
 
 
@@ -298,6 +348,8 @@ class _Gather:
         self._cache: dict[str, Any] = {}
         self.clocks_alerted: set[str] = set()
         self.attested: set[str] = set()     # systems whose owner signs in and has a review waiting
+        self.asked_clocks: dict[str, dict] = {}
+        self.folded: list[dict] = []
 
     # -- reading, once each --
 
@@ -333,6 +385,7 @@ class _Gather:
     def rows(self) -> list[dict]:
         if self.role == "board":                    # the brief and nothing else: nothing is gathered for it
             return []
+        self.asked()
         self.findings()
         self.cases()
         self.incidents()
@@ -346,7 +399,8 @@ class _Gather:
         self.setup()
         self.restrictions()
         self.notices()
-        return self.fold()
+        self.folded = self.fold()
+        return self.folded
 
     def fold(self) -> list[dict]:
         groups: dict[tuple, list[dict]] = {}
@@ -359,18 +413,61 @@ class _Gather:
             due = lead["due"] or next((item["due"] for item in found if item["due"]), None)
             href = lead["href"] or next((item["href"] for item in found if item["href"]), None) or "/today"
             since = min((item["since"] for item in found if item["since"]), default=None)
+            # A notice tells this role of something. It does not make somebody else's step theirs.
+            asks = [item for item in found if not item["notice"]]
+            mine = any(item["mine"] for item in (found if self.read_only or not asks else asks))
+            label, query = lead["action"], lead["query"]
+            if not mine and not READS.match(label):     # somebody else's step: the button opens it and offers no task
+                label = f"Open the {OPENS[kind]}" if kind in OPENS else "Open"
+                query = {k: v for k, v in (query or {}).items() if k not in ("at", "task")} or None
             out.append({
-                "id": f"{kind}:{ident}:{ask_key}", "kind": lead["kind"], "key": lead["key"], "object": lead["object"],
+                "ask_key": ask_key, "id": f"{kind}:{ident}:{ask_key}", "kind": lead["kind"], "key": lead["key"], "object": lead["object"],
                 "ask": lead["ask"], "why": lead["why"], "actor": lead["actor"],
-                "mine": any(item["mine"] for item in found), "watch": all(item["watch"] for item in found),
+                "mine": mine, "watch": all(item["watch"] for item in found),
                 "due": due, "no_date": due is None, "due_basis": lead["due_basis"],
                 "legal": any(item["legal"] for item in found),
                 "deadline": next((item["deadline"] for item in found if item["deadline"]), None),
                 "held": any(item["held"] for item in found),
                 "consequence": min((item["consequence"] for item in found), key=lambda c: RANK[c]),
-                "since": since, "href": href, "action": {"label": lead["action"], "href": href, "query": lead["query"]},
+                "since": since, "href": href, "action": {"label": label, "href": href, "query": query},
                 "notices": notices, "folded": len(found), "finding": lead["finding"]})
         return out
+
+    def at(self, control: str) -> dict:
+        """The control an action lands on. A sample draws no control, so there it lands on the panel that says whose
+        step it is and why nothing can be recorded."""
+        return {"at": "next-step" if self.tenant.synthetic else control}
+
+    # -- what is asked of the person this sign-in is, whatever their role (casework) --
+
+    def asked(self) -> None:
+        page = self.read("me_asked") or {}
+        self.asked_items = page.get("items", [])
+        if not self.asked_items:
+            return
+        me = self._person(page.get("person") or self.me.says, self.role)
+        gives = {}
+        for a in self.asked_items:
+            if a["type"] == "notice":
+                self.asked_clocks[a["clock_id"]] = {"legal_due_local": a["due_local"], "zone": a["zone"]}
+                gives.setdefault(a["case_id"], a)          # one row for each incident: its first date
+            elif a["type"] == "evidence" and not a["answered"]:
+                asset = a["asset"] or {}
+                self.add(kind="Evidence", key="more", obj={"type": "evidence", "id": f"{a['kind']}:{asset.get('id') or 'workspace'}",
+                                                           "label": asset.get("name") or "Oversight"},
+                         ask_key="supply", ask=f"Say where it is kept: {a['title']}", why=a["why"], actor=me, mine=True,
+                         due=a["due"], consequence="high" if a["overdue"] else "medium", href="/mine", action="Answer",
+                         query={"at": a["id"]}, weight=9)
+            elif a["type"] == "exception" and not a["answered"]:
+                self.add(kind="Exception case", key="more", obj={"type": "exception", "id": a["case_id"], "label": a["number"]},
+                         ask_key="exception_answer", ask=f"Say whether you can supply it: {a['title']}", why=a["why"], actor=me,
+                         mine=True, due=a["due"], consequence="high" if a["overdue"] else "medium", href="/mine",
+                         action="Answer", query={"at": a["id"]}, weight=9)
+        for case_id, a in gives.items():
+            self.add(kind="Incident", key="work", obj={"type": "incident", "id": case_id, "label": a["number"]},
+                     ask_key="incident_notice", ask="Send the incident notice and record that it went",
+                     why=f"{a['title']}. {a['why']}", actor=me, mine=True, due=a["due"], legal=True, deadline=a["clock_id"],
+                     consequence="high", href="/mine", action="Record that it went", query={"at": a["id"]}, weight=9)
 
     # -- what the connected sources raise (inventory.read) --
 
@@ -402,7 +499,9 @@ class _Gather:
                      why=f.get("consequence_says") or f["detail"], actor=actor, mine=mine, due=f.get("due"),
                      due_basis=f.get("due_basis"), consequence=f["consequence"], since=f.get("first_seen"), href=link,
                      action=f.get("action") or label, weight=weight, finding=f["id"],
-                     query={"task": f["id"]} if link and link.startswith("/asset/") and re.fullmatch(r"fnd_[0-9a-f]{20}", f["id"]) else None,
+                     query={"task": f["id"]} if link and link.startswith("/asset/") and re.fullmatch(r"fnd_[0-9a-f]{20}", f["id"])
+                     else {"at": "product-review"} if link and link.startswith("/product/")
+                     else {"at": "offboarding-here"} if link and link.startswith("/owners/") else None,
                      held=subject["type"] == "asset" and subject.get("id") in held)
 
         for f in page["needs_decision"]:
@@ -509,7 +608,8 @@ class _Gather:
                                                    "label": w.get("number") or w["title"]},
                      ask_key="case", ask=w["title"], why=w.get("detail") or "Your next step on this case.",
                      actor=self._person(self.me.says, self.role), mine=not self.read_only, since=w.get("since"), href=path,
-                     action=w.get("action") or "Open", weight=6)
+                     action=DESK.get(w["kind"], (None, w.get("action") or "Open"))[1], weight=6,
+                     query=self.at(DESK[w["kind"]][0]) if w["kind"] in DESK else None)
 
     # -- incidents and their legal dates (incidents.read) --
 
@@ -543,20 +643,30 @@ class _Gather:
             detail = self.read("incident_get", incident_id=incident_id) or {}
             sender = (detail.get("next") or {}).get("sender")
             number = first["incident"]["number"]
+            newest = (detail.get("calculations") or [None])[-1]
+            if newest and newest["review"] is None:
+                can = bool((detail.get("can") or {}).get("review")) and newest["by"] != self.ctx.principal
+                self.add(kind="Incident", key="work", obj={"type": "incident", "id": incident_id, "label": number},
+                         ask_key="calculation", ask=f"Check how the dates of {number} were worked out",
+                         why=f"Calculation {newest['number']} has not been confirmed by a second person. The dates stand "
+                             "meanwhile.", actor=self.role_actor("legal"), mine=can or None, due=first["legal_due_utc"],
+                         legal=True, deadline=first["id"], consequence="high", since=newest["at"],
+                         href=f"/incident/{incident_id}", action="Check the calculation", query=self.at("review-row"), weight=8)
             if sender:
                 actor, mine = self._person(sender), self.is_me(sender)
-                ask, action = "Send the incident notice and record that it went", "Record that it went"
+                ask, action, control = "Send the incident notice and record that it went", "Record that it went", "notice-receipt"
                 why = (f"{first['obligation']['title']}, to {first.get('recipient') or 'a recipient not recorded'}. "
                        "DeputyGuard sends nothing: the sender does, and records the reference.")
             else:
                 actor, mine = self.role_actor("compliance"), None
-                ask, action = "Name who sends the incident notice", "Name sender"
+                ask, action, control = "Name who sends the incident notice", "Name sender", "notice-plan"
                 why = (f"{first['obligation']['title']}, to {first.get('recipient') or 'a recipient not recorded'}. "
                        "Nobody is named to send it, and DeputyGuard sends nothing.")
             self.add(kind="Incident", key="work", obj={"type": "incident", "id": incident_id, "label": number},
                      ask_key="incident_notice", ask=ask, why=why, actor=actor, mine=mine, due=first["legal_due_utc"],
                      legal=True, deadline=first["id"], consequence="high", since=(first.get("trigger") or {}).get("at_utc"),
-                     href=f"/incident/{incident_id}", action=action, weight=8)
+                     href=f"/incident/{incident_id}", action=action, query=self.at(control),
+                     weight=10 if not sender or detail.get("can", {}).get("receipt") else 8)
 
     # -- examinations: gaps and documents (compliance.read) --
 
@@ -605,20 +715,31 @@ class _Gather:
                 continue
             total = _plural(len(bindings), "custodian")
             if not bindings:
+                # A hold is not changed once it is placed: a second one names them, and both stand.
                 ask, why, action = f"Name the custodians of the hold on {m['number']}", \
-                    "No custodian is named, so nothing can be told or confirmed.", "Name custodians"
+                    "No custodian is named, so nothing can be told or confirmed. A second hold on the same systems names " \
+                    "them.", "Name custodians"
+                control = "place-hold"
             elif untold:
                 ask, action = f"Tell the custodians of the hold on {m['number']}", "Tell custodians"
+                control = self.notices_of(holds, "not_sent")
                 why = (f"{len(untold)} of {total} not told. Until a custodian is told, nothing asks them to keep what the "
                        "hold covers. DeputyGuard sends nothing: copy each notice, send it and record that you did.")
             else:
                 ask, action = f"Get the hold on {m['number']} confirmed by each custodian's own system", "Open the matter"
+                control = self.notices_of(holds)
                 why = (f"{len(open_)} of {total} not confirmed by their own system. A custodian's word is entered by a "
                        "person and is not a confirmation.")
             self.add(kind="Hold", key="work", obj={"type": "matter", "id": m["id"], "label": m["number"]},
                      ask_key="hold_custodians", ask=ask, why=f"{m['title']}. {why}", actor=self.role_actor("legal"), held=True,
                      consequence="high", since=min((h["placed_at"] for h in holds if h.get("placed_at")), default=None),
-                     href=f"/matter/{m['id']}", action=action, weight=8)
+                     href=f"/matter/{m['id']}", action=action, query=self.at(control), weight=8)
+
+    @staticmethod
+    def notices_of(holds: list[dict], state: str | None = None) -> str:
+        """The notices of the first hold with a custodian still to tell or to hear from."""
+        hold = next(h for h in holds if any(b["state"] == state if state else b["state"] != "confirmed" for b in h["bindings"]))
+        return f"hold-notices-{hold['id'].split('_')[1][:12]}"
 
     # -- evidence of testing and oversight (compliance.read) --
 
@@ -632,15 +753,24 @@ class _Gather:
             self.add(kind="Evidence", key="more", obj={"type": "evidence", "id": "testing-and-oversight", "label": "Testing and oversight"},
                      ask_key="assign", ask=f"Assign {_plural(len(nobody), 'evidence request')}",
                      why="Evidence of testing or oversight that is not on record, and nobody has been asked for any of it.",
-                     actor=self.role_actor("compliance"), href="/assurance", action="Assign")
+                     actor=self.role_actor("compliance"), href="/assurance/evidence", action="Assign", query={"at": "assign-owed"})
         for o in owed:
-            if o["state"] == "asked" and o.get("overdue"):
+            if o["state"] == "asked" and o.get("cannot") and not o.get("case"):
+                asset = o.get("asset") or {}
+                self.add(kind="Evidence", key="more",
+                         obj={"type": "evidence", "id": f"{o['kind']}:{asset.get('id') or 'workspace'}", "label": asset.get("name") or "Oversight"},
+                         ask_key="chase", ask=f"{o['kind_says']}{' for ' + asset['name'] if asset.get('name') else ''} cannot be supplied",
+                         why=f"{o['cannot']['by_says']} said why: {o['cannot']['reason']}. An exception case puts the gap to the "
+                             "risk owner.", actor=self.role_actor("compliance"), due=o.get("due"),
+                         consequence="high", href="/assurance/evidence", action="Open an exception case", query={"at": o["at"]})
+            elif o["state"] == "asked" and o.get("overdue") and not o.get("case"):
                 asset = o.get("asset") or {}
                 self.add(kind="Evidence", key="more",
                          obj={"type": "evidence", "id": f"{o['kind']}:{asset.get('id') or 'workspace'}", "label": asset.get("name") or "Oversight"},
                          ask_key="chase", ask=f"Chase {o['kind_says'].lower()}{' for ' + asset['name'] if asset.get('name') else ''}",
                          why=f"Asked of {o.get('who') or 'a person no longer on the roster'}, and overdue.",
-                         actor=self.role_actor("compliance"), due=o.get("due"), consequence="high", href="/assurance", action="Remind")
+                         actor=self.role_actor("compliance"), due=o.get("due"), consequence="high", href="/assurance/evidence",
+                         action="Remind", query={"at": o["at"]})
 
     # -- exception cases (compliance.read) --
 
@@ -651,33 +781,46 @@ class _Gather:
             can = c.get("can") or {}
             owner = (c.get("owner") or {}).get("name")
             obj = {"type": "exception", "id": c["id"], "label": c["number"]}
-            base = f"{c['exam']['ref']}, decision {c['decision']['ref']}: {c['gap_says']}."
+            base = f"{c['about']['text']}: {c['gap_says']}." if c.get("exam") else f"{c['gap_says'][0].upper()}{c['gap_says'][1:]}."
+            decides = bool(can.get("accept_risk")) if not self.tenant.synthetic else self.role == "risk"
             href = f"/exception/{c['id']}"
             if can.get("retest"):
                 self.add(kind="Retest", key="more", obj=obj, ask_key="exception", ask=f"Retest {c['number']}",
                          why=f"{base} {('To stay closed: ' + c['criteria']) if c.get('criteria') else 'Closed, with nothing recorded about what keeps it closed.'}",
                          actor=self._person(self.me.says, self.role), mine=True, due=c.get("retest_due"), href=href,
-                         action="Record the retest", weight=7)
+                         action="Record the retest", weight=7, query=self.at("retest-form"))
             elif c["state"] != "open":
                 continue
             elif self.role == "risk":
                 self.add(kind="Exception case", key="more", obj=obj, ask_key="exception", ask=f"Accept or refuse the risk on {c['number']}",
                          why=f"{base} An accepted risk is a decision until a date, never a passed test.",
-                         actor=self.role_actor("risk"), due=c.get("due"), since=c.get("opened_at"), href=href, action="Open the case", weight=7,
-                         consequence="high" if c.get("overdue") else "medium")
+                         actor=self.role_actor("risk"), mine=False if c.get("refused") else None, due=c.get("due"), since=c.get("opened_at"),
+                         href=href, action="Accept or refuse" if decides else "Open the case", weight=7,
+                         consequence="high" if c.get("overdue") else "medium", query=self.at("accept-risk") if decides else None)
+            elif self.role == "compliance" and c.get("evidence_on_record"):
+                self.add(kind="Exception case", key="more", obj=obj, ask_key="exception", ask=f"Close {c['number']}",
+                         why=f"{base} What was missing is on record now.", actor=self.role_actor("compliance"), due=c.get("due"),
+                         since=c.get("opened_at"), href=href, action="Close the case", weight=7, query=self.at("close-exception"))
+            elif self.role == "compliance" and c.get("evidence") and not c.get("refused") and c["decider"]["named"]:
+                self.add(kind="Exception case", key="more", obj=obj, ask_key="exception", ask=f"{c['number']} is with the risk owner",
+                         why=f"{base} The risk owner accepts the risk until a date or refuses it.", actor=self.role_actor("risk"),
+                         due=c.get("due"), since=c.get("opened_at"), href=href, action="Open the case", weight=7)
             elif self.role == "compliance":
                 # The compliance officer chases; the person asked supplies. Both are said, so the row has one actor.
                 self.add(kind="Exception case", key="more", obj=obj, ask_key="exception",
-                         ask=GAP_ASK.get(c["gap"], f"Chase what {c['number']} is missing"),
+                         ask=f"Get what {c['number']} is missing: the risk was refused" if c.get("refused") else
+                         GAP_ASK.get(c["gap"], f"Chase what {c['number']} is missing"),
                          why=f"{base} {'Asked of ' + owner if owner else 'Nobody is asked'}"
                              f"{'. Meanwhile: ' + c['interim_protection'] if c.get('interim_protection') else ''}.",
                          actor=self.role_actor("compliance"), due=c.get("due"), since=c.get("opened_at"), href=href,
-                         action="Remind", weight=7, consequence="high" if c.get("overdue") else "medium")
+                         action="Record the answer" if c.get("refused") else "Remind", weight=7,
+                         consequence="high" if c.get("overdue") else "medium",
+                         query=self.at("case-answer" if c.get("refused") else "remind-owner"))
             else:
                 self.add(kind="Exception case", key="named", obj=obj, ask_key="exception",
                          ask=f"Supply what {c['number']} is missing", why=base,
                          actor=self._person(owner) if owner else self.role_actor("compliance"),
-                         mine=self.is_me(owner) if owner else None, due=c.get("due"), since=c.get("opened_at"), href=href,
+                         mine=False, due=c.get("due"), since=c.get("opened_at"), href=href,
                          action="Open the case", weight=7, consequence="high" if c.get("overdue") else "medium")
 
     # -- rule-set questions sent to counsel (compliance.read) --
@@ -687,6 +830,22 @@ class _Gather:
         self.obligations = page
         if self.role not in ("legal", "compliance"):
             return
+        rows = (page or {}).get("applicability") or []
+        # The second check goes to counsel, or to the compliance officer where counsel decided or nobody is counsel.
+        # Nobody checks their own decision. What is not assessed yet is the Assessment panel's, not a row for each.
+        check = [r for r in rows if r.get("state") == "decided"]
+        mine = [r for r in check if r.get("decided_by") != self.ctx.principal]
+        if self.role == "compliance":
+            counsel = {m.key for m in self.s.ws.ext("people")._holders(self.tenant.id, "legal")}
+            mine = [r for r in mine if not counsel - {r.get("decided_by")}]
+        if check:
+            told = mine or check
+            self.add(kind="Rule sets", key="more", obj={"type": "applicability", "id": "second-check", "label": "Rule sets"},
+                     ask_key="second_check", ask=f"Second-check {_plural(len(told), 'rule-set decision')}",
+                     why="A second person reads each decision and its basis. The person who decided never makes the check.",
+                     actor=self.role_actor(self.role if mine else "legal"), mine=bool(mine), href="/obligations",
+                     action="Check" if mine else "Open rule sets",
+                     query={"show": "decided", "at": "second-check-form"} if mine else {"show": "decided"})
         for row in (page or {}).get("applicability") or []:
             if row.get("state") != "with_counsel":
                 continue
@@ -696,7 +855,8 @@ class _Gather:
                      why="The compliance officer sent the question to counsel. Until it is answered the system counts as "
                          "not assessed against that rule set.",
                      actor=self.role_actor("legal"), since=row.get("decided_at") or row.get("at"), href="/obligations",
-                     action="Answer", weight=7)
+                     action="Answer" if self.role == "legal" else "Open rule sets", weight=7,
+                     query={"show": "with_counsel", "at": "assess-form"} if self.role == "legal" else {"show": "with_counsel"})
 
     # -- the lifecycle: what is proposed, waits for approval, goes live or is due for review (inventory.read) --
 
@@ -730,8 +890,9 @@ class _Gather:
             self.add(kind=STEP_KIND[step["key"]], key="lifecycle",
                      obj={"type": "asset", "id": step["asset"]["id"], "label": step["asset"]["name"]}, ask_key=ask_key,
                      ask=step["ask"], why=step["why"], actor=actor, mine=mine, due=step["due"], due_basis="set" if step["due"] else None,
-                     consequence=step["consequence"], since=step["since"], href=step["href"], action=step["action"],
-                     query={"at": step["at"], "part": "overview"} if step["at"] else None, weight=9)
+                     consequence=step["consequence"], since=step["since"], href=step["href"].split("?")[0], action=step["action"],
+                     query={"at": step["at"], "part": "overview"} if step["at"] else
+                     dict(parse_qsl(step["href"].partition("?")[2])) or None, weight=9)
 
     # -- what is asked of the person signed in (inventory.read) --
 
@@ -741,12 +902,13 @@ class _Gather:
         if not page or not page.get("person"):
             return
         me = self._person(page["person"].get("display_name") or self.me.says, self.role)
-        for a in page.get("asks", []):
+        for n, a in enumerate(page.get("asks", [])):
             asset = a.get("asset") or {}
             self.add(kind="Ownership", key="more", obj={"type": "asset", "id": asset.get("id") or a.get("id") or a["text"], "label": asset.get("name") or "A system"},
                      ask_key="acceptance", ask=a["text"],
                      why=f"Asked by {a.get('asked_by') or 'the IT operator'}. Your answer is recorded as your own.",
-                     actor=me, mine=True, since=a.get("asked_at"), href="/mine", action="Answer", weight=8)
+                     actor=me, mine=True, since=a.get("asked_at"), href="/mine", action="Answer", weight=8,
+                     query={"at": f"ask-{n}"})
         for system in page.get("systems", []):
             asset = system.get("asset") or {}
             for w in system.get("work", []):
@@ -770,13 +932,13 @@ class _Gather:
                      ask_key="name_owner", ask=f"Name an owner for {_plural(len(apps), 'AI app')}",
                      why=f"{names}. Until somebody is named, nobody decides whether each app is approved.",
                      actor=self.role_actor("technician"), mine=bool(page.get("can_assign")) or None if self.role == "technician" else False,
-                     href="/inventory/applications", action="Name an owner")
+                     href="/inventory/applications", action="Name an owner", query={"at": "app-owner-card"})
         org = self.read("organisation_get")
         if org and org.get("asked") and self.role == "technician":
             self.add(kind="Setting up", key="more", obj={"type": "workspace", "id": "organisation", "label": self.tenant.label},
                      ask_key="organisation", ask="Say what kind of organisation this is",
                      why="Asked once. It picks the words used here, the example rule set pointed at and the sample to look at.",
-                     actor=self.role_actor("technician"), consequence="low", href="/add", action="Answer")
+                     actor=self.role_actor("technician"), consequence="low", href="/add", action="Answer", query={"at": "org-kind-ask"})
 
     # -- holds and restrictions: the alerts strip (inventory.read) --
 
@@ -862,6 +1024,7 @@ class _Gather:
         title, lines, empty, see_all = made[:4]
         bar = made[4] if len(made) > 4 else None
         shown = [{"text": line[0], "detail": line[1] if len(line) > 1 else None, "href": line[2] if len(line) > 2 else None,
+                  "query": line[3].get("query") if len(line) > 3 else None,
                   "deadline": line[3].get("deadline") if len(line) > 3 else None,
                   "due_utc": line[3].get("due_utc") if len(line) > 3 else None,
                   "due_local": line[3].get("due_local") if len(line) > 3 else None,
@@ -894,11 +1057,12 @@ class _Gather:
         bar = {"figure": counted["assessed"], "of": counted["of"],
                "label": f"{counted['assessed']} of {_plural(counted['of'], 'system')} assessed against a rule set"}
         states = counted.get("states") or {}
-        lines = [(f"{counted['not_assessed']} not assessed", None, "/obligations")]
+        at = lambda show: {"query": {"show": show, "at": "second-check-form" if show == "decided" else "assess-form"}}  # noqa: E731
+        lines = [(f"{counted['not_assessed']} not assessed", None, "/obligations", at("not_assessed"))]
         if states.get("with_counsel"):
-            lines.append((f"{states['with_counsel']} with counsel", None, "/obligations"))
+            lines.append((f"{states['with_counsel']} with counsel", None, "/obligations", at("with_counsel")))
         if states.get("decided"):
-            lines.append((f"{states['decided']} decided, waiting for a second check", None, "/obligations"))
+            lines.append((f"{states['decided']} decided, waiting for a second check", None, "/obligations", at("decided")))
         return "Assessment", lines, None, ("See all", "/obligations"), bar
 
     def m_examinations(self):
