@@ -360,12 +360,13 @@ export function install(kit) {
   kit.provide("retention", (assetId) => retentionBlock(assetId));
   kit.extend("asset.end", ({ id }) => (id ? retentionBlock(id) : null));
 
-  // Ways in from Reports and from Requests.
+  // Ways in. Reports holds the disposition log, which is an output. The retention rule set is a rule set, so it is
+  // reached from Obligations; the kinds and the recipes belong to retirement cases.
   kit.extend("reports.end", () => h("div", { class: "card", id: "retention-links" }, h("h3", {}, "Retention and disposal"),
     h("ul", { class: "unknowns" },
-      h("li", {}, h("a", { href: link("/retention/ledger") }, "Disposition log"), " · what is kept, held, still recoverable and reported gone, across every case. Prints, and exports as CSV."),
-      h("li", {}, h("a", { href: link("/retention") }, "Retention rule set"), " · how long each kind of record is kept, as this workspace wrote it down."),
-      h("li", {}, h("a", { href: link("/retention/kinds") }, "Kinds of thing a retirement case can hold"), " · each with its own check, and the kinds that were not added."))));
+      h("li", {}, h("a", { href: link("/retention/ledger") }, "Disposition log"), " · what is kept, held, still recoverable and reported gone, across every case. Prints, and exports as CSV."))));
+  kit.extend("obligations.end", () => h("p", { class: "muted small", id: "retention-rules-link" },
+    h("a", { href: link("/retention") }, "Retention rule set"), " · how long each kind of record is kept, as this workspace wrote it down."));
   kit.extend("requests.end", () => h("p", { class: "muted small", id: "recipe-links" },
     h("a", { href: link("/retention/recipes") }, "Recipes"), " start a retirement case for several systems from one that was already worked. ",
     h("a", { href: link("/retention/kinds") }, "Kinds of thing a case can hold"), "."));

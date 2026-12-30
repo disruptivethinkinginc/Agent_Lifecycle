@@ -214,7 +214,6 @@ export function install(kit) {
 
   kit.routes.push([/^\/people$/, viewPeople, "people", "people"], [/^\/log$/, viewLog, "settings", "log"],
     [/^\/pilot$/, viewPilot, "settings", "pilot"], [/^\/leaving$/, viewLeaving, "settings", "leaving"], [/^\/trend$/, viewTrend, "reports", "trend"]);
-  kit.nav.splice(Math.max(0, kit.nav.findIndex(([key]) => key === "settings")), 0, ["people", "People", "/people"]);
 
   // Reports: the brief and the trend are one press away.
   kit.extend("reports.top", ({ space }) => (can(space, "inventory.read") ? h("div", { class: "card", id: "brief-links" },

@@ -425,22 +425,10 @@ export function install(kit) {
       h("p", { class: "muted small" }, "These three rows are worked examples on made-up signals. This build does not yet apply the counting to signals a source brings in."));
   }
 
-  // Reports says where the rules are kept, for a role with no shortcut to them.
-  kit.extend("reports.end", async () => {
-    const page = await read("/v1/operation-rules");
-    if (!page) return null;
-    const broken = page.violations.filter((v) => v.state === "policy_violation").length;
-    return h("section", { class: "card", id: "rules-card" },
-      h("h2", {}, "Rules about one operation"),
-      h("p", {}, `${kit.count(page.rules.filter((r) => r.state === "in_force").length, "rule")} in force. ${kit.count(broken, "policy violation")} shown by a source.`),
-      h("p", {}, h("a", { id: "rules-link", href: kit.link("/rules") }, "Open the rules")));
-  });
-
   kit.routes.push([/^\/quarantine\/report\/(qtn_[0-9a-f]{20})$/, viewCaseReport, "requests", "quarantine-report"]);
   kit.routes.push([/^\/proofs\/([a-z]{2,4}_[0-9a-f]{20})$/, viewProof, "requests", "proof"]);
   kit.routes.push([/^\/rules$/, viewRules, "reports", "rules"]);
   // Requests opens on what waits on you. Each list has an address of its own.
   const requests = kit.routes.find((route) => route[3] === "requests");
   if (requests) kit.routes.push([new RegExp(`^/requests/(${REQUEST_TABS})$`), requests[1], "requests", "requests"]);
-  for (const role of ["compliance", "security"]) (kit.shortcuts[role] = kit.shortcuts[role] || []).push(["Operation rules", "/rules", "reports"]);
 }

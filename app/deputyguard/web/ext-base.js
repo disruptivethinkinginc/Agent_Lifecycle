@@ -56,7 +56,6 @@ const REFERENCES = [
 export function install(kit) {
   const { h } = kit;
   // Words used here.
-  kit.nav.push(["words", "Words used here", "/words"]);
   kit.routes.push([/^\/words$/, async () => {
     const added = await kit.collect("glossary", {});
     const seen = new Set(WORDS.map(([term]) => term.toLowerCase()));
