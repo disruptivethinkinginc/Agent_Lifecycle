@@ -495,7 +495,7 @@ function askCard(ask, n) {
     ask.question ? h("p", { class: "asked-first" }, "You asked first: ", h("q", {}, ask.question.text), ask.question.at ? h("span", { class: "muted small" }, ` (${moment(ask.question.at)})`) : null) : null];
   if (ask.can_answer) {
     const note = textBox(`ask-note-${n}`, 300);
-    const review = ask.role === "owner" ? dateBox(`ask-review-${n}`) : null;
+    const review = ask.needs_review ? dateBox(`ask-review-${n}`) : null;
     const answer = (response) => () => ({ role: ask.role, response, ...filled([["note", note.value], ["next_review", response === "accept" && review ? review.value : ""]]) });
     parts.push(h("div", { class: "answer" },
       K.field(`ask-note-${n}`, "A note, a reason or your question (needed to decline or to ask)", note),

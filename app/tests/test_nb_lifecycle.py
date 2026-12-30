@@ -199,6 +199,7 @@ def test_w1_from_a_proposal_to_an_approval_of_the_version_in_service_with_a_revi
     # The named owner accepts from their own workbench, and names a deputy.
     asked = only(i for i in waiting(c, OWNER) if i["object"]["id"] == a and i["mine"])
     assert asked["href"].startswith(f"/asset/{a}") and asked["action"]["query"]["at"] == "lc-accept"
+    assert only(read(c, "/v1/me/systems", OWNER)["asks"])["needs_review"] is False                   # the tier sets that date
     ok(accept(c, a))
     assert life(c, a)["owner"] == {"name": "Ana Ruiz", "accepted": True, "asked": None}
     named = ok(act(c, a, "deputy", OWNER, person_id=c.cy))
@@ -349,6 +350,8 @@ def test_w4_an_overdue_review_shows_for_the_owner_who_attests_under_their_own_si
     ask = only(i for i in waiting(live, OWNER) if i["object"]["id"] == live.a and i["mine"])
     assert ask["action"]["label"] == "Attest" and ask["action"]["query"]["at"] == "lc-review"
     assert "review_overdue" in row(live, "Refund helper")["conditions"]
+    said = {c["key"]: c["label"] for c in life(live, live.a, OWNER)["confirms"]}
+    assert said["deputy"] == "No deputy is named, and that is still right"                           # never "still right" of nobody
     assert not [i for i in waiting(live, OP) if i["object"]["id"] == live.a and i["mine"]]           # it waits on the owner
 
     assert act(live, live.a, "review", OWNER, confirms=CONFIRMS[:-1]).status_code == 400

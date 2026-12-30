@@ -319,7 +319,7 @@ def test_wb10_each_role_has_three_or_four_quick_actions_and_none_is_a_dead_end(s
     own = {a["label"]: a for a in bench(mine, "compliance")["quick_actions"]}
     assert set(own) == set(sample) and all(a["allowed"] and a["why_not"] is None for a in own.values())
     it = [a["label"] for a in bench(mine, "operator")["quick_actions"]]
-    assert it == ["Add a system", "Import a list", "Name an owner", "Start a retirement"]
+    assert it == ["Propose an agent", "Import a list", "Name an owner", "Start a retirement"]
 
 
 # -- WB-12, F10: a new or empty workspace -------------------------------------------------------------------------
@@ -549,8 +549,8 @@ def test_wb7_wb10_panels_and_quick_actions_are_drawn_as_the_service_gave_them(se
     # A sample: each is named as text with the reason said once, and none is a control.
     assert cco["quick"]["links"] == 0 and len(cco["quick"]["reasons"]) == 1 and "read-only" in cco["quick"]["reasons"][0]
     own = seen["own"]["quick"]
-    assert own["labels"] == ["Add a system", "Import a list", "Name an owner", "Start a retirement"] and own["links"] == 4
-    assert seen["own"]["quick_opens"] in ("Add information", "Add your lists")
+    assert own["labels"] == ["Propose an agent", "Import a list", "Name an owner", "Start a retirement"] and own["links"] == 4
+    assert seen["own"]["quick_opens"] == "Propose an agent"
 
 
 def test_wb12_one_next_step_in_an_empty_workspace_and_the_kind_of_organisation_on_step_one(seen):

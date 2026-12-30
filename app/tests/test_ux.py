@@ -165,9 +165,9 @@ def test_ux_08_the_workspace_is_drawn_as_a_map_with_the_same_facts_as_a_table(ux
     m = ux["map"]
     assert m["nodes"] >= 8 and m["links_to_assets"] >= 1 and m["table_rows"] >= 1
     assert len(m["facts"]) >= 3 and len(m["legend"]) >= 5
-    assert ux["passport"]["stages"] == ["Found", "Owned", "Exit plan agreed", "Out of service (quarantine)", "Retired",
-                                        "Disposed of"]
-    assert len(ux["passport"]["states"]) == 6
+    assert ux["passport"]["stages"] == ["Proposed", "Assessed", "Approved", "In service", "Under review", "Out of service",
+                                        "Retired", "Disposed"]
+    assert len(ux["passport"]["states"]) == 8
     assert ux["preview_holds"].startswith("Holds and restrictions on this system:")
 
 

@@ -738,7 +738,8 @@ class Service(State):
             outcome=self._outcome(view, done) if done is not None else None,
             people=[c.model_dump() for c in self.ws._choices(view, an)] if can["deputy"] else [],
             questions=scheme.questions() if can["tier"] else [], confirms=[
-                {"key": k, "label": f"{slots['business'].name} is still the right owner" if k == "owner" and ctx.role != "owner" else v}
+                {"key": k, "label": f"{slots['business'].name} is still the right owner" if k == "owner" and ctx.role != "owner"
+                 else "No deputy is named, and that is still right" if k == "deputy" and not slots["backup"].name else v}
                 for k, v in scheme.CONFIRMS],
             evidence_choices=[{"value": k, "label": v[0]} for k, v in scheme.EVIDENCE.items()] if can["evidence"] else [],
             expiry_hint=scheme.next_review(tier["tier"], view.now.date()) if tier else None,
