@@ -88,8 +88,39 @@ still opens and is replaced by its new home.
 
 Known limits: a row's button opens the object's page, not always the exact control on it. Going back restores your
 place until the page is reloaded. The Cases list has no sorting or paging. An ISO date inside imported free text is
-shown in the screen's date form, except where the text is an imported name. Search, pins, saved views with columns,
-the intake form and the approval record are not built yet.
+shown in the screen's date form, except where the text is an imported name. Search, pins and saved views with columns
+are not built yet.
+
+## The next build, second iteration: lifecycle
+
+Three workflows can now be followed from the first step to the last on the screens of a workspace of your own, each step
+under the sign-in of the role that owns it: proposing and approving a new agent, deciding whether a rule set reaches a
+system, and taking missing evidence to an exception case. Every sample is still read-only.
+
+- **A new agent.** A business owner or IT proposes it at `#/propose`. It gets a tier under DeputyGuard's own example
+  scheme. Its owner accepts, names a deputy and says where each piece of evidence is kept. Somebody who neither proposed
+  nor owns it approves one version until a date. IT records the go-live, and the tier sets the review date. The owner
+  attests under their own sign-in. A new version or a material access change puts the approval out of date, and an
+  approval never covers something that changed while the approver was reading. What a source found gets one outcome:
+  added, not AI, a duplicate or not allowed.
+- **A system's record** opens with its facts, where its sources disagree and one next step for the role reading it. Tabs
+  hold everything else. The Linked tab lists only what the role may open, filtered by the service.
+- **Cases.** Every case opens with its next step: what is due, who does it, and the control when that is you. Rule-set
+  decisions are recorded several at a time and checked by a second person. Missing evidence is given to a named person
+  with a date; what cannot be supplied becomes an exception case that the risk owner accepts until a date or refuses,
+  and somebody who had no part in it records the retest. A workbench row can be handed over, put off or commented on.
+
+Everything here is a person's entry, not verified. A sign-in is a local stand-in with no password. An approval grants no
+access, a go-live starts nothing, a reference to evidence is never opened or checked, DeputyGuard sends nothing, and no
+decision here is a legal conclusion. Offboarding, retirement and disposal are simulations: nothing is switched off.
+
+Known limits: where nobody holds the risk owner role, the compliance officer records the decision on a risk, even on a
+case they opened. A staff list dated by day confirms a transfer only from the day after it was accepted. Gaps in sampled
+decisions are assigned from the examination. The tiers, their review intervals and the kinds of evidence are examples of
+DeputyGuard's own, not requirements.
+
+`tests/test_nb_lifecycle.py`, `test_nb_agent.py` and `test_nb_casework.py` cover the three parts, and
+`tests/test_nb_iteration2.py` what they say to each other.
 
 ## Run it
 
