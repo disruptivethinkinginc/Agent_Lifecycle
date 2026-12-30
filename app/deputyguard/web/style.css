@@ -67,9 +67,9 @@ a:hover { color: var(--action-hover); text-decoration-thickness: 2px; }
 
 .shell { display: grid; grid-template-columns: var(--side) minmax(0, 1fr); min-height: 100vh; }
 
-.side { background: var(--surface); border-right: 1px solid var(--line); position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; z-index: 6; }
-.side-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 16px 10px; }
-.side-body { display: flex; flex-direction: column; flex: 1; padding: 0 10px 12px; gap: 12px; min-height: 0; }
+.side { background: var(--surface); border-right: 1px solid var(--line); position: sticky; top: 0; height: 100vh; overflow-y: auto; display: flex; flex-direction: column; z-index: 8; }
+.side-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding: 16px 16px 10px; }
+.side-body { display: flex; flex-direction: column; flex: 1; padding: 6px 10px 12px; gap: 12px; min-height: 0; }
 
 /* The lockup: the badge in action blue with a shield-shaped opening and one safety-orange hexagon, then the
    wordmark in ink. It is vector artwork served by this server, so no font is involved and nothing is fetched. */
@@ -78,7 +78,6 @@ a:hover { color: var(--action-hover); text-decoration-thickness: 2px; }
 
 .menu-button { display: none; }
 
-.space-block { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 2px 10px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--canvas); }
 .swatch { grid-row: span 2; width: 34px; height: 34px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; color: #FFFFFF; font-weight: 700; font-size: 0.85rem; letter-spacing: 0.02em; background: var(--ink-500); flex: none; }
 .swatch.sw-0 { background: var(--action); }
 .swatch.sw-1 { background: var(--ink); }
@@ -88,28 +87,48 @@ a:hover { color: var(--action-hover); text-decoration-thickness: 2px; }
 .swatch.sw-5 { background: var(--ink-500); }
 .space-name { font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
 .space-plan { font-size: 0.87rem; color: var(--ink-700); }
-.space-switch { grid-column: 1 / -1; font-size: 0.87rem; font-weight: 600; text-decoration: none; padding-top: 4px; }
+.space-switch { font-size: 0.87rem; font-weight: 600; text-decoration: none; padding-top: 4px; }
 .space-switch:hover { text-decoration: underline; }
 
+/* The rail: six sections named for jobs, the same for every role and in the same place on every page, with
+   Settings at its foot. Nothing is added to it or taken from it by the page in view, the role or the plan. */
 .nav { display: flex; flex-direction: column; gap: 2px; }
-.nav a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px; border-radius: 8px; color: var(--ink-700); text-decoration: none; font-weight: 580; border-left: 3px solid transparent; }
+.nav a { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border-radius: 8px; color: var(--ink-700); text-decoration: none; font-weight: 580; border-left: 3px solid transparent; }
 .nav a:hover { background: var(--sunken); color: var(--ink); }
-.nav a[aria-current="page"] { background: var(--action-bg); color: var(--action-pressed); border-left-color: var(--action); }
-.nav .nav-icon { width: 18px; height: 18px; flex: none; }
+.nav a[aria-current="page"] { background: var(--action-bg); color: var(--action-pressed); border-left-color: var(--action); font-weight: 680; }
 .nav .nav-count { margin-left: auto; min-width: 22px; text-align: center; font-size: 0.8rem; font-weight: 700; padding: 1px 6px; border-radius: 999px; background: var(--safety-bg); color: var(--ink); box-shadow: inset 0 0 0 1px #E7B678; }
-.nav .nav-head { font-size: 0.78rem; font-weight: 700; color: var(--ink-500); letter-spacing: 0.04em; padding: 12px 13px 4px; }
-.nav .nav-gap { height: 8px; }
+.nav-foot { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
 .nav-icon path, .nav-icon rect, .nav-icon circle { fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-
-.who { margin-top: auto; display: flex; flex-direction: column; gap: 4px; padding: 12px 6px 0; border-top: 1px solid var(--line); font-size: 0.87rem; color: var(--ink-700); min-width: 0; }
-.who label { font-weight: 650; color: var(--ink); }
-.who select { width: 100%; }
-.who-note { color: var(--ink-500); }
 
 .page { min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
 
-.context { position: sticky; top: 0; z-index: 5; min-height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 6px 24px; background: rgba(244, 247, 250, 0.94); border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+/* The header: the workspace, the person and their role, then how old the answer is and the simulation notice.
+   One row that never wraps, opaque, and at the top of the window on every page. The two names are buttons: one
+   opens the workspaces, the other who the screen is read as. */
+.context { position: sticky; top: 0; z-index: 7; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 24px; background: var(--canvas); border-bottom: 1px solid var(--line); flex-wrap: nowrap; }
+.identity { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; margin-right: auto; }
+.id-sep { color: var(--ink-500); flex: none; }
+.context .space-block, .context .who { display: block; min-width: 0; margin: 0; padding: 0; border: 0; background: none; font-size: inherit; color: inherit; }
+/* The workspace's name gives way first, then the person's. The role and the date of the answer are never cut. */
+.context .space-block { flex: 0 8 auto; }
+.context .who { flex: 0 1 auto; }
+.context .who-lines { display: flex; flex-direction: column; min-width: 0; }
+.context .id-button { display: flex; align-items: center; gap: 8px; width: auto; max-width: 100%; min-height: 36px; margin: 0; padding: 3px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); font-size: 0.97rem; text-align: left; }
+.context .id-button:hover, .context .id-button[aria-expanded="true"] { border-color: var(--control); background: var(--surface); }
+.context .swatch { width: 26px; height: 26px; border-radius: 7px; font-size: 0.72rem; }
+.context .who-initials { width: 26px; height: 26px; font-size: 0.72rem; }
+.context .space-name, .context .who-name { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; line-height: 1.3; }
+.context .who-name { line-height: 1.2; }
+.context .who-role { font-size: 0.8rem; color: var(--ink-700); white-space: nowrap; line-height: 1.25; }
+.context .as-of { flex: none; min-width: 0; margin-left: 0; padding: 2px 10px; border-radius: 10px; font-size: 0.8rem; line-height: 1.3; text-align: right; }
+.as-of-when, .as-of-cover { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.as-of-dot { display: none; }
+
+/* Where this screen sits, on one row under the header. A long trail is cut in its middle, never wrapped. */
 .crumbs { font-size: 0.87rem; color: var(--ink-700); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; min-width: 0; }
+nav.crumbs { width: 100%; max-width: 1180px; margin: 0 auto; height: 32px; padding: 6px 24px 0; flex-wrap: nowrap; white-space: nowrap; overflow: hidden; }
+nav.crumbs:empty { display: none; }
+nav.crumbs > * { flex: none; }
 .crumbs a { color: var(--ink-700); text-decoration: none; font-weight: 600; }
 .crumbs a:hover { color: var(--action); text-decoration: underline; }
 .crumbs .crumb-here { color: var(--ink); font-weight: 650; }
@@ -117,6 +136,13 @@ a:hover { color: var(--action-hover); text-decoration-thickness: 2px; }
 
 /* The simulation notice: one calm chip, with the full sentences one press away. Never removed. */
 .sim { position: relative; font-size: 0.87rem; }
+/* In the rail it sits under the name of the product, where it is on screen on every page and takes no room from
+   the header. Its sentences open beside it and close on a press outside, on Escape and when the page is scrolled. */
+.side .sim { flex: 0 0 100%; min-width: 0; }
+.side .sim > summary { display: flex; max-width: 100%; gap: 6px; padding: 4px 9px; font-size: 0.76rem; }
+.side .sim-tag { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.side .sim-dot { flex: none; }
+.side .sim-body { position: fixed; left: 12px; right: auto; top: 96px; width: min(380px, calc(100vw - 24px)); }
 .sim > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 7px; padding: 4px 11px; border: 1px solid var(--control); border-radius: 999px; background: var(--surface); color: var(--ink); font-weight: 600; white-space: nowrap; }
 .sim > summary::-webkit-details-marker { display: none; }
 .sim > summary:hover { border-color: var(--action); }
@@ -125,7 +151,7 @@ a:hover { color: var(--action-hover); text-decoration-thickness: 2px; }
 .sim-body p { margin: 0; }
 .notice-where { display: block; font-weight: 650; margin-bottom: 4px; }
 
-main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 20px 24px 56px; flex: 1; }
+main { width: 100%; max-width: 1180px; margin: 0 auto; padding: 10px 24px 56px; flex: 1; }
 main:focus { outline: none; }
 
 .foot { width: 100%; max-width: 1180px; margin: 0 auto; padding: 16px 24px 32px; color: var(--ink-700); font-size: 0.87rem; border-top: 1px solid var(--line); display: flex; gap: 4px 12px; flex-wrap: wrap; }
@@ -483,12 +509,18 @@ a.stat:hover { border-color: var(--action); color: var(--ink); }
   .menu-button { display: inline-flex; align-items: center; min-height: 34px; padding: 4px 12px; }
   .side-body { display: none; padding: 4px 12px 14px; max-height: calc(100vh - 60px); overflow-y: auto; box-shadow: var(--e2); }
   .side.open .side-body { display: flex; }
-  .who { margin-top: 4px; }
-  .context { position: static; padding: 6px 14px; min-height: 40px; }
+  .nav-foot { margin-top: 4px; }
+  .side .sim { flex: 0 1 auto; margin-left: auto; }
+  .side .sim-tag { display: none; }
+  .side .sim-body { top: 56px; left: 12px; }
+  .context { position: relative; z-index: 5; height: auto; min-height: 44px; padding: 6px 14px; flex-wrap: wrap; gap: 4px 10px; }
+  .id-sep { display: none; }
+  .identity { flex: 1 1 100%; flex-wrap: wrap; }
+  nav.crumbs { padding: 6px 14px 0; }
   main { padding: 14px 14px 88px; }
   .foot { padding: 14px 14px 84px; }
-  .tabbar { display: grid; grid-template-columns: repeat(4, 1fr); position: fixed; left: 0; right: 0; bottom: 0; height: 56px; background: var(--surface); border-top: 1px solid var(--line); z-index: 7; box-shadow: 0 -2px 8px rgba(16, 36, 59, 0.06); }
-  .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 0.87rem; font-weight: 600; color: var(--ink-700); text-decoration: none; }
+  .tabbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; height: 56px; background: var(--surface); border-top: 1px solid var(--line); z-index: 7; box-shadow: 0 -2px 8px rgba(16, 36, 59, 0.06); }
+  .tabbar a { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; padding: 0 1px; font-size: 0.66rem; letter-spacing: -0.01em; font-weight: 600; color: var(--ink-700); text-decoration: none; overflow: hidden; }
   .tabbar a[aria-current="page"] { color: var(--action-pressed); box-shadow: inset 0 3px 0 var(--action); }
   .tabbar .nav-icon { width: 18px; height: 18px; }
   .start { grid-template-columns: 1fr; gap: 20px; }
@@ -516,7 +548,7 @@ a.stat:hover { border-color: var(--action); color: var(--ink); }
 }
 
 @media print {
-  .side, .context, .tabbar, .toolbar, .next, button, .foot, .skip, .no-print { display: none !important; }
+  .side, .context, nav.crumbs, .tabbar, .toolbar, .next, button, .foot, .skip, .no-print { display: none !important; }
   .shell { display: block; }
   body { background: #fff; }
   main { max-width: none; padding: 0; }

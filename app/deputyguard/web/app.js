@@ -19,8 +19,10 @@ import * as extCompliance from "./ext-compliance.js";
 import * as extLegal from "./ext-legal.js";
 import * as extPeople from "./ext-people.js";
 import * as extIndustry from "./ext-industry.js";
+// The next build. "nav" places every screen: the sections, their tabs and the new home of each older address.
+import * as extNav from "./ext-nav.js";
 
-const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry];
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extNav];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -196,16 +198,25 @@ async function workspace() {
 }
 
 // Which role's work a screen opens with. It arranges the page and grants nothing: what a sign-in may read or
-// record is decided by the server, whatever this says. A sample sign-in's role is in its name; a person added
-// to a workspace has the role they were given there.
+// record is decided by the server, whatever this says. The role is the one this person holds in the workspace
+// that is open, as the server lists its members. It is never guessed from the stand-in's own name, and never taken
+// from an answer read before the person was added.
 const SAMPLE_LENS = { "ins-cco": "compliance", "ins-counsel": "legal", "ins-audit": "auditor", "ins-sec": "security" };
 async function lens(space) {
   if (SAMPLE_LENS[state.principal]) return SAMPLE_LENS[state.principal];
+  const folks = await people().catch(() => null);
+  const me = folks ? folks.list.find((p) => p.you) || folks.get(state.principal) : null;
+  if (me && me.role && me.role !== "sample") return me.role;
   const standIn = PRINCIPALS.find((p) => p.key === state.principal);
   if (standIn && standIn.role && !LOCAL_SIGN_INS.has(state.principal)) return standIn.role;
-  const who = await account().catch(() => null);
-  const mine = who ? who.workspaces.find((w) => w.id === space.workspace.id) : null;
-  return mine && mine.role !== "sample" ? mine.role : "technician";
+  const held = (who) => { const mine = who ? who.workspaces.find((w) => w.id === space.workspace.id) : null; return mine ? mine.role : null; };
+  let role = held(await account().catch(() => null));
+  if (!role) {                                           // what was read earlier may be older than the membership
+    delete state.accounts[state.principal];
+    role = held(await account().catch(() => null));
+  }
+  // A sample's own reader is its IT operator. Anyone else whose role is not known is shown the reader's screens.
+  return role === "sample" ? "technician" : role || "viewer";
 }
 
 // Who is signed in and which workspaces they belong to. Asked without naming a workspace.
@@ -4785,7 +4796,9 @@ function inventoryCard() {
 }
 
 // Reports, in tabs: what is downloaded, and the reviews with the records behind them.
-const viewReports = (tab) => extCompliance.viewReports(reviewParts(), tab);
+// Reports holds outputs only. Examinations of sampled decisions and the records behind them are under Assurance.
+const viewReports = () => extCompliance.viewReports(reviewParts());
+const viewExaminations = () => extCompliance.viewExaminations(reviewParts());
 
 // Connectors (DG-07). Why a read stopped short, in a few words, and what each kind of connector is for.
 const RUN_REASON = { page_missing: "a page did not arrive", access_denied: "the source refused the read", cursor_stale: "the source's place in the listing expired",
@@ -5778,7 +5791,7 @@ function markIn(space, mark) {
 // who works in several chooses here, and is never dropped into one by a guess.
 async function viewChoose(asked) {
   const who = await account();
-  const target = typeof asked === "string" && asked !== "/workspaces" ? asked : "/today";
+  const target = typeof asked === "string" && asked !== "/workspaces" ? asked : "/workbench";
   const cards = await Promise.all(who.workspaces.map(async (w) => ({ w, desk: await call("/v1/me/desk", { space: w.id }).catch(() => null) })));
   const weight = ({ desk }) => (desk ? (desk.high_decisions || 0) * 1000 + (desk.waiting_on_you || 0) * 100 + (desk.decisions || 0) * 10 + (desk.sources_out_of_date || 0) + (desk.failed_notices || 0) : -1);
   cards.sort((a, b) => weight(b) - weight(a) || a.w.label.localeCompare(b.w.label));
@@ -5884,70 +5897,59 @@ const withHolds = (view, assetOf) => async (id) => {
 const sameAsset = (id) => id;
 const assetOfCase = (kind) => (id) => get(`/v1/${kind}/${id}`).then((c) => c.asset.id);
 
+// A route is [address, screen, section, place]. The section is the sidebar item the screen belongs to; the place is
+// the name blocks are added under. The addresses a section's tabs live at, and the home of every screen a package
+// adds, are settled by the nav package once all of them are known: see settle() in ext-nav.js.
 const ROUTES = [
   [/^\/$/, viewWelcome, "", "welcome"],
-  [/^\/today$/, viewToday, "today", "today"],
-  [/^\/workspaces$/, viewChoose, "today", "choose"],
-  [/^\/brief$/, viewBrief, "today", "brief"],
+  [/^\/today$/, viewToday, "workbench", "today"],
+  [/^\/workspaces$/, viewChoose, "workbench", "choose"],
+  [/^\/brief$/, viewBrief, "reports", "brief"],
   [/^\/inventory(?:\/([a-z]+))?$/, viewInventory, "inventory", "inventory"],
   [/^\/asset\/(agt_[0-9a-f]{20})$/, viewAsset, "inventory", "asset"],
   [/^\/product\/(prd_[0-9a-f]{20})$/, viewProduct, "inventory", "product"],
   [OWNER_ROUTE, viewOwner, "inventory", "owner"],
   [/^\/evidence\/(ev_[0-9a-f]{20})$/, viewEvidence, "inventory", "evidence"],
-  [/^\/requests$/, viewRequests, "requests", "requests"],
-  [/^\/requests\/new$/, viewRequestNew, "requests", "request-new"],
-  [/^\/requests\/(req_[0-9a-f]{20})$/, viewRequest, "requests", "request"],
-  [/^\/quarantine\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewQuarantineNew, sameAsset), "requests", "quarantine-new"],
-  [/^\/quarantine\/(qtn_[0-9a-f]{20})$/, withHolds(viewQuarantine, assetOfCase("quarantines")), "requests", "quarantine"],
-  [/^\/retirement\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewRetirementNew, sameAsset), "requests", "retirement-new"],
-  [/^\/retirement\/(ret_[0-9a-f]{20})$/, withHolds(viewRetirement, assetOfCase("retirements")), "requests", "retirement"],
-  [/^\/destruction\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewDestructionNew, sameAsset), "requests", "destruction-new"],
-  [/^\/destruction\/(dst_[0-9a-f]{20})$/, withHolds(viewDestruction, assetOfCase("destructions")), "requests", "destruction"],
-  [/^\/groups$/, viewGroups, "groups", "groups"],
+  [/^\/requests$/, viewRequests, "cases", "requests"],
+  [/^\/requests\/new$/, viewRequestNew, "cases", "request-new"],
+  [/^\/requests\/(req_[0-9a-f]{20})$/, viewRequest, "cases", "request"],
+  [/^\/quarantine\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewQuarantineNew, sameAsset), "cases", "quarantine-new"],
+  [/^\/quarantine\/(qtn_[0-9a-f]{20})$/, withHolds(viewQuarantine, assetOfCase("quarantines")), "cases", "quarantine"],
+  [/^\/retirement\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewRetirementNew, sameAsset), "cases", "retirement-new"],
+  [/^\/retirement\/(ret_[0-9a-f]{20})$/, withHolds(viewRetirement, assetOfCase("retirements")), "cases", "retirement"],
+  [/^\/destruction\/new\/(agt_[0-9a-f]{20})$/, withHolds(viewDestructionNew, sameAsset), "cases", "destruction-new"],
+  [/^\/destruction\/(dst_[0-9a-f]{20})$/, withHolds(viewDestruction, assetOfCase("destructions")), "cases", "destruction"],
+  [/^\/groups$/, viewGroups, "inventory", "groups"],
   [/^\/reports$/, viewReports, "reports", "reports"],
-  [/^\/exam\/(exm_[0-9a-f]{20})$/, viewExam, "reports", "exam"],
-  [/^\/decision\/(dcn_[0-9a-f]{20})$/, viewDecision, "reports", "decision"],
-  [/^\/matters$/, viewMatters, "reports", "matters"],
-  [/^\/matter\/(mtr_[0-9a-f]{20})$/, viewMatter, "reports", "matter"],
-  [/^\/sample\/(smp_[0-9a-f]{20})$/, viewSample, "reports", "sample"],
-  [/^\/exception\/(exc_[0-9a-f]{20})$/, viewException, "reports", "exception"],
-  [/^\/obligations$/, viewObligations, "reports", "obligations"],
-  [/^\/deadlines$/, viewDeadlines, "reports", "deadlines"],
-  [/^\/incident\/(inc_[0-9a-f]{20})$/, viewIncident, "reports", "incident"],
+  [/^\/assurance$/, viewExaminations, "assurance", "examinations"],
+  [/^\/exam\/(exm_[0-9a-f]{20})$/, viewExam, "assurance", "exam"],
+  [/^\/decision\/(dcn_[0-9a-f]{20})$/, viewDecision, "assurance", "decision"],
+  [/^\/matters$/, viewMatters, "cases", "matters"],
+  [/^\/matter\/(mtr_[0-9a-f]{20})$/, viewMatter, "cases", "matter"],
+  [/^\/sample\/(smp_[0-9a-f]{20})$/, viewSample, "assurance", "sample"],
+  [/^\/exception\/(exc_[0-9a-f]{20})$/, viewException, "cases", "exception"],
+  [/^\/obligations$/, viewObligations, "obligations", "obligations"],
+  [/^\/deadlines$/, viewDeadlines, "obligations", "deadlines"],
+  [/^\/incident\/(inc_[0-9a-f]{20})$/, viewIncident, "cases", "incident"],
   [/^\/previews$/, viewPreviews, "reports", "previews"],
   [/^\/report\/(rpt_[0-9a-f]{20})$/, viewReport, "reports", "report"],
   [/^\/notifications$/, viewNotifications, "settings", "notifications"],
   [/^\/sources$/, viewSources, "settings", "sources"],
-  [/^\/preview$/, viewPreview, "preview", "preview"],
-  [/^\/add$/, viewAdd, "preview", "add"],
+  [/^\/preview$/, viewPreview, "settings", "preview"],
+  [/^\/add$/, viewAdd, "settings", "add"],
 ];
 const ROLE_WORDS = { technician: "IT operator", reviewer: "reviewer", compliance: "compliance officer", legal: "counsel", auditor: "internal auditor", security: "security lead", sample: "sample reader",
   viewer: "viewer", owner: "business owner", board: "board or committee reader", records: "records manager", privacy: "privacy officer", risk: "risk owner", steward: "data steward" };
-const NAV = [["today", "Today", "/today"], ["inventory", "Inventory", "/inventory"], ["requests", "Requests", "/requests"], ["reports", "Reports", "/reports"],
-  ["preview", "Add information", "/add"], ["groups", "Groups", "/groups"], ["settings", "Settings", "/sources"]];
 // A board or committee reader holds the brief and nothing else, so that is all its menu offers.
-const BOARD_NAV = [["today", "Brief", "/brief"], ["reports", "Trend", "/trend"]];
+const BOARD_NAV = [["brief", "Brief", "/reports/brief"], ["trend", "Trend", "/reports/trend"]];
 // The glossary ("words") holds nothing of a workspace, so it stays open to them where a package offers it.
 const BOARD_PLACES = new Set(["welcome", "choose", "brief", "trend", "words"]);
+// Screens a person with no workspace yet may open: the first screen, and looking at a file before adding it.
+const OPEN_PLACES = new Set(["welcome", "preview", "add"]);
 
-// The rail, the foot bar on a narrow screen and the workspace block. Drawn once when a screen is asked for,
-// and again when the workspace it belongs to is known, so that a name is shown only for data that loaded.
-const SHORTCUTS = {
-  security: [["Containment", "/requests", "requests"]],
-  legal: [["Matters and holds", "/matters", "reports"], ["Deadlines", "/deadlines", "reports"]],
-  compliance: [["Deadlines", "/deadlines", "reports"], ["Rule sets and scope", "/obligations", "reports"]],
-  auditor: [["Reviews and samples", "/reports", "reports"]],
-  reviewer: [["Approvals", "/requests", "requests"]],
-  technician: [["Connection map", "/inventory/map", "inventory"], ["One-page brief", "/brief", "reports"]],
-  sample: [["Connection map", "/inventory/map", "inventory"], ["One-page brief", "/brief", "reports"]],
-  owner: [["Owners", "/inventory/owners", "inventory"], ["One-page brief", "/brief", "reports"]],
-  records: [["Cases", "/requests", "requests"]],
-  privacy: [["Deadlines", "/deadlines", "reports"]],
-  risk: [["Reviews and samples", "/reports", "reports"]],
-};
 const initialsOf = (text) => String(text || "").replace(/\(.*?\)/g, "").split(/[^A-Za-z0-9]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("") || "?";
 
-// The two panels of the rail: who the screen is read as, and which workspace is open.
+// The two panels of the header: which workspace is open, and who the screen is read as.
 const popovers = () => [[document.getElementById("principal"), document.getElementById("viewing-as")],
   [document.getElementById("space-toggle"), document.getElementById("switcher")]];
 function shutPopovers(focus = false) {
@@ -5958,50 +5960,68 @@ function shutPopovers(focus = false) {
   }
 }
 
-function shell(area, space, waiting, path, known) {
-  const role = space ? state.lens : null;
+// What the sidebar was last drawn with for a sign-in in a workspace. A page asked for next is drawn with the same
+// from its first moment, so that nothing in the sidebar appears, moves or changes while the page loads.
+const drawn = { role: {}, space: {}, badge: {} };
+
+// The sidebar, the foot bar on a narrow screen and the header. Drawn when a screen is asked for, and again when
+// the workspace it belongs to is known, so that a name is shown only for data that loaded.
+//
+// The sidebar holds six sections named for jobs and Settings at its foot: the same items, in the same order and the
+// same place, for every role, every plan and every page. Only a board or committee reader differs, who holds the
+// brief and nothing else. An item opens the part of its section this role works in.
+function shell(area, space, badge, path, known) {
+  const key = cacheKey();
+  if (space) { drawn.role[key] = state.lens; drawn.space[key] = space; drawn.badge[key] = badge || 0; }
+  const seen = space || drawn.space[key] || null;
+  const role = space ? state.lens : drawn.role[key] || (state.principal === "board" ? "board" : null);
+  const count = space ? badge : drawn.badge[key];
   const board = role === "board";
-  const entry = (key, label, target, glyph, extra) => h("a", { href: link(target), "aria-current": key === area && !extra ? "page" : null, class: extra ? "nav-short" : null },
-    icon(glyph), h("span", {}, label), key === "today" && waiting ? h("span", { class: "nav-count", title: `${waiting} waiting on you` }, String(waiting)) : null);
-  const main = board ? BOARD_NAV : NAV.filter(([key]) => MAIN_NAV.has(key));
-  const shortcuts = (SHORTCUTS[role] || []).filter(([, target]) => target !== path);
-  const rest = board ? [] : NAV.filter(([key]) => !MAIN_NAV.has(key) && (key !== "groups" || !space || space.plan.includes.groups));
-  document.getElementById("nav").replaceChildren(
-    ...main.map(([key, label, target]) => entry(key, label, target, key)),
-    ...(shortcuts.length ? [h("span", { class: "nav-head" }, "Your shortcuts"), ...shortcuts.map(([label, target, key]) => entry(key, label, target, "shortcut", true))] : []),
-    h("span", { class: "nav-gap" }),
-    ...rest.map(([key, label, target]) => entry(key, label, target, key === "preview" ? "add" : key === "people" ? "groups" : key)));
-  document.getElementById("tabbar").replaceChildren(...main.map(([key, label, target]) => h("a", { href: link(target), "aria-current": key === area ? "page" : null }, icon(key), label)));
+  const item = (label, target, current, counted) => h("a", { href: link(target), "aria-current": current ? "page" : null },
+    h("span", {}, label), counted ? h("span", { class: "nav-count", title: `${counted} waiting on you` }, String(counted)) : null);
+  const main = board ? BOARD_NAV.map(([place, label, target]) => [label, target, target === path || (place === "brief" && path === "/reports/board")])
+    : extNav.MAIN.map((section) => [extNav.SECTIONS[section].label, extNav.landing(section, seen, role), section === area, section === "workbench" ? count : 0]);
+  document.getElementById("nav").replaceChildren(...main.map((entry) => item(...entry)));
+  document.getElementById("nav-foot").replaceChildren(...(board ? [] : [item("Settings", "/settings", area === "settings")]));
+  document.getElementById("tabbar").replaceChildren(...main.map(([label, target, current]) => h("a", { href: link(target), "aria-current": current ? "page" : null }, label)));
   const swatch = document.getElementById("space-swatch");
   swatch.textContent = space ? initialsOf(space.workspace.label) : "?";
   swatch.className = `swatch ${space ? `sw-${[...space.workspace.id].reduce((sum, ch) => sum + ch.charCodeAt(0), 0) % 6}` : ""}`;
   document.getElementById("space-switch").setAttribute("href", link("/workspaces", { ws: "" }));
   if (!known) return;                                    // the first pass draws the menu only
 
-  // Who the screen is read as: a name where one was given, the role held here, and that it is a stand-in.
+  // Who the screen is read as: a name, and the role held in the workspace that is open. A stand-in that has typed
+  // no name is shown by the label it was added under, and is offered a place to say what it is called.
   const standIn = PRINCIPALS.find((p) => p.key === state.principal);
   const person = known.folks ? known.folks.get(state.principal) : null;
-  const name = (person && person.name) || (known.mine && known.mine.account.name) || (standIn && standIn.person) || null;
+  const local = LOCAL_SIGN_INS.has(state.principal);
+  const typed = (person && person.name) || (known.mine && known.mine.account.name) || (standIn && standIn.person) || null;
+  const name = typed || (known.mine && known.mine.account.label) || (standIn && standIn.says) || null;
   const seat = role ? ROLE_NAME[role] || cap(words(role)) : standIn ? standIn.label.split(" · ")[0] : "Stand-in";
-  const sample = !LOCAL_SIGN_INS.has(state.principal);
   document.getElementById("who-initials").textContent = initialsOf(name || seat);
   document.getElementById("who-name").textContent = name || "No name given";
-  document.getElementById("who-role").textContent = `${seat}${sample ? " · sample, read-only" : ""}`;
+  document.getElementById("who-role").textContent = seat;
+  document.getElementById("principal").setAttribute("title", `Viewing as ${name || "a stand-in"}, ${seat}${local ? "" : " · sample, read-only"}`);
 
   // Viewing as: the people of the open workspace, two ways of reading it, and every other stand-in of this build.
   const here = space && known.folks ? known.folks.list.filter((p) => PRINCIPALS.some((s) => s.key === p.key)) : [];
-  const as = (key, target = "/today") => `#${target}?as=${key}${space && !space.workspace.synthetic && here.some((p) => p.key === key) ? `&ws=${space.workspace.id}` : ""}`;
+  const as = (who, target = "/workbench") => `#${target}?as=${who}${space && !space.workspace.synthetic && here.some((p) => p.key === who) ? `&ws=${space.workspace.id}` : ""}`;
   const again = h("button", { type: "button", class: "quiet-button", id: "hello-again" }, "Show the first-visit card again");
   again.addEventListener("click", () => {
     state.hello = true;
     shutPopovers();
-    const target = link(board ? "/brief" : "/today");
+    const target = link(board ? "/reports/brief" : "/workbench");
     if (location.hash === target) render(); else location.hash = target;
   });
+  const called = h("input", { type: "text", id: "my-name", maxlength: "80", autocomplete: "off", placeholder: "First and last name" });
   const groups = [...new Set(PRINCIPALS.map((p) => p.group))];
   fill(document.getElementById("viewing-as"),
     h("p", { class: "pop-head" }, "Viewing as"),
-    h("p", { class: "muted small" }, "You pick a stand-in for a person. That is not a sign-in and it proves nothing about who you are. What a stand-in may read or record is decided by the server."),
+    h("p", { class: "muted small who-note" }, "A stand-in, not a real sign-in. You pick a stand-in for a person: that proves nothing about who you are. What a stand-in may read or record is decided by the server."),
+    local && !typed && space ? h("div", { class: "name-form", id: "name-form" },
+      h("label", { for: "my-name" }, "Your name"), called,
+      h("div", { class: "row" }, recorder("my-name-save", "Save my name", false, () => ({ name: called.value }), "/v1/account/name")),
+      h("p", { class: "muted small" }, "No name is on record for this stand-in, so what you record would name only your role. A name is what you type here, not a verified identity.")) : null,
     here.length ? [h("p", { class: "pop-sub" }, space.workspace.synthetic ? "People of this sample" : "People of this workspace"),
       h("ul", { class: "pop-list", id: "viewing-as-people" }, here.map((p) => h("li", {}, h("a", { href: as(p.key), "aria-current": p.key === state.principal ? "true" : null },
         h("span", { class: "who-initials small", "aria-hidden": "true" }, initialsOf(p.name || p.title || p.key)),
@@ -6009,27 +6029,36 @@ function shell(area, space, waiting, path, known) {
         p.key === state.principal ? tag("Now", "yours") : null))))] : null,
     space ? [h("p", { class: "pop-sub" }, "Read it another way"),
       h("ul", { class: "pop-list", id: "viewing-as-lenses" },
-        h("li", {}, h("a", { href: link("/brief") }, "One-page brief")),
-        board ? null : h("li", {}, h("a", { href: link("/brief", { copy: "board" }) }, "Board copy, without staff names")),
+        h("li", {}, h("a", { href: link("/reports/brief") }, "One-page brief")),
+        board ? null : h("li", {}, h("a", { href: link("/reports/board") }, "Board copy, without staff names")),
         space.principal.permissions.includes("inventory.read") ? h("li", {}, h("a", { href: link("/inventory/owners") }, "Owner brief: choose an owner")) : null),
       h("p", {}, again),
-      board ? null : h("p", { class: "small" }, h("a", { id: "viewing-as-people-link", href: link("/people") }, "Who is in this workspace, and in which role"))] : null,
+      board ? null : h("p", { class: "small" }, h("a", { id: "viewing-as-people-link", href: link("/settings/access") }, "Who is in this workspace, and in which role"))] : null,
     h("details", { id: "other-stand-ins" }, h("summary", {}, "Every stand-in of this build"),
       groups.map((g) => [h("p", { class: "pop-sub" }, g), h("ul", { class: "pop-list" }, PRINCIPALS.filter((p) => p.group === g).map((p) =>
-        h("li", {}, h("a", { href: `#/today?as=${p.key}`, "aria-current": p.key === state.principal ? "true" : null }, p.person ? `${p.label} · ${p.person}` : p.label))))])));
+        h("li", {}, h("a", { href: `#/workbench?as=${p.key}`, "aria-current": p.key === state.principal ? "true" : null }, p.person ? `${p.label} · ${p.person}` : p.label))))])));
 
   // The switcher: the workspaces this person works in, the read-only samples, and making one. Each opens the
-  // section now in view, so that comparing two workspaces does not start again from Today.
-  const section = (NAV.find(([key]) => key === area) || [null, null, "/today"])[2];
+  // section now in view. Switching keeps the role: a sample is opened as its person in the role now held, where it
+  // has one, and every row says who and in which role it will be read as before it is chosen.
+  const section = (extNav.SECTIONS[area] || extNav.SECTIONS.workbench).path;
   const own = known.mine && known.mine.account.kind !== "sample" ? known.mine.workspaces : [];
-  const samples = PRINCIPALS.filter((p) => p.workspace && p.role === "technician");
+  const samples = [...new Set(PRINCIPALS.filter((p) => p.workspace).map((p) => p.workspace))].map((label) => {
+    const people = PRINCIPALS.filter((p) => p.workspace === label);
+    const open = Boolean(space) && space.workspace.label === label;
+    const reader = (open && people.find((p) => p.key === state.principal)) || people.find((p) => p.role === role)
+      || people.find((p) => p.role === "technician") || people[0];
+    const seatThere = ROLE_NAME[reader.role] || cap(words(reader.role || "reader"));
+    const kept = open || !role || reader.role === role;
+    return { label, open, reader, note: `Sample, read-only · ${open ? "you are" : "opens as"} ${reader.person ? `${reader.person}, ` : ""}${seatThere}${kept ? "" : `: it has no ${ROLE_WORDS[role] || words(role)}`}` };
+  });
   const row = (href, label, note, current) => h("li", { "data-name": label.toLowerCase() }, h("a", { href, "aria-current": current ? "true" : null },
     h("span", { class: "pop-lines" }, h("strong", {}, label), note ? h("span", { class: "muted small" }, note) : null), current ? tag("Open", "yours") : null));
   const rows = [
     ...own.map((w) => row(`#${section}?as=${state.principal}&ws=${w.id}`, w.label, `${w.edition} plan · you are its ${ROLE_WORDS[w.role] || w.role}`, Boolean(space) && space.workspace.id === w.id)),
-    ...samples.map((p) => row(`#${section}?as=${p.key}`, p.workspace, "Sample, read-only", Boolean(space) && space.workspace.label === p.workspace))];
+    ...samples.map((x) => row(`#${section}?as=${x.reader.key}`, x.label, x.note, x.open))];
   const search = rows.length > 6 ? h("input", { type: "search", id: "switcher-search", placeholder: "Find a workspace", autocomplete: "off", "aria-label": "Find a workspace" }) : null;
-  if (search) search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); for (const item of rows) item.hidden = Boolean(q) && !item.getAttribute("data-name").includes(q); });
+  if (search) search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); for (const entry of rows) entry.hidden = Boolean(q) && !entry.getAttribute("data-name").includes(q); });
   fill(document.getElementById("switcher-body"),
     h("p", { class: "pop-head" }, "Switch workspace"),
     search,
@@ -6038,24 +6067,50 @@ function shell(area, space, waiting, path, known) {
     own.length ? null : h("p", {}, h("a", { class: "next quiet", id: "switch-create", href: `#/?as=${OPERATOR}` }, "Create a workspace of your own")),
     h("p", { class: "muted small" }, "Workspaces are kept apart. What you do in one never reaches another."));
 }
-const MAIN_NAV = new Set(["today", "inventory", "requests", "reports"]);
 
-// Where this screen sits: the section, every level between, then the page's own title.
-function crumbs(area, node) {
-  const title = node.querySelector ? node.querySelector("h1") : null;
-  const section = NAV.find(([key]) => key === area);
-  const here = title ? title.textContent.trim() : "";
+// Where this screen sits: the section, the tab it belongs under, every record between, then the page's own name.
+// It is the object's home, so an incident says Cases and a deadline says Obligations. One row: see fitCrumbs.
+function crumbs(route, path, node) {
+  const { steps, here } = extNav.trail(route, path, node);
   const sep = () => h("span", { class: "crumb-sep", "aria-hidden": "true" }, "›");
-  const parts = [];
-  // A nested page states its own path. The bar shows that path in full, once, in place of the line on the page.
-  const trail = node.querySelector ? node.querySelector(":scope > p.crumbs") : null;
-  const steps = trail ? Array.from(trail.querySelectorAll("a")) : [];
-  if (section && steps.length && steps[0].textContent.trim() === section[1]) {
-    for (const step of steps) parts.push(step, sep());
-    trail.remove();
-  } else if (section && section[1] !== here) parts.push(h("a", { href: link(section[2]) }, section[1]), sep());
-  if (here) parts.push(h("span", { class: "crumb-here" }, here.length > 60 ? `${here.slice(0, 59)}…` : here));
+  const parts = steps.flatMap((step) => [h("a", { class: "crumb-step", href: step.href || link(step.path) }, step.label), sep()]);
+  if (here) parts.push(h("span", { class: "crumb-here" }, here));
   document.getElementById("crumbs").replaceChildren(...parts);
+  fitCrumbs();
+}
+
+// A trail too long for its row is cut in the middle, where the least is lost: first the page's own name keeps its
+// start and its end, then the steps between the section and the page fold into one mark. The whole name stays in
+// the tooltip, and on the page itself.
+function fitCrumbs() {
+  const bar = document.getElementById("crumbs");
+  const here = bar ? bar.querySelector(".crumb-here") : null;
+  if (!here) return;
+  const full = here.getAttribute("data-full") || here.textContent;
+  here.setAttribute("data-full", full);
+  here.textContent = full;
+  here.removeAttribute("title");
+  for (const folded of bar.querySelectorAll("[data-folded]")) { folded.hidden = false; folded.removeAttribute("data-folded"); }
+  for (const mark of bar.querySelectorAll(".crumb-more")) mark.remove();
+  const over = () => bar.scrollWidth > bar.clientWidth + 1;
+  if (!over()) return;
+  const cut = (n) => { here.textContent = `${full.slice(0, Math.ceil(n / 2))}…${full.slice(full.length - Math.floor(n / 2))}`; };
+  const shrink = (least) => {
+    let [low, high, best] = [least, full.length - 2, least];
+    while (low <= high) {
+      const mid = Math.floor((low + high) / 2);
+      cut(mid);
+      if (over()) high = mid - 1; else { best = mid; low = mid + 1; }
+    }
+    if (best < full.length - 1) { cut(best); here.setAttribute("title", full); }
+  };
+  if (full.length > 30) shrink(28);
+  const between = Array.from(bar.querySelectorAll("a.crumb-step")).slice(1);
+  if (over() && between.length) {
+    for (const step of between) for (const part of [step, step.nextElementSibling]) { part.hidden = true; part.setAttribute("data-folded", ""); }
+    here.before(h("span", { class: "crumb-more", title: between.map((step) => step.textContent).join(" › ") }, "…"), h("span", { class: "crumb-sep", "aria-hidden": "true" }, "›"));
+  }
+  if (over() && full.length > 10) shrink(8);
 }
 
 function failure(error) {
@@ -6065,10 +6120,18 @@ function failure(error) {
     404: "Not found in this workspace. It may belong to another workspace, or the link may be out of date.",
   }[error.status] || error.message || "Something went wrong.";
   document.title = `Not available · ${PRODUCT}`;
-  return h("div", {}, h("h1", {}, "Not available"), h("div", { class: "error" }, message), h("p", {}, h("a", { href: link("/today") }, "Back to Today")));
+  return h("div", {}, h("h1", {}, "Not available"), h("div", { class: "error" }, message), h("p", {}, h("a", { href: link("/workbench") }, "Back to the workbench")));
 }
 
 const pathOf = (hash) => (hash ? hash.slice(1) : "/").split("?")[0];
+
+// Where each visit of a page was scrolled to and which of its sections were open. Kept in this page's memory and
+// nowhere else, under a number written on the browser's own history entry, so that Back and Forward return to the
+// row a person left and not to the top of the page. A page opened afresh starts at its top.
+const visits = new Map();
+const journey = { visit: null, count: 0 };
+if ("scrollRestoration" in history) history.scrollRestoration = "manual";
+const openedIn = (main) => Array.from(main.querySelectorAll("details")).map((part, i) => (part.open ? part.id || `#${i}` : null)).filter(Boolean);
 
 async function render() {
   const ticket = ++state.ticket;
@@ -6076,9 +6139,32 @@ async function render() {
   if (hash && !hash.startsWith("#/")) return;            // an in-page anchor such as the skip link
   const [path, queryText = ""] = (hash ? hash.slice(1) : "/").split("?");
   state.query = new URLSearchParams(queryText);
+  // Every screen has one home. An older address is replaced in the address bar by the home of what it showed.
+  extNav.settle(ROUTES);
+  const home = extNav.moved(path, state.query);
+  if (home) { location.replace(`#${home.path}${home.query ? `?${home.query}` : ""}`); return; }
+
+  const main = document.getElementById("main");
+  let back = null;
+  if (hash !== state.current) {
+    // Another page is asked for, also when the one before it never finished drawing: it opens at its top.
+    if (state.current !== null && pathOf(state.current) !== path) state.lastPath = null;
+    if (journey.visit !== null) visits.set(journey.visit, { y: scrollY, open: openedIn(main) });
+    if (visits.size > 200) visits.delete(visits.keys().next().value);
+    const known = history.state && typeof history.state.dg === "number" ? history.state.dg : null;
+    if (known !== null && visits.has(known)) { journey.visit = known; back = visits.get(known); }
+    else { journey.visit = ++journey.count; history.replaceState({ dg: journey.visit }, ""); }
+  }
+
   const as = state.query.get("as");
   const wanted = PRINCIPALS.some((p) => p.key === as) ? as : DEFAULT_PRINCIPAL;
-  if (wanted !== state.principal) { state.principal = wanted; state.preview = null; }
+  if (wanted !== state.principal) {
+    state.principal = wanted;
+    state.preview = null;
+    // What was read for this stand-in before may be older than what it has been given since: it is read again.
+    delete state.accounts[wanted];
+    for (const cache of [state.workspaces, state.people, state.settings]) for (const key of Object.keys(cache)) if (key.startsWith(`${wanted}|`)) delete cache[key];
+  }
   const chosen = state.query.get("ws");
   state.space = chosen && WORKSPACE_ID.test(chosen) ? chosen : null;
   document.getElementById("principal").value = state.principal;
@@ -6089,10 +6175,9 @@ async function render() {
   if (OWNER_ROUTE.test(path) && state.previous !== null && !/^\/(evidence|asset)\//.test(pathOf(state.previous)) && !OWNER_ROUTE.test(pathOf(state.previous))) {
     state.opener = { hash: state.previous, link: state.clicked && state.clicked.href === hash ? state.clicked : null };
   } else if (OWNER_ROUTE.test(path) && !state.opener) {
-    state.opener = { hash: link("/today"), link: null };
+    state.opener = { hash: link("/workbench"), link: null };
   }
 
-  const main = document.getElementById("main");
   const route = ROUTES.find(([pattern]) => pattern.test(path));
   const area = route ? route[2] : "";
   document.getElementById("brand").setAttribute("href", link("/"));
@@ -6113,31 +6198,43 @@ async function render() {
     state.zone = space ? await settings().then((page) => page.settings.time_zone || null).catch(() => null) : null;
     // A board or committee reader holds the brief and nothing else: any other screen it asks for opens the brief.
     if (space && state.lens === "board" && !BOARD_PLACES.has(route[3])) {
-      if (ticket === state.ticket) location.replace(link("/brief"));
+      if (ticket === state.ticket) location.replace(link("/reports/brief"));
+      return;
+    }
+    // A section asked for by its bare address opens on the first of its tabs this sign-in may open.
+    const first = space ? extNav.elsewhere(route, path, space) : null;
+    if (first) {
+      if (ticket === state.ticket) location.replace(link(first));
       return;
     }
     // A person added to someone else's workspace is never sent to create one. Someone with several workspaces is
     // asked which before any screen that would store something, adding lists included. A preview stores nothing.
+    const args = route[0].exec(path).slice(1);
     node = several && path !== "/" && path !== "/preview" ? await viewChoose(path)
-      : none && area !== "" && area !== "preview" ? await (state.principal in ADDED ? viewNotAdded() : viewCreate())
-      : await decorate(route, await route[1](...route[0].exec(path).slice(1)), route[0].exec(path).slice(1), space);
+      : none && !OPEN_PLACES.has(route[3]) ? await (state.principal in ADDED ? viewNotAdded() : viewCreate())
+      : extNav.frame(route, path, await decorate(route, await route[1](...args), args, space), space, state.lens);
   } catch (error) {
     node = failure(error);
   }
   if (ticket !== state.ticket) return;                    // a newer navigation has replaced this one
-  // The strip under the header always describes the sign-in now in use, also when a screen could not be shown.
+  // The header always describes the sign-in now in use, also when a screen could not be shown.
   const own = (space && !space.workspace.synthetic) || none || several || LOCAL_SIGN_INS.has(state.principal);
   // The first screen belongs to no workspace, so it names none.
   if (path === "/") space = null;
-  document.getElementById("workspace-name").textContent = space ? space.workspace.label : path === "/" ? "No workspace open" : several ? "No workspace chosen yet" : none ? "No workspace yet" : "Workspace not available";
+  const spaceName = document.getElementById("workspace-name");
+  spaceName.textContent = space ? space.workspace.label : path === "/" ? "No workspace open" : several ? "No workspace chosen yet" : none ? "No workspace yet" : "Workspace not available";
+  // A long name is cut short in the header, so the whole of it is also the tooltip of the button it sits in.
+  document.getElementById("space-toggle").setAttribute("title", `${spaceName.textContent}. Switch workspace`);
   document.getElementById("workspace-plan").textContent = space ? `${space.plan.edition} plan${space.workspace.synthetic ? " · sample, read-only" : ""}` : path === "/" ? "Create one, or look around a sample" : "";
-  const [waiting, folks, mine, counted] = await Promise.all([
+  // The badge on Workbench is the number of rows that need this person, as the workbench itself counts them. Until
+  // the workbench offers that count, it is the number of notices waiting on them.
+  const [waiting, folks, mine, counted, needs] = await Promise.all([
     space ? get("/v1/me/attention").then((w) => w.items.filter((i) => !i.acknowledged).length).catch(() => 0) : 0,
     space ? people().catch(() => null) : null, account().catch(() => null),
-    space ? kit.slot("sourceCount") : null]);
+    space ? kit.slot("sourceCount") : null, space ? kit.slot("needsYou") : null]);
   if (ticket !== state.ticket) return;
-  shell(area, space, waiting, path, { folks, mine });
-  crumbs(area, node);
+  shell(area, space, Number.isInteger(needs) ? needs : waiting, path, { folks, mine });
+  crumbs(route, path, node);
   // The browser tab names the workspace too, so that two tabs on two workspaces can be told apart.
   if (space && document.title.endsWith(` · ${PRODUCT}`) && !document.title.startsWith("Not available") && !document.title.includes(` · ${space.workspace.label} · `)) {
     document.title = `${document.title.slice(0, -PRODUCT.length)}${space.workspace.label} · ${PRODUCT}`;
@@ -6152,10 +6249,13 @@ async function render() {
     const known = answer ? answer.sources : null;
     const of = shared ? shared.expected : known ? known.length : null;
     const fresh = shared ? shared.current : known ? known.filter((s) => s.status === "fresh").length : 0;
-    chip.textContent = `As of ${when(answer ? answer.generated_at : space.as_of)}${of === null ? "" : of ? ` · ${fresh} of ${of} sources up to date` : " · no source connected"}`;
+    // Two short lines in the header: when, and how much of what is expected is up to date. Read as one sentence.
+    fill(chip, h("span", { class: "as-of-when" }, `As of ${when(answer ? answer.generated_at : space.as_of)}`),
+      of === null ? null : [h("span", { class: "as-of-dot" }, " · "), h("span", { class: "as-of-cover" }, of ? `${fresh} of ${of} sources up to date` : "no source connected")]);
     chip.className = `as-of${of !== null && fresh < of ? " behind" : ""}`;
-    if (shared && typeof shared.says === "string") chip.setAttribute("title", shared.says); else chip.removeAttribute("title");
-    chip.setAttribute("href", link(state.lens === "board" ? "/brief" : "/sources"));
+    // The chip is cut short where the header has no room for all of it, so its whole text is also its tooltip.
+    chip.setAttribute("title", shared && typeof shared.says === "string" ? `${chip.textContent}. ${shared.says}` : chip.textContent);
+    chip.setAttribute("href", link(state.lens === "board" ? "/reports/brief" : "/settings"));
   }
   chip.hidden = !space;
   // Say what the data in view is, and where it is kept. A workspace the operator made is not sample data.
@@ -6176,10 +6276,35 @@ async function render() {
     state.focus = null;
     returned = Array.from(main.querySelectorAll("a")).find((a) => a.getAttribute("href") === wantedLink.href && (wantedLink.cls === null || a.className === wantedLink.cls)) || null;
   }
-  if (returned) returned.focus();
+  // A link may name the control it leads to, so that a button lands on what it promises and not on the top of a page.
+  const asked = /^[a-z][a-z0-9-]{0,60}$/.test(state.query.get("at") || "") ? document.getElementById(state.query.get("at")) : null;
+  const target = asked && main.contains(asked) ? asked : null;
+  if (back) {
+    // Back or Forward: the sections that were open are open again, and the page is where it was left.
+    const parts = Array.from(main.querySelectorAll("details"));
+    parts.forEach((part, i) => { if (back.open.includes(part.id || `#${i}`)) part.open = true; });
+    scrollTo(0, back.y);
+  } else if (target && state.lastPath !== path) {
+    for (let el = target; el && el !== main; el = el.parentElement) if (el.tagName === "DETAILS") el.open = true;
+    scrollTo(0, Math.max(0, target.getBoundingClientRect().top + scrollY - 72));
+    (target.querySelector("summary, input, select, textarea, button") || main).focus({ preventScroll: true });
+  } else if (returned) returned.focus();
   else if (state.lastPath !== path) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
   state.lastPath = path;
 }
+
+// The header's panels and the simulation note close when the page is scrolled or something else is pressed, so
+// that none of them is left lying over what a person is reading.
+addEventListener("scroll", () => {
+  const notice = document.getElementById("notice");
+  if (notice && notice.open) notice.open = false;
+  if (popovers().some(([, box]) => box && !box.hidden)) shutPopovers();
+}, { passive: true });
+document.addEventListener("click", (event) => {
+  const notice = document.getElementById("notice");
+  if (notice && notice.open && event.target instanceof Node && !notice.contains(event.target)) notice.open = false;
+});
+addEventListener("resize", () => fitCrumbs());
 
 
 // --- what a package builds with ------------------------------------------------------------------
@@ -6338,7 +6463,8 @@ const kit = {
   role: () => state.lens, principal: () => state.principal,
   viz: { axis, bars, flow, icon, mindmap, sample },
   // adding to the console
-  routes: ROUTES, shortcuts: SHORTCUTS, nav: NAV, tabs: TABS,
+  // The sidebar is fixed, so nothing a package puts in these two is drawn. They stay so that adding to them is harmless.
+  routes: ROUTES, shortcuts: {}, nav: [], tabs: TABS,
   named: flaggedName,
   extend(place, build) { (blocksAt[place] = blocksAt[place] || []).push(build); },
   // Plain items one package hands another under a name: rows for Today's queue, words for the glossary.
