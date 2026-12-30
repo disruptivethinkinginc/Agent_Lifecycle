@@ -109,9 +109,9 @@ a:hover { color: var(--action-hover); text-decoration-thickness: 2px; }
 .identity { display: flex; align-items: center; gap: 2px; min-width: 0; flex: 0 1 auto; margin-right: auto; }
 .id-sep { color: var(--ink-500); flex: none; }
 .context .space-block, .context .who { display: block; min-width: 0; margin: 0; padding: 0; border: 0; background: none; font-size: inherit; color: inherit; }
-/* The workspace's name gives way first, then the person's. The role and the date of the answer are never cut. */
-.context .space-block { flex: 0 8 auto; }
-.context .who { flex: 0 1 auto; }
+/* Where the row is short the workspace's name gives way. The person, the role and the date of the answer are not cut. */
+.context .space-block { flex: 0 1 auto; }
+.context .who { flex: 0 0 auto; max-width: 46%; }
 .context .who-lines { display: flex; flex-direction: column; min-width: 0; }
 .context .id-button { display: flex; align-items: center; gap: 8px; width: auto; max-width: 100%; min-height: 36px; margin: 0; padding: 3px 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--ink); font-size: 0.97rem; text-align: left; }
 .context .id-button:hover, .context .id-button[aria-expanded="true"] { border-color: var(--control); background: var(--surface); }
@@ -120,7 +120,7 @@ a:hover { color: var(--action-hover); text-decoration-thickness: 2px; }
 .context .space-name, .context .who-name { font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; line-height: 1.3; }
 .context .who-name { line-height: 1.2; }
 .context .who-role { font-size: 0.8rem; color: var(--ink-700); white-space: nowrap; line-height: 1.25; }
-.context .as-of { flex: none; min-width: 0; margin-left: 0; padding: 2px 10px; border-radius: 10px; font-size: 0.8rem; line-height: 1.3; text-align: right; }
+.context .as-of { flex: none; min-width: 0; margin-left: 0; padding: 2px 8px; border-radius: 10px; font-size: 0.76rem; line-height: 1.3; text-align: right; }
 .as-of-when, .as-of-cover { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-of-dot { display: none; }
 
