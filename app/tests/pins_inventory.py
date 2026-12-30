@@ -12,4 +12,17 @@ ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/assets/{asset_id}/attestation": ("post",),
 }
 # Buttons a read-only sample sign-in is offered: each reads, copies, downloads or rearranges the screen.
-BUTTONS: set[str] = set()
+# A condition chip narrows the table and a column heading sorts it. The count on a chip is drawn beside its label and
+# is not part of it. "Close record" is the person record's way back, where the departure preview said "Close preview".
+BUTTONS: set[str] = {
+    # The conditions, one chip each.
+    "Owner missing", "Unreviewed AI", "Material access change", "Exit incomplete", "Retired activity returned",
+    "Nobody named as owner", "Owner leaving", "No deputy named", "Not reviewed", "High risk, no approval record",
+    "Approval out of date", "Not assessed against a rule set", "Review overdue", "Review asked for",
+    "No exit plan recorded", "Can send outside the company", "Can reach sensitive information", "Shares an account",
+    "Found, not registered", "Marked by a person", "On hold",
+    # Column headings that sort, for the columns a role is shown first.
+    "Name", "Type", "Stage", "Risk tier", "Owner", "Approval", "Rule sets", "Next review", "Open items", "Team",
+    # The table's own tools, the map's zoom and the way back from a person's record.
+    "Clear filters", "Export the ticked rows (CSV)", "Zoom out", "Zoom in", "Fit", "Close record",
+}

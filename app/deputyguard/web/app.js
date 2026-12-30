@@ -19,8 +19,9 @@ import * as extCompliance from "./ext-compliance.js";
 import * as extLegal from "./ext-legal.js";
 import * as extPeople from "./ext-people.js";
 import * as extIndustry from "./ext-industry.js";
+import * as extInventory from "./ext-inventory.js";
 
-const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry];
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extInventory];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -1090,8 +1091,10 @@ async function viewToday() {
 
 // --- Inventory ---------------------------------------------------------------------------------
 
-const TABS = [["everything", "Everything"], ["assets", "Automations and agents"], ["map", "Map"], ["applications", "Applications"], ["owners", "Owners"], ["contracts", "Exit plans"],
-  ["aiuse", "AI use"], ["changes", "What changed"]];
+// One tab lists systems. The older addresses still open: each lands on the tab that took its place.
+const TABS = [["systems", "Systems"], ["map", "Map"], ["applications", "Applications"], ["people", "People"], ["contracts", "Exit plans"],
+  ["aiuse", "AI use"], ["changes", "What changed"], ["coverage", "Coverage"]];
+const TAB_NOW = { everything: "systems", assets: "systems", owners: "people" };
 
 function filterBox(container) {
   const input = h("input", { type: "search", placeholder: "Filter this list", "aria-label": "Filter this list" });
@@ -1109,27 +1112,11 @@ function filterBox(container) {
   return [status, input];
 }
 
-async function assetsTab() {
-  const page = await get("/v1/agents", { limit: 200 });
-  const total = page.total.estate === "unknown"
-    ? `${page.total.returned} shown. The total for the whole organization is unknown while coverage is incomplete.`
-    : `${page.total.returned} of ${page.total.estate}.`;
-  // The denominator for a review: retired and proposed systems stay in it, and deployments are counted beside it.
-  return [h("p", { id: "population" }, h("strong", {}, "Population: "), page.population.statement),
-    h("p", { class: "muted small" }, total, page.next_cursor ? " More exist than this page shows." : ""),
-    table([
-      { label: "Name", cell: (a) => h("a", { href: link(`/asset/${a.id}`) }, flaggedName(a.display_name || a.key || "A system with no name")) },
-      { label: "Key", cell: (a) => h("span", { class: "mono" }, extSetup.keyWords(a.key || "")) },
-      { label: "Type", cell: (a) => words(a.asset_type) },
-      { label: "On your list", cell: (a) => (a.lifecycle === "registered" ? (a.declared_lifecycle === "active" ? "On your list" : tag(ON_LIST[a.declared_lifecycle] || words(a.declared_lifecycle), "medium")) : tag("Found by a source, not on your list", "medium")) },
-      { label: "Approval", cell: (a) => words(a.approval) },
-      { label: "Owner", cell: (a) => { const o = answerable(a); return o.name ? [flaggedName(o.name), o.gone ? [" ", tag(o.gone === "has left" ? "Left" : "Not on the staff list", "medium")] : null] : tag("No owner", "medium"); } },
-      { label: "Places it runs", num: true, cell: (a) => a.deployments.length },
-      { label: "Open reviews", num: true, cell: (a) => a.open_reviews },
-    ], page.agents, "No automation or agent is on your list or listed by a connected source.")];
+// The one table of systems: counted conditions, the view kept in the address, columns to choose, headers that
+// sort and rows that can be ticked. It is drawn by the inventory package, which is handed the pieces kept here.
+function assetsTab() {
+  return extInventory.systemsTab({ miniRail: extRecord.miniRail, download: inventoryDownload(), groupForm });
 }
-// What a system on your list is recorded as, where that is not simply in use.
-const ON_LIST = { proposed: "On your list, proposed", retiring: "On your list, being retired", retired: "On your list, recorded as retired", removed: "Taken off your list" };
 
 async function applicationsTab() {
   const page = await get("/v1/products");
@@ -1170,25 +1157,9 @@ async function applicationsTab() {
     ], page.products, "No application inventory has been received."), assign];
 }
 
+// The People lens: everyone named on a system. A name opens the one record of that person.
 async function ownersTab() {
-  const page = await get("/v1/owners");
-  const owners = [...page.owners].sort((a, b) => b.owned_assets - a.owned_assets || a.display_name.localeCompare(b.display_name));
-  const named = owners.filter((p) => p.owned_assets > 0);
-  const idle = owners.length - named.length;
-  const all = h("input", { type: "checkbox", id: "show-everyone", checked: state.everyone === true });
-  all.addEventListener("change", () => { state.everyone = all.checked; render(); });
-  const shown = state.everyone || !named.length ? owners : named;
-  return [h("p", { class: "muted small" }, "People are tied to systems by staff reference, or by name where the staff list has no staff numbers. Open a person to preview what their departure involves."),
-    idle && named.length ? h("p", { class: "row", id: "people-shown" }, h("label", { for: "show-everyone" }, all, ` Also show the ${count(idle, "person", "people")} who ${idle === 1 ? "is" : "are"} named on nothing`)) : null,
-    table([
-      { label: "Name", cell: (p) => [h("a", { href: link(`/owners/${p.id}`) }, flaggedName(p.display_name)), p.name_shared ? [" ", tag("Shared name", "plain")] : null] },
-      { label: "Staff ID", cell: (p) => h("span", { class: "mono" }, extSetup.keyWords(p.person_id)) },
-      { label: "Team", cell: (p) => [p.team || "", p.worker_type === "contractor" ? [" ", tag("Contractor", "plain")] : null] },
-      { label: "Status", cell: (p) => tag(ROSTER[p.roster_status] || words(p.roster_status), p.roster_status === "active" ? "plain" : "medium") },
-      { label: "End date", cell: (p) => p.end_date || "" },
-      { label: "Named on", num: true, cell: (p) => (p.owned_assets ? count(p.owned_assets, "system") : "") },
-    ], shown, "No staff list has been received. Owners cannot be checked against one."),
-    await extSetup.whoUses()];
+  return [await extInventory.peopleTab(), await extSetup.whoUses()];
 }
 
 const CHANGE = {
@@ -1248,17 +1219,20 @@ async function changesTab() {
 
 const CONTRACT = { missing: ["Missing", "high"], incomplete: ["Incomplete", "medium"], complete: ["Complete", "ok"], needs_refresh: ["Needs a refresh", "medium"] };
 
-// Every unattended asset in the register is listed, with or without a contract. Missing is a state, not an omission.
+// Every unattended asset in the register is listed, with or without an exit plan. Missing is a state, not an omission.
 async function contractsTab() {
-  const page = await get("/v1/contracts");
+  const [page, measures] = await Promise.all([get("/v1/contracts"), kit.slot("measures")]);
   const t = page.totals;
-  return [h("p", { class: "muted small" }, "How each automation or agent would be turned off, agreed while it is still running. A contract describes a shutdown. Recording one stops nothing."),
+  const counted = measures ? measures.population.beside.find((b) => b.key === "not_retired") : null;
+  return [h("p", { class: "muted small" }, "How each automation or agent would be turned off, agreed while it is still running. An exit plan describes a shutdown. Recording one stops nothing."),
+    // Why this number is not the number of systems: a retired system has no exit plan left to keep.
+    counted ? h("p", { id: "exit-plans-says" }, counted.says) : null,
     h("dl", { class: "facts" },
-      h("div", {}, h("dt", {}, "On your systems list"), h("dd", { class: "num" }, t.assets)),
+      h("div", {}, h("dt", {}, "Exit plans to keep"), h("dd", { class: "num" }, t.assets)),
       ["complete", "incomplete", "needs_refresh", "missing"].map((k) => h("div", {}, h("dt", {}, CONTRACT[k][0]), h("dd", { class: "num" }, t[k])))),
     table([
       { label: "System", cell: (r) => (r.asset.id && ID.test(r.asset.id) ? h("a", { href: link(`/asset/${r.asset.id}`) }, r.asset.name || "Unnamed") : (r.asset.name || "Unnamed")) },
-      { label: "Contract", cell: (r) => tag(...(CONTRACT[r.state] || [words(r.state), ""])) },
+      { label: "Exit plan", cell: (r) => tag(...(CONTRACT[r.state] || [words(r.state), ""])) },
       { label: "Gaps", num: true, cell: (r) => r.gaps },
       { label: "Next review", cell: (r) => r.review_on || "Not set" },
     ], page.assets, "No automation or agent is on your systems list yet, so there is no exit plan to keep.")];
@@ -1308,9 +1282,9 @@ async function mapTab() {
   let unread = 0;
   let drawn = 0;
   // The map can be narrowed to what a reader came to find: what leaves the company, what is shared, what nobody answers for.
-  const only = MAP_ONLY.some(([key]) => key === state.mapFilter) ? state.mapFilter : "all";
+  const only = MAP_ONLY.some(([key]) => key === state.query.get("show")) ? state.query.get("show") : "all";
   const narrow = h("select", { id: "map-filter" }, MAP_ONLY.map(([key, label]) => h("option", { value: key, selected: key === only }, label)));
-  narrow.addEventListener("change", () => { state.mapFilter = narrow.value; render(); });
+  narrow.addEventListener("change", () => { location.hash = link("/inventory/map", narrow.value === "all" ? undefined : { show: narrow.value }); });
   shown.forEach((a, i) => {
     const name = a.display_name || a.key || "A system with no name";
     const answers = answerable(a);
@@ -1370,7 +1344,7 @@ async function mapTab() {
       stat(String(nobody), nobody === 1 ? "has no business owner named" : "have no business owner named", nobody ? "medium" : "ok"),
       stat(String(sharedCount), sharedCount === 1 ? "account or resource is shared between systems" : "accounts or resources are shared between systems", sharedCount ? "medium" : "ok"),
       stat(String(outsideCount), outsideCount === 1 ? "destination is outside the company" : "destinations are outside the company", outsideCount ? "medium" : "ok")),
-    diagram("estate-map", {
+    extInventory.fitMap(diagram("estate-map", {
       title: "How everything here is connected",
       lede: "Read left to right: the person answerable, the system, the account it runs as and what it can reach. Orange marks what is shared or leaves the company. Point at anything to trace everything that leans on it.",
       picture: flow({ columns, edges, label: "Map of people, systems, accounts and what each system can reach. The table shows the same facts." }),
@@ -1384,7 +1358,7 @@ async function mapTab() {
         { label: "Shared or outside", cell: (r) => (r.none ? "" : r.outside ? tag("Outside the company", "medium") : r.shared ? tag(`Shared with ${count(r.others, "other")}`, "medium") : "Not known to be shared") },
         { label: "How firmly known", cell: (r) => (r.none ? "" : cap(words(r.firm))) },
       ], rows, "No system is in view."),
-    }),
+    })),
     page.agents.length > shown.length ? h("p", { class: "muted small" }, `The map draws the first ${shown.length} of ${page.agents.length} systems. The Systems tab lists all of them.`) : null,
     unread ? h("p", { class: "warning small" }, `What ${count(unread, "system")} can reach could not be read just now, so the map shows less than is on record for ${unread === 1 ? "it" : "them"}.`) : null,
     h("p", { class: "muted small" }, "The map shows what connected sources list. Something missing from it has not been shown to be absent."),
@@ -1394,14 +1368,17 @@ const MAP_ONLY = [["all", "Everything"], ["outside", "Can send outside the compa
 const stat = (figure, says, kind) => h("div", { class: `stat${kind ? ` ${kind}` : ""}` }, h("span", { class: "stat-figure" }, figure), h("span", { class: "stat-says" }, says));
 
 async function viewInventory(tab) {
-  const current = TABS.some(([key]) => key === tab) ? tab : "everything";
-  const tabs = { everything: extSetup.everythingTab, assets: assetsTab, map: mapTab, applications: applicationsTab, owners: ownersTab, contracts: contractsTab, aiuse: aiUseTab, changes: changesTab };
+  const asked = TAB_NOW[tab] || tab;
+  const current = TABS.some(([key]) => key === asked) ? asked : "systems";
+  const tabs = { systems: assetsTab, map: mapTab, applications: applicationsTab, people: ownersTab, contracts: contractsTab, aiuse: aiUseTab, changes: changesTab,
+    coverage: extInventory.coverageTab };
   const body = h("div", {}, tabs[current] ? await tabs[current]() : null);
-  return h("div", {},
+  return h("div", { class: "inv-page" },
     head("Inventory", "What is here, who answers for it and what it can do."),
     h("div", { class: "tabs", role: "navigation", "aria-label": "Inventory views" },
       TABS.map(([key, label]) => h("a", { href: link(`/inventory/${key}`), "aria-current": key === current ? "page" : null }, label))),
-    h("div", { class: "toolbar" }, filterBox(body), current === "everything" ? inventoryDownload() : null),
+    // The Systems tab has its own search, kept in the address. The other lists keep the plain filter.
+    current === "systems" || current === "coverage" || current === "map" ? null : h("div", { class: "toolbar" }, filterBox(body)),
     body);
 }
 
@@ -2068,29 +2045,36 @@ function closePreview() {
   if (location.hash === target) render(); else location.hash = target;
 }
 
+// The one record of a person: who they are, what they are named on role by role, the access they hold here, and
+// what their leaving would involve. A member and a person named on a system are this one page once somebody has
+// said they are the same person.
 async function viewOwner(id) {
-  const [page, space, offboardings, members] = await Promise.all([get(`/v1/owners/${id}/impact`), workspace(),
-    get("/v1/offboardings").then((found) => found.offboardings).catch(() => []), people().then((found) => found.list).catch(() => [])]);
+  const [page, space, offboardings, members, record] = await Promise.all([get(`/v1/owners/${id}/impact`), workspace(),
+    get("/v1/offboardings").then((found) => found.offboardings).catch(() => []), people().then((found) => found.list).catch(() => []),
+    extInventory.personRecord(id)]);
   const p = page.person;
   const lead = page.headline;
   const who = p.worker_type === "contractor" ? "Contractor. " : "";
-  const lede = p.roster_status === "leaving" ? `${who}Leaves on ${p.end_date}.` : `${who}${ROSTER[p.roster_status] || words(p.roster_status)}${p.end_date ? ` (${p.end_date})` : ""}.`;
+  const lede = p.roster_status === "leaving" ? `${who}Leaves on ${p.end_date}.` : `${who}${cap(ROSTER[p.roster_status] || words(p.roster_status))}${p.end_date ? ` (${p.end_date})` : ""}.`;
   return h("div", {},
-    head(`Departure preview: ${p.display_name}`, `${lede} A preview only: nothing is recorded and nothing is changed.`, h("a", { href: link("/inventory/owners") }, "Owners")),
+    head(p.display_name, lede, h("a", { href: link("/inventory/people") }, "People")),
     h("div", { class: "toolbar" },
-      h("button", { type: "button", id: "close-preview", click: closePreview }, "Close preview"),
+      h("button", { type: "button", id: "close-preview", click: closePreview }, "Close record"),
       h("span", { class: "muted small" }, "or press ", h("kbd", {}, "Esc"))),
+    unusual(p.display_name) ? h("p", {}, unusual(p.display_name)) : null,
+    record ? [record.facts, record.systems, record.access] : h("dl", { class: "facts" },
+      h("div", {}, h("dt", {}, "Staff ID"), h("dd", { class: "mono" }, p.person_id)),
+      h("div", {}, h("dt", {}, "Team"), h("dd", {}, p.team || "Not recorded"))),
 
+    h("h2", { id: "person-departure" }, "If they leave"),
+    h("p", { class: "muted small" }, "A preview: nothing is recorded and nothing is changed."),
     h("div", { class: "headline", role: "region", "aria-label": "Blocker and next action" },
       h("p", { id: "blocker" }, h("strong", {}, "Blocker:"), " ", lead.blocker),
       h("p", { id: "next-action" }, h("strong", {}, "Next action:"), " ", lead.next_action, " Responsible: ", lead.responsible, "."),
       h("p", { class: "muted small" }, asOf(page.context))),
-    unusual(p.display_name) ? h("p", {}, unusual(p.display_name)) : null,
-    extRecord.ownerBlocks(page, space, offboardings, members),
-
+    // Which sign-in is theirs is said once, under Access above. The offboarding record stays here.
+    (extRecord.ownerBlocks(page, space, offboardings, members) || []).filter((block) => !record || block.id !== "owner-sign-in"),
     h("dl", { class: "facts" },
-      h("div", {}, h("dt", {}, "Staff ID"), h("dd", { class: "mono" }, p.person_id)),
-      h("div", {}, h("dt", {}, "Team"), h("dd", {}, p.team || "Not recorded")),
       h("div", {}, h("dt", {}, "Transfer"), h("dd", { class: "num" }, page.totals.transfer)),
       h("div", {}, h("dt", {}, "Turn off"), h("dd", { class: "num" }, page.totals.retire)),
       h("div", {}, h("dt", {}, "Confirm first"), h("dd", { class: "num" }, page.totals.confirm))),
@@ -2105,7 +2089,7 @@ async function viewOwner(id) {
         `${names.join(" and ")} use this account${s.consumers_omitted ? `, and ${s.consumers_omitted} more outside your access` : ""}. Turning it off would affect ${names.length === 2 ? "both workflows" : "all of them"}. Remove one system's connection at most and leave the account in place.`);
     })] : null,
 
-    h("h2", {}, "Systems tied to this person by staff reference"),
+    h("h3", {}, "What each system would need"),
     page.assets.length ? page.assets.map((item) => {
       const [label, kind] = RECOMMENDED[item.recommended] || [words(item.recommended), ""];
       return h("div", { class: "card" },
@@ -5653,22 +5637,13 @@ async function viewAdd() {
 
 // --- groups ------------------------------------------------------------------------------------
 
-function memberLink(m) {
-  const path = m.type === "asset" ? `/asset/${m.id}` : m.type === "application" ? `/product/${m.id}` : `/owners/${m.id}`;
-  return m.id ? h("a", { href: link(path) }, flaggedName(m.name || m.id)) : flaggedName(m.name || "Unnamed");
-}
-
-// A group's rule in the words a person would use for it.
+// A saved view's rule, in the words a person would use for it.
 const GROUP_SUBJECT = { asset: ["system", "systems"], application: ["application", "applications"] };
 const GROUP_FIELD = { type: "type", approval: "approval", lifecycle: "place in its life", risk: "risk", owner: "owner", finding: "open item on Today", ai: "AI features", installed: "installed on a computer" };
 const GROUP_VALUE = { not_on_roster: "no longer on the staff list", not_matched: "not matched to the staff list", name_only: "a name only", unassigned: "nobody named", roster_unavailable: "no staff list to check",
   on_leave: "on leave", departed: "has left", owner_missing: "owner missing", unreviewed_ai: "AI nobody has reviewed", material_access_change: "access that changed", exit_incomplete: "exit plan incomplete",
   retired_activity_returned: "ran after it was retired", unclassified: "not classified", unreviewed: "not reviewed", none: "none" };
-const GROUP_WHY = { owner_missing: "Systems with nobody answering for them, or whose owner has left or is leaving.", unreviewed_ai: "AI apps and systems that nobody has approved or refused.",
-  material_access_change: "Systems whose access changed in a way that matters since the first import.", exit_incomplete: "Systems whose exit plan is missing something.",
-  retired_activity_returned: "Systems recorded as retired that a source has seen running since." };
 const groupValue = (value) => GROUP_VALUE[value] || words(value);
-const ruleWords = (g) => `Every ${(GROUP_SUBJECT[g.subject] || [g.subject])[0]} where ${g.definition.map((c) => `${GROUP_FIELD[c.field] || words(c.field)} ${c.op === "is_not" ? "is not" : "is"} ${groupValue(c.value)}`).join(", and ")}.`;
 
 function groupForm(page) {
   const status = h("p", { class: "muted small", role: "status" });
@@ -5683,7 +5658,7 @@ function groupForm(page) {
   subject.addEventListener("change", syncField);
   field.addEventListener("change", syncValue);
   syncField();
-  const button = h("button", { type: "button", id: "save-group" }, "Save group");
+  const button = h("button", { type: "button", id: "save-group" }, "Save view");
   button.addEventListener("click", async () => {
     status.textContent = "Saving.";
     try {
@@ -5694,58 +5669,20 @@ function groupForm(page) {
     }
   });
   return h("div", { class: "card", id: "group-form" },
-    h("h3", {}, "Save a group of your own"),
-    h("p", { class: "muted" }, "Pick what to list and one thing they share. The group is a saved question: it is answered again each time you open it, and saving it changes nothing else."),
+    h("h3", {}, "Save a view of your own"),
+    h("p", { class: "muted" }, "Pick what to list and one thing they share. A saved view is a saved question: it is answered again each time you open it, and saving it changes nothing else."),
     h("div", { class: "field" }, h("label", { for: "group-name" }, "What to call it"), name),
     h("div", { class: "row" }, h("label", { for: "group-subject" }, "List the"), subject, h("label", { for: "group-field" }, "whose"), field, op, value),
     h("div", { class: "row" }, button), status);
 }
 
+// Groups became conditions: counted chips above the Systems table, on every plan. The old address still opens
+// and lands there, and a saved group is a saved view beside the chips.
 async function viewGroups() {
-  const lede = "Systems and applications that share something worth acting on, such as having nobody named as owner.";
-  let page;
-  try {
-    page = await get("/v1/groups");
-  } catch (error) {
-    if (error.code !== "plan_required") throw error;
-    return h("div", {}, head("Groups", lede), planGate("Groups", error, "plan-gate"), extSetup.comparePlans("compare-plans-groups"),
-      h("p", {}, h("a", { class: "next quiet", href: link("/today") }, "Open Today")));
-  }
-  const remove = (g) => {
-    const status = h("span", { class: "muted small", role: "status" });
-    const button = h("button", { type: "button" }, "Remove group");
-    button.addEventListener("click", async () => {
-      try {
-        await send(`/v1/groups/${g.id}/remove`, {});
-        render();
-      } catch (error) {
-        status.textContent = `Not removed: ${error.message}`;
-      }
-    });
-    return h("div", { class: "row" }, button, status);
-  };
-  const why = (g) => (g.kind === "default" ? GROUP_WHY[g.rule] || null : g.definition ? ruleWords(g) : null);
-  const card = (g) => h("details", { class: "card section", "data-group": g.id },
-    h("summary", {}, flaggedName(g.name), h("span", { class: "hint" }, `${count(g.count, "member")} · ${g.kind === "default" ? "built in" : "saved here"}`)),
-    why(g) ? h("p", { class: "muted small" }, why(g)) : null,
-    g.members.length ? h("ul", {}, g.members.map((m) => h("li", {}, memberLink(m)))) : h("p", { class: "empty" }, "Nothing is in this group now, from what the sources show."),
-    g.kind === "saved" && page.can_save ? remove(g) : null);
-  const builtIn = page.groups.filter((g) => g.kind === "default");
-  const saved = page.groups.filter((g) => g.kind === "saved");
-  const full = builtIn.filter((g) => g.count > 0);
-  const empty = builtIn.filter((g) => g.count === 0);
-  return h("div", {},
-    head("Groups", lede),
-    h("p", { class: "muted", id: "groups-says" }, "A group holds no copy of anything. Its members are worked out again from the sources each time it is opened, so it cannot go out of date."),
-    h("h2", {}, "Built-in groups"),
-    full.length ? full.map(card) : h("p", { class: "empty" }, "No built-in group has anything in it now."),
-    // A group with nothing in it is said in one line, not listed as a row to open and find empty.
-    empty.length ? h("details", { id: "empty-groups" }, h("summary", {}, `${count(empty.length, "built-in group")} ${empty.length === 1 ? "has" : "have"} nothing in ${empty.length === 1 ? "it" : "them"} now: ${list(empty.map((g) => g.name))}`),
-      h("ul", { class: "plain-list" }, empty.map((g) => h("li", {}, h("strong", {}, g.name), GROUP_WHY[g.rule] ? ` ${GROUP_WHY[g.rule]}` : "")))) : null,
-    h("h2", {}, "Your groups"),
-    saved.length ? saved.map(card) : h("p", { class: "empty" }, page.can_save ? "No group has been saved in this workspace yet." : "This workspace has no saved group. A sample sign-in cannot save one."),
-    page.can_save ? groupForm(page) : null,
-    about(page.context));
+  const target = link("/inventory/systems");
+  setTimeout(() => { if (pathOf(location.hash) === "/groups") location.replace(target); }, 0);
+  return h("div", {}, head("Inventory", "Groups are now the conditions above the Systems table."),
+    h("p", {}, h("a", { class: "next quiet", href: target }, "Open the Systems table")));
 }
 
 // --- a local operator's first step -------------------------------------------------------------

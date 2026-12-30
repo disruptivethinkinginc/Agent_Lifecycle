@@ -337,7 +337,7 @@ def test_dg01_09_the_departure_preview_opens_and_closes_from_the_keyboard(browse
     assert keys["reached_by_tab"] is True and keys["opened_with_enter"] is True
     assert keys["focus_moved_into_preview"] is True
     assert keys["closed_with_escape"] is True and keys["focus_returned_to_link"] is True
-    assert keys["close_control"] == "Close preview"
+    assert keys["close_control"] == "Close record"      # the preview is now part of the one record of a person
 
 
 def test_dg01_09_a_narrow_screen_keeps_the_blocker_and_the_next_action(browser):
@@ -601,7 +601,7 @@ def test_dg01_10_every_screen_the_console_links_to_renders_and_offers_no_dead_co
     # or proposes anything in a sample. "Create workspace" is the Start screen's: it makes a workspace of the visitor's
     # own as the local operator, and the request log below shows that no sample received a write.
     import pins
-    assert set(crawl["buttons"]) == {"Clear preview", "Close preview", "Compare imports", "Download digest (text)",
+    assert set(crawl["buttons"]) == {"Clear preview", "Compare imports", "Download digest (text)",
                                      "Download inventory (CSV)", "Create workspace", "Got it", "Waiting on you",
                                      "Waiting on others", "Everything", "For you to read", "Map", "Table",
                                      "Print or save as PDF", "Show", "Overview", "Connections", "History"} | pins.buttons()

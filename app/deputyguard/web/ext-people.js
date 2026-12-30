@@ -25,7 +25,10 @@ export function install(kit) {
     const title = (m) => m.name || "No name given";
     const rows = page.members.map((m) => h("tr", {},
       h("td", { "data-label": "Person" }, h("strong", {}, title(m)), m.you ? [" ", kit.tag("You", "yours")] : null,
-        h("div", { class: "muted small" }, `Stand-in: ${m.key}`)),
+        h("div", { class: "muted small", "data-sign-in": true }, page.demo ? `Stand-in: ${m.key}` : `Signs in as ${m.sign_in || "a local sign-in"}`),
+        m.person ? h("div", { class: "small", "data-person": true }, "On the staff list as ", h("a", { href: kit.link(`/owners/${m.person.id}`) }, m.person.name))
+          : m.proposed && page.can_link ? h("div", { class: "small", "data-proposed": true }, `${m.proposed.says} `,
+            kit.recorder(`same-${m.key}`, "Yes, the same person", false, () => ({ sign_in: m.key }), `/v1/people/records/${m.proposed.id}/access`)) : null),
       h("td", { "data-label": "Role" }, m.title || "No role"),
       h("td", { "data-label": "Here since" }, m.since ? kit.when(m.since) : "Part of the sample",
         m.recorded_at ? h("div", { class: "muted small" }, `Stored ${kit.timeWords(m.recorded_at, { seconds: true })}`) : null),
@@ -62,8 +65,9 @@ export function install(kit) {
         h("tbody", {}, rows))),
       h("p", { class: "muted small" }, page.says),
       page.can_manage ? h("div", { class: "card", id: "add-person" },
-        h("h2", {}, "Add a person"),
-        h("p", { class: "muted" }, "A person is added as one of this computer's stand-ins, in one role. No invitation or email is sent."),
+        h("h2", {}, "Give a sign-in a role"),
+        h("p", { class: "muted" }, "One of this computer's local sign-ins is given one role here. No invitation or email is sent. To add somebody to the staff list, use ",
+          h("a", { href: kit.link("/inventory/people", { add: "1" }), id: "to-add-person" }, "People in Inventory"), "."),
         h("div", { class: "form-grid" }, kit.field("add-who", "Who", who), kit.field("add-role", "Their role here", role)),
         says, add) : null,
       page.history.length ? kit.section("Who was added and removed", `${page.history.length} recorded`, false,

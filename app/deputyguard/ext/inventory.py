@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from datetime import date
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict
@@ -24,6 +25,7 @@ from .. import accounts, entitlements, preservation
 from ..authz import ROLE_PERMISSIONS, ROLE_TITLES, AuthContext, permissions_for
 from ..domain import iso, normalize_name
 from ..errors import Conflict, Forbidden, InvalidRequest, NotFound
+from ..known import STAGES
 from ..opkit import Operation, Param, Setting  # noqa: F401  (what a package declares with)
 from ..service import valid_id
 
@@ -108,6 +110,16 @@ class Page(BaseModel):
     """A plain answer. Each field is named where it is built."""
 
     model_config = ConfigDict(extra="allow")
+
+
+_DAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def _day(value: str) -> str:
+    """A date as a sentence on a screen writes it: "Wed 30 Jun 2027". Fields keep the ISO date."""
+    at = date.fromisoformat(value[:10])
+    return f"{_DAYS[at.weekday()]} {at.day} {_MONTHS[at.month - 1]} {at.year}"
 
 
 def _n(count: int, one: str, many: str | None = None) -> str:
@@ -417,7 +429,8 @@ class Service:
                 gone = GONE.get(owner["state"]) if owner["name"] else None
                 row.update(
                     registered={"is": False, "says": "Found, not registered"},
-                    stage={"stage": "app", "says": "Found, not registered"},
+                    stage={"stage": "app", "says": "Found, not registered", "rail": None, "line": None,
+                           "disagrees": False},
                     tier={"tier": None, "says": "Not a system", "basis": None, "reason": None},
                     owner={"name": owner["name"], "state": owner["state"], "technical": None, "deputy": None,
                            "leaving": None, "answering": bool(owner["name"]) and not gone,
@@ -426,7 +439,7 @@ class Service:
                     rules={"state": "not_a_system", "says": "Not a system"} if may_rules else None,
                     next_review={"date": None, "says": NOT_RECORDED, "basis": None, "overdue": False, "asked": None,
                                  "in_date": False},
-                    line={"name": None, "says": NOT_RECORDED, "basis": None},
+                    line={"name": None, "says": "Not a system", "basis": None},
                     team={"name": None, "says": NOT_RECORDED, "basis": None})
                 row["conditions"] = sorted(conditions)
                 rows.append(row)
@@ -438,11 +451,12 @@ class Service:
             retired = agent.declared_lifecycle in RETIRED
             try:
                 verdict = record.verdict_of(view, an, agent)
-                stage = {"stage": verdict.stage, "says": verdict.stage_says}
+                stage = {"stage": verdict.stage, "says": verdict.stage_says, "rail": [s.state for s in verdict.rail],
+                         "line": verdict.line, "disagrees": verdict.disagrees is not None}
             except Exception:                                   # noqa: BLE001  (a stage that cannot be worked out is said so)
-                stage = {"stage": None, "says": NOT_RECORDED}
+                stage = {"stage": None, "says": NOT_RECORDED, "rail": None, "line": None, "disagrees": False}
             if not listed:
-                stage = {"stage": "found", "says": "Found, not registered"}
+                stage = {**stage, "stage": "found", "says": "Found, not registered"}
             tier = agent.risk_class if agent.risk_class in TIERS else None
             approval = self._approval_cell(ctx, view, an, agent)
             review = self._review_cell(an, agent, asked, tenant.id)
@@ -503,6 +517,7 @@ class Service:
             "measures": self._measures(ctx, view, rows, may_rules, live, everything.sources),
             "groupings": [{"key": key, "label": label} for key, label in GROUPINGS],
             "can": self._can(ctx, view, live), "people": everything.people, "rule_sets": packs,
+            "stages": [done for _, done, _ in STAGES], "download": everything.download,
         }
 
     def _measures(self, ctx: AuthContext, view, rows: list, may_rules: bool, live: bool, sources: dict) -> dict:
@@ -593,7 +608,7 @@ class Service:
             self.store.append_event(view.tenant.id, "review_asked", subject=agent.key, actor=ctx.principal, at=now,
                                     payload={"due": when, "person_ref": person.person_id})
             asked.append({"id": agent.id, "name": name, "owner": owner.name})
-        says = (f"A review was asked of the owners of {_n(len(asked), 'system')}, due {when}." if asked
+        says = (f"A review was asked of the owners of {_n(len(asked), 'system')}, due {_day(when)}." if asked
                 else "No review was asked for.")
         if refused:
             says += (f" {_n(len(refused), 'system')} {'was' if len(refused) == 1 else 'were'} left out: nobody on the "
@@ -767,9 +782,10 @@ class Service:
                      for key, role in self.store.members(view.tenant.id).items() if key not in links] if can_give else [],
             can={"give_access": can_give, "attest": yours and ctx.allows("ownership.answer") and bool(held["business"])},
             access_says=(row["access"]["says"] if row["access"] else
-                         "A sample's invented people hold no sign-in. In a workspace of your own, the IT operator gives "
-                         "a person a role from this page." if view.tenant.synthetic else
-                         f"{person.display_name} holds no role in this workspace. They are a name on the staff list."),
+                         "No sign-in is tied to this person. A sample's invented people hold none: in a workspace of "
+                         "your own, the IT operator gives a person a role from this page." if view.tenant.synthetic else
+                         "No sign-in is tied to this person, so their answers are recorded by someone else on their "
+                         "behalf."),
             sign_in_says=f"A sign-in in this build is {SIGN_IN_SAYS}.", as_of=iso(view.now))
 
     # -- one add flow (PPL-3) and access from the record (PPL-4) --
@@ -878,7 +894,7 @@ class Service:
         name = agent.display_name or agent.key
         return Page(status="recorded", asset={"id": agent.id, "name": name}, next_review=when,
                     says=f"Recorded under {person.display_name}'s own sign-in: {name} was reviewed and is kept. Next "
-                         f"review {when}. Entered by {person.display_name}, not verified.")
+                         f"review {_day(when)}. Entered by {person.display_name}, not verified.")
 
 
 def _call(method: str):
