@@ -94,7 +94,7 @@ export function phases(t) {
       await d.fresh("#/reports?as=acct-tech", 'document.getElementById("download-says")', "Reports");
       out.reports = await one("#download-says");
       // A review that leaves the building names what no source covers.
-      await d.fresh("#/reports?as=ins-cco", `document.querySelector('#main a[href^="#/exam/"]')`, "Reports as compliance");
+      await d.fresh("#/assurance?as=ins-cco", `document.querySelector('#main a[href^="#/exam/"]')`, "Assurance as compliance");
       await d.fresh(await t.js(`document.querySelector('#main a[href^="#/exam/"]').getAttribute("href")`), 'document.getElementById("exam-not-covered")', "a review with what it does not cover");
       out.exam = await one("#exam-not-covered");
       // Where each list comes from, for someone who cannot import: steps, a request to send, a sample file.

@@ -112,21 +112,21 @@ export function phases(t) {
       out.fresh = { templates: await d.texts("#case-template option"), deployment: await text("#deployment-says"), near: await text("#holds-near") };
       await js('(() => { const s = document.getElementById("case-template"); s.value = "incident"; s.dispatchEvent(new Event("change")); return true; })()');
       out.fresh.filled = { review: await js('document.getElementById("case-review").value'), cycle: await js('document.getElementById("case-cycle").value'), says: await text("#template-says") };
-      // Requests opens on what waits on the person, with a list under each tab and one review date.
+      // Requests, under Cases, opens on what waits on the person, with a list under each type and one review date.
       await d.fresh("#/requests?as=operator", 'document.getElementById("waiting-on-you")', "Requests");
       out.requests = {
-        tabs: await d.texts("#request-tabs a"), current: await text('#request-tabs a[aria-current="page"]'),
+        tabs: await d.texts("#case-type option"), current: await js('document.getElementById("case-type").selectedOptions[0].textContent.trim()'),
         shown: await js('Array.from(document.querySelectorAll(".tab-panel")).filter((p) => !p.hidden).map((p) => p.id)'),
         desk: await d.texts("#waiting-on-you h3"), kept: await has("#cases") && await has("#retirements") && await has("#destructions"),
         number_on_page: (await d.shown()).includes(opened.number), buttons: await d.texts("#main button"),
       };
       await d.fresh("#/requests/service?as=operator", 'document.querySelector("#panel-service:not([hidden])")', "the out-of-service list");
       out.list = { shown: await js('Array.from(document.querySelectorAll(".tab-panel")).filter((p) => !p.hidden).map((p) => p.id)'),
-        columns: await d.texts("#panel-service thead th"), row: await text("#panel-service tbody tr"), current: await text('#request-tabs a[aria-current="page"]') };
+        columns: await d.texts("#panel-service thead th"), row: await text("#panel-service tbody tr"), current: await js('document.getElementById("case-type").selectedOptions[0].textContent.trim()') };
       out.review_on = full.review.on;
       // A sample sign-in reads the same screens and is offered nothing that records.
       await d.fresh("#/requests?as=acct-tech", 'document.getElementById("waiting-on-you")', "Requests for a sample sign-in");
-      out.sample = { buttons: await d.texts("#main button"), tabs: await d.texts("#request-tabs a") };
+      out.sample = { buttons: await d.texts("#main button"), tabs: await d.texts("#case-type option") };
       return d.finish();
     },
 
@@ -204,7 +204,7 @@ export function phases(t) {
       out.refused = { status: await text("#access-review-status") };
       // A rule about one operation: set here, and reported as a violation only where a source shows use.
       await d.fresh("#/rules?as=operator", 'document.getElementById("rule-form")', "the rules");
-      out.rules = { title: await text("#main h1"), fixed: await count("#rule-fixed li"), examples: await count("#main table:last-of-type tbody tr") };
+      out.rules = { title: await text("#tab-title"), section: await text("#main h1"), fixed: await count("#rule-fixed li"), examples: await count("#main table:last-of-type tbody tr") };
       await js('(() => { const s = document.getElementById("rule-operation"); s.value = "send"; const w = document.getElementById("rule-where"); w.value = "outside"; w.dispatchEvent(new Event("change")); return true; })()');
       await d.set("rule-note", "No automation sends outside the firm");
       await d.record("set-rule", 'document.querySelector("#main table tbody tr")', "the rules after one was set");

@@ -735,7 +735,8 @@ def test_console_a_sample_offers_nothing_that_writes_and_no_dead_control(console
     import pins_record
     sample = console["sample"]
     before = {"Overview", "Connections", "History", "Map", "Table", "Print or save as PDF", "Close preview", "Show",
-              "Waiting on you", "Waiting on others", "Everything", "For you to read", "Got it"}
+              "Waiting on you", "Waiting on others", "Everything", "For you to read", "Got it",
+              "New case"}                                                  # every page of Cases offers it: in a sample it says no
     seen = {re.sub(r" \(\d+\)$", "", label) for label in sample["buttons"]}      # a count beside a label is not the label
     assert pins_record.BUTTONS <= seen <= before | pins_record.BUTTONS
     assert sample["writes"] == [] and sample["dead_controls"] == [] and sample["console_errors"] == []
@@ -789,7 +790,9 @@ def test_console_a_business_owner_is_asked_on_today_and_answers_for_themselves(c
     local = console["local"]
     owner = local["owner"]
     assert owner["today"].startswith("For you, Ana Ruiz1 question is waiting for your own answer.")
-    assert "My systems" in owner["shortcut"] and owner["ask"] == "Will you be accountable for Timesheet reminder?"
+    # The sidebar carries no shortcut of the owner's own now: the way to their systems is on the workbench itself.
+    assert owner["shortcut"] == [] and owner["mine_link"] is True
+    assert owner["ask"] == "Will you be accountable for Timesheet reminder?"
     assert "recorded as your own answer" in owner["decline_asks"]
     assert owner["systems_before"] == ["Invoice assistant"]
     assert owner["systems_after"] == ["Invoice assistant", "Timesheet reminder"]

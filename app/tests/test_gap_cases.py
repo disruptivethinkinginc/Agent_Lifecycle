@@ -1196,17 +1196,18 @@ def test_g111_g110_g109_console_cases_are_read_together_and_a_new_case_takes_a_t
 def test_g128_g032_console_requests_opens_on_what_waits_on_you_with_a_list_under_each_tab(console):
     seen = console["pages"]
     requests = seen["requests"]
-    assert [re.sub(r" \(\d+\)$", "", tab) for tab in requests["tabs"]] == ["Waiting on you", "Access requests", "Out of service",
-                                                                           "Retirement", "Disposal"]
-    assert requests["current"] == "Waiting on you" and requests["shown"] == ["panel-waiting"]
+    # The lists that were tabs of Requests are types of case now, chosen in the one filter of Cases.
+    assert requests["tabs"] == ["All cases", "Requests", "Out of service", "Retirement", "Disposal", "Person offboarding"]
+    # Requests opens on what waits on the person, with the access requests under it.
+    assert requests["current"] == "Requests" and requests["shown"] == ["panel-waiting", "panel-access"]
     assert [re.sub(r" \(\d+\)$", "", head) for head in requests["desk"]] == ["To do", "Approvals you gave", "Copies still held",
                                                                             "Hand-offs"]
-    assert requests["kept"] is True and requests["number_on_page"] is True and requests["buttons"] == []
+    assert requests["kept"] is True and requests["number_on_page"] is True and requests["buttons"] == ["New case"]
     listed = seen["list"]
     assert listed["shown"] == ["panel-service"] and listed["current"].startswith("Out of service")
     assert listed["columns"] == ["Case", "System", "State", "Where it stands", "Review"]
     assert seen["review_on"] == "2027-01-04" and "2027-01-04" in listed["row"] and "2027-01-05" not in listed["row"]
-    assert seen["sample"]["buttons"] == [] and len(seen["sample"]["tabs"]) == 5
+    assert seen["sample"]["buttons"] == ["New case"] and len(seen["sample"]["tabs"]) == 6
 
 
 def test_g117_console_a_request_says_who_it_waits_on_and_keeps_two_proofs_apart(console):
@@ -1238,7 +1239,7 @@ def test_g024_g025_console_a_reviewer_reads_their_desk_and_refuses_new_access_wh
 
 def test_g115_console_a_rule_about_one_operation_is_set_and_its_violation_is_kept_apart_from_could_do(console):
     seen = console["review"]
-    assert seen["rules"]["title"] == "Rules about one operation" and seen["rules"]["fixed"] == 2 and seen["rules"]["examples"] == 3
+    assert (seen["rules"]["section"], seen["rules"]["title"]) == ("Obligations", "Operation rules") and seen["rules"]["fixed"] == 2 and seen["rules"]["examples"] == 3
     assert seen["rule"]["rules"] == ["No system may send outside the company."]
     assert any(head.startswith("Policy violations (") for head in seen["rule"]["headings"])
     assert any(head.startswith("Could do, not seen doing (") for head in seen["rule"]["headings"])

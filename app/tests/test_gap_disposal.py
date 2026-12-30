@@ -916,7 +916,9 @@ def test_console_the_disposition_log_the_kinds_and_a_recipe_are_each_a_screen(sh
     assert only(recipes["refused"]).startswith("Invoice assistant: ")
     assert "Nothing is recorded as having replaced it" in seen["replaced_before"]
     assert seen["replaced"].startswith("Replaced by Month-end close helper. Entered by Dana Whitfield, IT operator, not verified")
-    assert len(seen["reports"]) == 3 and seen["requests"] == ["Recipes", "Kinds of thing a case can hold"]
+    # Reports holds the output, the disposition log. The rule set is reached from Obligations, the rest from Cases.
+    assert seen["reports"] == ["Disposition log"] and seen["obligations"] == ["Retention rule set"]
+    assert seen["requests"] == ["Recipes", "Kinds of thing a case can hold"]
     allowed = {f"POST {path}" for path, methods in pins_disposal.ROUTES.items() if "post" in methods}
     sent = {w.replace("{id}", "*") for w in seen["writes"]}
     assert sent <= {re.sub(r"{[a-z_]+}", "*", w) for w in allowed}, sent

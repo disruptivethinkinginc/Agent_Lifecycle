@@ -948,21 +948,25 @@ def test_console_the_package_screens_load_send_nothing_elsewhere_and_leave_no_de
 
 
 PRINT, CSV, TEXT = "Print or save as PDF", "Download as a spreadsheet (CSV)", "Download as text"
-SIX_TABS = ["Brief", "Downloads", "Reviews", "Deadlines", "Rule sets", "Previews"]
+# What was six tabs of Reports is three sections now. Reports keeps the outputs; the reviews are under Assurance.
+REPORT_TABS = ["Downloads", "Brief", "Board copy", "Previews", "Trend"]
+ASSURANCE_TABS = ["Examinations", "Evidence of testing", "Service providers", "Audit rooms", "Documents handed over"]
 
 
 def test_g128_console_reports_is_in_tabs_and_opens_on_the_tab_a_role_works_in(console):
     s = console["sample"]
-    assert s["cco_tabs"] == {"all": SIX_TABS, "current": "Reviews"}
-    assert s["downloads"]["tabs"] == {"all": SIX_TABS, "current": "Downloads"} and s["downloads"]["reviews_here"] is False
-    # IT is offered only the tabs it can open, lands on Downloads, and is told where the reviews are read.
-    assert s["it"]["tabs"] == {"all": ["Brief", "Downloads"], "current": "Downloads"}
+    assert s["cco_tabs"] == {"all": ASSURANCE_TABS, "current": "Examinations"}
+    assert s["downloads"]["tabs"] == {"all": REPORT_TABS, "current": "Downloads"} and s["downloads"]["reviews_here"] is False
+    # IT is offered only the tabs it can open, lands on Downloads, and is told under Assurance who reads the reviews.
+    assert s["it"]["tabs"] == {"all": ["Downloads", "Brief", "Board copy", "Trend"], "current": "Downloads"}
     assert s["it"]["review_links"] is False and "none of those" in s["it"]["note"]
+    assert s["it"]["assurance_tabs"] == [] and s["it"]["assurance_links"] is False
     # The screens Reports leads to carry the same tabs, so a person is never a click away from having lost them.
     assert (s["brief_tabs"]["current"], s["previews"]["tabs"]["current"], s["quarterly"]["tabs"]["current"]) == (
         "Brief", "Previews", "Rule sets")
-    assert s["record_links"] == ["Evidence of testing and oversight", "Service providers", "Documents handed over",
-                                 "Audit rooms", "How a random sample is drawn"]
+    # The other records the reviews led to are tabs of Assurance now, so one link is left under the list.
+    assert s["record_links"] == ["How a random sample is drawn"]
+    assert set(ASSURANCE_TABS[1:]) <= set(s["cco_tabs"]["all"])
 
 
 def test_g020_console_a_digest_the_plan_leaves_out_is_one_quiet_line_with_nothing_to_press(console):
@@ -983,7 +987,7 @@ def test_g072_console_the_review_has_sections_a_results_picture_and_a_way_back(c
     assert review["jumps"] == ["Result", "Samples", "Where the decisions come from", "Systems", "Documents", "Handed over"]
     assert review["jump"] == {"same_screen": True, "focus_in": True}
     assert review["funnel"] is True and review["headline"].startswith("9 of 12 sampled decisions")
-    assert review["crumbs"].startswith("Reports") and "EX-17" in review["crumbs"]      # the path, in the bar
+    assert review["crumbs"].startswith("Assurance") and "EX-17" in review["crumbs"]    # the path, by the home of a review
     assert trace["back"] == "EX-17" and "/exam/exm_" in trace["back_href"]      # a trace leads back to its review
 
 

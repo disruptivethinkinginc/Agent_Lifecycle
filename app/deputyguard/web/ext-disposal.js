@@ -365,8 +365,11 @@ export function install(kit) {
   kit.extend("reports.end", () => h("div", { class: "card", id: "retention-links" }, h("h3", {}, "Retention and disposal"),
     h("ul", { class: "unknowns" },
       h("li", {}, h("a", { href: link("/retention/ledger") }, "Disposition log"), " · what is kept, held, still recoverable and reported gone, across every case. Prints, and exports as CSV."))));
-  kit.extend("obligations.end", () => h("p", { class: "muted small", id: "retention-rules-link" },
-    h("a", { href: link("/retention") }, "Retention rule set"), " · how long each kind of record is kept, as this workspace wrote it down."));
+  // On each page of Obligations, since a role opens the one it may read: rule sets for compliance, operation rules for IT.
+  const rulesLink = () => h("p", { class: "muted small", id: "retention-rules-link" },
+    h("a", { href: link("/retention") }, "Retention rule set"), " · how long each kind of record is kept, as this workspace wrote it down.");
+  kit.extend("obligations.end", rulesLink);
+  kit.extend("rules.end", rulesLink);
   kit.extend("requests.end", () => h("p", { class: "muted small", id: "recipe-links" },
     h("a", { href: link("/retention/recipes") }, "Recipes"), " start a retirement case for several systems from one that was already worked. ",
     h("a", { href: link("/retention/kinds") }, "Kinds of thing a case can hold"), "."));

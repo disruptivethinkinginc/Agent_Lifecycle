@@ -342,7 +342,7 @@ export function trail(route, path, node) {
     for (const step of own.querySelectorAll("a")) {
       const to = resolved((step.getAttribute("href") || "").slice(1).split("?")[0]);
       const root = Object.values(SECTIONS).some((s) => to === s.path || to.startsWith(`${s.path}/`));
-      if (!root && to !== "/" && step.textContent.trim()) steps.push({ label: step.textContent.trim(), href: step.getAttribute("href") });
+      if (!root && to !== "/" && step.textContent.trim()) steps.push({ label: step.textContent.trim(), href: step.getAttribute("href"), id: step.id || null });
     }
     own.remove();
   }

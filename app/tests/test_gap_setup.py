@@ -850,7 +850,8 @@ def test_console_every_system_is_ai_or_not_and_coverage_is_one_number(console):
 
 def test_console_settings_come_in_sections_with_one_count_and_how_data_arrived(console):
     st = console["sample"]["settings"]
-    assert st["tabs"] == ["Sources", "Connections", "AI-use signals", "Plan", "Data rules", "Imports"]
+    # Plan and Data rules are parts of Settings itself now, beside Access and the log, so they left this inner row.
+    assert st["tabs"] == ["Sources", "Connections", "AI-use signals", "Imports"]
     assert st["shown"] == ["sources"] and st["rules_shown"] == ["rules"]
     # G-038: the same sentence about sources on Settings, Inventory and Today.
     assert st["count"] == console["sample"]["everything"]["sources"] == console["sample"]["today"]["sources"]

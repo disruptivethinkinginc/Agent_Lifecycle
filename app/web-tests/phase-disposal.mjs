@@ -183,6 +183,8 @@ export function phases(t) {
 
       await fresh("#/reports?as=operator", 'document.getElementById("retention-links")', "Reports with its ways in");
       out.reports = await texts("#retention-links a");
+      await fresh("#/obligations/rules?as=operator", 'document.getElementById("retention-rules-link")', "Obligations with the way to the retention rule set");
+      out.obligations = await texts("#retention-rules-link a");
       await fresh("#/requests?as=operator", 'document.getElementById("recipe-links")', "Requests with its ways in");
       out.requests = await texts("#recipe-links a");
       await scan();

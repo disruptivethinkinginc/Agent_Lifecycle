@@ -6073,7 +6073,7 @@ function shell(area, space, badge, path, known) {
 function crumbs(route, path, node) {
   const { steps, here } = extNav.trail(route, path, node);
   const sep = () => h("span", { class: "crumb-sep", "aria-hidden": "true" }, "›");
-  const parts = steps.flatMap((step) => [h("a", { class: "crumb-step", href: step.href || link(step.path) }, step.label), sep()]);
+  const parts = steps.flatMap((step) => [h("a", { class: "crumb-step", id: step.id || null, href: step.href || link(step.path) }, step.label), sep()]);
   if (here) parts.push(h("span", { class: "crumb-here" }, here));
   document.getElementById("crumbs").replaceChildren(...parts);
   fitCrumbs();

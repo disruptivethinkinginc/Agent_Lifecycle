@@ -186,7 +186,8 @@ export function phases(t) {
 
       // The business owner signs in: Today leads with what is asked of them, and they answer for themselves.
       await d.fresh("#/today?as=owner", 'document.getElementById("owner-today")', "the owner's Today");
-      out.owner = { today: await one("#owner-today"), shortcut: await d.texts("#nav .nav-short") };
+      out.owner = { today: await one("#owner-today"), shortcut: await d.texts("#nav .nav-short"),
+        mine_link: await t.js(`Boolean(document.querySelector('#main a[href*="/mine"]'))`) };
       await d.fresh("#/mine?as=owner", 'document.getElementById("ask-0")', "My systems with a question");
       out.owner.ask = await one("#ask-0 h3");
       out.owner.systems_before = await d.texts('[id^="mine-system-"] h3');

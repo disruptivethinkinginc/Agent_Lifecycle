@@ -15,6 +15,7 @@ export function phases(t) {
       await t.js('(() => { const f = document.getElementById("words-filter"); f.value = "quarantine"; f.dispatchEvent(new Event("input")); return true; })()');
       out.filtered = await t.js('Array.from(document.querySelectorAll("#words-list .word")).filter((w) => !w.hidden).map((w) => w.querySelector("dt").textContent)');
       out.nav = await d.texts("#nav a");
+      out.tabs = await d.texts("#section-tabs a");
       // A sample is read-only: it is told which zone its times are in and offered nothing to change.
       await d.fresh("#/sources?as=acct-tech", 'document.getElementById("time-zone")', "the times card of a sample");
       out.sample_zone = await t.js(t.textOf("#time-zone"));
