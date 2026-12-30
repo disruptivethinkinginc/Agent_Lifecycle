@@ -177,13 +177,14 @@ export function rail(verdict, { id = "lifecycle", heading = null } = {}) {
     railNotes(verdict, id));
 }
 
-// The same six stages in the width of a table cell: one mark per stage, and the states in words for a reader.
-export function miniRail(states, line, names = STAGES) {
+// A row of stages in the width of a table cell: one mark per stage, and the states in words for a reader. The words
+// are the service's own where it gives them (`said`), so a row never says something else than the record.
+export function miniRail(states, line, names = STAGES, said = null) {
   if (!K) return null;
   const { h } = K;
   return h("span", { class: "mini-rail", title: line || null },
     states.map((state) => h("span", { class: `mini-seg ${state in MARK ? state : "none"}`, "aria-hidden": "true" })),
-    h("span", { class: "sr-only" }, ` ${states.map((state, i) => `${names[i]}: ${MARK[state] || "not known"}`).join(", ")}.`));
+    h("span", { class: "sr-only" }, ` ${states.map((state, i) => `${names[i]}: ${(said && said[i]) || MARK[state] || "not known"}`).join(", ")}.`));
 }
 
 // --- what a person enters on a system's record -------------------------------------------------------

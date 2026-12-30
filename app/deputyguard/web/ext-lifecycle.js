@@ -11,7 +11,9 @@
 import { railNotes } from "./ext-record.js";
 
 export const WRITES = [/^\/v1\/proposals$/, /^\/v1\/triage$/,
-  /^\/v1\/assets\/agt_[0-9a-f]{20}\/(?:tier|deputy|evidence|decision|go-live|review)$/];
+  /^\/v1\/assets\/agt_[0-9a-f]{20}\/tier$/, /^\/v1\/assets\/agt_[0-9a-f]{20}\/deputy$/,
+  /^\/v1\/assets\/agt_[0-9a-f]{20}\/evidence$/, /^\/v1\/assets\/agt_[0-9a-f]{20}\/decision$/,
+  /^\/v1\/assets\/agt_[0-9a-f]{20}\/go-live$/, /^\/v1\/assets\/agt_[0-9a-f]{20}\/review$/];
 
 let K = null;
 

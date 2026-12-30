@@ -819,10 +819,13 @@ def test_the_model_has_no_way_to_reach_a_network_a_process_or_a_file():
     # decision: it is held by one role, it is never an MCP tool, and it disposes of nothing.
     deciding = [op for op in operations.OPERATIONS if "approve" in op.name or "decide" in op.name]
     reviewing = {"requests.decide", "quarantine.review", "retirement.review", "destruction.review"}
-    assert {op.permission for op in deciding} == reviewing
+    # The next build adds a decision on a system itself. A reviewer or the risk owner takes it, by its tier.
+    assert {op.permission for op in deciding} == reviewing | {"agents.approve"}
     roles = __import__("deputyguard.authz", fromlist=["ROLE_PERMISSIONS"]).ROLE_PERMISSIONS
     # A records manager clears disposal of what somebody else asked for, as a reviewer does. Nobody else decides.
     assert [role for role, held in roles.items() if reviewing & held] == ["reviewer", "records"]
+    grants = __import__("deputyguard.authz", fromlist=["permissions_for"]).permissions_for
+    assert {role for role in roles if "agents.approve" in grants(role)} == {"reviewer", "risk"}
     assert not {op.name for op in deciding} & set(operations.MCP_TOOLS)
 
 

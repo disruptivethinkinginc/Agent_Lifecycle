@@ -757,7 +757,7 @@ class Service(State):
         a = st["approval"]
         out: dict[str, Any] = {
             "stage": {"stage": st["stage"], "says": st["label"], "since": st["since"], "line": f"{st['label']}. {st['says']}",
-                      "rail": [s["state"] for s in st["stages"]], "disagrees": st["disagrees"]},
+                      "rail": [s["state"] for s in st["stages"]], "marks": [s["mark"] for s in st["stages"]], "disagrees": st["disagrees"]},
             "approval": {"state": a["state"], "says": {"approved": "Approved", "out_of_date": "Approval out of date",
                                                        "claimed": "Approval claimed, no record"}.get(a["state"], "No approval on record"),
                          "approver": a["approver"], "at": a["at"][:10] if a["at"] else None, "version": a["version"],

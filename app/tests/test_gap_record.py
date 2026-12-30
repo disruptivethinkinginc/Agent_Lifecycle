@@ -712,7 +712,7 @@ def test_console_statements_use_one_scale_and_evidence_is_named_not_coded(consol
 def test_console_inventory_rows_and_cases_each_carry_their_rail(console):
     inventory, case = console["sample"]["inventory"], console["local"]["case"]
     assert inventory["rails"] == inventory["rows"] >= 5 and inventory["marks"] == 8 * inventory["rows"]
-    assert inventory["spoken"].startswith("Found: Recorded, Owned: ") and "Exit plan agreed" in inventory["key"]
+    assert inventory["spoken"].startswith("Proposed: Not recorded, Assessed: Not recorded, ") and "Under review" in inventory["key"]
     assert case["stages"] == SIX and case["words"][3] == "In progress"
     assert case["line"] == case["line_on_system"]                                  # one verdict, wherever it is shown
     assert case["line"].startswith("Going out of service (quarantine) · Asked, not confirmed · ")

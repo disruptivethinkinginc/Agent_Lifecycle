@@ -429,7 +429,8 @@ def test_dg01_08_the_local_mcp_server_offers_reads_and_nothing_else():
         r"approve|decide|submit|withdraw|route|record|respond|confirm|close|readings|outcome|extend|task|match"
         r"|revise|sign|cancel", name)]
     deciding = {op.permission for op in OPERATIONS if "approve" in op.name or "decide" in op.name}
-    assert deciding == {"requests.decide", "quarantine.review", "retirement.review", "destruction.review"}
+    assert deciding == {"requests.decide", "quarantine.review", "retirement.review", "destruction.review", "agents.approve"}
+    assert not [name for name in MCP_TOOLS if by_name[name].permission.startswith("agents.")]    # a system's own approval
 
 
 def test_dg01_08_a_real_stdio_handshake_returns_what_rest_returns(demo, client):

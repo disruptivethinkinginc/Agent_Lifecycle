@@ -65,7 +65,7 @@ function columns(miniRail, stages) {
         r.scope ? [" ", h("span", { title: r.scope.detail }, tag(r.scope.says, r.scope.state === "no_source" ? "unknown" : "medium"))] : null] },
     type: { text: (r) => r.kind_says },
     stage: { text: (r) => r.stage.says, sort: (r) => `${String(r.stage.order).padStart(2, "0")}${r.stage.says}`,
-      cell: (r) => [r.stage.rail && miniRail ? miniRail(r.stage.rail, r.stage.line, stages) : null, h("div", {}, r.stage.says)] },
+      cell: (r) => [r.stage.rail && miniRail ? miniRail(r.stage.rail, r.stage.line, stages, r.stage.marks) : null, h("div", {}, r.stage.says)] },
     tier: { text: (r) => r.tier.says, sort: (r) => (r.tier.tier in TIER_ORDER ? TIER_ORDER[r.tier.tier] : 9),
       cell: (r) => (r.tier.tier ? h("span", { class: `tier ${TIER_TONE[r.tier.tier] || "plain"}`, title: [r.tier.basis, r.tier.reason].filter(Boolean).join(". ") || null }, r.tier.says)
         : h("span", { class: "muted" }, r.tier.says)) },
