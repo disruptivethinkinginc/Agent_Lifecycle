@@ -38,7 +38,7 @@ export function phases(t) {
       for (const who of ["ins-it", "ins-cco", "ins-counsel", "ins-audit", "ins-sec"]) {
         await d.fresh(`#/asset/${id}?as=${who}`, READY, `the record as ${who}`);
         await t.sleep(200);
-        const r = out.roles[who] = { title: await one("#main h1"), id_line: await one(".rec-id"), facts: await facts(), conflicts: await d.texts("#conflicts > li > strong"),
+        const r = out.roles[who] = { title: await one("#main h1"), id_line: await one(".rec-id"), facts: await facts(), conflicts: await d.texts("#conflicts > li > span > strong"),
           scroll: await t.js("scrollY"), facts_seen: await inWindow("#record-facts"), step_seen: await inWindow("#next-step"), tabs_seen: await inWindow(".record-tabs"),
           facts_bottom: await t.js('Math.round(document.getElementById("record-facts").getBoundingClientRect().bottom)'),
           tabs: await d.texts(".record-tabs [role=tab]"), tab_rows: await t.js('new Set(Array.from(document.querySelectorAll(".record-tabs [role=tab]")).map((e) => e.offsetTop)).size'),
@@ -114,7 +114,7 @@ export function phases(t) {
       await t.until('document.querySelector("#systems-table table")', "the inventory of the sample");
       await d.fresh(`#/asset/${await systemId("ins-cco", TOOL)}?as=ins-cco`, READY, "the record with the other packages in place");
       out.facts = await facts();
-      out.conflicts = await d.texts("#conflicts > li > strong");
+      out.conflicts = await d.texts("#conflicts > li > span > strong");
       out.step = await one("#next-step");
       out.steps = await t.js('document.querySelectorAll("#next-step").length');
       return d.finish();
@@ -140,7 +140,7 @@ export function phases(t) {
       await t.until(`location.hash.startsWith("#/asset/") && ${READY}`, "the record of the agent just added");
       await d.scan();
       out.added = { hash: await t.js("location.hash"), title: await one("#main h1"), said: await one("#recorded .said-words"), said_role: await t.js('document.querySelector("#recorded .said-words").getAttribute("role")'),
-        step: await one("#next-step-go"), next: await one("#recorded-next"), images: await t.js('document.querySelectorAll("#main img").length'), ran: await t.js("window.__ran || 0"), waiting: await has("#add-waiting") };
+        step: await one("#next-step-go"), step_seen: await inWindow("#next-step"), images: await t.js('document.querySelectorAll("#main img").length'), ran: await t.js("window.__ran || 0"), waiting: await has("#add-waiting") };
 
       // An owner is assigned although no staff list was ever brought in.
       await press("#next-step-go");

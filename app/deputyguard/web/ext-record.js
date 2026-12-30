@@ -206,7 +206,7 @@ export function stopsCard(card) {
   return h("div", { class: `card what-stops ${view.state === "on_record" ? "on-record" : "not-on-record"}`, id: "what-stops" },
     h("p", { class: "stops-sentence", id: "stops-sentence" }, view.sentence),
     view.known ? h("p", {}, chip(view.known)) : null,
-    view.also_affected.length ? h("p", { class: "muted" }, `Also leaning on the same things: ${K.list(view.also_affected)}.`) : null,
+    view.also_affected.length ? h("p", { class: "muted" }, `Also leaning on the same things: ${K.list(view.also_affected).replace(/\.$/, "")}.`) : null,
     view.recorded ? h("p", { class: "muted small" }, K.recordedLine(view.recorded, "Entered")) : null,
     form, view.state === "on_record" || view.can_record ? personNote(view) : null);
 }

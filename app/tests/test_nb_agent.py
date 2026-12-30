@@ -461,7 +461,7 @@ def test_console_agt8_adding_an_agent_ends_on_its_record_and_a_hostile_name_is_t
     assert added["hash"].startswith("#/asset/") and added["title"].startswith('<img src=x onerror="window.__ran=1"> bot')
     assert "bot" in added["said"] and added["said_role"] == "status" and added["waiting"] is False
     assert added["images"] == 0 and added["ran"] == 0 and local["ran"] == 0
-    assert added["next"] == added["step"] == "Assign an owner"
+    assert added["step"] == "Assign an owner" and added["step_seen"] is True
 
 
 def test_console_lif7_an_owner_is_assigned_in_a_workspace_with_no_roster(console):

@@ -1573,6 +1573,7 @@ async function viewAsset(id) {
   const { bar, show } = extAgent.tabs(id, RECORD_PARTS, panes);
   const nextSteps = [
     mayDraft ? h("p", {}, h("a", { class: "next quiet", id: "draft-for-asset", href: link("/requests/new", { asset: card.asset.id }) }, "Draft an access request for this system")) : null,
+    departureLink ? h("p", {}, h("a", { class: "next quiet", href: departureLink }, "Preview the owner's departure"), h("span", { class: "muted small" }, " What they answer for, and what would need a new owner. Looking records nothing.")) : null,
     card.quarantine && fromConsole(card.quarantine.console)
       ? h("div", { class: "verdict medium", id: "case-on-asset" }, h("strong", {}, "An out-of-service case is open on this system"),
         h("a", { id: "case-link", href: fromConsole(card.quarantine.console) }, `${card.quarantine.number}: ${card.quarantine.headline}`))
@@ -1605,7 +1606,6 @@ async function viewAsset(id) {
     h("h2", { id: "in-short-title" }, "In short"),
     h("div", { class: "card", id: "in-short" }, h("ul", { class: "says" }, card.summary.map((s) => h("li", {},
       h("div", { class: "say-text" }, s.text), extAgent.provenance(s.known, s.evidence, s.text))))),
-    departureLink ? h("p", {}, h("a", { class: "next quiet", href: departureLink }, "Preview the owner's departure")) : null,
 
     h("h2", {}, "Where it stands"),
     extRecord.verdictLine(card.verdict),
@@ -1634,7 +1634,8 @@ async function viewAsset(id) {
 
     section("Tool and MCP connections", count(tools.length, "connection"), false, tools.length
       ? table([
-        { label: "Connection", cell: (c) => [nmf(c.resource), evidence(c.evidence)] },
+        { label: "Connection", cell: (c) => nmf(c.resource) },
+        { label: "Where this comes from", cell: (c) => from(c, nm(c.resource)) },
         { label: "Since the first import", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
         { label: "Seen in use", cell: (c) => (c.observed ? tag("Observed", "ok") : "Not observed") },
       ], tools)
@@ -1743,7 +1744,6 @@ async function viewAsset(id) {
             r.deployment.runtime.referenced_only ? " · never listed by a connected source" : ` · ${words(r.deployment.runtime.observed_state)}${r.deployment.runtime.state ? `, ${r.deployment.runtime.state}` : ""}`),
           h("dt", {}, "Tied to this system"), h("dd", {}, `${words(r.deployment.attribution.status)} (${r.deployment.attribution.basis.join(", ") || "no basis"})`)),
       ]) : h("p", { class: "muted" }, "No source shows where this system runs.")),
-    h("p", { class: "muted small" }, asOf(card.context)),
     about(card.context)),
 
     pane("history",

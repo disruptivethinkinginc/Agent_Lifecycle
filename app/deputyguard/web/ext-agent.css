@@ -17,7 +17,7 @@
 .held-line { margin: 12px 0 0; padding: 7px 12px; border-radius: var(--radius-control); background: var(--hold-bg); font-size: 0.87rem; }
 .held-line strong { color: var(--hold); }
 .conflicts { list-style: none; margin: 12px 0 0; padding: 0; border-radius: var(--radius-control); background: var(--safety-bg); font-size: 0.87rem; }
-.conflict { margin: 0; padding: 6px 12px; }
+.conflict { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin: 0; padding: 6px 12px; }
 .conflict + .conflict { border-top: 1px solid rgba(138, 74, 8, 0.16); }
 .conflict-readings { color: var(--ink-700); }
 
@@ -31,14 +31,13 @@
 .rec-value .unset { color: var(--ink-700); font-weight: 600; }
 .rec-note { display: block; margin-top: 1px; font-size: 0.8rem; line-height: 1.35; color: var(--ink-700); }
 .rec-note .claim-high, .rec-note .flag { color: var(--safety-ink); font-weight: 650; }
-.link-button { min-height: 0; padding: 0; border: 0; background: none; color: var(--action); font: inherit; font-weight: 650; text-decoration: underline; text-underline-offset: 2px; }
-.link-button:hover { color: var(--action-hover); background: none; }
 
 /* the tabs, on one row */
 .rec-head + .record-tabs { display: flex; gap: 2px; margin: 14px 0 0; border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 .rec-tab { min-height: 38px; padding: 6px 8px; border: 0; border-bottom: 2px solid transparent; border-radius: 6px 6px 0 0; background: none; color: var(--ink-700); font-size: 0.83rem; font-weight: 600; white-space: nowrap; }
 .rec-tab:hover { background: var(--sunken); color: var(--ink); }
 .rec-tab[aria-selected="true"] { color: var(--action); border-bottom-color: var(--action); }
+#pane-evidence > h3 { margin-top: 16px; }
 .record-pane > h2:first-child { margin-top: 18px; }
 
 /* one line of provenance, and the panel with the rest */
@@ -50,6 +49,11 @@
 .prov-pop[hidden] { display: none; }
 .prov-pop:focus { outline: none; }
 .prov-pop:focus-visible { outline: 2px solid var(--action); outline-offset: 1px; }
+.prov-pop .basis { display: block; padding: 0; border: 0; border-radius: 0; background: none; }
+.prov-pop .basis-says { font-weight: 650; }
+.prov-pop .basis-mark { display: inline-block; margin-right: 6px; }
+.prov-pop .basis-detail { display: block; color: var(--ink-700); }
+.prov-pop .basis-detail::before { content: none; }
 .prov-pop p { margin: 8px 0 0; }
 .prov-pop p:empty { display: none; }
 .prov-pop > :first-child { margin-top: 0; }
@@ -62,7 +66,7 @@
 
 /* what is linked */
 .linked-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
-.linked-group { margin: 0; }
+.linked-groups > .linked-group.card { margin: 0; }
 .linked-group h3 { display: flex; justify-content: space-between; align-items: baseline; margin: 0 0 4px; }
 .linked-count { font-size: 0.83rem; font-weight: 600; color: var(--ink-500); }
 .linked-list { list-style: none; margin: 0; padding: 0; }
@@ -79,6 +83,8 @@
 .said-words { margin: 0; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .said-next { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
 .landed { outline: 2px solid var(--action); outline-offset: 3px; border-radius: var(--radius); }
+
+.record .answer > * + * { margin-top: 8px; }
 
 /* somebody added beside a list of people */
 .add-here-says:empty { display: none; }

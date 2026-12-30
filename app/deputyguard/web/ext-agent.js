@@ -120,22 +120,28 @@ async function facts(page) {
       applies.length ? applies.map((s) => K.cap(s.title.replace(/^Example rule set: /, ""))).join("; ") : null, rules ? more(rules, "its rule sets", rules.sets.map((s) => h("p", {}, h("strong", {}, `${s.title}. `), s.says, s.basis ? ` ${s.basis}.` : ""))) : null),
     cell("review", "Next review", review.date ? day(review.date) : h("span", { class: "unset" }, review.says),
       review.overdue ? h("span", { class: "flag" }, "Overdue") : review.asked ? `Asked for by ${review.asked.by_says}` : null, more(review, "its next review")),
-    cell("items", "Open items", f.open_items.count ? h("button", { type: "button", class: "link-button", id: "open-items", click: () => land("open-here") }, f.open_items.says) : f.open_items.says, f.open_items.count ? f.open_items.items[0].title : null, null)) };
+    cell("items", "Open items", f.open_items.count ? goesTo(h("a", { id: "open-items", href: K.link(`/asset/${id}`, { at: "open-here" }) }, f.open_items.says), "open-here") : f.open_items.says, f.open_items.count ? f.open_items.items[0].title : null, null)) };
 }
 
 function conflictLine(c) {
   const { h, tag } = K;
   return h("li", { class: "conflict", id: `conflict-${c.key}` },
-    h("strong", {}, c.says), " ",
-    h("span", { class: "conflict-readings" }, c.readings.map((r, i) => [i ? "; " : "", h("span", {}, K.named(r.source), i || c.key !== "approval" ? ": " : " ", r.says)]), "."), " ",
+    h("span", {}, h("strong", {}, c.says), " ",
+      h("span", { class: "conflict-readings" }, c.readings.map((r, i) => [i ? "; " : "", h("span", {}, K.named(r.source), i || c.key !== "approval" ? ": " : " ", r.says.replace(/\.$/, ""))]), ".")),
     details(c.says, h("ul", { class: "readings" }, c.readings.map((r) => h("li", {}, h("strong", {}, K.named(r.source), ": "), r.says, r.at ? ` (${K.day(r.at)})` : "", r.source === c.governs ? [" ", tag("Governs", "medium")] : null))), h("p", {}, c.why)));
+}
+
+// A link to a control on this page goes to it without drawing the page again. Opened in a new tab it still works.
+function goesTo(anchor, at) {
+  anchor.addEventListener("click", (event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); land(at); });
+  return anchor;
 }
 
 // One button, and it lands on the control it names. A step a sample cannot take says why beside it.
 function stepNode(step) {
   const { h } = K;
   const go = h("a", { class: step.kind === "do" ? "next" : "next quiet", id: "next-step-go", href: step.href ? withAt(step.href) : K.link(location.hash.slice(1).split("?")[0], { at: step.at }) }, step.label);
-  if (!step.href) go.addEventListener("click", (event) => { if (event.metaKey || event.ctrlKey || event.shiftKey) return; event.preventDefault(); land(step.at); });
+  if (!step.href) goesTo(go, step.at);
   return h("div", { class: "rec-next", id: "next-step", "data-step": step.key },
     h("p", { class: "rec-next-why" }, h("span", { class: "rec-next-label" }, "Next step"), " ", step.why), go,
     step.refused ? h("p", { class: "rec-refused" }, step.refused) : null);
@@ -320,7 +326,8 @@ export function after(node, was, page) {
   next.className = "next";
   const close = h("button", { type: "button", class: "quiet-button", id: "recorded-close", click: () => said.remove() }, "Close");
   const said = h("div", { class: `said${was.arrived ? "" : " said-over"}`, id: "recorded" }, h("span", { class: "said-mark", "aria-hidden": "true" }), words,
-    h("div", { class: "said-next" }, h("span", { class: "muted small" }, "Next step"), next, close));
+    // On arrival the header right below holds the next step already.
+    h("div", { class: "said-next" }, was.arrived ? null : [h("span", { class: "muted small" }, "Next step"), next], close));
   node.prepend(said);
   once(node, () => {
     for (const id of was.open) { const part = document.getElementById(id); if (part && part.tagName === "DETAILS" && node.contains(part)) part.open = !/form$/.test(id); }
@@ -339,7 +346,7 @@ let adding = null;
 export function addHere(select, { id, then, open = false }) {
   const { h } = K;
   const box = h("div", { class: "add-here" });
-  const button = h("button", { type: "button", class: "quiet-button", id: `${id}-add`, "aria-expanded": "false" }, "Somebody not listed here");
+  const button = h("button", { type: "button", class: "quiet-button", id: `${id}-add`, "aria-expanded": "false" }, select.querySelector("option:not([value=''])") ? "Somebody not listed here" : "Say who it is");
   const status = h("p", { class: "add-here-says", role: "status", id: `${id}-added` });
   const close = () => { box.replaceChildren(); button.setAttribute("aria-expanded", "false"); if (adding && adding.box === box) adding = null; };
   const show = async () => {

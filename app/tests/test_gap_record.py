@@ -685,8 +685,9 @@ def test_console_a_system_page_leads_with_the_one_verdict_and_six_stages(console
     # Both readings are named with their dates, and the page says which governs and why.
     assert len(system["readings"]) == 2 and system["readings"][0].startswith("Systems list: ")
     assert system["readings"][1].endswith("Governs") and "more cautious one governs" in system["disagrees"]
-    assert system["parts"] == ["Overview", "Connections", "Activity", "Exit plan", "Evidence", "History", "Everything"]
-    assert system["shown"] == ["overview"] and system["after_exit"] == ["exit"] and system["after_everything"] == 6
+    assert system["parts"] == ["Overview", "Linked", "Connections", "Activity", "Exit plan", "Records and retention",
+                               "Decisions", "Evidence", "History", "Everything"]
+    assert system["shown"] == ["overview"] and system["after_exit"] == ["exit"] and system["after_everything"] == 9
     assert system["plan_words"] == [] and system["writes_offered"] == 0            # G-020, and a sample only reads
     assert "propose a new owner above" not in system["keep"]                       # G-147
     assert system["stops"].startswith("If this is switched off: what stops is not known.")
@@ -734,13 +735,14 @@ def test_console_a_today_card_says_the_next_step_and_its_task_is_first_on_the_re
 def test_console_a_sample_offers_nothing_that_writes_and_no_dead_control(console):
     import pins_record
     sample = console["sample"]
+    import pins_agent
     import pins_inventory
     # The systems table and the record of a person are the inventory package's: its chips, headings and "Close
     # record", which took the place of "Close preview", are pinned there.
     before = {"Overview", "Connections", "History", "Map", "Table", "Print or save as PDF", "Show",
               "Needs you", "To read", "Waiting on others", "Watching", "What this role does here", "Got it",
               "Download inventory (CSV)",
-              "New case"} | pins_inventory.BUTTONS                       # every page of Cases offers "New case"
+              "New case"} | pins_inventory.BUTTONS | pins_agent.BUTTONS                       # every page of Cases offers "New case"
     seen = {re.sub(r" \(\d+\)$", "", label) for label in sample["buttons"]}      # a count beside a label is not the label
     assert pins_record.BUTTONS <= seen <= before | pins_record.BUTTONS
     assert sample["writes"] == [] and sample["dead_controls"] == [] and sample["console_errors"] == []
