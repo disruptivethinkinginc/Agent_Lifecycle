@@ -1095,7 +1095,7 @@ def test_dg02_console_an_operator_creates_a_workspace_and_imports_an_explicit_su
 def test_dg02_console_ownership_plan_gates_and_comparison(browser):
     op = browser["seen"]["operator"]
     assert "Ana Ruiz" in op["owner"]["recorded"] and "accept" in op["owner"]["recorded"]
-    assert op["owner"]["on_today"] == "Waiting on acceptance"
+    assert op["owner"]["on_today"].startswith("Waiting on acceptance · ")        # the kind, then the system it is about
     for gated in ("groups", "digest"):
         assert "Essentials" in op["plan_gates"][gated]["text"] and op["plan_gates"][gated]["controls"] == [], gated
     assert "Perplexity on D-004" in op["compare"] and "not listed" in op["compare"]

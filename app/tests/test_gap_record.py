@@ -720,22 +720,22 @@ def test_console_a_today_card_says_the_next_step_and_its_task_is_first_on_the_re
     sample = console["sample"]
     assert "Start offboarding" in sample["today"]["buttons"] and "Open the record" not in sample["today"]["buttons"]
     # Today is one queue in one format: who it waits on, by when, and how long it has been open.
-    assert all(line.startswith(("Waiting on you", "Waiting on: ", "Nobody named")) for line in sample["today"]["who"])
+    assert all(line.startswith(("You, as IT operator", "Nobody named")) for line in sample["today"]["who"])
     assert all("No date set" in line or "Due " in line for line in sample["today"]["who"])
     task = sample["task"]
     assert task["heading"] == "What you came here to do" and task["first_in_pane"] == "task-first"
     assert task["href"].endswith(f"task={task['first']}") and task["self_links"] == 0
     plan = console["local"]["plan"]
-    assert plan["who_before"].startswith("Waiting on: the proposed owner") and "No date set" in plan["who_before"]
-    assert plan["who_after"].startswith("Waiting on: Cy Okoro")
-    assert "Due 2027-01-08, in 11 days (a member set the date)" in plan["who_after"]
+    assert plan["who_before"].startswith("The proposed owner") and "No date set" in plan["who_before"]
+    assert plan["who_after"].startswith("Cy Okoro")
+    assert "Due Fri 8 Jan 2027 (a member set the date)" in plan["who_after"]            # one date format on the page
 
 
 def test_console_a_sample_offers_nothing_that_writes_and_no_dead_control(console):
     import pins_record
     sample = console["sample"]
     before = {"Overview", "Connections", "History", "Map", "Table", "Print or save as PDF", "Close preview", "Show",
-              "Waiting on you", "Waiting on others", "Everything", "For you to read", "Got it"}
+              "Needs you", "To read", "Waiting on others", "Watching", "What this role does here", "Got it"}
     seen = {re.sub(r" \(\d+\)$", "", label) for label in sample["buttons"]}      # a count beside a label is not the label
     assert pins_record.BUTTONS <= seen <= before | pins_record.BUTTONS
     assert sample["writes"] == [] and sample["dead_controls"] == [] and sample["console_errors"] == []

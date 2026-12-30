@@ -685,6 +685,7 @@ def test_dg02c_console_counsel_places_a_hold_it_reads_a_neutral_block_and_a_back
     assert seen["it_sees_title"] is False and seen["it_matter_page"] == "Not available"
     assert seen["route_states"] == ["Teams · failed: app not installed", "Slack · accepted"]
     assert seen["attention_before"] == "Not yet marked as seen" and seen["attention_after"].startswith("Seen by ")
+    assert seen["attention_rows"] == 0                    # said once, in the alerts strip, and not as a row as well
     assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
     assert set(seen["writes"]) <= set(seen["allowed_writes"])
 

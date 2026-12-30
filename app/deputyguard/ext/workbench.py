@@ -45,7 +45,10 @@ OBJECT_SCREEN = re.compile(r"^/([a-z]+)/([a-z]+_[0-9a-f]{20})$")
 # What a notice is about, so that it folds into the row for the same thing instead of standing beside it.
 NOTICE_ASK = {"deadline": "incident_notice", "short_clock": "incident_notice", "missing_evidence": "exception",
               "restricted_task": "hold_custodians", "applicability_question": "applicability",
-              "applicability_dispute": "applicability", "recurrence": "recurrence", "calculation_review": "calculation"}
+              "applicability_dispute": "applicability", "recurrence": "recurrence", "calculation_review": "calculation",
+              # The everyday notices: each is about a row that is already there.
+              "review_due": "review_due", "request_waiting": "case", "access_changed": "case", "quarantine_review": "case",
+              "source_stale": "refresh"}
 GAP_ASK = {"vendor_revision": "Chase the vendor score revision", "notice_reference": "Chase the notice reference",
            "input_record": "Chase the input record", "model_version": "Chase the model version",
            "reviewer_record": "Chase the reviewer's record"}
@@ -375,15 +378,14 @@ class _Gather:
         def finding(f: dict, key: str, actor: dict | None = None, mine: bool | None = None, weight: int = 5) -> None:
             subject = f["subject"]
             decider = f.get("decider") or {}
-            if actor is None:
-                if decider.get("named") and decider.get("role") is None:        # a person somebody chose
-                    actor, mine = self._person(decider["says"]), self.is_me(decider["says"])
-                else:
-                    actor = self.role_actor(decider.get("role") or "technician")
+            if decider.get("named") and decider.get("role") is None:            # a person somebody chose is named
+                actor, mine = self._person(decider["says"]), self.is_me(decider["says"])
+            elif actor is None:
+                actor = self.role_actor(decider.get("role") or "technician")
             link = next((_path(a.get("console")) for a in f.get("next_actions", []) if _path(a.get("console"))), None)
             label = next((a.get("label") for a in f.get("next_actions", []) if _path(a.get("console"))), "Open")
             self.add(kind="Decision" if key == "decide" else "Found at the first import" if key == "baseline" else
-                     "Waiting on acceptance" if key == "acceptance" else "Waiting on a second check",
+                     "Waiting on acceptance" if key == "acceptance" else "Waiting on a review",
                      key=key, obj={"type": subject["type"], "id": subject.get("id") or f["id"], "label": subject.get("name") or "A system"},
                      ask_key=f["rule"] if key == "decide" else key, ask=f["title"],
                      why=f.get("consequence_says") or f["detail"], actor=actor, mine=mine, due=f.get("due"),
@@ -771,7 +773,10 @@ class _Gather:
                     continue
             ask_key = NOTICE_ASK.get(n["event"], f"notice:{n['event']}")
             obj = None
-            if found:
+            if n["event"] == "source_stale":
+                # One row asks for every source that is out of date: a notice about one of them is folded into it.
+                obj = next((item["object"] for item in self.items if item["ask_key"] == ask_key), None)
+            elif found:
                 obj = {"type": found.group(1), "id": found.group(2), "label": n.get("kind_words") or "Notice"}
             else:
                 # A notice that names no screen of its own is matched to the one open row of its kind that it names.

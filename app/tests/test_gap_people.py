@@ -512,7 +512,7 @@ def test_g143_the_bar_says_how_old_the_answer_is_shows_the_whole_path_and_the_ta
     bar = seen["sample"]["bar"]
     assert re.fullmatch(r"As of \w{3} \d+ \w{3} \d{4}, \d\d:\d\d UTC · \d+ of \d+ sources up to date", bar["as_of"])
     assert bar["as_of_href"].startswith("#/sources")
-    assert bar["title"] == "Today · Alder & Finch Accounting (sample workspace) · DeputyGuard"
+    assert bar["title"] == "Workbench · Alder & Finch Accounting (sample workspace) · DeputyGuard"
     nested = seen["sample"]["nested"]
     assert nested["crumbs"] == ["Reports", "Deadlines"] and nested["in_page"] is False
     assert "Tidewater Mutual" in nested["title"]
@@ -521,29 +521,29 @@ def test_g143_the_bar_says_how_old_the_answer_is_shows_the_whole_path_and_the_ta
 def test_g023_today_is_one_ranked_queue_of_cards_in_one_format(seen):
     today = seen["sample"]["today"]
     assert today["sections"] == 0                                           # one list, not a stack of sections
-    assert "a legal due time, then anything a hold touches, then consequence" in today["order"]
+    # The order is a rule said when asked for, in a tooltip, and no longer a sentence above the list (WB-3).
+    assert "a legal due time, then anything a hold touches, then consequence" in today["order"] and today["order_sentence"] is False
     assert today["mine"] and all(card["mine"] == "true" for card in today["mine"])
-    assert {card["mine"] for card in seen["sample"]["cco"]["all"]} == {"true", "false"}   # Everything shows both
+    assert {card["mine"] for card in seen["sample"]["cco"]["all"]} == {"true", "false"}   # the three tabs between them
     for card in today["all"] + seen["sample"]["cco"]["all"]:
         assert card["kind"] and card["title"], card
-        assert card["who"].startswith(("Waiting on you", "Waiting on: ", "Nobody named")), card
-        assert card["due"] == "No date set" or card["due"].startswith(("Due ", "Legal due ")), card
+        # Who it waits on: the reader, a named person or a role. Never "Waiting on you" as a tag on every row.
+        assert card["who"] and not card["who"].startswith("Waiting on"), card
+        assert card["due"] == "No date set" or card["due"].startswith(("Due ", "Legal deadline")), card
         assert card["chips"] <= 2, card
         assert card["age"] == "" or card["age"] == "Opened today" or re.fullmatch(r"Open for \d+ days?", card["age"]), card
     assert any(card["age"].startswith("Open for") for card in today["all"])
     # Ranked: a legal due time comes before everything that has none.
-    legal = [card["due"].startswith("Legal due") for card in seen["sample"]["cco"]["all"]]
+    legal = [card["due"].startswith("Legal deadline") for card in seen["sample"]["cco"]["mine"]]
     assert any(legal) and legal == sorted(legal, reverse=True)
 
 
-def test_g139_three_tiles_open_today_and_the_brief(seen):
+def test_g139_three_tiles_open_the_brief_and_the_workbench_has_none(seen):
+    # The owner's review took the tiles off the landing page (F1, F2, F9): one of them was another person's decision
+    # and one repeated the legal date. They still open the brief, counted by the server (tested over REST above).
     keys = ["not_covered", "needs_decision", "next_legal_date"]
-    assert [key for key, _ in seen["sample"]["today"]["tiles"]] == keys and seen["sample"]["brief"]["tiles"] == keys
-    it = dict(seen["sample"]["today"]["tiles"])
-    assert "waiting for a decision" in it["needs_decision"] and "Decider: Jordan Avery" in it["needs_decision"]
-    assert "Not shown" in it["next_legal_date"]                              # IT is not on the incident team
-    cco = dict(seen["sample"]["cco"]["tiles"])
-    assert "next legal date" in cco["next_legal_date"] and "time" in cco["next_legal_date"]
+    assert seen["sample"]["brief"]["tiles"] == keys
+    assert seen["sample"]["today"]["tiles_drawn"] is False and seen["sample"]["cco"]["tiles_drawn"] is False
 
 
 def test_g049_the_brief_in_the_console_says_who_decides_the_dates_what_changed_and_its_limits(seen):
@@ -631,8 +631,8 @@ def test_g026_a_role_added_after_the_study_is_added_from_the_console_and_has_a_t
     assert own["people"]["owner_removed"] == 4
     records = own["records"]
     assert "You look after retention and disposal here" in records["hello"] and "Records manager" in records["hello"]
-    assert records["role"] == "Records manager" and "waiting on you" in records["headline"]
-    assert records["queue"][0].startswith("Waiting on you")
+    assert records["role"] == "Records manager" and records["headline"] == "Workbench" and "Records manager" in records["who"]
+    assert records["queue"][0].startswith("Needs you")
     assert {"membership_granted", "membership_revoked"} <= set(seen["kinds"])
 
 

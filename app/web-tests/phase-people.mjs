@@ -53,16 +53,20 @@ export function phases(t) {
       await d.fresh("#/deadlines?as=ins-cco", 'document.getElementById("deadline-strip")', "deadlines as the compliance officer");
       out.nested = { crumbs: await d.texts("#crumbs a, #crumbs .crumb-here"), in_page: await has("#main p.crumbs"), title: await t.js("document.title") };
 
-      // Today: three tiles, then one ranked queue of cards in one format.
-      await d.fresh("#/today?as=acct-tech", 'document.getElementById("queue") && document.getElementById("today-tiles")', "Today as IT");
-      out.today = { tiles: await t.js('Array.from(document.querySelectorAll("#today-tiles .tile")).map((e) => [e.getAttribute("data-key"), e.textContent.trim().replace(/\\s+/g, " ")])'),
-        order: await one("#queue-order"), mine: await cards(), since: await one("#since-looked"), can_mark: await has("#mark-looked"),
+      // The workbench: one ranked list of rows in one format, in three tabs. The three tiles stay on the brief.
+      const everyTab = async () => {
+        const all = [];
+        for (const tab of ["queue-mine", "queue-others", "queue-watching"]) { await d.press(tab); all.push(...await cards()); }
+        await d.press("queue-mine");
+        return all;
+      };
+      await d.fresh("#/today?as=acct-tech", 'document.getElementById("queue")', "the workbench as IT");
+      out.today = { tiles_drawn: await has("#today-tiles"), order: await t.js('document.getElementById("queue-order").getAttribute("data-tip")'), order_sentence: await has("p#queue-order"),
+        mine: await cards(), since: await one("#since-looked"), can_mark: await has("#mark-looked"),
         sections: await t.js('document.querySelectorAll("#main section.today-group").length') };
-      await d.press("queue-all");
-      out.today.all = await cards();
-      await d.fresh("#/today?as=ins-cco", 'document.getElementById("queue")', "Today as the compliance officer");
-      await d.press("queue-all");
-      out.cco = { all: await cards(), tiles: await t.js('Array.from(document.querySelectorAll("#today-tiles .tile")).map((e) => [e.getAttribute("data-key"), e.textContent.trim().replace(/\\s+/g, " ")])') };
+      out.today.all = await everyTab();
+      await d.fresh("#/today?as=ins-cco", 'document.getElementById("queue")', "the workbench as the compliance officer");
+      out.cco = { mine: await cards(), all: await everyTab(), tiles_drawn: await has("#today-tiles") };
 
       // The brief, counted by the server, and its copy without staff names.
       await d.fresh("#/brief?as=ins-cco", 'document.getElementById("brief-headline")', "the brief as the compliance officer");
@@ -209,7 +213,7 @@ export function phases(t) {
       await change("add-role", "records");
       await d.record("person-add", 'document.querySelectorAll("#members tbody tr").length === 5', "a records manager added");
       await d.fresh("#/today?as=records", 'document.getElementById("today-headline")', "Today as the records manager");
-      out.records = { hello: await one("#hello"), headline: await one("#today-headline"), role: await one("#who-role"), queue: await d.texts("#queue-switch button") };
+      out.records = { hello: await one("#hello"), headline: await one("#today-headline"), who: await one("#workbench-who"), role: await one("#who-role"), queue: await d.texts("#queue-switch button") };
       await d.fresh("#/people?as=operator", 'document.getElementById("add-person")', "People again");
       await d.press("remove-records");
       await d.record("confirm-remove-records", 'document.querySelectorAll("#members tbody tr").length === 4', "the records manager removed");

@@ -1219,8 +1219,10 @@ async function dg02c() {
   out.route_states = await js(`(() => { const row = Array.from(document.querySelectorAll("#deliveries tbody tr")).find((r) => r.textContent.includes("Preservation required for ${HELD_ASSET}"));
     return row ? Array.from(row.querySelectorAll(".attempt")).map((e) => e.textContent.trim()) : []; })()`);
   read.push(await d.shown());
-  await d.fresh("#/today?as=operator", 'document.querySelector("#queue .attention-state")', "what is waiting for IT");
-  const mine = `Array.from(document.querySelectorAll('#queue li[data-key="role"]')).find((r) => r.textContent.includes("Preservation required for ${HELD_ASSET}"))`;
+  // The notice about a hold is folded into the hold's line in the alerts strip: it is not a row of its own.
+  await d.fresh("#/today?as=operator", 'document.querySelector("#everyone .attention-state")', "what IT is told of the hold");
+  const mine = `Array.from(document.querySelectorAll('#everyone .strip-item')).find((r) => r.textContent.includes("${HELD_ASSET}") && r.textContent.includes("Preservation required"))`;
+  out.attention_rows = await js('Array.from(document.querySelectorAll("#queue > li.q-card")).filter((r) => r.textContent.includes("Preservation required")).length');
   out.attention_before = await js(`${mine}.querySelector(".attention-state").textContent.trim()`);
   read.push(await d.shown());
   await js(`(${mine}.querySelector("button").click(), true)`);
@@ -1396,8 +1398,9 @@ async function dg03c() {
   out.first = await reading();
   out.method = (await js(cell("#incident-clocks", NOTICE, "td:nth-child(2)"))).includes("72 hours after the determination");
   out.compliance_confirms = await js('Boolean(document.getElementById("calculation-confirm"))');
-  await d.fresh("#/today?as=compliance", 'document.querySelector(\'#queue li[data-key="role"]\')', "what is waiting for the compliance officer");
-  out.attention = (await d.texts('#queue li[data-key="role"]')).filter((t) => t.includes("INC-0001"));
+  await d.fresh("#/today?as=compliance", 'document.querySelector("#queue > li.q-card")', "what is waiting for the compliance officer");
+  out.attention = (await d.texts("#queue > li.q-card")).filter((t) => t.includes("INC-0001"));
+  out.attention_alert = await js(textOf('#everyone .strip-item[data-kind="legal_deadline"]'));
 
   // Counsel confirms it. Then a later determination time is recorded: looser, so nothing moves yet.
   await d.fresh(`#/incident/${incident}?as=counsel`, 'document.getElementById("calculation-confirm")', "the incident as counsel");
@@ -1514,7 +1517,8 @@ async function ux() {
   out.roles = {};
   for (const who of ["acct-tech", "ins-cco", "ins-counsel", "ins-audit"]) {
     await d.fresh(`#/today?as=${who}`, 'document.getElementById("today-headline") && document.getElementById("queue-mine")', `Today as ${who}`);
-    out.roles[who] = { role: await one("#hello .tag"), headline: await one("#today-headline"), queue: await d.texts("#queue-switch button"),
+    out.roles[who] = { role: await one("#hello .tag"), headline: await one("#today-headline"), who: await one("#workbench-who"), queue: await d.texts("#queue-switch button"),
+      deadlines_panel: await has("#module-deadlines"), sentence: await has("p#today-headline"),
       strip: await d.texts("#everyone .strip-item > .tag"), strip_text: await one("#everyone"), groups: await shownGroups(),
       dates: await has("#today-dates"), can_cannot: await has("#can-cannot"), role_work: await d.texts("#role-work, #named-work"),
       pictures: await has("#first-pictures"), coverage: await has("#coverage"), old_empty_line: (await d.shown()).includes("Nothing is waiting for your role") };
@@ -1523,8 +1527,10 @@ async function ux() {
   out.greeted_once = await has("#hello");
   await d.press("queue-others");
   out.switch = { others: await shownGroups(), pressed: await js('document.getElementById("queue-others").getAttribute("aria-pressed")') };
-  await d.press("queue-all");
-  out.switch.all = await shownGroups();
+  await d.press("queue-watching");
+  out.switch.watching = await shownGroups();
+  await d.press("queue-mine");
+  out.switch.back = await shownGroups();
   await d.press("hello-got-it");
   out.switch.hello_after_got_it = await has("#hello");
   const held = await js('(document.querySelector("#everyone .strip-item.hold a") || { getAttribute: () => null }).getAttribute("href")');

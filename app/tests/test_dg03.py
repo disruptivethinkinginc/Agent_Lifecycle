@@ -836,10 +836,10 @@ def test_dg03_console_ownership_contract_and_change_review(browser):
     seen = browser["dg03"]
     assert "Accepted" in seen["owner"]["after"] and "Ana Ruiz" in seen["owner"]["after"]
     assert "on their behalf" in seen["owner"]["after"]
-    assert seen["owner"]["today_waiting_before"] == "Waiting on acceptance" and seen["owner"]["today_waiting_after"] is None
+    assert seen["owner"]["today_waiting_before"].startswith("Waiting on acceptance · ") and seen["owner"]["today_waiting_after"] is None
     assert seen["contract"]["before"]["state"] == "Missing" and seen["contract"]["before"]["gaps"] >= 6
     assert seen["contract"]["after"]["gaps"] < seen["contract"]["before"]["gaps"]
-    assert seen["change"]["routed"] == "Waiting on a review"
+    assert seen["change"]["routed"].startswith("Waiting on a review · ")
     assert seen["hostile"] == {"injected_elements": 0, "script_ran": False}
     assert sorted(set(seen["writes"])) == sorted(set(seen["writes"]) & set(seen["allowed_writes"]))
     assert seen["plan_gate_on_free"]["controls"] == [] and "Professional" in seen["plan_gate_on_free"]["text"]

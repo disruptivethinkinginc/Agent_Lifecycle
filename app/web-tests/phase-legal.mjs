@@ -81,15 +81,16 @@ export function phases(t) {
       out.notice_cells = await t.js(`Array.from(${row}.cells).map((c) => c.textContent.trim().replace(/\\s+/g, " "))`);
       out.columns = await d.texts("#deliveries thead th");
       out.by_hand = await d.texts("#messages-by-hand tbody tr");
-      await d.fresh("#/today?as=operator", 'document.querySelector("#queue .attention-state")', "what is waiting for IT");
-      const mine = `Array.from(document.querySelectorAll('#queue li[data-key="role"]')).find((r) => r.textContent.includes("Preservation required for ${HELD}"))`;
+      // The notice about a hold is folded into the hold's line in the alerts strip of the workbench.
+      await d.fresh("#/today?as=operator", 'document.querySelector("#everyone .attention-state")', "what IT is told of the hold");
+      const mine = `Array.from(document.querySelectorAll('#everyone .strip-item')).find((r) => r.textContent.includes("${HELD}") && r.textContent.includes("Preservation required"))`;
       out.attention_before = await t.js(`${mine}.querySelector(".attention-state").textContent.trim()`);
       out.attention_button = await t.js(`${mine}.querySelector("button").textContent.trim()`);
       await t.js(`(${mine}.querySelector("button").click(), true)`);
       await t.until(`(${mine} || { querySelector: () => null }).querySelector(".attention-state") && ${mine}.querySelector(".attention-state").textContent.includes("Seen by")`, "the notice marked as seen");
       await d.scan();
       out.attention_after = await t.js(`${mine}.querySelector(".attention-state").textContent.trim().replace(/\\s+/g, " ")`);
-      out.priorities = await d.texts('#queue li[data-key="role"] .tag');
+      out.priorities = await d.texts("#everyone .tag, #queue li.q-card .tag");
       return d.finish();
     },
 
@@ -200,11 +201,17 @@ export function phases(t) {
       await d.fresh(`#/incident/${incident}?as=compliance`, 'document.getElementById("incident-account")', "the incident as the compliance officer, afterwards");
       out.compliance_sees_matters = await t.js('Boolean(document.getElementById("incident-matters"))') || (await d.shown()).includes("2026-044");
 
-      // G-088: IT cannot open the incident, and is still told that a legal date exists and when.
-      await d.fresh("#/today?as=operator", 'document.getElementById("legal-date-everyone")', "Today as IT with the legal date");
+      // IT cannot open the incident, and the workbench tells IT and the reviewer nothing of a legal date: the
+      // neutral line of G-088 is no longer drawn there (the owner's review: legal dates are hidden from IT).
+      const legalWords = async () => /legal (deadline|date|due)/i.test(await d.shown());
+      await d.fresh("#/today?as=operator", 'document.getElementById("queue")', "the workbench as IT while a legal date runs");
       out.it_line = await first("#legal-date-everyone");
-      await d.fresh("#/today?as=reviewer", 'document.getElementById("legal-date-everyone")', "Today as the reviewer with the legal date");
+      out.it_legal_words = await legalWords();
+      await d.fresh("#/today?as=reviewer", 'document.getElementById("queue")', "the workbench as the reviewer while a legal date runs");
       out.reviewer_line = await first("#legal-date-everyone");
+      out.reviewer_legal_words = await legalWords();
+      await d.fresh("#/today?as=compliance", 'document.querySelector(\'#everyone .strip-item[data-kind="legal_deadline"]\')', "the workbench as the compliance officer, with the date");
+      out.compliance_alert = await first('#everyone .strip-item[data-kind="legal_deadline"]');
       await d.fresh(`#/incident/${incident}?as=operator`, 'document.querySelector("#main h1")', "the incident page as IT");
       out.it_incident_page = await first("#main h1");
       return d.finish();
@@ -219,8 +226,9 @@ export function phases(t) {
       out.states = await d.texts("#dates-axis .dated-state");
       out.axis_flags = await t.js('Array.from(document.querySelectorAll("#dates-axis svg .axis-flag title")).map((e) => e.textContent)');
       out.cco_buttons = await d.texts("#main button");
-      await d.fresh("#/today?as=ins-it", 'document.getElementById("today-headline")', "the sample's Today as IT");
+      await d.fresh("#/today?as=ins-it", 'document.getElementById("queue")', "the sample's workbench as IT");
       out.it_line = await first("#legal-date-everyone");
+      out.it_legal_words = /legal (deadline|date|due)/i.test(await d.shown());
       await d.fresh("#/matters?as=ins-counsel", 'document.querySelector("#main .matter a")', "the sample's matters");
       out.matter_columns = await d.texts("#main .matter thead th");
       await t.js('(window.__before = document.querySelector("#main > *"), document.querySelector("#main .matter a").click(), true)');

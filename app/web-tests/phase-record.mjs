@@ -155,8 +155,8 @@ export function phases(t) {
       await t.until(`document.getElementById("plan-who-${plan}").options.length > 1`, "the people who can decide");
       await d.pick(`plan-who-${plan}`, "Cy");
       await d.set(`plan-due-${plan}`, "2027-01-08");
-      await d.record(`plan-save-${plan}`, 'Array.from(document.querySelectorAll(".q-who")).some((p) => p.textContent.includes("2027-01-08"))', "who decides, recorded");
-      out.plan.who_after = (await d.texts(".q-who")).find((line) => line.includes("2027-01-08"));
+      await d.record(`plan-save-${plan}`, 'Array.from(document.querySelectorAll(".q-who")).some((p) => p.textContent.includes("8 Jan 2027"))', "who decides, recorded");
+      out.plan.who_after = (await d.texts(".q-who")).find((line) => line.includes("8 Jan 2027"));
 
       // The leaver: IT says which sign-in is this person, then opens the one offboarding record.
       await d.fresh(assistant, 'document.querySelector(\'.record-pane[data-pane="connections"] a[href*="/owners/per_"]\')', "the record with its owner");

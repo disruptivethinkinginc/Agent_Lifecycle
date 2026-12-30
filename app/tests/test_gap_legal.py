@@ -918,11 +918,12 @@ def test_browser_an_incident_has_an_account_a_countdown_a_chronology_and_every_d
     # G-064: only counsel is shown that the incident is linked to a matter.
     assert "M-0001" in v["counsel_matters"] and "Only counsel sees this." in v["counsel_matters"]
     assert v["security_sees_matters"] is False and v["compliance_sees_matters"] is False
-    # G-088: IT and the reviewer read the same neutral line, and IT still cannot open the incident.
-    assert v["it_line"] == v["reviewer_line"] and v["it_line"].startswith("Legal dateThu 31 Dec 2026, 07:00")
-    assert "nothing about what it concerns" in v["it_line"] and "Owner: Cy Okoro." in v["it_line"]
-    for secret in ("INC-", "Vendor mailbox", "Paywell", "adviser"):
-        assert secret not in v["it_line"], secret
+    # G-088, as the owner's review changed it: the workbench tells IT and the reviewer nothing of a legal date, and
+    # IT still cannot open the incident. The neutral read itself stays, and is tested over REST above. The role that
+    # works the date reads it once, in the alerts strip.
+    assert v["it_line"] is None and v["reviewer_line"] is None
+    assert v["it_legal_words"] is False and v["reviewer_legal_words"] is False
+    assert v["compliance_alert"].startswith("Legal deadline") and "Thu 31 Dec 2026, 07:00" in v["compliance_alert"]
     assert v["it_incident_page"] == "Not available"
     assert "POST /v1/incident-reports" in v["writes"] and "POST /v1/incidents/{id}/account" in v["writes"]
 
@@ -935,8 +936,8 @@ def test_browser_the_read_only_sample_shows_every_kind_of_date_and_notices_to_co
     assert any(flag.startswith("Document asked for: EX-17") for flag in v["axis_flags"])
     assert any(flag.startswith("Exception due: EXC-0001") for flag in v["axis_flags"])
     assert v["cco_buttons"] == ["Show"]                              # nothing to record in a sample
-    # G-088: the sample's IT sign-in reads the neutral line.
-    assert v["it_line"].startswith("Legal date") and "nothing about what it concerns" in v["it_line"]
+    # G-088, as the owner's review changed it: the sample's IT sign-in is told nothing of a legal date.
+    assert v["it_line"] is None and v["it_legal_words"] is False
     # G-060: custodians in three different states, and the notice is there to copy. A sample records nothing.
     assert v["matter_columns"][3:5] == ["Custodians told", "Confirmed from a file"]
     assert "Not yet sent" in v["bindings"] and "Confirmed from a file" in v["bindings"]

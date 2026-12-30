@@ -100,6 +100,34 @@ function openFor(since, asOf) {
   return days === 0 ? "Opened today" : `Open for ${K.count(days, "day")}`;
 }
 
+// "Mark as seen": one press for every notice folded into a row or an alert. It records that the reader saw them, and
+// the row stays where it is until the thing itself is done.
+function markSeen(notices) {
+  const { h } = K;
+  const status = h("span", { class: "muted small", role: "status" });
+  const button = h("button", { type: "button", id: `ack-${notices[0].id}` }, "Mark as seen");
+  button.addEventListener("click", async () => {
+    status.textContent = "Recording.";
+    try {
+      for (const n of notices) await K.send(`/v1/me/attention/${n.id}/acknowledge`, {});
+      K.render();
+    } catch (error) {
+      status.textContent = `Not recorded: ${error.message}`;
+    }
+  });
+  return [button, status];
+}
+// What is said about the notices folded into a row or an alert: seen by whom once all are, or that one is waiting
+// where this reader can mark it. Nothing is said where the reader can do nothing about it.
+function seenState(notices, quiet) {
+  const { h } = K;
+  const marks = notices.filter((n) => n.can_mark);
+  const last = notices.filter((n) => n.seen).pop();
+  if (marks.length) return h("span", { class: `${quiet ? "muted small" : "tag plain"} attention-state` }, "Not yet marked as seen");
+  if (last && notices.every((n) => n.seen)) return h("span", { class: `${quiet ? "muted small" : "tag ok"} attention-state` }, `${last.state_words}${last.seen_at ? `, ${K.when(last.seen_at)}` : ""}`);
+  return null;
+}
+
 // --- the line under the heading ----------------------------------------------------------------------------------
 
 export function whoLine(page, extra) {
@@ -119,7 +147,7 @@ export function alerts(page) {
   const left = (hours) => (hours < 0 ? (hours > -48 ? `overdue by ${-hours} h` : `overdue by ${Math.floor(-hours / 24)} days`) : hours < 72 ? `in ${Math.max(1, hours)} h` : `in ${Math.floor(hours / 24)} days`);
   return h("div", { class: "strip wb-alerts", id: "everyone", role: "region", "aria-label": "Alerts" }, page.alerts.map((a) => {
     const marks = a.notices.filter((n) => n.can_mark);
-    const seen = a.notices.find((n) => n.seen);
+    const state = seenState(a.notices, true);
     return h("div", { class: `strip-item ${a.tone || "medium"}`, "data-kind": a.kind },
       tag(a.label, a.tone === "hold" ? "hold" : a.tone === "high" ? "high" : "medium"),
       h("span", { class: "wb-alert-says" },
@@ -128,9 +156,7 @@ export function alerts(page) {
         a.kind === "legal_deadline"
           ? ` · ${a.text} · ${K.localWords(a.due_local, true)}${a.zone ? `, ${a.zone.replace(/_/g, " ")} time` : ""} · ${left(a.hours_left)} · ${a.who ? `Owner: ${a.who}` : "nobody named as its owner"}`
           : `: ${a.text}`),
-      seen || marks.length ? h("span", { class: "wb-alert-act" },
-        seen ? h("span", { class: "muted small attention-state" }, `${seen.state_words}${seen.seen_at ? `, ${K.when(seen.seen_at)}` : ""}`) : null,
-        marks.map((n) => K.recorder(`ack-${n.id}`, "Mark as seen", false, () => ({}), `/v1/me/attention/${n.id}/acknowledge`))) : null);
+      state || marks.length ? h("span", { class: "wb-alert-act" }, state, marks.length ? markSeen(marks) : null) : null);
   }));
 }
 
@@ -149,9 +175,7 @@ function rowCard(row, page, first, extras) {
   const href = toHref(row.href);
   const act = row.action && row.action.href ? toHref(row.action.href, row.action.query) : href;
   const age = openFor(row.since, page.as_of);
-  const seen = row.notices.find((n) => n.seen);
   const marks = row.notices.filter((n) => n.can_mark);
-  const waiting = row.notices.length && !seen && marks.length;
   return h("li", { class: `today-group q-card wb-row ${tone}`, "data-key": row.key, "data-mine": String(Boolean(row.mine)), "data-row": row.id, "data-object": row.object.type, "data-tab": row.tab },
     h("div", { class: "q-body" },
       h("div", { class: "q-head" }, h("span", { class: "q-title" }, href ? h("a", { href }, row.ask) : row.ask), " ",
@@ -161,9 +185,8 @@ function rowCard(row, page, first, extras) {
         h("span", { class: `q-due${row.no_date ? " tag medium" : ""}` }, row.due_says),
         age ? h("span", { class: "q-age" }, age) : null,
         row.held ? tag("Under a hold", "hold") : null,
-        seen ? h("span", { class: "tag ok attention-state" }, `${seen.state_words}${seen.seen_at ? `, ${K.when(seen.seen_at)}` : ""}`) : null,
-        waiting ? h("span", { class: "tag plain attention-state" }, "Not yet marked as seen") : null,
-        marks.map((n) => h("span", { class: "q-mark" }, K.recorder(`ack-${n.id}`, "Mark as seen", false, () => ({}), `/v1/me/attention/${n.id}/acknowledge`)))),
+        seenState(row.notices, false),
+        marks.length ? h("span", { class: "q-mark" }, markSeen(marks)) : null),
       extras ? extras(row) : null),
     act ? h("a", { class: `next ${row.tab === "needs" && !page.read_only ? "" : "quiet "}q-next`, id: row.id === "workspace:first-list:first_list" ? "add-first" : null, href: act }, row.action.label || "Open") : null);
 }

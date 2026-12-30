@@ -109,7 +109,7 @@ def test_ux_04_one_import_then_today_says_what_was_found_and_what_was_left_out(u
     assert "25 computers" in devices and "5 were left out by your choice and are not assessed" in devices
     assert "Free plan keeps 1 computer list" in found["one_list"] and "not counted against that" in found["one_list"]
     assert found["pictures"] is True and found["shown_again"] is False
-    assert [re.sub(r" \(\d+\)$", "", b) for b in found["queue"]] == ["Waiting on you", "Waiting on others", "Everything"]
+    assert [re.sub(r" \(\d+\)$", "", b) for b in found["queue"]] == ["Needs you", "Waiting on others", "Watching"]
     assert "You run this workspace" in found["hello"]
     assert ux["start_again"] == {"offer": "Open Harbor Line Architecture", "form": False}
     assert ux["space"]["plan"]["usage"]["inventory_sources"] == 1
@@ -122,17 +122,22 @@ def test_ux_05_today_is_arranged_for_the_role_that_is_looking(ux):
     for who, r in roles.items():
         assert r["headline"] and r["coverage"] is True, who
         assert r["old_empty_line"] is False, who                             # an empty notice list is never "no work"
-    assert roles["acct-tech"]["pictures"] is True and roles["acct-tech"]["dates"] is False
-    assert roles["ins-cco"]["dates"] is True and roles["ins-counsel"]["dates"] is True
+    # The list of running dates is gone from the page: a date that is close is in the alerts strip, and the others
+    # are in the Deadlines panel of the roles that work with them.
+    assert roles["acct-tech"]["pictures"] is True and all(r["dates"] is False for r in roles.values())
+    assert roles["ins-cco"]["deadlines_panel"] is True and roles["ins-counsel"]["deadlines_panel"] is True
+    assert roles["acct-tech"]["deadlines_panel"] is False
     assert roles["ins-audit"]["can_cannot"] is True and roles["ins-cco"]["can_cannot"] is False
-    assert "due" in roles["ins-cco"]["headline"] and "hold" in roles["ins-counsel"]["headline"]
-    assert roles["ins-audit"]["headline"].startswith("Read-only.")
-    assert roles["ins-audit"]["queue"][0].startswith("For you to read")
+    # The heading is the page's name. Who is looking and how much needs them is the line beside it.
+    assert all(r["headline"] == "Workbench" and r["sentence"] is False for r in roles.values())
+    assert "Compliance officer" in roles["ins-cco"]["who"] and "need you" in roles["ins-cco"]["who"]
+    assert "Counsel" in roles["ins-counsel"]["who"] and "to read" in roles["ins-audit"]["who"]
+    assert roles["ins-audit"]["queue"][0].startswith("To read")
     # Work found in the records is listed for the roles that chase it, even where no notice was routed.
     assert roles["ins-cco"]["role_work"] and roles["ins-counsel"]["role_work"]
     # Each role starts on its own work: sections that are someone else's are behind the second switch.
     assert "decide" in roles["acct-tech"]["groups"] and "decide" not in roles["ins-cco"]["groups"]
-    assert "named" not in roles["ins-cco"]["groups"] and "role" in roles["ins-cco"]["groups"]
+    assert "named" not in roles["ins-cco"]["groups"] and "work" in roles["ins-cco"]["groups"]
 
 
 def test_ux_06_everyone_is_told_of_a_hold_by_reference_and_the_queue_switch_hides_nothing_for_good(ux):
@@ -141,8 +146,8 @@ def test_ux_06_everyone_is_told_of_a_hold_by_reference_and_the_queue_switch_hide
         assert "Legal hold" in r["strip"], who
         assert re.search(r"LR-[0-9A-F]{6}", r["strip_text"]) and "Contact Legal" in r["strip_text"], who
     switch = ux["switch"]
-    assert switch["pressed"] == "true" and "named" in switch["others"] and "role" not in switch["others"]
-    assert set(switch["all"]) >= set(switch["others"]) | {"role"}
+    assert switch["pressed"] == "true" and "named" in switch["others"] and "decide" in switch["others"]
+    assert switch["watching"] == ["evidence"] and switch["back"] == ux["roles"]["ins-cco"]["groups"]
     assert ux["greeted_once"] is True and switch["hello_after_got_it"] is False
 
 
