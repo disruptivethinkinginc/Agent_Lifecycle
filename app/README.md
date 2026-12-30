@@ -66,7 +66,7 @@ product name is provisional.
 ## The next build, first iteration: structure
 
 This is the newest part of the prototype. It follows a review of the whole console and changes where things are, not
-what is recorded. The sections after this one were written earlier: where one says Today, Groups or People, read
+what is recorded. The sections from Run it on were written earlier: where one says Today, Groups or People, read
 Workbench, the conditions above the Systems table, and Inventory > People or Settings > Access. Every older address
 still opens and is replaced by its new home.
 
@@ -88,8 +88,7 @@ still opens and is replaced by its new home.
 
 Known limits: a row's button opens the object's page, not always the exact control on it. Going back restores your
 place until the page is reloaded. The Cases list has no sorting or paging. An ISO date inside imported free text is
-shown in the screen's date form, except where the text is an imported name. Search, pins and saved views with columns
-are not built yet.
+shown in the screen's date form, except where the text is an imported name.
 
 ## The next build, second iteration: lifecycle
 
@@ -121,6 +120,25 @@ DeputyGuard's own, not requirements.
 
 `tests/test_nb_lifecycle.py`, `test_nb_agent.py` and `test_nb_casework.py` cover the three parts, and
 `tests/test_nb_iteration2.py` what they say to each other.
+
+## The next build, third iteration: practice copies, search and saved views
+
+- **Practice copies.** A sample is read-only. It shows what each role could do, switched off, and offers a practice copy:
+  a disposable copy in memory where one person plays every role under that role's real permissions. Each role is a
+  separate principal, so nobody approves what they proposed. "Start again" replaces the copy with a fresh one, after
+  saying how many entries go. A copy counts against no plan, is on no list of your workspaces and cannot be opened by
+  another sign-in. The role switch is a demo control, not authentication. Try it at `#/workbench?as=ins-cco`.
+- **Search** (Ctrl+K or Cmd+K) finds systems, people, cases, examinations, decisions, saved views and pages by name or
+  reference, and only what the reader may open. What is typed is kept nowhere and is in no address.
+- **Pins and saved views.** Up to seven pages, views or records can be pinned in the menu. On paid plans the systems
+  table can be saved as a private or shared view. A view keeps the question, not the rows: each reader sees only what
+  they may open.
+
+Known limits: practice copies are lost when DeputyGuard stops, and MCP does not reach them. A role that the sample has no
+person for is played unnamed. Search looks at names and references only and shows the first 20 results. The check that
+keeps a restricted record out of a shared view's name matches whole titles and references, not a paraphrase.
+
+`tests/test_nb_demo.py` and `test_nb_find.py` cover the two parts, and `tests/test_nb_iteration3.py` where they meet.
 
 ## Run it
 
