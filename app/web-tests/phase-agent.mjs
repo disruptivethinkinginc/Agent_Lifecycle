@@ -184,6 +184,16 @@ export function phases(t) {
       out.accepted = { said: await one("#recorded .said-words"), facts: await facts(), step: await one("#next-step-go") };
       await press("#recorded-close");
       out.accepted.closed = !(await has("#recorded"));
+      // Naming an owner for several rows at once offers the same form.
+      const back = await t.js("location.hash");
+      await d.fresh("#/inventory/systems?as=operator", 'document.getElementById("bulk-owner-add")', "the inventory with its bulk owner chooser");
+      await press("#bulk-owner-add");
+      await t.until('document.getElementById("person-name")', "the form beside the bulk chooser");
+      await d.set("person-name", "Bo Lind");
+      await press("#person-add-go");
+      await t.until('document.getElementById("bulk-owner").value', "the person added and chosen for the rows");
+      out.bulk = await t.js('(() => { const s = document.getElementById("bulk-owner"); return s.options[s.selectedIndex].textContent; })()');
+      await d.fresh(back, READY, "the record after the inventory");
       // The word is about the last action only: it is gone once the page is left and opened again.
       const hash = await t.js("location.hash");
       await d.fresh("#/inventory/systems?as=operator", 'document.querySelector("#systems-table table")', "the inventory");

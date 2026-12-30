@@ -470,6 +470,7 @@ def test_console_lif7_an_owner_is_assigned_in_a_workspace_with_no_roster(console
     assert owner["dead_end"] is False and owner["propose_before"] is False
     assert owner["chosen"] == "Dana <b>Whitfield</b>" and owner["bold"] == 0 and owner["says"]
     match = console["local"]["match"]
+    assert console["local"]["bulk"] == "Bo Lind"
     assert match["forms"] == 1 and "Dana" in match["asked"] and match["listed"] == 1
 
 

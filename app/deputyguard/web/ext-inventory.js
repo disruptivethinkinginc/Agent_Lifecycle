@@ -7,6 +7,8 @@
 // table is filtered by lives in the address and nowhere else, so a view can be copied, and a change of workspace
 // or of role starts from every row.
 
+import { addHere } from "./ext-agent.js";
+
 // The paths this package's own records are written through: a person added or tied to a sign-in, a role given to
 // a local stand-in, a review asked of an owner, where a system sits, and an owner's own review.
 export const WRITES = [/^\/v1\/people\/records$/, /^\/v1\/people\/records\/per_[0-9a-f]{20}\/access$/,
@@ -257,8 +259,8 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
           await after(`${who.options[who.selectedIndex].textContent} is named for ${count(chosen.length, "row")}. For a system the person is proposed and still has to accept. Nothing was sent.${left ? ` ${count(left, "row")} found by a source and not registered ${left === 1 ? "was" : "were"} left out.` : ""}`);
         } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
       });
-      forms.push(action("bulk-owner-card", "Name an owner", page.people.length ? [K.field("bulk-owner", "Owner", who), go]
-        : h("p", { class: "muted small" }, "Nobody on a staff list can be named yet. Add a staff list, or add a person on the People tab.")));
+      forms.push(action("bulk-owner-card", "Name an owner", [page.people.length ? null : h("p", { class: "muted small" }, "Nobody is on a staff list here yet."),
+        K.field("bulk-owner", "Owner", who), go, addHere(who, { id: "bulk-owner", then: "Tick the rows and name them to record it." })]));
     } else reasons.push(can.assign.why);
 
     if (can.ask_review.allowed) {
