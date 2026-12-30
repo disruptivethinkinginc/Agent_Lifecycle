@@ -116,6 +116,9 @@ class Member(BaseModel):
     recorded_at: str | None         # this computer's clock then
     added_by: str | None            # in words
     takes_place: bool               # whether the role counts against the plan's limit on people
+    sign_in: str | None = None      # what the local stand-in is called. Its key is printed in a sample only.
+    person: dict | None = None      # the person on the staff list somebody said this member is
+    proposed: dict | None = None    # one person of the same name, put as a question. Nothing is tied by a name.
 
 
 class RoleChoice(BaseModel):
@@ -149,6 +152,8 @@ class PeoplePage(BaseModel):
     history: list[dict]
     rules: list[str]
     says: str
+    demo: bool = False              # a sample: stand-in keys are shown so that somebody can switch between them
+    can_link: bool = False
 
 
 class BriefPage(BaseModel):
@@ -497,6 +502,13 @@ class Service:
                                             else stored.by_says if stored else "the sample's own set-up"),
                                   takes_place=bool(person.role) and person.role not in accounts.UNCOUNTED_ROLES))
         members.sort(key=lambda m: (not m.you, m.title or "~", (m.name or "~").casefold(), m.key))
+        # One record per person: the person on the staff list each member was said to be (next build, PPL-1).
+        labels = {p.key: p.label for p in tenant.principals}
+        tied = self.ws.ext("inventory").member_people(self.inv.view(ctx), keys, {m.key: m.name for m in members})
+        for member in members:
+            account = store.account_by_key(member.key)
+            member.sign_in = (account.label if account else labels.get(member.key)) or member.key
+            member.person, member.proposed = tied[member.key]["person"], tied[member.key]["proposed"]
         limit = entitlements.limit(tenant.edition, "technicians")
         used = accounts.seats_used(current) if not tenant.synthetic else sum(1 for m in members if m.takes_place)
         can = ctx.allows("members.manage") and not tenant.synthetic
@@ -520,7 +532,7 @@ class Service:
             f"{'holds' if used == 1 else 'hold'} a role that would take a place on the Free plan."))
         return PeoplePage(
             workspace=space, members=members, places=places, can_manage=can, candidates=candidates, roles=roles,
-            history=history[::-1], rules=list(RULES),
+            history=history[::-1], rules=list(RULES), demo=tenant.synthetic, can_link=can,
             says=("Invented people of a sample workspace. Nothing here is a real sign-in, and a sample cannot be "
                   "changed." if tenant.synthetic else
                   "The people meant to work here, as the workspace's IT operator recorded them. A sign-in in "

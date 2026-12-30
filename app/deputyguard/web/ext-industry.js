@@ -147,15 +147,17 @@ export function install(kit) {
       out.length ? h("ul", { class: "boundary-says small" }, out.map((p) => h("li", {}, h("strong", {}, `${p.label}: `), p.says))) : null,
       page.can_change ? h("p", { class: "muted small" }, h("a", { href: kit.link("/sources") }, "State a line of business or a zone in Settings"), ".") : null);
   }
-  kit.extend("inventory.end", async ({ node }) => {
+  kit.extend("inventory.end", async ({ node, args }) => {
     const page = await boundary();
     // In the list itself: a system inside a part that is left out says so beside its name.
     for (const [assetId, mine] of Object.entries(page ? page.assets : {})) {
       for (const anchor of node.querySelectorAll(`a[href*="/asset/${assetId}"]`)) {
+        if (anchor.closest("table.inv")) continue;        // the systems table says it itself, and keeps it when it is redrawn
         anchor.after(" ", tag(mine.state === "no_source" ? "Not assessed: no source connected" : "Not assessed, by choice", STATE_TAG[mine.state]));
       }
     }
-    return boundaryCard(page, "boundary");
+    // The table of sources and parts is shown once in Inventory, on its Coverage page.
+    return args[0] === "coverage" ? boundaryCard(page, "boundary") : null;
   });
   kit.extend("reports.top", async () => boundaryCard(await boundary(), "boundary"));
   // On a review: the scope sentence, so that a line nobody assessed is never read as covered.

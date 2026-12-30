@@ -371,9 +371,13 @@ class Service:
         tenant = view.tenant
         agents = {a.id: a for a in view.agents()}
         parts, assets = [], {}
+        placed = self.ws.ext("inventory")
         for row in self._parts(tenant.id).values():
+            # The systems the statement lists, and the ones a person or the systems list put in a line of this name.
+            inside = dict.fromkeys(row["asset_ids"])
+            inside.update(dict.fromkeys(a.id for a in placed.placed_in(view, row["kind"], row["label"])))
             systems = [{"id": a.id, "key": a.key, "name": a.display_name or a.key}
-                       for a in (agents.get(i) for i in row["asset_ids"]) if a is not None]
+                       for a in (agents.get(i) for i in inside) if a is not None]
             words, says = STATES[row["state"]]
             parts.append(BoundaryPart(
                 id=row["id"], kind=row["kind"], kind_words=PART_KINDS[row["kind"]], label=row["label"],

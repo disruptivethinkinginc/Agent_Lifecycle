@@ -28,8 +28,9 @@ export function phases(t) {
 
       // Inventory: a miniature of the rail beside each system.
       await d.fresh("#/inventory/assets?as=acct-tech", 'document.querySelector(".mini-rail")', "the inventory with its miniature rails");
+      // The one systems table lists AI apps beside systems. A rail belongs to a system, so the rows counted are those.
       out.inventory = { rails: await count("#main .mini-rail"), marks: await count("#main td .mini-rail:first-of-type .mini-seg"), key: await one("#rail-key"),
-        rows: await count("#main tbody tr"), spoken: await one("#main .mini-rail .sr-only") };
+        rows: await count('#systems-table tr[data-row^="agt_"]'), spoken: await one("#main .mini-rail .sr-only") };
       const expense = await linkNamed("Expense Bot");
 
       // A system whose register entry and sources disagree.
@@ -73,7 +74,7 @@ export function phases(t) {
       await d.fresh("#/today?as=acct-tech", 'document.querySelector(\'a.q-next[href^="#/owners/"]\')', "Today with a leaver");
       out.leaver_button = await one('a.q-next[href^="#/owners/"]');
       await d.fresh(await hrefOf('a.q-next[href^="#/owners/"]'), 'document.getElementById("offboarding-here")', "a person's page");
-      out.person = { offboarding: await one("#offboarding-here"), sign_in: await one("#signs-in-as"), start_offered: await count("#start-offboarding, #link-sign-in") };
+      out.person = { offboarding: await one("#offboarding-here"), sign_in: await one("#signs-in-as"), start_offered: await count("#start-offboarding, #give-go, #tie-go") };
 
       // An evidence record: where it came from, and who may read the reference.
       await d.fresh(expense, 'document.querySelector(\'#main details.evidence-named a[href*="/evidence/ev_"]\')', "the record again");
@@ -162,7 +163,9 @@ export function phases(t) {
       await d.fresh(assistant, 'document.querySelector(\'.record-pane[data-pane="connections"] a[href*="/owners/per_"]\')', "the record with its owner");
       await d.fresh(await hrefOf('.record-pane[data-pane="connections"] a[href*="/owners/per_"]'), 'document.getElementById("start-offboarding")', "the owner's page");
       out.person = { sign_in_before: await one("#signs-in-as") };
-      await d.record("link-sign-in", 'document.getElementById("signs-in-as").textContent.includes("Ana Ruiz, Business owner")', "the sign-in tied to the person");
+      // Which sign-in is theirs is said under Access on the one record of a person.
+      await d.set("tie-member", "owner");
+      await d.record("tie-go", 'document.getElementById("access-result")', "the sign-in tied to the person");
       out.person.sign_in_after = await one("#signs-in-as");
       await d.set("off-last-day", "2027-01-15");
       await t.js('(document.getElementById("start-offboarding").click(), true)');

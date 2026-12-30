@@ -26,7 +26,8 @@ from deputyguard.store import Store
 from conftest import APP, CHROME, NODE, free_port, seeded_world
 
 WEB = Path(__file__).resolve().parents[1] / "deputyguard" / "web"
-PACKAGES = ('base', 'setup', 'record', 'cases', 'disposal', 'compliance', 'legal', 'people', 'industry', 'workbench')
+PACKAGES = ('base', 'setup', 'record', 'cases', 'disposal', 'compliance', 'legal', 'people', 'industry', 'workbench',
+            'inventory')
 
 
 def auth(principal: str, workspace: str | None = None) -> dict:

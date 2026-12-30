@@ -1,0 +1,105 @@
+/* DeputyGuard console: package "inventory". The systems table, its conditions and its tools, the People lens,
+   the person record and the map's zoom. The tokens are the product's own. */
+
+/* The page's own head is one line, so that the table starts high enough for eight rows in a 700 pixel window. */
+.inv-page > h1 { display: inline-block; margin: 0 12px 0 0; font-size: 1.3rem; vertical-align: baseline; }
+.inv-page > .lede { display: inline-block; margin: 0; font-size: 0.9rem; vertical-align: baseline; }
+.inv-page > .tabs { margin: 6px 0 8px; }
+.inv-page > .tabs a { padding: 5px 10px; }
+
+/* Conditions: counted chips. The count is drawn from the chip's own data, so the label stays the label. */
+.chips { display: flex; flex-wrap: wrap; gap: 4px 5px; align-items: center; margin: 0 0 6px; }
+.chip { min-height: 24px; padding: 0 3px 0 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; line-height: 1.2; border: 1px solid var(--line-strong); background: var(--surface); color: var(--ink); display: inline-flex; align-items: center; gap: 5px; }
+.chip::after { content: attr(data-count); font-weight: 700; background: var(--sunken); border-radius: 999px; padding: 1px 6px; min-width: 18px; text-align: center; }
+.chip[data-count="0"] { color: var(--ink-700); font-weight: 500; }
+.chip[aria-pressed="true"] { background: var(--action); border-color: var(--action); color: #FFFFFF; }
+.chip[aria-pressed="true"]::after { background: #FFFFFF; color: var(--action-pressed); }
+.chip.saved { border-style: dashed; }
+.chips-none { font-size: 0.78rem; }
+.chips-none > summary { cursor: pointer; color: var(--ink-700); padding: 3px 4px; }
+.chips-none[open] { flex-basis: 100%; }
+.chips-none .chips { margin: 4px 0 0; }
+
+/* One row of tools: search, type, grouping, columns, Clear and the one count. */
+.inv-tools { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 0 0 6px; font-size: 0.85rem; }
+.inv-tools input[type="search"] { width: 170px; min-height: 30px; padding: 2px 8px; font-size: inherit; }
+.inv-tools select { min-height: 30px; padding-top: 2px; padding-bottom: 2px; max-width: 140px; font-size: inherit; }
+.inv-tools button { min-height: 30px; padding: 2px 10px; font-size: inherit; }
+.inv-count { font-weight: 650; margin-left: auto; }
+.picker { position: relative; }
+.picker > summary { cursor: pointer; list-style: none; border: 1px solid var(--control); border-radius: var(--radius-control); padding: 4px 10px; font-weight: 600; background: var(--surface); min-height: 30px; }
+.picker > summary::-webkit-details-marker { display: none; }
+.picker[open] > summary { border-color: var(--action); background: var(--action-bg); }
+.picker-box { position: absolute; left: 0; top: calc(100% + 4px); z-index: 6; background: var(--surface); border: 1px solid var(--line-strong); border-radius: var(--radius-control); padding: 8px 12px; box-shadow: var(--e2); min-width: 190px; }
+.picker-box p { margin: 0 0 4px; }
+.picker .pick { display: block; padding: 2px 0; white-space: nowrap; }
+
+/* The table: nine columns in a 1100 pixel window with two lines to a row, name fixed, headers that sort. */
+.inv-wrap { overflow-x: auto; }
+table.inv { font-size: 0.8rem; line-height: 1.3; }
+table.inv th, table.inv td { padding: 4px 5px; }
+table.inv thead th { padding: 0; white-space: normal; vertical-align: bottom; }
+table.inv thead th.tick { padding: 4px 5px; }
+table.inv .tick { width: 22px; padding-right: 0; }
+table.inv .tick input { margin: 2px 0 0; }
+.sort-head { border: 0; background: transparent; min-height: 0; width: 100%; text-align: left; padding: 5px; font-size: 0.75rem; font-weight: 650; color: var(--ink-700); border-radius: 0; line-height: 1.2; }
+th.num .sort-head { text-align: right; }
+.sort-head:hover { background: var(--sunken); color: var(--ink); }
+th[aria-sort="ascending"] .sort-head::after { content: " \2191"; color: var(--action); }
+th[aria-sort="descending"] .sort-head::after { content: " \2193"; color: var(--action); }
+table.inv th.name { position: sticky; left: 0; z-index: 1; background: var(--surface); font-size: inherit; color: var(--ink); font-weight: 600; white-space: normal; min-width: 140px; max-width: 200px; border-bottom: 1px solid var(--line); box-shadow: 1px 0 0 var(--line); }
+table.inv thead th[data-col="name"] { position: sticky; left: 0; z-index: 2; box-shadow: 1px 0 0 var(--line); }
+table.inv th.name .tag { font-size: 0.7rem; padding: 0 6px; }
+table.inv th[data-col="open_items"] { width: 44px; }
+table.inv td .mini-rail { display: flex; gap: 2px; margin: 2px 0 1px; }
+table.inv td .mini-seg { width: 8px; height: 8px; border-width: 1.5px; }
+table.inv tr.group-head th { background: var(--sunken); color: var(--ink); font-size: 0.8rem; font-weight: 700; padding: 4px 5px; white-space: normal; }
+table.inv .flag { color: var(--safety-ink); font-weight: 650; }
+table.inv .tier { font-weight: 650; }
+table.inv .tier.high { color: var(--danger); }
+table.inv .tier.high::before { content: "! "; font-weight: 800; }
+table.inv .approval.ok { color: var(--success); font-weight: 650; }
+table.inv .approval.medium { color: var(--safety-ink); }
+table.inv .small { font-size: 0.72rem; }
+.scroll-cue { margin: 4px 0 0; }
+.scroll-cue::before { content: "\2192  "; }
+#coverage-line { margin: 8px 0 0; }
+#coverage-line button { min-height: 28px; padding: 2px 10px; }
+
+/* Any other table in Inventory: when it is wider than its room, its first column stays in view. */
+@media (min-width: 721px) {
+  .table-wrap.cued th:first-child, .table-wrap.cued td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
+}
+
+/* What can be done to the rows that are ticked. */
+.bulk-bar { position: sticky; bottom: 0; z-index: 4; margin-top: 8px; background: var(--surface); border: 1px solid var(--action); border-radius: var(--radius); padding: 10px 12px; box-shadow: var(--e2); }
+.bulk-bar .row { align-items: center; }
+.bulk-action { margin-top: 6px; }
+.bulk-action > summary { cursor: pointer; font-weight: 600; }
+.bulk-action .row { align-items: flex-end; margin-top: 6px; }
+.bulk-action .field { margin-bottom: 0; }
+.bulk-bar .refused { margin: 6px 0 0; }
+.save-view { margin-top: 12px; }
+.save-view > summary { cursor: pointer; font-weight: 600; }
+.save-view .card { margin-top: 8px; }
+
+/* The People lens and the person record. */
+#people-table table { font-size: 0.9rem; }
+.match-ask { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 6px 0; padding: 8px 12px; background: var(--action-bg); border-left: 4px solid var(--action); border-radius: var(--radius-control); }
+.match-question { margin: 0; font-weight: 650; }
+.role-list { margin: 0 0 14px; }
+.role-list h3 { margin: 10px 0 6px; }
+#person-access .card, #person-departure .headline { margin-top: 10px; }
+.member-person { margin-top: 2px; }
+
+/* The map: fitted to the width there is, with three buttons to change that. */
+.map-zoom { align-items: center; margin: 0 0 8px; }
+.map-zoom button { min-height: 30px; padding: 2px 10px; }
+.diagram .graph-scroll { cursor: grab; max-height: 72vh; overflow: auto; }
+.diagram .graph-scroll svg { display: block; max-width: none; }
+
+@media (max-width: 720px) {
+  table.inv th.name { position: static; max-width: none; box-shadow: none; }
+  .inv-count { margin-left: 0; }
+  .picker-box { position: static; box-shadow: none; }
+}

@@ -421,10 +421,12 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
     # source connected: the one claims system listed is a proposal, and nothing here says claims is clear.
     from .ext import industry
     for label, state, note, keys in (
-            ("Underwriting", "in_scope", "Model registry, release archive and decision references", ()),
-            ("Pricing", "in_scope", "Model registry and decision references", ()),
+            ("Underwriting", "in_scope", "Model registry, release archive and decision references",
+             ("UW-01", "UW-02", "UW-03", "UW-06", "UW-13", "UW-14", "UW-15")),
+            ("Pricing", "in_scope", "Model registry and decision references",
+             ("UW-04", "UW-05", "UW-07", "UW-09", "UW-10", "UW-12", "UW-16")),
             ("Claims", "no_source", "No claims system export has been added. One proposed system is listed.", ("UW-17",)),
-            ("Distribution and broker service", "in_scope", "Model registry", ()),
+            ("Distribution and broker service", "in_scope", "Model registry", ("UW-08", "UW-11")),
             ("Policy servicing", "no_source", "No source has been added for policy servicing", ()),
             ("Finance and reinsurance", "out_by_choice", "Left out of this workspace for the 2026 review", ())):
         industry.state_part(store, tenant_id, "fixture-compliance", moment[0], "line", label, state, note,

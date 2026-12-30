@@ -25,7 +25,10 @@ export function install(kit) {
     const title = (m) => m.name || "No name given";
     const rows = page.members.map((m) => h("tr", {},
       h("td", { "data-label": "Person" }, h("strong", {}, title(m)), m.you ? [" ", kit.tag("You", "yours")] : null,
-        h("div", { class: "muted small" }, `Stand-in: ${m.key}`)),
+        h("div", { class: "muted small", "data-sign-in": true }, page.demo ? `Stand-in: ${m.key}` : `Signs in as ${m.sign_in || "a local sign-in"}`),
+        m.person ? h("div", { class: "small", "data-person": true }, "On the staff list as ", h("a", { href: kit.link(`/owners/${m.person.id}`) }, m.person.name))
+          : m.proposed && page.can_link ? h("div", { class: "small", "data-proposed": true }, `${m.proposed.says} `,
+            kit.recorder(`same-${m.key}`, "Yes, the same person", false, () => ({ sign_in: m.key }), `/v1/people/records/${m.proposed.id}/access`)) : null),
       h("td", { "data-label": "Role" }, m.title || "No role"),
       h("td", { "data-label": "Here since" }, m.since ? kit.when(m.since) : "Part of the sample",
         m.recorded_at ? h("div", { class: "muted small" }, `Stored ${kit.timeWords(m.recorded_at, { seconds: true })}`) : null),
@@ -34,20 +37,20 @@ export function install(kit) {
       page.can_manage ? h("td", { "data-label": "Change" }, m.you ? h("span", { class: "muted small" }, "Another IT operator removes you")
         : kit.risky(`remove-${m.key}`, "Remove", `This will record that ${title(m)} (${m.title}) no longer works here. What they recorded stays, with their name as it was. Nothing is sent to them.`,
           kit.recorder(`confirm-remove-${m.key}`, `Remove ${title(m)}`, false, () => ({}), `/v1/people/${m.key}/removal`))) : null));
-    const who = h("select", { id: "add-who" }, h("option", { value: "" }, "Choose a stand-in"),
+    const who = h("select", { id: "add-who" }, h("option", { value: "" }, "Choose a local sign-in"),
       page.candidates.map((c) => h("option", { value: c.key }, c.name ? `${c.name} · ${c.label}` : c.label)));
     const role = h("select", { id: "add-role" }, h("option", { value: "" }, "Choose a role"),
       page.roles.map((r) => h("option", { value: r.role }, `${r.title}${r.takes_place ? " · takes a place" : ""}${r.fits ? "" : " · does not fit the plan"}`)));
-    const says = h("p", { id: "add-says", class: "muted", role: "status" }, "Choose a stand-in and a role.");
+    const says = h("p", { id: "add-says", class: "muted", role: "status" }, "Choose a local sign-in and a role.");
     const add = h("div", { class: "row", id: "add-go", hidden: true }, kit.recorder("person-add", "Add this person", true, () => ({ sign_in: who.value, role: role.value }), "/v1/people"));
     const choose = () => {
       const chosen = page.roles.find((r) => r.role === role.value);
       const person = page.candidates.find((c) => c.key === who.value);
       add.hidden = !(chosen && person && chosen.fits);
       says.className = chosen && !chosen.fits ? "warning" : "muted";
-      says.textContent = !chosen || !person ? (chosen ? `${chosen.does}${chosen.fits ? "" : ` ${chosen.why_not}`}` : "Choose a stand-in and a role.")
+      says.textContent = !chosen || !person ? (chosen ? `${chosen.does}${chosen.fits ? "" : ` ${chosen.why_not}`}` : "Choose a local sign-in and a role.")
         : !chosen.fits ? `Not possible on this plan. ${chosen.why_not} A business owner, a board reader or a reviewer can read here without taking a place.`
-          : `This will record: ${person.name || person.label} works here as ${chosen.title}. ${chosen.does} Nothing is sent to them: tell them yourself that their stand-in is "${person.label}".`;
+          : `This will record: ${person.name || person.label} works here as ${chosen.title}. ${chosen.does} Nothing is sent to them: tell them yourself that their sign-in is "${person.label}".`;
     };
     who.addEventListener("change", choose);
     role.addEventListener("change", choose);
@@ -62,8 +65,9 @@ export function install(kit) {
         h("tbody", {}, rows))),
       h("p", { class: "muted small" }, page.says),
       page.can_manage ? h("div", { class: "card", id: "add-person" },
-        h("h2", {}, "Add a person"),
-        h("p", { class: "muted" }, "A person is added as one of this computer's stand-ins, in one role. No invitation or email is sent."),
+        h("h2", {}, "Give a sign-in a role"),
+        h("p", { class: "muted" }, "One of this computer's local sign-ins is given one role here. No invitation or email is sent. To add somebody to the staff list, use ",
+          h("a", { href: kit.link("/inventory/people", { add: "1" }), id: "to-add-person" }, "People in Inventory"), "."),
         h("div", { class: "form-grid" }, kit.field("add-who", "Who", who), kit.field("add-role", "Their role here", role)),
         says, add) : null,
       page.history.length ? kit.section("Who was added and removed", `${page.history.length} recorded`, false,

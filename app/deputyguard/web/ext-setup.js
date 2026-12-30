@@ -177,7 +177,8 @@ export async function aiOrNot() {
       { label: "System", cell: (r) => h("a", { href: link(`/asset/${r.id}`) }, named(r.name)) },
       { label: "Type", cell: (r) => r.kind_says },
       { label: "What sources show", cell: (r) => [tag(r.sign.says, SIGN_TONE[r.sign.code] || "plain"), r.sign.current || r.sign.code === "no_sign" || r.sign.code === "listed_ai" ? null : h("div", { class: "muted small" }, "Last known: its source is out of date")] },
-      { label: "A person's answer", cell: answer },
+      // Where nobody has answered for any system, the line above says so once and the column is left out.
+      ...(page.rows.some((r) => r.decision) ? [{ label: "A person's answer", cell: answer }] : []),
       { label: "Owner", cell: (r) => (r.owner ? named(r.owner) : tag("Nobody named", "medium")) },
     ], page.rows, "No system is in this workspace yet.")),
     form);
@@ -275,8 +276,6 @@ export async function typedForms() {
   const toolType = h("select", { id: "typed-tool-type" }, [["tool", "An AI tool"], ["automation", "An automation"], ["agent", "An agent"]].map(([v, l]) => h("option", { value: v }, l)));
   const toolFor = h("input", { type: "text", id: "typed-tool-purpose", maxlength: "300" });
   const toolOwner = h("select", { id: "typed-tool-owner" }, h("option", { value: "" }, "Nobody yet"), people.filter((p) => p.roster_status !== "leaving").map((p) => h("option", { value: p.id }, p.display_name)));
-  const personName = h("input", { type: "text", id: "typed-person-name", maxlength: "120" });
-  const personTeam = h("input", { type: "text", id: "typed-person-team", maxlength: "80" });
   const leaver = h("select", { id: "typed-leaver" }, h("option", { value: "" }, "Choose a person"), people.map((p) => h("option", { value: p.id }, p.display_name)));
   const lastDay = h("input", { type: "date", id: "typed-last-day" });
   if (K.state.typed) { result.textContent = K.state.typed; K.state.typed = null; }
@@ -289,10 +288,8 @@ export async function typedForms() {
       h("div", { class: "row" }, field("typed-tool-name", "What it is called", toolName), field("typed-tool-type", "It is", toolType)),
       h("div", { class: "row" }, field("typed-tool-purpose", "What it is for (optional)", toolFor), field("typed-tool-owner", "Who answers for it", toolOwner)),
       h("div", { class: "row" }, record("typed-tool-add", "Add to your list", () => clean({ name: toolName.value.trim(), type: toolType.value, purpose: toolFor.value.trim(), owner_id: toolOwner.value }), "/v1/typed/tools"))),
-    h("details", { id: "typed-person" }, h("summary", {}, "Add a person"),
-      h("p", { class: "muted small" }, "For someone who is on no staff list yet. They are identified by their name, so a second person with exactly the same name is refused."),
-      h("div", { class: "row" }, field("typed-person-name", "Their name", personName), field("typed-person-team", "Team (optional)", personTeam)),
-      h("div", { class: "row" }, record("typed-person-add", "Add the person", () => clean({ name: personName.value.trim(), team: personTeam.value.trim() }), "/v1/typed/people"))),
+    h("p", { id: "typed-person" }, "To add one person: ", h("a", { href: K.link("/inventory/people", { add: "1" }) }, "People in Inventory"),
+      ". It looks for somebody of the same name first."),
     people.length ? h("details", { id: "typed-leaving" }, h("summary", {}, "Record that somebody is leaving"),
       h("p", { class: "muted small" }, "Their last day, without importing the staff list again. What they answer for then shows as needing a new owner."),
       h("div", { class: "row" }, field("typed-leaver", "Who", leaver), field("typed-last-day", "Their last day", lastDay)),

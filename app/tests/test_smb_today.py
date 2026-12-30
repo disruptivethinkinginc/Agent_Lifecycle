@@ -270,7 +270,7 @@ def test_removing_the_agent_record_while_its_job_is_enabled_blocks_closure():
     finding = only(found(today(world), "exit_incomplete", "Old Bot"))
 
     assert "still has a scheduled job" in finding["title"]
-    assert (finding["next_step"], finding["status"], finding["confidence"]) == ("Finish offboarding", "open", "confirmed")
+    assert (finding["next_step"], finding["status"], finding["confidence"]) == ("Finish retiring it", "open", "confirmed")
     assert check(world, "runtime")["status"] == "met"          # the record is gone, confirmed by two exports
     assert check(world, "execution")["status"] == "open"       # and it can still be started
     assert card(world, "OLD-1")["if_turned_off"]["verification"] == "open"

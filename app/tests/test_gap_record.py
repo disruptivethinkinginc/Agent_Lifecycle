@@ -734,8 +734,12 @@ def test_console_a_today_card_says_the_next_step_and_its_task_is_first_on_the_re
 def test_console_a_sample_offers_nothing_that_writes_and_no_dead_control(console):
     import pins_record
     sample = console["sample"]
-    before = {"Overview", "Connections", "History", "Map", "Table", "Print or save as PDF", "Close preview", "Show",
-              "Needs you", "To read", "Waiting on others", "Watching", "What this role does here", "Got it"}
+    import pins_inventory
+    # The systems table and the record of a person are the inventory package's: its chips, headings and "Close
+    # record", which took the place of "Close preview", are pinned there.
+    before = {"Overview", "Connections", "History", "Map", "Table", "Print or save as PDF", "Show",
+              "Needs you", "To read", "Waiting on others", "Watching", "What this role does here", "Got it",
+              "Download inventory (CSV)"} | pins_inventory.BUTTONS
     seen = {re.sub(r" \(\d+\)$", "", label) for label in sample["buttons"]}      # a count beside a label is not the label
     assert pins_record.BUTTONS <= seen <= before | pins_record.BUTTONS
     assert sample["writes"] == [] and sample["dead_controls"] == [] and sample["console_errors"] == []
@@ -774,7 +778,8 @@ def test_console_one_offboarding_record_is_opened_assigned_ticked_and_not_closed
     local = console["local"]
     off = local["offboarding"]
     assert "No sign-in is tied" in local["person"]["sign_in_before"]
-    assert "Ana Ruiz, Business owner is this person" in local["person"]["sign_in_after"]
+    # The tie is recorded from the Access part of the person's record now, in that part's words.
+    assert local["person"]["sign_in_after"].startswith("Ana Ruiz holds the Business owner role here")
     assert off["title"] == "Offboarding: Ana Ruiz" and off["lede"] == "Last day 2027-01-15. 0 of 4 tasks ticked."
     assert off["tasks"] == 4 and off["picture_nodes"] >= 3 and off["table_rows"] >= 1   # a table for the picture
     # The message goes through the outbox: text to copy, and a place to record what a person did with it.
@@ -797,7 +802,7 @@ def test_console_a_business_owner_is_asked_on_today_and_answers_for_themselves(c
     assert only(owner["decided"]).endswith("answering for themselves. No access changed.")
     assert local["writes"] == [
         "POST /v1/assets/{id}/purpose", "POST /v1/assets/{id}/approval", "POST /v1/assets/{id}/versions",
-        "POST /v1/assets/{id}/work", "POST /v1/findings/{id}/plan", "POST /v1/owners/{id}/sign-in",
+        "POST /v1/assets/{id}/work", "POST /v1/findings/{id}/plan", "POST /v1/people/records/{id}/access",
         "POST /v1/owners/{id}/offboarding", "POST /v1/offboardings/{id}/tasks", "POST /v1/offboardings/{id}/closure",
         "POST /v1/assets/{id}/owner/answer"]
     assert local["dead_controls"] == [] and local["console_errors"] == [] and local["requests_elsewhere"] == []

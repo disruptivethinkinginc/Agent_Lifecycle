@@ -39,7 +39,8 @@ export function phases(t) {
 
       const scope = await api("/v1/boundary", "util-sec");
       const inside = Object.keys(scope.assets)[0];
-      await d.fresh("#/inventory?as=util-sec", 'document.getElementById("boundary")', "the utility's inventory with what the workspace covers");
+      // What the workspace covers is shown once in Inventory, on its Coverage page.
+      await d.fresh("#/inventory/coverage?as=util-sec", 'document.getElementById("boundary")', "the utility's inventory with what the workspace covers");
       out.utility = { states: await d.texts("#boundary table .tag"), says: await d.texts("#boundary .boundary-says li") };
       await d.fresh(`#/asset/${inside}?as=util-sec`, 'document.getElementById("asset-boundary")', "a system inside the operational-technology boundary");
       out.utility.system = await one("#asset-boundary");

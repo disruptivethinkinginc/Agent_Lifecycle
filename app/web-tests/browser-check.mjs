@@ -306,8 +306,10 @@ async function operator() {
 
   // What the Free plan does not include is said in words, with nothing to press.
   op.plan_gates = {};
-  await go("#/groups?as=operator", 'document.getElementById("plan-gate")', "the groups plan notice");
-  op.plan_gates.groups = { text: await js(textOf("#plan-gate")), controls: await controls("#main") };
+  // Groups became conditions, which every plan has. The old address lands on the table, and what the plan leaves
+  // out is a saved view, said in words beside it.
+  await go("#/groups?as=operator", 'document.getElementById("save-view-plan")', "the saved-view plan notice, from the old Groups address");
+  op.plan_gates.groups = { text: await js(textOf("#save-view-plan")), controls: await controls("#save-view-plan") };
   await scan();
   await go("#/reports?as=operator", 'document.getElementById("digest")', "the digest plan notice");
   op.plan_gates.digest = { text: await js(textOf("#digest")), controls: await controls("#digest") };
