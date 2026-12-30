@@ -116,7 +116,8 @@ def test_the_console_sends_data_through_one_door_only():
     assert len(set(added)) == len(added) and not set(added) & set(wrote)
 
     def shape(pattern: str) -> str:
-        pattern = re.sub(r"[a-z]+_\[0-9a-f\]\{20\}", "{}", pattern)
+        # A record's identifier, or a practice copy's, which has a form of its own so that no workspace can have it.
+        pattern = re.sub(r"[a-z]+_\[0-9a-f\]\{20\}|pc-\[0-9a-f\]\{16\}", "{}", pattern)
         return re.sub(r"\([a-z0-9_|-]+\)", "{}", pattern)
 
     world = World()

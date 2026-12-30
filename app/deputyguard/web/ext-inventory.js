@@ -390,7 +390,7 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
       return h("li", { class: "row" }, h("span", {}, K.named(g.name), ` · ${count(g.count, "row")}`), button, status);
     })) : null;
     views = h("details", { class: "save-view", id: "save-view" }, h("summary", {}, "Save a view"), removal, groupForm(groups));
-  } else if (notOnPlan && savePlan) views = savePlan(notOnPlan);
+  } else if (notOnPlan && savePlan && !page.workspace.synthetic) views = savePlan(notOnPlan);
 
   return [
     chips,
