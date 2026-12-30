@@ -15,9 +15,9 @@ every package.
 """
 from __future__ import annotations
 
-from . import base, cases, compliance, disposal, industry, legal, people, record, setup
+from . import base, cases, compliance, disposal, industry, legal, people, record, setup, workbench
 
-PACKAGES = (base, setup, record, cases, disposal, compliance, legal, people, industry)
+PACKAGES = (base, setup, record, cases, disposal, compliance, legal, people, industry, workbench)
 BY_NAME = {package.NAME: package for package in PACKAGES}
 
 

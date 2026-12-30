@@ -25,6 +25,7 @@ from ..domain import iso, parse_timestamp
 from ..errors import Conflict, Forbidden, InvalidRequest, NotFound, ServiceError
 from ..opkit import Operation, Param, Setting  # noqa: F401  (what a package declares with)
 from . import people_log
+from .base import NOT_A_PERSON
 
 NAME = "people"
 # The IT operator runs the workspace, so manages its people and its pilot paperwork. The log is read by the roles
@@ -43,7 +44,7 @@ SAMPLE_READS = frozenset({"log.read"})
 # What the brief may count for a reader who holds nothing but the brief. It is used inside the brief and nowhere else.
 BRIEF_READS = frozenset({"inventory.read", "evidence.read", "incidents.read", "compliance.read"})
 # Reads the console's own frame makes on every screen. They say nothing about what a person looked at.
-QUIET = frozenset({"workspace_get", "settings_get", "members_list", "my_attention", "desk_get"})
+QUIET = frozenset({"workspace_get", "settings_get", "members_list", "my_attention", "desk_get", "workbench_get"})
 SAFE_SUBJECT = re.compile(r"[A-Za-z0-9_.:-]{1,80}")
 MARKS = ("looked", "weekly_check", "greeted")
 WEEK = timedelta(days=7)
@@ -753,7 +754,9 @@ class Service:
         events = store.events(tenant.id)
         looked = marks.get("looked")
         after = [e for e in events if looked is None or e.seq > looked.seq]
-        mine_out = [e for e in after if e.actor != ctx.principal]
+        # Other people's entries only: not the reader's own, and not what the product or a sample's set-up stored
+        # on nobody's behalf (the plan a new workspace starts on, for one).
+        mine_out = [e for e in after if e.actor != ctx.principal and e.actor not in NOT_A_PERSON]
         wall = store.wall() if callable(getattr(store, "wall", None)) else self.inv.clock()
         recent = [e for e in events if e.recorded_at and e.recorded_at >= wall - WEEK]
         tally = {"decided": 0, "verified": 0, "reopened": 0}
