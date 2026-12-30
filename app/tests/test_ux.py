@@ -155,7 +155,8 @@ def test_ux_07_a_held_asset_says_so_first_and_its_passport_is_read_one_part_at_a
     held = ux["held"]
     assert held["banner"].startswith("Legal hold") and "Contact Legal" in held["banner"]
     assert "Taking it out of service is not affected" in held["banner"]
-    assert held["parts"] == ["Overview", "Connections", "Activity", "Exit plan", "Evidence", "History", "Everything"]
+    assert held["parts"] == ["Overview", "Linked", "Connections", "Activity", "Exit plan", "Records and retention", "Decisions",
+                             "Evidence", "History", "Everything"]
     assert held["shown"] == ["overview"] and held["after_connections"] == ["connections"]
     assert held["map"]["drawn"] is True and held["map"]["label"]
     assert held["map"]["table_rows"] >= 1 and held["map"]["picture_hidden"] is True    # a table for every picture

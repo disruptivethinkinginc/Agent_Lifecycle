@@ -7,6 +7,8 @@
 // table is filtered by lives in the address and nowhere else, so a view can be copied, and a change of workspace
 // or of role starts from every row.
 
+import { addHere } from "./ext-agent.js";
+
 // The paths this package's own records are written through: a person added or tied to a sign-in, a role given to
 // a local stand-in, a review asked of an owner, where a system sits, and an owner's own review.
 export const WRITES = [/^\/v1\/people\/records$/, /^\/v1\/people\/records\/per_[0-9a-f]{20}\/access$/,
@@ -247,8 +249,8 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
           await after(`${who.options[who.selectedIndex].textContent} is named for ${count(chosen.length, "row")}. For a system the person is proposed and still has to accept. Nothing was sent.${left ? ` ${count(left, "row")} found by a source and not registered ${left === 1 ? "was" : "were"} left out.` : ""}`);
         } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
       });
-      forms.push(action("bulk-owner-card", "Name an owner", page.people.length ? [K.field("bulk-owner", "Owner", who), go]
-        : h("p", { class: "muted small" }, "Nobody on a staff list can be named yet. Add a staff list, or add a person on the People tab.")));
+      forms.push(action("bulk-owner-card", "Name an owner", [page.people.length ? null : h("p", { class: "muted small" }, "Nobody is on a staff list here yet."),
+        K.field("bulk-owner", "Owner", who), go, addHere(who, { id: "bulk-owner", then: "Tick the rows and name them to record it." })]));
     } else reasons.push(can.assign.why);
 
     if (can.ask_review.allowed) {
@@ -436,7 +438,9 @@ export async function coverageTab() {
 
 // --- the People lens (INV-7) and the one add flow (PPL-3) --------------------------------------------------------
 
-function addPerson(page) {
+// Used on the People page, and beside a list of people wherever an owner is chosen: there "done" takes the person who
+// was added or found and the page is not drawn again.
+export function addPerson(page, { done: finished = null, summary = "Add a person", open = null } = {}) {
   const { h } = K;
   const name = h("input", { type: "text", id: "person-name", maxlength: "120", autocomplete: "off" });
   const team = h("input", { type: "text", id: "person-team", maxlength: "80", autocomplete: "off" });
@@ -448,7 +452,7 @@ function addPerson(page) {
   const status = h("p", { class: "muted", role: "status", id: "person-status" });
   const asked = h("div", { id: "person-match" });
   const body = (extra) => ({ name: name.value.trim(), ...(team.value.trim() ? { team: team.value.trim() } : {}), ...(role.value ? { role: role.value, sign_in: signIn.value } : {}), ...extra });
-  const done = (made) => { K.state.personAdded = made.says; K.render(); };
+  const done = finished || ((made) => { K.state.personAdded = made.says; K.render(); });
   const sendIt = async (extra) => {
     status.textContent = "Recording.";
     try {
@@ -469,7 +473,7 @@ function addPerson(page) {
     if (role.value && !signIn.value) { status.textContent = "Choose which local sign-in is theirs, or leave the role out. Nothing was recorded."; return; }
     sendIt({});
   });
-  return h("details", { class: "card section", id: "add-person", open: K.state.query.get("add") === "1" }, h("summary", {}, "Add a person"),
+  return h("details", { class: "card section", id: "add-person", open: open === null ? K.state.query.get("add") === "1" : open }, h("summary", {}, summary),
     h("p", { class: "muted small" }, "For somebody who is on no staff list yet. If somebody like them is already here you are asked whether it is the same person before anything is added."),
     h("div", { class: "form-grid" }, K.field("person-name", "Their name", name), K.field("person-team", "Team (optional)", team),
       page.can_give ? K.field("person-role", "A role in this workspace (optional)", role) : null),

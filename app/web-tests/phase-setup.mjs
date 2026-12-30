@@ -193,8 +193,10 @@ export function phases(t) {
       // No file: a tool, a person and a leaving date are typed in.
       await d.fresh("#/add?as=operator", 'document.getElementById("typed-tool-add")', "the typed forms");
       await d.set("typed-tool-name", "Meeting notes bot");
-      await d.record("typed-tool-add", 'document.getElementById("typed-result").textContent.includes("Meeting notes bot")', "the typed tool");
-      out.typed = { tool: await one("#typed-result") };
+      // Adding one ends on its own record, which says that it worked.
+      await d.record("typed-tool-add", 'document.querySelector("#recorded .said-words") && document.querySelector("#recorded .said-words").textContent.includes("Meeting notes bot")', "the record of the typed tool");
+      out.typed = { tool: await one("#recorded .said-words") };
+      await d.fresh("#/add?as=operator", 'document.querySelector("#typed-person a")', "the typed forms once more");
       // One person is added in one place: the form points at People in Inventory, which looks for the name first.
       await d.fresh(await t.js(`document.querySelector("#typed-person a").getAttribute("href")`), 'document.getElementById("person-add-go")', "People, with the add form open");
       await d.set("person-name", "Sam Okafor");

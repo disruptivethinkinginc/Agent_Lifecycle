@@ -23,8 +23,9 @@ import * as extWorkbench from "./ext-workbench.js";
 import * as extInventory from "./ext-inventory.js";
 import * as extNav from "./ext-nav.js";
 import * as extLifecycle from "./ext-lifecycle.js";
+import * as extAgent from "./ext-agent.js";
 
-const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extNav, extLifecycle];
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extNav, extLifecycle, extAgent];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -160,7 +161,9 @@ function send(path, body) {
   delete state.accounts[state.principal];
   delete state.people[cacheKey()];
   delete state.settings[cacheKey()];
-  return call(path, { body });
+  // A page drawn again after one of its own actions says what was recorded: which action, and on which page.
+  const page = pathOf(location.hash);
+  return call(path, { body }).then((made) => { state.wrote = { path, page, says: made && typeof made.message === "string" ? made.message : null }; return made; });
 }
 
 // Store the zone for a workspace that was just made and is not yet the one in view.
@@ -1248,6 +1251,7 @@ function proposalCard(card, space, role) {
   const held = owner ? card.assignment : card.backup_assignment;
   const slot = card.identity.owners.find((o) => o.role === (owner ? "business" : "backup"));
   const canAssign = space.operations.includes("owner_assign") && card.identity.declared_lifecycle;
+  const canAdd = space.operations.includes("person_record_add");
   const path = `/v1/assets/${card.asset.id}/owner`;
   const pre = owner ? "owner" : "backup";
   const parts = [h("h3", {}, owner ? "Accountable owner" : "Backup owner"),
@@ -1288,13 +1292,17 @@ function proposalCard(card, space, role) {
         `This records a refusal on their behalf, under your name. ${owner ? "The system then has nobody proposed as accountable owner" : "The system then has no backup proposed"} until someone else is proposed. Record it?`,
         recorder(`${pre}-decline-confirm`, "Yes, record that they declined", false, answer("decline"), `${path}/response`))));
   }
-  if (canAssign && card.people.length) {
+  if (canAssign && (card.people.length || canAdd)) {
+    // Somebody who is on no staff list is added here, through the one add flow, and is then chosen.
     const select = h("select", { id: `${pre}-select` }, options(card.people));
-    parts.push(h("div", { class: "row" }, h("label", { for: `${pre}-select` }, "Someone on the current roster"), select,
+    const choose = h("div", { class: "row", hidden: !card.people.length }, h("label", { for: `${pre}-select` }, "Who"), select,
       recorder(`assign-${pre}`, held ? `Propose a different ${owner ? "owner" : "backup"}` : `Propose this ${owner ? "owner" : "backup"}`, false,
-        () => ({ owner_id: select.value, role }), path)));
+        () => ({ owner_id: select.value, role }), path));
+    select.addEventListener("change", () => { choose.hidden = !select.options.length; });
+    parts.push(card.people.length ? null : h("p", { class: "muted" }, "Nobody is on a staff list here yet. Say who it is, or ", h("a", { href: link("/add", { at: "list-roster" }) }, "bring in a staff list"), "."),
+      choose, canAdd ? extAgent.addHere(select, { id: pre, then: "Propose them to record it.", open: owner && !card.people.length }) : null);
   } else if (canAssign) {
-    parts.push(h("p", { class: "muted" }, "Bring in a staff roster first. An owner is chosen from the people on it, by staff identifier."));
+    parts.push(h("p", { class: "muted" }, "Nobody can be chosen yet: no staff list is here."));
   }
   return h("div", { class: "card", id: owner ? "assignment" : "backup-assignment" }, parts);
 }
@@ -1311,7 +1319,7 @@ function keepCard(card, space) {
       : h("p", { class: "muted" }, "No review date has been recorded."),
     h("p", { class: "muted small", id: "keep-says" }, keep ? keep.reason : "",
       // "Above" is said only where the form to propose an owner is drawn above.
-      transfer ? `${space.operations.includes("owner_assign") && card.people.length ? " To transfer it, propose a new owner above." : ""} ${transfer.reason}` : ""),
+      transfer ? `${space.operations.includes("owner_assign") && (card.people.length || space.operations.includes("person_record_add")) ? " To transfer it, propose a new owner above." : ""} ${transfer.reason}` : ""),
     keep && keep.available && space.operations.includes("asset_keep")
       ? [field("keep-review", "Date of the next review, within a year", date),
         h("div", { class: "row" }, recorder("keep-asset", "Record keep decision", false, () => ({ next_review: date.value }), `/v1/assets/${card.asset.id}/keep`))]
@@ -1352,6 +1360,7 @@ function contractCard(card, contract, space) {
       h("summary", {}, contract.recorded ? "Record it again" : "Record the contract", h("span", { class: "hint" }, "each record replaces the one before it")),
       h("p", { class: "muted small" }, "Answer what you know. Anything left unanswered stays a named gap. Name accounts and actions, never a password, key or token."),
       field("contract-verifier", "Who confirms that it has stopped", verifier),
+      space.operations.includes("person_record_add") ? extAgent.addHere(verifier, { id: "verifier", then: "Record the contract to keep it." }) : null,
       field("contract-starts", "What starts it, where no source shows a trigger", starts),
       field("contract-runs-as", "The account it runs as, by name, where no source shows one", runsAs),
       field("contract-retention", "What happens to the data it leaves", retention),
@@ -1454,9 +1463,10 @@ function standing(card) {
   return [v.stage_says, v.disagrees ? "medium" : v.stage === "found" ? "plain" : "ok", `the one verdict for this system (${v.line})`];
 }
 
-// The eight stages and the forms that move a system on are the lifecycle package's.
+// The stages, and under them the forms that move a system on, are the lifecycle package's where it is present.
 async function lifecycleRail(card) {
-  return [await kit.slot("lifecycleBar", card.asset.id, card.verdict), await kit.slot("lifecycleForms", card.asset.id)];
+  const [bar, forms] = await Promise.all([kit.slot("lifecycleBar", card.asset.id, card.verdict), kit.slot("lifecycleForms", card.asset.id)]);
+  return [bar || extRecord.rail(card.verdict), forms];
 }
 
 function assetMap(card) {
@@ -1523,14 +1533,16 @@ function assetMap(card) {
 const clipText = (text, max) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
 // The parts of a system's record, one at a time. "Everything" shows every part.
-const RECORD_PARTS = [["overview", "Overview"], ["connections", "Connections"], ["activity", "Activity"], ["exit", "Exit plan"],
-  ["evidence", "Evidence"], ["history", "History"], ["all", "Everything"]];
+const RECORD_PARTS = [["overview", "Overview"], ["linked", "Linked"], ["connections", "Connections"], ["activity", "Activity"], ["exit", "Exit plan"],
+  ["records", "Records and retention"], ["decisions", "Decisions"], ["evidence", "Evidence"], ["history", "History"], ["all", "Everything"]];
 // A name is flagged once, beside the title, where it holds markup characters.
 const unusual = (text) => { const out = flaggedName(text); return Array.isArray(out) ? out[2] : null; };
 const nmf = (ref) => flaggedName(nm(ref));
 
 async function viewAsset(id) {
-  const [card, space, limits, versions, work] = await Promise.all([get(`/v1/assets/${id}`), workspace(), get(`/v1/assets/${id}/constraints`),
+  const was = extAgent.before(id);                   // what to say, and where to return to, after an action on this page
+  const [card, space, limits, top, links, versions, work] = await Promise.all([get(`/v1/assets/${id}`), workspace(), get(`/v1/assets/${id}/constraints`),
+    get(`/v1/assets/${id}/header`), get(`/v1/assets/${id}/linked`),
     get(`/v1/assets/${id}/versions`).catch(() => null), get(`/v1/assets/${id}/work`).catch(() => null)]);
   const contract = card.contract ? await get(`/v1/assets/${id}/contract`) : null;
   const systems = versions && versions.can_record ? await get("/v1/agents", { limit: 200 }).then((page) => page.agents).catch(() => []) : [];
@@ -1550,8 +1562,9 @@ async function viewAsset(id) {
   const triggers = card.runs_here.flatMap((r) => r.triggers);
   const departure = card.context.next_actions.find((x) => x.action === "preview_departure");
   const departureLink = departure ? fromConsole(departure.console) : null;
-  const firm = (x) => extRecord.chip(x.known) || CERTAINTY[x.certainty] || words(x.certainty);
-  const lifecycle = await lifecycleRail(card);
+  // One line for where a fact comes from. The scale's full words and the records themselves are one press away.
+  const from = (x, about) => [extAgent.provenance(x.known, x.evidence, about) || [CERTAINTY[x.certainty] || words(x.certainty), evidence(x.evidence)],
+    x.current === false ? [" ", tag("Last known: source out of date", "medium")] : null];
 
   // One part at a time, so that the page answers one question. Nothing is removed: "Everything" shows every part.
   const asked = state.query.get("part");
@@ -1560,19 +1573,12 @@ async function viewAsset(id) {
     state.recordTab[id] = RECORD_PARTS.some(([key]) => key === asked) ? asked : "overview";
   }
   const panes = [];
-  const pane = (key, ...children) => { const el = h("section", { class: "record-pane", "data-pane": key }, children); panes.push([key, el]); return el; };
-  const tabs = RECORD_PARTS.map(([key, label]) => {
-    const button = h("button", { type: "button", class: "seg", id: `part-${key}` }, label);
-    button.addEventListener("click", () => { state.recordTab[id] = key; showPart(); });
-    return [key, button];
-  });
-  const showPart = () => {
-    const which = RECORD_PARTS.some(([key]) => key === state.recordTab[id]) ? state.recordTab[id] : "overview";
-    for (const [key, el] of panes) el.hidden = !(which === "all" || which === key);
-    for (const [key, button] of tabs) button.setAttribute("aria-pressed", String(key === which));
-  };
+  const pane = (key, ...children) => { const el = h("section", { class: "record-pane", id: `pane-${key}`, role: "tabpanel", "aria-labelledby": `part-${key}`, "data-pane": key }, children); panes.push([key, el]); return el; };
+  const lifecycle = await lifecycleRail(card);
+  const { bar, show } = extAgent.tabs(id, RECORD_PARTS, panes);
   const nextSteps = [
     mayDraft ? h("p", {}, h("a", { class: "next quiet", id: "draft-for-asset", href: link("/requests/new", { asset: card.asset.id }) }, "Draft an access request for this system")) : null,
+    departureLink ? h("p", {}, h("a", { class: "next quiet", href: departureLink }, "Preview the owner's departure"), h("span", { class: "muted small" }, " What they answer for, and what would need a new owner. Looking records nothing.")) : null,
     card.quarantine && fromConsole(card.quarantine.console)
       ? h("div", { class: "verdict medium", id: "case-on-asset" }, h("strong", {}, "An out-of-service case is open on this system"),
         h("a", { id: "case-link", href: fromConsole(card.quarantine.console) }, `${card.quarantine.number}: ${card.quarantine.headline}`))
@@ -1588,22 +1594,13 @@ async function viewAsset(id) {
         h("a", { id: "destruction-link", href: fromConsole(card.destruction.console) }, `${card.destruction.number}: ${card.destruction.headline}`))
       : null];
 
-  const page = h("div", {},
-    head(name, a.purpose, h("a", { href: link("/inventory/assets") }, "Inventory")),
-    h("div", { class: "row" },
-      a.key ? h("span", { class: "mono" }, a.key) : null, tag(cap(words(a.asset_type))), unusual(name),
-      tag(`Systems list lists it as ${words(a.approval)}`, "plain"),
-      a.declared_lifecycle ? tag(`Systems list: ${(REGISTER[a.declared_lifecycle] || cap(words(a.declared_lifecycle))).toLowerCase()} since ${day(a.lifecycle_since)}`, a.declared_lifecycle === "active" ? "plain" : "medium") : tag("Not on your systems list", "medium"),
-      tag(`Usage evidence: ${a.usage.label}`, "plain")),
-    // The one verdict: the same line the inventory, a case and a report show for this system.
-    extRecord.verdictLine(card.verdict),
-    h("p", { class: "muted small" }, asOf(card.context)),
+  const [trail, ...title] = head(name, a.purpose, h("a", { href: link("/inventory/assets") }, "Inventory"));
+  const hold = limits.blocked && legalHold(limits) ? h("p", { class: "held-line", id: "held-banner" },
+    h("strong", {}, "Legal hold"), ` ${limits.reasons.map((r) => r.text).join(" ")} `, limits.reasons.filter((r) => r.reference).map((r) => h("span", { class: "mono small" }, `${r.reference} `)),
+    "Nothing of it may be handed off for disposal. Taking it out of service is not affected.") : null;
 
-    limits.blocked ? h("div", { class: `verdict ${legalHold(limits) ? "hold" : "medium"}`, id: "held-banner" },
-      h("strong", {}, legalHold(limits) ? "Legal hold" : "Disposal restricted"),
-      h("span", {}, ` ${limits.reasons.map((r) => r.text).join(" ")} `, limits.reasons.filter((r) => r.reference).map((r) => h("span", { class: "mono small" }, `${r.reference} `)),
-        "Nothing of it may be handed off for disposal. Taking it out of service is not affected.")) : null,
-    h("div", { class: "segs record-tabs", role: "group", "aria-label": "Parts of this record" }, tabs.map(([, button]) => button)),
+  const page = h("div", { class: "record" },
+    trail, await extAgent.header(top, { title, unusual: unusual(name), hold }), bar,
 
     pane("overview",
     findings.length ? [h("h2", { id: "task-first" }, task && findings[0].id === task ? "What you came here to do" : "Open on this system"),
@@ -1611,47 +1608,49 @@ async function viewAsset(id) {
       change ? changeCard(change, card, space) : null,
       ownerTask ? ownershipCards(card, space) : null] : null,
 
+    h("h2", { id: "in-short-title" }, "In short"),
+    h("div", { class: "card", id: "in-short" }, h("ul", { class: "says" }, card.summary.map((s) => h("li", {},
+      h("div", { class: "say-text" }, s.text), extAgent.provenance(s.known, s.evidence, s.text))))),
+
     h("h2", {}, "Where it stands"),
+    kit.has("lifecycleBar") ? null : extRecord.verdictLine(card.verdict),
     lifecycle,
 
     h("h2", {}, "If it is switched off"),
     extRecord.stopsCard(card),
-
-    h("h2", {}, "In short"),
-    h("div", { class: "card" }, h("ul", { class: "says" }, card.summary.map((s) => h("li", {},
-      h("div", { class: "say-text" }, s.text),
-      h("div", { class: "row small" }, extRecord.chip(s.known)),
-      evidence(s.evidence))))),
-    departureLink ? h("p", {}, h("a", { class: "next quiet", href: departureLink }, "Preview the owner's departure")) : null,
     ownerTask ? null : ownershipCards(card, space),
+    h("h2", {}, "What you can look into next"),
     nextSteps),
 
-    pane("connections", h("h2", {}, "Connections"), assetMap(card),
+    pane("linked", h("h2", {}, "Linked to this system"), extAgent.linkedPanel(links)),
+
+    pane("connections", h("h2", { id: "connections-top" }, "Connections"), assetMap(card),
     section("Owner and deputy", null, true, ownerRows(a.owners)),
 
     section("Credentials by reference", count(accounts.length, "account"), false,
       h("p", { class: "muted small" }, "Accounts and credential references only. Secret values are never collected, stored or shown."),
       accounts.length
         ? table([
-          { label: "Acts as", cell: (i) => [nmf(i.resource), evidence(i.evidence)] },
+          { label: "Acts as", cell: (i) => nmf(i.resource) },
           { label: "Shared", cell: (i) => (i.shared ? tag(`Shared with ${count(i.consumers - 1, "other")}`, "medium") : "No other user known") },
-          { label: "How firmly known", cell: (i) => [firm(i), i.current ? "" : [" ", tag("Last known: source out of date", "medium")]] },
+          { label: "Where this comes from", cell: (i) => from(i, nm(i.resource)) },
         ], accounts)
         : h("p", { class: "muted" }, "No account or credential reference is listed by a connected source. That is not evidence that it holds none.")),
 
     section("Tool and MCP connections", count(tools.length, "connection"), false, tools.length
       ? table([
-        { label: "Connection", cell: (c) => [nmf(c.resource), evidence(c.evidence)] },
+        { label: "Connection", cell: (c) => nmf(c.resource) },
+        { label: "Where this comes from", cell: (c) => from(c, nm(c.resource)) },
         { label: "Since the first import", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
         { label: "Seen in use", cell: (c) => (c.observed ? tag("Observed", "ok") : "Not observed") },
       ], tools)
       : h("p", { class: "muted" }, "No tool or MCP connection is listed by a connected source.")),
 
     section(q.can_do, `Could reach it, not seen doing so · ${count(card.can_do.length, "route")}`, false, table([
-      { label: "It could", cell: (c) => [canPhrase(c), unusual(nm(c.resource)), c.resource.classification ? [" ", tag(c.resource.classification, "plain")] : null, evidence(c.evidence)] },
+      { label: "It could", cell: (c) => [canPhrase(c), unusual(nm(c.resource)), c.resource.classification ? [" ", tag(c.resource.classification, "plain")] : null] },
       { label: "Through", cell: (c) => (c.via.length ? c.via.map(nm).join(" then ") : "Directly") },
       { label: "Label", cell: (c) => tag(c.label, c.observed ? "ok" : "plain") },
-      { label: "How firmly known", cell: (c) => [firm(c), c.current ? "" : [" ", tag("Last known: source out of date", "medium")]] },
+      { label: "Where this comes from", cell: (c) => from(c, canPhrase(c)) },
       { label: "Since the first import", cell: (c) => (c.new_since_baseline ? tag(`New ${day(c.appeared_at)}`, "medium") : "") },
     ], card.can_do, "No access is known from connected sources. That is not evidence that it has none."))),
 
@@ -1674,9 +1673,9 @@ async function viewAsset(id) {
 
     section("Triggers", count(triggers.length, "known trigger"), true, triggers.length
       ? table([
-        { label: "What starts it", cell: (t) => [nmf(t.resource), evidence(t.evidence)] },
+        { label: "What starts it", cell: (t) => nmf(t.resource) },
         { label: "State", cell: (t) => t.state || "Not reported" },
-        { label: "How firmly known", cell: (t) => [firm(t), t.current ? "" : [" ", tag("Last known: source out of date", "medium")]] },
+        { label: "Where this comes from", cell: (t) => from(t, nm(t.resource)) },
       ], triggers)
       : h("p", { class: "muted" }, "Nothing is known to start it. That is not evidence that nothing does.")),
 
@@ -1684,6 +1683,8 @@ async function viewAsset(id) {
     extRecord.versionsCard(card, versions, systems)),
 
     pane("exit",
+    // The one line of its cases speaks of leaving service. Beside the eight stages it would read as a second stage.
+    kit.has("lifecycleBar") ? [h("h2", {}, "How far its exit has got"), extRecord.verdictLine(card.verdict)] : null,
     contractCard(card, contract, space),
     h("h2", {}, "Who does what, and by when"),
     extRecord.workCard(card, work),
@@ -1715,13 +1716,16 @@ async function viewAsset(id) {
       stepList(off.steps),
       h("h4", {}, "After retirement"),
       h("ul", { class: "unknowns", id: "destroy-note" }, card.actions.filter((x) => x.action === "destroy").map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason, " ",
-        h("a", { id: "preview-destruction", href: link(`/destruction/new/${card.asset.id}`) }, "Open the disposal preview"))))),
+        h("a", { id: "preview-destruction", href: link(`/destruction/new/${card.asset.id}`) }, "Open the disposal preview")))))),
 
+    pane("records", h("h2", {}, "Records and retention"),
     section("Disposal restrictions", limits.blocked ? count(limits.reasons.length, "reason") : "None recorded", limits.blocked,
       h("div", { id: "constraints" },
         limits.reasons.map((r) => h("div", { class: "verdict medium restriction" }, h("strong", {}, r.text),
           ` Ask: ${r.route}.`, r.reference ? [" Reference ", h("span", { class: "mono" }, r.reference), "."] : null)),
         h("p", { class: "muted small" }, limits.says)))),
+
+    pane("decisions", h("h2", {}, "Decisions")),
 
     pane("evidence",
     h("h2", {}, "Evidence"),
@@ -1730,8 +1734,8 @@ async function viewAsset(id) {
     h("h3", {}, "What each statement rests on"),
     h("div", { class: "card", id: "rests-on" }, table([
       { label: "Statement", cell: (s) => s.text },
-      { label: "How firmly known", cell: (s) => extRecord.chip(s.known) },
-      { label: "Evidence", cell: (s) => evidence(s.evidence) || h("span", { class: "muted" }, "No supporting record") },
+      { label: "Where this comes from", cell: (s) => extAgent.provenance(s.known, s.evidence, s.text) },
+      { label: "Records", num: true, cell: (s) => (s.evidence.length ? count(s.evidence.length, "record") : h("span", { class: "muted" }, "No supporting record")) },
     ], card.summary, "No statement is made about this system.")),
     section("Purpose, version and host", "what the systems list and the sources give", true,
       h("dl", { class: "kv" },
@@ -1746,21 +1750,22 @@ async function viewAsset(id) {
           h("dt", {}, "Host"), h("dd", {}, h("span", { class: "mono" }, `${r.deployment.runtime.native.type} ${r.deployment.runtime.native.id}`),
             r.deployment.runtime.referenced_only ? " · never listed by a connected source" : ` · ${words(r.deployment.runtime.observed_state)}${r.deployment.runtime.state ? `, ${r.deployment.runtime.state}` : ""}`),
           h("dt", {}, "Tied to this system"), h("dd", {}, `${words(r.deployment.attribution.status)} (${r.deployment.attribution.basis.join(", ") || "no basis"})`)),
-      ]) : h("p", { class: "muted" }, "No source shows where this system runs."))),
+      ]) : h("p", { class: "muted" }, "No source shows where this system runs.")),
+    about(card.context)),
 
     pane("history",
     section("History", `${card.history.length} ${card.history.length === 1 ? "entry" : "entries"}`, true,
       h("p", { class: "muted small" }, "Each line says where it comes from: a source's report, a member's decision, a step of a case, or a person's entry."),
-      extRecord.historyList(card, card.context.generated_at))),
-    about(card.context));
-  showPart();
-  return page;
+      extRecord.historyList(card, card.context.generated_at))));
+  show();
+  extAgent.landing(page, { id, panes, show, page: top });
+  return extAgent.after(page, was, top);
 }
 
 // --- application, departure preview, evidence --------------------------------------------------
 
 async function viewProduct(id) {
-  const [page, today] = await Promise.all([get("/v1/products"), get("/v1/findings")]);
+  const [page, today, space] = await Promise.all([get("/v1/products"), get("/v1/findings"), workspace()]);
   const p = page.products.find((x) => x.id === id);
   if (!p) throw new ApiError(404, "not_found", "Not found.");
   const finding = [...today.needs_decision, ...(today.baseline_review ? today.baseline_review.findings : [])].find((f) => f.id === p.finding_id);
@@ -1771,8 +1776,9 @@ async function viewProduct(id) {
     h("p", {}, h("strong", {}, "Owner: "), p.owner && p.owner.name ? [flaggedName(p.owner.name), p.owner.state && p.owner.state !== "active" ? ` (${ROSTER[p.owner.state] || words(p.owner.state)})` : ""] : "Nobody named.",
       p.owner && p.owner.recorded ? [" ", h("span", { class: "muted small" }, recordedLine(p.owner.recorded, "Named"))] : null),
     h("p", { class: "muted small" }, "An owner of an application is a name on a record. They are not asked and nothing is sent."),
-    page.can_assign_owner && (page.people || []).length ? h("div", { class: "row" }, field("product-owner", "Name as owner", ownerPick),
-      recorder("product-owner-save", "Record the owner", false, () => ({ products: [p.id], ...(ownerPick.value ? { owner_id: ownerPick.value } : {}) }), "/v1/products/owners")) : null);
+    page.can_assign_owner && ((page.people || []).length || space.operations.includes("person_record_add")) ? [h("div", { class: "row" }, field("product-owner", "Name as owner", ownerPick),
+      recorder("product-owner-save", "Record the owner", false, () => ({ products: [p.id], ...(ownerPick.value ? { owner_id: ownerPick.value } : {}) }), "/v1/products/owners")),
+      space.operations.includes("person_record_add") ? extAgent.addHere(ownerPick, { id: "product", then: "Record the owner to keep it." }) : null] : null);
   return h("div", {},
     head(p.name, "One decision about the product. Its installations are listed underneath.", h("a", { href: link("/inventory/applications") }, "Inventory")),
     h("div", { class: "row" },
@@ -5377,7 +5383,7 @@ async function viewAdd() {
           has("roster") ? " Staff first, so that owners match." : ""),
           h("div", { class: "row" }, go, status),
           h("p", { class: "muted small" }, "Recorded in this workspace only. Importing the same file again adds nothing.")]
-        : h("p", { class: "muted", id: "add-waiting" }, !adding.entries.length ? "Add at least one list above to continue. Any one is enough to start."
+        : h("p", { class: "muted", id: "add-waiting" }, !adding.entries.length ? (first ? "Add at least one list above to continue. Any one is enough to start." : "No file is waiting to be imported.")
           : !sending.length ? "Nothing here can be imported on this plan. Remove a list or choose which to keep."
           : `Still needed before importing: ${list(waitingOn)}.`)));
   };
@@ -6159,6 +6165,8 @@ async function decorate(route, node, args, space) {
     return out;
   };
   const top = await made("top");
+  // A system's record keeps its blocks in its tabs, so it places them itself.
+  if (typeof node.land === "function") { node.land(top, await made("end")); return node; }
   const anchor = node.querySelector(":scope > .lede") || node.querySelector(":scope > h1");
   if (top.length && anchor) anchor.after(...top); else if (top.length) node.prepend(...top);
   node.append(...await made("end"));
