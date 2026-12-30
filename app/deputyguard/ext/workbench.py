@@ -120,15 +120,15 @@ QUICK = {
              ("Read the exception cases", "/reports/reviews", None), ("Read the evidence of testing", "/assurance", None)),
     "reviewer": (("Approve a request", "request#decide", "requests.decide"), ("Refuse a request", "request#decide", "requests.decide"),
                  ("Ask for more on a request", "request#decide", "requests.decide"), ("Read the inventory", "/inventory", None)),
-    "auditor": (("Freeze a sample", "/sampling#freeze", "audit.sample"), ("Open a decision trace", "/reports/reviews", None),
+    "auditor": (("Freeze a sample", "examination#freeze", "audit.sample"), ("Open a decision trace", "/reports/reviews", None),
                 ("Read the workspace log", "/log", "log.read")),
     "board": (("Print the brief", "/brief", None), ("Compare with earlier periods", "/trend", None),
               ("Read the words used here", "/words", None)),
     "records": (("Review a disposal list", "disposal#clear", "destruction.review"),
-                ("Record retention", "/retention#record-form", "records.manage"), ("Read the disposition log", "/retention", None)),
+                ("Record retention", "/retention?for=records#choose-one", "records.manage"), ("Read the disposition log", "/retention", None)),
     "privacy": (("Record an incident", "/deadlines#incident-report-form", "incidents.manage"),
-                ("Record retention", "/retention#record-form", "records.manage"), ("Read the one-page brief", "/brief", None)),
-    "steward": (("Record retention", "/retention#record-form", "records.manage"), ("Read the inventory", "/inventory", None),
+                ("Record retention", "/retention?for=records#choose-one", "records.manage"), ("Read the one-page brief", "/brief", None)),
+    "steward": (("Record retention", "/retention?for=records#choose-one", "records.manage"), ("Read the inventory", "/inventory", None),
                 ("Read the one-page brief", "/brief", None)),
     "viewer": (("Read the inventory", "/inventory", None), ("Read the one-page brief", "/brief", None),
                ("See what changed", "/inventory/changes", None)),
@@ -317,7 +317,11 @@ class Service:
             path, _, control = href.partition("#")
             path, _, extra = path.partition("?")
             query = dict([extra.split("=")]) if extra else {}
-            if path in ONE_OF and not allowed:
+            if path == "examination":                   # a sample is drawn from one examination: the first on the list
+                exams = (seen.read("exams_list") or {}).get("exams", []) if allowed else []
+                path = f"/exam/{exams[0]['id']}" if exams else "/reports/reviews"
+                allowed, why = bool(exams), why if exams or not allowed else "No examination is open to draw a sample from."
+            elif path in ONE_OF and not allowed:
                 path = ONE_OF[path][0][2]
             elif path in ONE_OF:                        # done on one object: the first that waits for it, or none
                 kind, none = ONE_OF[path]
@@ -402,7 +406,9 @@ class _Gather:
             due = lead["due"] or next((item["due"] for item in found if item["due"]), None)
             href = lead["href"] or next((item["href"] for item in found if item["href"]), None) or "/today"
             since = min((item["since"] for item in found if item["since"]), default=None)
-            mine = any(item["mine"] for item in found)
+            # A notice tells this role of something. It does not make somebody else's step theirs.
+            asks = [item for item in found if not item["notice"]]
+            mine = any(item["mine"] for item in (found if self.read_only or not asks else asks))
             label, query = lead["action"], lead["query"]
             if not mine and not READS.match(label):     # somebody else's step: the button opens it and offers no task
                 label = f"Open the {OPENS[kind]}" if kind in OPENS else "Open"
@@ -483,7 +489,7 @@ class _Gather:
                      action=f.get("action") or label, weight=weight, finding=f["id"],
                      query={"task": f["id"]} if link and link.startswith("/asset/") and re.fullmatch(r"fnd_[0-9a-f]{20}", f["id"])
                      else {"at": "product-review"} if link and link.startswith("/product/")
-                     else {"at": "start-off"} if link and link.startswith("/owners/") else None,
+                     else {"at": "offboarding-here"} if link and link.startswith("/owners/") else None,
                      held=subject["type"] == "asset" and subject.get("id") in held)
 
         for f in page["needs_decision"]:

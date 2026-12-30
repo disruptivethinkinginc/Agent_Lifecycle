@@ -167,7 +167,7 @@ async function reviewsCard(x, space) {
           h("div", { class: "muted small" }, `${kit.count(e.revisions, "sample")} kept · ${e.relied_how === "marked" ? "marked by a person" : "the first one frozen"}`)] : "Not frozen") },
       ], page.exams, "No examination is recorded in this workspace."),
       cases.cases.length ? [h("h4", {}, "Exception cases"), kit.table([
-        { label: "Case", cell: (c) => h("a", { href: link(`/exception/${c.id}`) }, `${c.number} · ${c.decision.ref}`) },
+        { label: "Case", cell: (c) => h("a", { href: link(`/exception/${c.id}`) }, c.decision ? `${c.number} · ${c.decision.ref}` : c.number) },
         { label: "What is missing", cell: (c) => kit.cap(c.gap_says) },
         { label: "Assigned to", cell: (c) => c.owner.name || "Nobody on the roster" },
         { label: "Due", cell: (c) => [c.due, c.overdue ? [" ", kit.tag("Overdue", "high")] : null] },
@@ -479,6 +479,8 @@ export async function viewException(x, id) {
   const e = await kit.get(`/v1/exceptions/${id}`);
   const until = date("accept-until");
   const why = text("accept-note", { maxlength: "300" });
+  const retestBy = date("accept-retest");
+  const refusal = text("refuse-note", { maxlength: "300" });
   const checked = text("close-note", { maxlength: "300" });
   const criteria = text("criteria-text", { maxlength: "300", value: e.criteria || "" });
   const retestDue = date("criteria-due");
@@ -487,7 +489,7 @@ export async function viewException(x, id) {
   const found = text("retest-note", { maxlength: "300" });
   const state = e.state === "risk_accepted" ? `Risk accepted until ${e.accepted_until}` : pair(x.EXC_STATE, e.state)[0];
   return h("div", { class: "doc" },
-    kit.head(`${e.number} · ${kit.cap(e.gap_says)}`, `Decision ${e.decision.ref}, in ${e.exam.ref}.`, crumbs(h("a", { href: link(`/exam/${e.exam.id}`) }, e.exam.ref), e.number)),
+    kit.head(`${e.number} · ${kit.cap(e.gap_says)}`, `${e.about.text}.`, e.exam ? crumbs(h("a", { href: link(`/exam/${e.exam.id}`) }, e.exam.ref), e.number) : crumbs(e.number)),
     tools(),
     h("div", { class: `verdict ${e.state === "closed" ? "ok" : "medium"}` }, h("strong", { id: "exception-state" }, state), ` ${e.says}`,
       e.overdue ? [" ", kit.tag("Overdue", "high")] : null),
@@ -501,7 +503,9 @@ export async function viewException(x, id) {
       h("p", { class: "muted small", id: "case-opened" }, byLine({ by: e.opened_by, by_says: e.opened_by_says, at: e.opened_at, recorded_at: e.recorded_at }, "Opened")),
       e.acceptance_note ? h("p", { class: "muted", id: "case-accepted" }, `Risk accepted by ${e.accepted_by_says || e.accepted_by}: ${e.acceptance_note}`) : null,
       e.closed ? h("p", { class: "muted", id: "case-closed" }, `Closed by ${e.closed.by_says || kit.actor(e.closed.by)}, ${kit.when(e.closed.at)}: ${e.closed.note}`) : null,
-      h("p", { class: "no-print" }, h("a", { class: "next quiet", href: link(`/decision/${e.decision.id}`) }, "Open the decision's trace"))),
+      e.answer ? h("p", { class: "muted", id: "case-answered" }, `${e.answer.says}: ${e.answer.response === "supplied" ? "it is kept at" : "it cannot be supplied"}. ${e.answer.note}`) : null,
+      e.refused ? h("p", { class: "muted", id: "case-refused" }, `Risk refused by ${e.refused.by_says}, ${kit.when(e.refused.at)}: ${e.refused.note}`) : null,
+      e.about.href ? h("p", { class: "no-print" }, h("a", { class: "next quiet", href: link(e.about.href) }, e.decision ? "Open the decision's trace" : "Open the system")) : null),
     h("div", { class: "card", id: "stay-closed" },
       h("h3", {}, "What keeps it closed, and the retest"),
       e.criteria ? h("p", { id: "criteria" }, h("strong", {}, "To stay closed: "), e.criteria, e.retest_due ? ` A retest is due by ${e.retest_due}.` : " No retest date is set.")
@@ -520,11 +524,16 @@ export async function viewException(x, id) {
         h("div", { class: "row" }, kit.recorder("retest-record", "Record the retest", false,
           () => ({ expected_revision: e.revision, result: result.value, note: found.value }), `/v1/exceptions/${id}/retests`))) : null),
     e.can.accept_risk ? h("div", { class: "card no-print", id: "accept-risk" },
-      h("h3", {}, "Accept the risk until a date"),
+      h("h3", {}, "Accept the risk until a date, or refuse it"),
       h("p", { class: "muted small" }, "A decision, recorded with its date and its reason. It supplies no evidence: the gap is still counted, and the case reopens when the date passes."),
-      kit.field("accept-until", "Until", until), kit.field("accept-note", "Who decided and why", why),
+      kit.field("accept-until", "Until", until), kit.field("accept-note", "Who decided and why", why), kit.field("accept-retest", "Retest due by (left empty: the day it ends)", retestBy),
       h("div", { class: "row" }, kit.recorder("exception-accept", "Record the acceptance", false,
-        () => ({ expected_revision: e.revision, outcome: "risk_accepted", until: until.value, note: why.value }), `/v1/exceptions/${id}/decision`))) : null,
+        () => ({ expected_revision: e.revision, outcome: "risk_accepted", until: until.value, note: why.value, ...(retestBy.value ? { retest_due: retestBy.value } : {}) }), `/v1/exceptions/${id}/decision`)),
+      h("details", { class: "evidence", id: "refuse-risk" }, h("summary", {}, "Refuse the risk"),
+        h("p", { class: "muted small" }, "The case stays open and goes back to the compliance officer for the evidence."),
+        kit.field("refuse-note", "Why it is refused", refusal),
+        h("div", { class: "row" }, kit.recorder("exception-refuse", "Record the refusal", false,
+          () => ({ expected_revision: e.revision, outcome: "risk_refused", note: refusal.value }), `/v1/exceptions/${id}/decision`)))) : null,
     e.can.close ? h("div", { class: "card no-print", id: "close-exception" },
       h("h3", {}, "Close the case"),
       h("p", { class: "muted small" }, "The missing evidence is on record now."),

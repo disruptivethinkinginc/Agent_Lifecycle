@@ -1431,7 +1431,7 @@ async function dg03c() {
   const clock = await js(`Array.from(document.querySelectorAll("#incident-clocks tbody tr")).find((r) => r.textContent.includes(${JSON.stringify(NOTICE)})).querySelector('button[id^="receive-"]').id.slice("receive-".length)`);
   await d.set(`done-${clock}`, "2026-12-28T08:00");
   await d.set(`receipt-${clock}`, "FIL-2291 in the filing system");
-  await d.record(`receive-${clock}`, `${clockState} === "Done on time"`, "the recorded receipt");
+  await d.record(`receive-${clock}`, `${clockState} === "Met"`, "the recorded receipt");
   out.met = await reading();
   out.receipt = (await js(cell("#incident-clocks", NOTICE, "td:nth-child(6)"))).includes("Receipt kept at: FIL-2291 in the filing system");
 

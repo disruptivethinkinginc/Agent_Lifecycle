@@ -358,7 +358,7 @@ const LISTS = [
   { key: "incidents", type: "Incident", path: "/v1/incidents", needs: "incidents.read", rows: (page) => page.incidents.map((i) => ({
     ref: i.number, href: `/incident/${i.id}`, about: i.title, stands: i.open_clocks ? `${K.count(i.open_clocks, "clock")} running${i.awaiting_review ? ", awaiting counsel's review" : ""}` : "No clock running" })) },
   { key: "exceptions", type: "Exception case", path: "/v1/exceptions", needs: "compliance.read", rows: (page) => page.cases.map((c) => ({
-    ref: c.number, href: `/exception/${c.id}`, about: `${K.cap(c.gap_says)} · decision ${c.decision.ref}`, stands: `${K.cap(K.words(c.state))}${c.due ? `, due ${c.due}` : ""}${c.overdue ? ", overdue" : ""}` })) },
+    ref: c.number, href: `/exception/${c.id}`, about: `${K.cap(c.gap_says)}${c.about ? ` · ${c.about.text}` : ""}`, stands: `${K.cap(K.words(c.state))}${c.due ? `, due ${c.due}` : ""}${c.overdue ? ", overdue" : ""}` })) },
   { key: "holds", type: "Hold or matter", path: "/v1/matters", needs: "matters.read", rows: (page) => page.matters.map((m) => ({
     ref: m.number, href: `/matter/${m.id}`, about: m.title, stands: `${K.count(m.holds.filter((x) => x.state === "in_force").length, "hold")} in force` })) },
   { key: "service", type: "Out of service", path: "/v1/quarantines", needs: "inventory.read", rows: (page) => page.cases.map((c) => ({

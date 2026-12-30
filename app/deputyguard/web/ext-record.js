@@ -435,10 +435,10 @@ async function viewOffboarding(id) {
       h("div", { class: "row" }, K.recorder("off-save", "Record this", true,
         () => filled([["task", task.value], ["assignee_id", person.value], ["due", due.value], ["state", stateOf.value], ["note", stateOf.value ? note.value : ""]]), `/v1/offboardings/${off.id}/tasks`)),
       h("p", { class: "muted small" }, "A tick is the word of whoever records it. It changes nothing in any other system."),
-      h("h3", {}, "Close the record"),
-      K.field("off-close-note", "A closing sentence (optional)", closing),
-      h("div", { class: "row" }, K.recorder("off-close", "Close this record", false, () => filled([["note", closing.value]]), `/v1/offboardings/${off.id}/closure`)),
-      h("p", { class: "muted small" }, "It closes once every task is ticked, and is kept as it was.")));
+      h("div", { id: "off-close-row" }, h("h3", {}, "Close the record"),
+        K.field("off-close-note", "A closing sentence (optional)", closing),
+        h("div", { class: "row" }, K.recorder("off-close", "Close this record", false, () => filled([["note", closing.value]]), `/v1/offboardings/${off.id}/closure`)),
+        h("p", { class: "muted small" }, "It closes once every system has its outcome and every task is ticked, and is kept as it was."))));
   }
   const message = await K.slot("outbox", { to: "Whoever runs the handover", about: `Offboarding: ${name}`, text: off.message, id: off.id });
   return h("div", { class: "offboarding" },
@@ -513,8 +513,8 @@ async function viewMine() {
     h("div", { class: "toolbar" }, K.printButton("print-mine")),
     !page.person ? h("div", { class: "verdict medium", id: "mine-nobody" }, h("strong", {}, "Nothing is addressed to this sign-in yet"), page.note) : null,
     page.person ? [
-      h("h2", {}, `Asked of you (${page.asks.length})`),
-      page.asks.length ? page.asks.map(askCard) : h("p", { class: "empty", id: "mine-no-asks" }, "Nothing is waiting for your answer."),
+      h("h2", {}, `Systems you are asked to answer for (${page.asks.length})`),
+      page.asks.length ? page.asks.map(askCard) : h("p", { class: "empty", id: "mine-no-asks" }, "Nobody is waiting for you to accept a system."),
       h("h2", {}, `Systems that name you (${page.systems.length})`),
       page.systems.length ? page.systems.map((s, i) => h("div", { class: "card", id: `mine-system-${i}` },
         h("h3", {}, toConsole(s.console) ? h("a", { href: toConsole(s.console) }, K.named(systemName(s.asset))) : K.named(systemName(s.asset))),

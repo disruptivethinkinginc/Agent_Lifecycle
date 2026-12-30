@@ -1,0 +1,45 @@
+/* DeputyGuard console: package "casework". Loaded before ext-nav.css. */
+
+.next-step { border-left: 4px solid var(--action); margin: 12px 0 16px; }
+.lede + .cw-asked, .lede + #assess-form, .lede + #second-check-form, .lede + #assign-owed, .lede + #asked-for, .lede + #choose-one { margin-top: 12px; }
+#off-systems, #choose-one, #assess-form, #second-check-form, #asked-for { margin-bottom: 16px; }
+.next-step > h2, .cw-asked > h2, #assess-form > h2, #second-check-form > h2, #assign-owed > h2, #asked-for > h2, #choose-one > h2 { margin: 0 0 8px; font-size: 1.07rem; }
+.ns-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; }
+.ns-step + .ns-step { border-top: 1px solid var(--line); padding-top: 12px; }
+.ns-ask { margin: 0; font-weight: 650; }
+.ns-who { margin: 2px 0 0; display: flex; flex-wrap: wrap; gap: 2px 14px; color: var(--ink-700); }
+.ns-due { color: var(--ink); font-weight: 600; }
+.ns-due.legal { color: var(--danger); }
+.ns-why { margin: 2px 0 0; }
+.ns-shut { margin: 6px 0 0; color: var(--ink-700); border-left: 3px solid var(--line-strong); padding-left: 10px; }
+.ns-act { margin-top: 10px; }
+.ns-act > .card { box-shadow: none; background: transparent; border: 0; padding: 0; }
+/* The step above already says what the control is for. */
+.ns-act > .card > h3:first-child { display: none; }
+.ns-done { margin: 8px 0 0; }
+.ns-list + .ns-done { border-top: 1px solid var(--line); padding-top: 10px; }
+
+.cw-form > * + * { margin-top: 8px; }
+.cw-form h4 { margin: 0 0 4px; }
+.cw-form + .cw-form { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.cw-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; align-items: end; }
+.cw-grid > * { margin: 0; min-width: 0; }
+.cw-grid input, .cw-grid select { width: 100%; max-width: none; }
+.cw-field { border: 0; margin: 12px 0 0; padding: 0; min-width: 0; }
+.cw-field[disabled] { opacity: 0.75; }
+.cw-said { margin: 0 0 10px; }
+.cw-also, .cw-owed { margin-top: 8px; }
+#assess-form .segs, #second-check-form .segs { margin: 0 0 8px; }
+#assess-form td:first-child, #second-check-form td:first-child, #assign-owed td:first-child { width: 52px; }
+#assign-owed td select, #assign-owed td input[type="date"] { width: 100%; min-width: 140px; max-width: none; }
+#assess-form .cw-field > * + .row, #assign-owed .cw-field > * + * { margin-top: 12px; }
+.cw-asked .card + .card { margin-top: 12px; }
+
+.wb-item { flex: 0 1 auto; font-size: 0.87rem; }
+.wb-item > summary { color: var(--ink-700); cursor: pointer; }
+.wb-item[open] { flex: 1 0 100%; padding-top: 4px; }
+.wb-item-form { align-items: end; margin-top: 6px; }
+.wb-item-says { color: var(--ink-700); }
+
+@media (max-width: 760px) { .cw-grid { grid-template-columns: minmax(0, 1fr); } }
+@media print { .wb-item, .cw-form, .cw-also { display: none; } }

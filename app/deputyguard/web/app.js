@@ -21,9 +21,10 @@ import * as extPeople from "./ext-people.js";
 import * as extIndustry from "./ext-industry.js";
 import * as extWorkbench from "./ext-workbench.js";
 import * as extInventory from "./ext-inventory.js";
+import * as extCasework from "./ext-casework.js";
 import * as extNav from "./ext-nav.js";
 
-const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extNav];
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extCasework, extNav];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -904,6 +905,9 @@ async function applicationsTab() {
         ? "Tick applications in the list, choose a person and record it. It is a name on a record: they are not asked and nothing is sent."
         : "Nobody on a staff list can be named yet. Add a staff list, or type a person in under Add information."),
       page.people.length ? h("div", { class: "row" }, field("app-owner", "Owner", who), go, status) : null);
+  } else if (state.query.get("at") === "app-owner-card") {
+    assign = h("div", { class: "card", id: "app-owner-card" }, h("h3", {}, "Name an owner for applications"),
+      h("p", { class: "muted small" }, "An IT operator names an owner in a workspace of your own. A sample is read-only."));
   }
   return [h("p", { class: "muted small" }, "Installed is not the same as used. Counts from a summary are shown beside device records and never added to them."),
     table([
@@ -1778,7 +1782,7 @@ async function viewProduct(id) {
       p.new_since_baseline ? tag(`New since the first import (${day(p.appeared_at)})`, "medium") : tag("There at the first import", "plain"),
       p.current ? null : tag("Source out of date", "medium")),
     owner,
-    finding ? [h("h2", {}, "Open review"), h("ul", { class: "queue plain" }, findingItem(finding))] : null,
+    finding ? h("div", { id: "product-review" }, h("h2", {}, "Open review"), h("ul", { class: "queue plain" }, findingItem(finding))) : null,
     h("h2", {}, `Installed on ${count(p.installations.count, "named device")}`),
     p.installations.missing_unconfirmed ? h("p", { class: "muted" }, `${count(p.installations.missing_unconfirmed, "installation")} missing from the latest export. One export is not confirmation of removal.`) : null,
     table([
@@ -2538,7 +2542,7 @@ async function viewQuarantine(id) {
       tag(...pair(OPERATING, c.operating_state)), tag(...pair(ASSURANCE, c.assurance)), tag(DISPOSITION[c.disposition] || cap(words(c.disposition)), "plain")),
     h("p", { class: "case-headline", id: "case-headline" }, c.headline),
     h("p", { id: "case-summary" }, c.summary),
-    verdict ? h("div", { id: "case-verdict" }, verdict) : null,
+    verdict ? h("div", {}, verdict) : null,
     h("div", { id: "check-strip" }, strip, h("p", { class: "muted small", id: "count-says" }, c.count_says)),
     c.still_exposed ? h("p", { class: "still-exposed", id: "still-exposed" }, c.still_exposed) : null,
     c.waits_on.length ? h("div", { class: "waits-on", id: "waits-on" }, h("strong", {}, "Waiting on"),
@@ -3694,7 +3698,7 @@ function holdCard(m, hold) {
         b.confirmed ? h("li", {}, b.confirmed.says, ` Its system reported held at ${when(b.confirmed.occurred_at)}.`)
           : h("li", { class: "muted" }, b.last_reading ? `Last report from its system: ${words(b.last_reading)}` : "No report from its system")) },
     ], hold.bindings, "No custodian is named, so nothing can be confirmed."),
-    hold.bindings.length ? h("details", { class: "evidence hold-notices", open: hold.bindings.some((b) => (hold.state === "in_force" ? !b.told : !b.release_told)) },
+    hold.bindings.length ? h("details", { class: "evidence hold-notices", id: `hold-notices-${hold.id.split("_")[1].slice(0, 12)}`, open: hold.bindings.some((b) => (hold.state === "in_force" ? !b.told : !b.release_told)) },
       h("summary", {}, hold.state === "in_force" ? "Notices to copy and send, and what you record afterwards" : "Release notices to copy and send"),
       h("p", { class: "muted small" }, "DeputyGuard sends nothing and tells nobody. Copy each notice, send it yourself, then record that you did: who, how and when. What you record is shown as entered by you, not verified. The matter's title is never in a notice."),
       hold.bindings.map((b, index) => custodianNotice(m, hold, b, index))) : null,
@@ -4004,7 +4008,7 @@ const APPLY_STATE = {
 };
 const CLOCK = {
   waiting: ["Not started", "plain"], not_opened: ["Not opened", "plain"], running: ["Running", "medium"],
-  precautionary: ["Running as a precaution", "high"], overdue: ["Overdue", "high"], met: ["Done on time", "ok"],
+  precautionary: ["Running as a precaution", "high"], overdue: ["Overdue", "high"], met: ["Met", "ok"],
   late: ["Done late", "high"], no_notice: ["No notice required", "plain"],
 };
 const SECTION_STATE = { supported: ["On record", "ok"], partial: ["Partly on record", "medium"], unsupported: ["Not on record", "high"] };
@@ -4252,7 +4256,7 @@ function datedThings(page, asked, cases) {
     const accepted = x.state === "risk_accepted" && x.accepted_until;
     const at = endOf(accepted ? x.accepted_until : x.due);
     const [left, tone] = until(at, page.as_of);
-    out.push({ at, kind: accepted ? "Accepted risk ends" : "Exception due", what: `${x.number}: ${x.gap_says}`, href: link(`/exam/${x.exam.id}`), hollow: true, tone: tone || "plain",
+    out.push({ at, kind: accepted ? "Accepted risk ends" : "Exception due", what: `${x.number}: ${x.gap_says}`, href: link(`/exception/${x.id}`), hollow: true, tone: tone || "plain",
       owner: x.owner && x.owner.name ? x.owner.name : "Nobody named", state: left, local: `${accepted ? x.accepted_until : x.due}, the day only` });
   }
   return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -5981,13 +5985,15 @@ async function render() {
     const parts = Array.from(main.querySelectorAll("details"));
     parts.forEach((part, i) => { if (back.open.includes(part.id || `#${i}`)) part.open = true; });
     scrollTo(0, back.y);
-  } else if (target && state.lastPath !== path) {
+  } else if (target && (state.lastPath !== path || state.lastAt !== target.id)) {
     for (let el = target; el && el !== main; el = el.parentElement) if (el.tagName === "DETAILS") el.open = true;
-    scrollTo(0, Math.max(0, target.getBoundingClientRect().top + scrollY - 72));
+    // A control inside a next step is read with the step it belongs to.
+    scrollTo(0, Math.max(0, (target.closest(".ns-step") || target).getBoundingClientRect().top + scrollY - 104));
     (target.querySelector("summary, input, select, textarea, button") || main).focus({ preventScroll: true });
   } else if (returned) returned.focus();
   else if (state.lastPath !== path) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
   state.lastPath = path;
+  state.lastAt = target ? target.id : null;
 }
 
 // The header's panels and the simulation note close when the page is scrolled or something else is pressed, so

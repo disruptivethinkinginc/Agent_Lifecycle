@@ -1010,7 +1010,7 @@ def test_dg03c_console_a_clock_runs_from_a_fact_loosens_only_on_review_and_a_pre
     assert seen["third"]["due"] == "Wed 30 Dec 2026, 11:30 ET" and seen["third"]["awaiting"] is False
     assert seen["third"]["proposed"] == ""
     assert seen["kept"] == [True, False]                     # the first calculation is superseded and kept
-    assert seen["met"]["state"] == "Done on time" and seen["receipt"] is True
+    assert seen["met"]["state"] == "Met" and seen["receipt"] is True
     assert seen["subjects"] == ["Appendix · EX-21 Underwriting review, practice run", "Deadline record · INC-0001"]
     words = "Preview · not final, not signed, not submitted"
     assert seen["record"]["state"] == words and seen["record"]["sections"] and seen["record"]["omissions"] >= 1

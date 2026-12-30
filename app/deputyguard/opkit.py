@@ -51,6 +51,8 @@ class Operation:
     method: str = "GET"             # "POST" writes to the workspace's own records, never to another system
     feature: str | None = None      # the plan feature this needs, if any (see entitlements.FEATURES)
     mcp_feature: str | None = None  # a further plan feature it needs when the caller is an MCP client
+    own_only: bool = False          # a write given to a person by a record (they were asked), not by a role's write
+                                    # permission: refused in a read-only sample before anything else is looked at
 
     def input_schema(self) -> dict:
         return {

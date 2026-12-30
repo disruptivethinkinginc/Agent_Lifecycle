@@ -14,6 +14,8 @@
 // existing path for it.
 export const WRITES = [];
 
+import { itemControls, itemLine } from "./ext-casework.js";
+
 let K = null;
 let inflight = null;
 
@@ -186,7 +188,8 @@ function rowCard(row, page, first, extras) {
         age ? h("span", { class: "q-age" }, age) : null,
         row.held ? tag("Under a hold", "hold") : null,
         seenState(row.notices, false),
-        marks.length ? h("span", { class: "q-mark" }, markSeen(marks)) : null),
+        marks.length ? h("span", { class: "q-mark" }, markSeen(marks)) : null,
+        itemLine(row), itemControls(row)),
       extras ? extras(row) : null),
     act ? h("a", { class: `next ${row.tab === "needs" && !page.read_only ? "" : "quiet "}q-next`, id: row.id === "workspace:first-list:first_list" ? "add-first" : null, href: act }, row.action.label || "Open") : null);
 }

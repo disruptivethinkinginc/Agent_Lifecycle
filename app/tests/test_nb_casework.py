@@ -8,10 +8,12 @@ stand-in per role. The console's part is driven in headless Chrome at the end of
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from datetime import timedelta
 
 import pytest
@@ -741,3 +743,189 @@ def test_que4_a_button_that_names_a_task_names_its_control_for_every_role(gaps):
             opens = re.match(r"^(Open|See|Read|Add a system|Import|Answer what|Print|Compare)", q_["label"])
             assert opens or not q_["allowed"] or "at" in (q_["query"] or {}), (who, q_)
     assert walked > 40
+
+
+# -- in a browser, with a separate sign-in per role -----------------------------------------------------------------------
+
+@contextmanager
+def console(world):
+    """The console over ``world`` on loopback, at 1100 by 700. Yields ``run(phase, **given)``, which returns what it saw."""
+    import uvicorn
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    port = free_port()
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+
+    def run(phase: str, **given) -> dict:
+        script = [NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME, f"casework:{phase}"]
+        done = subprocess.run(script, capture_output=True, text=True, timeout=420,
+                              env={**os.environ, "DEPUTYGUARD_CASEWORK": json.dumps(given)})
+        assert done.returncode == 0, done.stderr[-3000:] or done.stdout[-3000:]
+        found = json.loads(done.stdout)
+        assert found["console_errors"] == [] and found["requests_elsewhere"] == []
+        assert found["sideways"] == [] and found["repeated_ids"] == []
+        return found
+    try:
+        yield run
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def test_w3_in_the_browser_the_not_assessed_count_reaches_zero_and_a_second_person_checks(ruled):
+    d = ruled
+    with console(d.world) as run:
+        seen = run("w3")
+    assert "17 not assessed" in seen["panel_before"] and "0 not assessed" in seen["panel_after"] and seen["landed"]
+    assert seen["chips_before"][0] == "Not assessed (17)" and seen["applies"]["ticked"] == 2 and seen["routed"]["ticked"] == 1
+    assert "2 decisions recorded, and 6 evidence requests" in seen["applies"]["said"]
+    assert seen["chips_decided"][:3] == ["Not assessed (0)", "With counsel (1)", "Waiting for a second check (16)"]
+    assert seen["own"] == {"boxes": 16, "offered": 0}                                   # the person who decided is offered no check
+    assert seen["counsel"]["question"]["control"] == "assess-form" and seen["counsel"]["check"]["control"] == "second-check-form"
+    assert seen["counsel"]["ticked"] == 16 and seen["compliance"]["ticked"] == 1
+    assert seen["chips_end"] == ["Not assessed (0)", "With counsel (0)", "Waiting for a second check (0)", "Disputed (0)", "Checked (17)"]
+    assert {r["state"] for r in d.rows()} == {"reviewed"} and all(r["decided_by"] != r["reviewed_by"] for r in d.rows())
+    assert {o["state"] for o in owed(d) if o["area"] == "testing"} == {"asked"}         # asked for, and nothing met
+
+
+def test_w6_in_the_browser_a_gap_goes_to_an_accepted_risk_and_an_independent_retest(gaps):
+    d = gaps
+    d.is_person("owner", "Imani Castellanos")
+    with console(d.world) as run:
+        seen = run("w6")
+    assert seen["assign"]["control"] == "assign-owed" and seen["assign"]["rows"] == 12 and "(12)" in seen["assign"]["heading"]
+    assert "12 requests recorded" in seen["assign"]["said"]
+    assert (seen["owner"]["cards"], seen["owner"]["cards_after"]) == (12, 11)            # a reference answers it, a refusal does not
+    assert seen["chase"]["control"].startswith("owed-")
+    assert seen["case"]["for_who_opened"][0]["mine"] is False and seen["case"]["offers_a_decision"] is False
+    assert seen["risk"]["steps"][0]["mine"] and seen["risk"]["in_panel"] and "Not without a test" in seen["risk"]["refused"]
+    assert seen["back"]["control"] == "case-answer" and seen["back"]["steps"][0]["mine"] and seen["back"]["forms"]
+    assert seen["risk"]["state"].startswith("Risk accepted until") and "2027-" not in seen["risk"]["state"]
+    assert seen["risk"]["may_retest"] is False and seen["opener_may_retest"] is False
+    assert seen["audit"]["control"] == "retest-form" and "Passed" in seen["audit"]["retest"]
+    case = d.get("/v1/exceptions", "compliance")["cases"][0]
+    full = d.get(f"/v1/exceptions/{case['id']}", "compliance")
+    assert len({full["opened_by"], full["accepted_by"], full["retests"][-1]["by"]}) == 3 and full["evidence_on_record"] is False
+
+
+def test_w5_and_que5_in_the_browser_the_clock_closes_as_met_and_a_row_is_put_off(incident):
+    d, ident = incident
+    d.is_person("owner", "Rafael Mbeki")
+    d.post("/v1/evidence-owed/assignments", {"items": [{"kind": "training", "owner_id": d.person("Dana Okafor"), "due": "2027-03-31"}]}, "compliance")
+    needs = [r for r in d.bench("compliance")["rows"] if r["tab"] == "needs" and r["item"]["can"]["snooze"]]
+    clocks = [c for c in d.get(f"/v1/incidents/{ident}", "compliance")["clocks"] if c["legal_due_utc"]]
+    with console(d.world) as run:
+        if needs:
+            put = run("items", words=needs[0]["ask"])
+        seen = run("w5", incident=ident)
+    assert needs, "a row that may be put off"
+    rows = put["before"]["rows"]
+    assert put["before"]["tab"] == f"Needs you ({rows})" and put["after"]["tab"] == f"Needs you ({rows - 1})" == f"Needs you ({put['after']['rows']})"
+    assert put["woken"] == put["before"] and "The desk is back on Monday" in put["says"] and "Asked the desk" in put["history"]
+    assert put["legal"]["offered"] is False and "legal deadline" in put["legal"]["says"]
+
+    assert seen["name"]["control"] == "notice-plan" and seen["name"]["steps"][0]["key"] == "sender" and seen["name"]["steps"][0]["control"]
+    assert not any(s["key"] == "sender" for s in seen["name"]["after"]) and seen["name"]["targets"] == len(clocks)
+    assert seen["counsel"]["control"] == "review-row" and not any(s["key"] == "calculation" for s in seen["counsel"]["after"])
+    assert "DeputyGuard sends nothing" in seen["sender"]["card"] and seen["sender"]["left"] == seen["sender"]["notices"] - 1
+    assert "Met" in seen["clocks"] and seen["page_says"] and seen["sender"]["sees_the_incident"] is False
+    done = [c for c in d.get(f"/v1/incidents/{ident}", "compliance")["clocks"] if c["status"] == "met"]
+    assert [c["receipt"]["reference"] for c in done] == ["Portal receipt 44-1182"]
+
+
+def test_w7_in_the_browser_a_leavers_systems_each_get_one_outcome(leaving):
+    w7 = leaving
+    first, *more = w7.off["systems"]
+    with console(w7) as run:
+        seen = run("w7", offboarding=w7.off["id"], first=first["asset"]["name"], second=bool(more))
+        at(w7, 2 * DAY)                                                                   # a file names a day, not an hour
+        later = stamp(w7)[:10]
+        listed = ["Employee ID,Name,Status,Last day,Department,Report date", f"P-1,Ana Ruiz,active,2027-01-15,Finance,{later}",
+                  f"P-2,Bo Lind,active,,Finance,{later}", f"P-3,Cy Okoro,active,,IT,{later}"]
+        seen["confirmed"] = run("w7later", offboarding=w7.off["id"], roster="\n".join(listed) + "\n")["confirmed"]
+    assert seen["systems"] == len(w7.off["systems"]) and seen["kinds"] == ["Transfer to a new owner", "Turn it off", "Confirm something first"]
+    assert seen["begin"][0]["key"] == "outcomes" and seen["begin"][0]["mine"] and seen["begin"][0]["control"]
+    waits = next(s for s in seen["proposed"] if s["key"] == "accept")
+    assert waits["mine"] is False and "Cy Okoro" in waits["who"] and not waits["control"]
+    assert "Agreed, not confirmed" in seen["accepted"]["table"] and any(s["key"] == "import" for s in seen["accepted"]["steps"])
+    if more:
+        assert seen["turn_off"].startswith("#/retirement/new/")
+    assert "Confirmed" in seen["confirmed"]["table"] and not any(s["key"] == "import" for s in seen["confirmed"]["steps"])
+
+
+def test_w8_in_the_browser_a_retirement_is_approved_and_signed_by_somebody_else(q):  # noqa: F811
+    ident = ok(retire_draft(q))["id"]
+    ok(receipts(q, ident, things(stamp(q))))
+    page = f"/retirement/{ident}"
+    with console(q) as run:
+        first = run("w8", pages=[{"path": page, "who": OP, "control": "approve"},
+                                 {"path": page, "who": REV, "control": "approve", "press": "approve-plan"}, {"path": page, "who": OP}])["pages"]
+        at(q, 120)
+        settle(q, ident)
+        last = run("w8", pages=[{"path": page, "who": OP, "control": "sign"},
+                                {"path": page, "who": REV, "control": "sign", "press": "sign-off", "fill": {"sign-note": "Read against each reading"}}])["pages"]
+    asked, approved, handed = first
+    assert asked["steps"][0]["key"] == "approve" and not asked["steps"][0]["mine"] and not asked["in_panel"]
+    assert asked["steps"][0]["who"].startswith("Waits on")
+    assert approved["steps"][0]["mine"] and approved["in_panel"] and approved["after"][0]["key"] == "hand_off"
+    assert handed["steps"][0]["mine"] and handed["steps"][0]["control"]
+    assert last[0]["steps"][0]["key"] == "sign" and not last[0]["in_panel"] and last[1]["in_panel"]
+    assert not any(s["key"] == "sign" for s in last[1]["after"]) and last[1]["done_after"]
+
+
+def test_w8_in_the_browser_a_disposal_waits_for_proof_and_a_hold_stops_it(p):  # noqa: F811
+    ident = ok(request(p))["id"]
+    page = f"/destruction/{ident}"
+    with console(p) as run:
+        first = run("w8", pages=[{"path": page, "who": OP, "control": "clear"},
+                                 {"path": page, "who": REV, "control": "clear", "press": "clear-manifest"}, {"path": page, "who": OP}])["pages"]
+        accounts.grant(p.store, p.ws, "counsel", "legal", actor="fixture", now=p.clock())
+        matter = ok(send(p, "/v1/matters", {"title": "Supplier dispute"}, "counsel"))
+        ok(send(p, f"/v1/matters/{matter['id']}/scoped-holds", {"asset_ids": [p.a1], "items": ["memory"], "custodians": [
+            {"source": "Assistant memory", "custodian": "Records Lead"}]}, "counsel"))
+        out_of_service = opened(p, "after-hold")
+        held = run("w8", pages=[{"path": page, "who": OP}, {"path": f"/matter/{matter['id']}", "who": "counsel"},
+                                {"path": f"/quarantine/{out_of_service}", "who": OP}])["pages"]
+    assert not first[0]["steps"][0]["mine"] and not first[0]["in_panel"] and first[1]["in_panel"]
+    assert first[1]["after"][0]["key"] == "hand_off" and first[2]["steps"][0]["mine"]
+    assert [s["key"] for s in held[0]["steps"]][0] == "hold" and not held[0]["steps"][0]["control"]
+    assert not any(s["key"] in ("hand_off", "sign") for s in held[0]["steps"])
+    assert held[1]["steps"][0]["key"] == "tell" and held[1]["steps"][0]["control"]
+    assert any(s["key"] in ("hand_off", "readings") and s["mine"] for s in held[2]["steps"])      # stopping it is still open
+
+
+def test_que4_in_the_browser_every_button_lands_on_the_control_it_names(gaps):
+    d = gaps
+    made = d.post("/v1/incidents", {"pack": d.pack["id"], "title": "Vendor file left open", "event": "cyber_incident"}, "compliance")
+    d.post(f"/v1/incidents/{made['id']}/record", {"expected_revision": 0, "reason": "What is known now", "facts": [
+        {"fact": "determined", "at": iso(d.world.clock() - timedelta(hours=5))}]}, "compliance")
+    items = [o for o in owed(d, "not_on_record") if o["asset"]][:3]
+    assign(d, items, "Imani Castellanos")
+    d.is_person("owner", "Imani Castellanos")
+    gap = {"kind": items[0]["kind"], "asset_id": items[0]["asset"]["id"]}
+    d.post("/v1/evidence-owed/answers", {**gap, "response": "cannot_supply", "reason": "Not kept"}, "owner")
+    d.post("/v1/evidence-owed/exceptions", {**gap, "owner_id": d.person("Dana Okafor"), "interim_protection": "A second reader", "due": "2027-02-12"}, "compliance")
+    d.post(f"/v1/owners/{d.person('Dana Okafor')}/offboarding", {"last_day": "2027-01-15"})
+    d.post("/v1/applicability/decisions", {"items": [{"asset_id": d.rows("not_assessed")[0]["asset"]["id"]}], "pack": d.pack["id"],
+                                           "decision": "unknown", "basis": "Is it underwriting?"}, "compliance")
+    d.post("/v1/exams", {"ref": "EX-30", "title": "Pricing review", "period_start": "2026-10-01", "period_end": "2026-12-28"}, "compliance")
+    for who, role in {"board": "board", "privacy": "privacy", "steward": "steward"}.items():
+        accounts.grant(d.world.store, d.ws, who, role, actor="operator", now=d.world.clock())
+    # Every sign-in the console offers: one per role in the workspace, and each person of each sample.
+    offered = re.findall(r'\{ key: "([a-z0-9-]+)", group: "(?:People added|Sample)', (APP / "deputyguard" / "web" / "app.js").read_text("utf-8"))
+    with console(d.world) as run:
+        seen = run("walk", who=["operator", *offered])
+        sample = {"inc": d.get("/v1/incidents", "ins-cco")["incidents"][0]["id"], "exc": d.get("/v1/exceptions", "ins-cco")["cases"][0]["id"],
+                  "mtr": d.get("/v1/matters", "ins-counsel")["matters"][0]["id"]}
+        shut = run("sample", cases=[["ins-cco", f"/incident/{sample['inc']}"], ["ins-cco", f"/exception/{sample['exc']}"], ["ins-counsel", f"/matter/{sample['mtr']}"]])
+    assert seen["lost"] == [], json.dumps(seen["lost"], indent=1)
+    assert seen["walked"] > 60
+    assert shut["assess"]["live"] == 0 and "read-only" in shut["assess"]["says"]
+    assert shut["assign"]["live"] == 0 and "(9)" in shut["assign"]["heading"] and "read-only" in shut["assign"]["says"]
+    assert all(not s["control"] for c in shut["cases"] for s in c["steps"]) and all(c["steps"] or c["done"] for c in shut["cases"])

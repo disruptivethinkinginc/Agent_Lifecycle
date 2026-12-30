@@ -156,7 +156,7 @@ class _Case:
                           due=e.due)
             if not e.answer or e.answer["response"] != "cannot_supply":
                 self.step("answer", "Say where it is kept, or that it cannot be supplied", self.named(owner),
-                          can=given or e.can["answer"], mine=given or (e.can["answer"] and not e.refused), control="case-answer",
+                          can=given, control="case-answer",
                           why=f"Meanwhile: {e.interim_protection}.", due=e.due)
         elif e.state == "risk_accepted" and not passed or e.state == "closed" and not passed:
             self.step("retest", "Retest what protects the business meanwhile" if e.state == "risk_accepted" else
@@ -238,7 +238,7 @@ class _Case:
             asked = [k for k in open_ if k["task"] != "open_native_control"]
             if asked:
                 self.step("readings", f"Bring in what each system reports for {_n(len(asked), 'check')}", lead,
-                          can="readings" in offers, control="case-readings", place="jump",
+                          can="readings" in offers, control="readings-import", place="jump",
                           why=f"Waiting on {_names([k['authority'] for k in asked])}. Only the governing system confirms a check.")
             if not open_ and not release:
                 self.step("after", "Every check is confirmed. Draft a release, or plan its retirement", lead,
@@ -278,7 +278,7 @@ class _Case:
             waiting = [k for k in open_ if k not in unasked]
             if waiting:
                 self.step("readings", f"Bring in what each system reports for {_n(len(waiting), 'check')}", it,
-                          can="readings" in offers, control="case-readings", place="jump",
+                          can="readings" in offers, control="readings-import", place="jump",
                           why=f"Waiting on {_names([k['authority'] for k in waiting])}. Only the governing system confirms a check.")
         elif first == "sign_off":
             self.step("sign", "Read the record and sign it off", approver, can="sign" in offers, control="sign",
@@ -329,13 +329,13 @@ class _Case:
                           control="manifest", place="jump", why="Each custodian disposes of it in their own system. Nothing is sent.")
             if handed:
                 self.step("receipts", f"Bring in the proof of disposal for {_n(len(handed), 'item')}", it,
-                          can="receipts" in offers, control="case-readings", place="jump",
+                          can="receipts" in offers, control="readings-import", place="jump",
                           why=f"Waiting on {_names([r['custodian'] for r in handed])}. A request is not proof.")
         if "request_evidence" in nexts and "hand_off" not in nexts or "wait_for_recheck" in nexts:
             soon = min(c.recovery, key=lambda x: x["until"] or "9999", default=None)
             due = soon["until"] if soon else None
             self.step("recheck", f"Ask {soon['custodian']} for current proof that {soon['item']} is gone" if soon else
-                      "Bring in current proof from each system", it, can="receipts" in offers, control="case-readings",
+                      "Bring in current proof from each system", it, can="receipts" in offers, control="readings-import",
                       place="jump", due=due, why="A copy can be recovered until its date. The date passing proves nothing.")
         if "sign_off" in nexts:
             self.step("sign", "Compare the list with the proof, and sign", reviewer, can="sign" in offers, control="sign",

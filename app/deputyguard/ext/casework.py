@@ -435,7 +435,7 @@ OPERATIONS: tuple[Operation, ...] = (
         call=_call("evidence_assign"),
         params=(Param("items", "Evidence: [{kind, asset_id?, owner_id, due}].", type="list", required=True, maximum=100),)),
     Operation(
-        name="evidence_answer", path="/v1/evidence-owed/answers", permission="inventory.read", method="POST",
+        name="evidence_answer", path="/v1/evidence-owed/answers", permission="inventory.read", method="POST", own_only=True,
         feature="compliance", title="Answer for evidence you were asked for",
         description="The person asked says where the evidence is kept, or that it cannot be supplied and why. Recorded "
                     "under their name as entered, not verified. A compliance officer may write down what they said, and "
@@ -457,7 +457,7 @@ OPERATIONS: tuple[Operation, ...] = (
                 Param("interim_protection", "What protects the business meanwhile.", required=True, max_length=300),
                 Param("due", "When it is due (YYYY-MM-DD).", required=True, max_length=10))),
     Operation(
-        name="exception_answer", path="/v1/exceptions/{exception_id}/answers", permission="inventory.read", method="POST",
+        name="exception_answer", path="/v1/exceptions/{exception_id}/answers", permission="inventory.read", method="POST", own_only=True,
         feature="compliance", title="Answer for an exception case you were given",
         description="The person the case was given to says where the evidence is kept, or that it cannot be supplied. "
                     "Recorded as entered, not verified. It closes nothing: a case closes when the evidence is on record.",

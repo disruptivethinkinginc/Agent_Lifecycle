@@ -59,6 +59,8 @@ def admit(operation: Operation, service, ctx: AuthContext | None) -> None:
         raise Unauthenticated()
     if not operation.allowed(ctx):
         raise Forbidden()
+    if operation.own_only and service.store.tenant(ctx.tenant_id).synthetic:
+        raise Forbidden()
     service.plan_check(ctx, operation.feature)
     if ctx.client == "mcp" and operation.mcp_feature is not None:
         service.plan_check(ctx, operation.mcp_feature)
@@ -1162,7 +1164,7 @@ OPERATIONS: tuple[Operation, ...] = (
         )),
     Operation(
         name="exception_accept", path="/v1/exceptions/{exception_id}/decision", permission="compliance.read",
-        method="POST", feature="compliance", title="Accept a risk until a date, or refuse it",
+        method="POST", own_only=True, feature="compliance", title="Accept a risk until a date, or refuse it",
         description="Record that the risk owner accepts the risk of a gap until a date, or refuses it. It supplies no "
                     "evidence: the gap is still counted as a gap, and the case reopens when the date passes. The "
                     "person who opened the case does not decide it. Where nobody holds the risk owner role, a "
@@ -1390,7 +1392,7 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("reason_ref", "Where the reasoning is kept. Never the reasoning itself.", max_length=200),
         )),
     Operation(
-        name="clock_receipt", path="/v1/deadlines/{clock_id}/receipt", permission="inventory.read", method="POST",
+        name="clock_receipt", path="/v1/deadlines/{clock_id}/receipt", permission="inventory.read", method="POST", own_only=True,
         title="Record that something was done",
         description="Record when a person gave the notice or made the filing, elsewhere, and where the receipt is "
                     "kept. Recorded by whoever manages incidents, or by the person named to send that notice. "
