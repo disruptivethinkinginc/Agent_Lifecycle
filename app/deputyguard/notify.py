@@ -842,8 +842,11 @@ class Notify:
 
     def _audience(self, ctx: AuthContext) -> str | None:
         if ctx.role is not None:
-            return ROLE_AUDIENCE.get(ctx.role)
-        # A sample sign-in has no membership role. It reads as the role its permissions describe.
+            audience = ROLE_AUDIENCE.get(ctx.role)
+            if audience or not self.store.tenant(ctx.tenant_id).practice_of:
+                return audience
+        # A sample sign-in has no membership role. It reads as the role its permissions describe, and the same role
+        # played in a practice copy of the sample reads the same notices.
         return ("legal" if ctx.allows("matters.read") else "compliance" if ctx.allows("compliance.read")
                 else "technician")
 

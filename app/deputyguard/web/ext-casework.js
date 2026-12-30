@@ -12,8 +12,8 @@
 // Offered to other packages: kit.slot("nextStep", { kind, id }) gives the same panel for a page outside the case,
 // where each control is a link to the case's own page.
 //
-// What a reader may do is decided by the service and read from its answers. A sample is read-only: there a control is
-// drawn shut, with the reason. Everything typed is shown as text, and nothing here reaches a network or is kept.
+// What a reader may do is decided by the service and read from its answers. In a sample ext-demo.js shuts what would
+// record something. Everything typed is shown as text, and nothing here reaches a network or is kept.
 
 export const WRITES = [
   /^\/v1\/applicability\/decisions$/, /^\/v1\/applicability\/second-checks$/,
@@ -25,7 +25,6 @@ export const WRITES = [
 ];
 
 let K = null;
-const READ_ONLY = "This sample is read-only. Create a workspace of your own to do this.";
 const PATHS = { request: "/requests/", incident: "/incident/", exception: "/exception/", matter: "/matter/", quarantine: "/quarantine/",
   retirement: "/retirement/", destruction: "/destruction/", offboarding: "/offboarding/" };
 
@@ -216,7 +215,7 @@ async function panel(kind, id, node) {
         if (there.tagName === "DETAILS" && n === 0) there.open = true;
         control = there;
       } else if (there) {
-        control = h("button", { type: "button", class: n ? null : "primary" }, GO[s.control] || (s.control.startsWith("hold-notices-") ? "Go to the notices" : "Go to the form"));
+        control = h("button", { type: "button", class: n ? null : "primary", "data-reads": "" }, GO[s.control] || (s.control.startsWith("hold-notices-") ? "Go to the notices" : "Go to the form"));
         control.addEventListener("click", () => openTo(there));
       }
     }
@@ -290,7 +289,6 @@ async function assess(space) {
     return h("div", { class: "card", id: "assess-form" }, h("h2", {}, "Assess systems against a rule set"),
       h("p", {}, "No rule set is switched on here, so there is nothing to assess a system against. Counsel switches one on under Example rule sets, below."));
   }
-  const sample = space.workspace.synthetic;
   const me = state.principal;
   const people = page.can.decide ? await staff() : [];
   const at = `${state.principal}|${state.space || ""}|${location.hash}`;
@@ -337,7 +335,7 @@ async function assess(space) {
     const form = !shown.length || view === "reviewed" ? null : view === "decided" ? checkForm(ticked, after) : decideForm(ticked, after, { page, people, live, counsel });
     // Somebody whose decision it is not sees the form shut, with the reason, and no button that would be refused.
     if (form && !may) for (const row of form.querySelectorAll(".row")) row.remove();
-    const why = may ? null : sample ? READ_ONLY : `This is recorded by ${role}.`;
+    const why = may ? null : `This is recorded by ${role}.`;
     K.fill(card, h("h2", {}, "Assess systems against a rule set"), told,
       h("div", { class: "segs", role: "group", "aria-label": "Which decisions to show" }, chips),
       h("p", { class: "muted small" }, "Nothing is met by default, and no decision here is a legal conclusion."),
@@ -392,7 +390,6 @@ function checkForm(ticked, after) {
 async function evidenceOwed(space) {
   const { h, field, recorder, tag } = K;
   const page = await K.get("/v1/assurance-evidence");
-  const sample = space.workspace.synthetic;
   const nobody = page.owed.filter((o) => o.state === "not_on_record");
   const asked = page.owed.filter((o) => o.state === "asked");
   const may = page.can.ask;
@@ -421,7 +418,7 @@ async function evidenceOwed(space) {
           if (items.some((r) => !r.who.value || !r.due.value)) throw new Error("Choose a person and a date for every ticked row.");
           return { items: items.map((r) => ({ kind: r.o.kind, owner_id: r.who.value, due: r.due.value, ...filled([["asset_id", r.o.asset ? r.o.asset.id : ""]]) })) };
         }, "/v1/evidence-owed/assignments", (made) => { said = { id: "owed", text: `${K.count(made.recorded, "request")} recorded. ${made.says}` }; K.render(); }))),
-      may ? h("p", { class: "muted small" }, "Nothing is sent to anyone: tell each person yourself.") : h("p", { class: "small ns-shut" }, sample ? READ_ONLY : "The compliance officer records who owes each.")));
+      may ? h("p", { class: "muted small" }, "Nothing is sent to anyone: tell each person yourself.") : h("p", { class: "small ns-shut" }, "The compliance officer records who owes each.")));
   } else if (told) out.push(told);
   if (asked.length) {
     out.push(h("div", { class: "card", id: "asked-for" }, h("h2", {}, `Asked for, and not on record yet (${asked.length})`),

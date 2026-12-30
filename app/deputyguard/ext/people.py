@@ -535,6 +535,8 @@ class Service:
             history=history[::-1], rules=list(RULES), demo=tenant.synthetic, can_link=can,
             says=("Invented people of a sample workspace. Nothing here is a real sign-in, and a sample cannot be "
                   "changed." if tenant.synthetic else
+                  "Invented people of a practice copy. Whoever made the copy plays each of them, and none of them is "
+                  "a real sign-in." if tenant.practice_of else
                   "The people meant to work here, as the workspace's IT operator recorded them. A sign-in in "
                   "this build is a stand-in, not authentication."))
 
@@ -1050,6 +1052,8 @@ class Service:
                    "Go through the list of what remains and give each line a named person outside DeputyGuard.",
                    "Ask counsel, the incident team and the compliance officer for what only they may read. None of it "
                    "is in this export.",
+                   "Stop adding lists. This practice copy is kept in memory only: it goes when DeputyGuard stops or the "
+                   "copy is started again." if tenant.practice_of else
                    "Stop adding lists. A workspace is a file on this computer: removing that file is done on the "
                    "computer, by you, and not from this page."],
             can_export=ctx.allows("members.manage") and not tenant.synthetic,

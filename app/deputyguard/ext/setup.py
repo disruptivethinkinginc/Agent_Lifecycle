@@ -864,6 +864,9 @@ class Service:
             if tenant.synthetic:
                 how, says, by = "sample", ("Loaded with this sample workspace. Nobody imported a file and no "
                                            "connection was made."), None
+            elif tenant.practice_of and not sent.get(cfg.key) and cfg.key != accounts.TYPED_SOURCE["key"] and cfg.key not in by_scope:
+                how, says, by = "sample", ("Copied from the sample this practice copy was made of. Nobody imported a "
+                                           "file and no connection was made."), None
             elif cfg.key == accounts.TYPED_SOURCE["key"]:
                 last = typed[-1] if typed else None
                 how, by = "typed", self.base.recorded(tenant.id, last).model_dump() if last else None
@@ -939,6 +942,8 @@ class Service:
             fields_say="From a file, only the columns listed here are sent to the workspace. Every other column, "
                        "the file's name and the file itself stay in the browser.",
             stored={"where": ("In memory for a sample workspace: nothing is written to disk." if tenant.synthetic
+                              else "In memory for a practice copy: nothing is written to disk, and it is gone when "
+                                   "DeputyGuard stops or the copy is started again." if tenant.practice_of
                               else "In this workspace's own database on the computer that runs DeputyGuard. "
                                    "Nothing is sent to another system, and no model reads it."),
                     "files": "The file you choose is read in the browser and is not kept. The rows read from it "

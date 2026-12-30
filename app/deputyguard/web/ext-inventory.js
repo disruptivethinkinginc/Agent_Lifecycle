@@ -123,7 +123,6 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
   const cols = columns(miniRail, page.stages);
   const labels = new Map(page.columns.all.map((c) => [c.key, c.label]));
   const saved = groups ? groups.groups.filter((g) => g.kind === "saved") : [];
-  const sample = page.workspace.synthetic;
 
   // The view, read from the address. A condition this sign-in is not offered is dropped, never applied unseen.
   const q = state.query;
@@ -303,8 +302,7 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
     } else reasons.push(can.place.why);
 
     const why = h("div", { id: "bulk-refused" });
-    const said = sample ? ["This is a sample workspace and it is read-only: ticked rows can be exported and nothing else is recorded here. In a workspace of your own you name owners, ask for reviews, decide rule sets and set a line of business or team for the rows you tick."] : reasons;
-    Promise.all(said.map((reason) => refused(reason))).then((nodes) => K.fill(why, nodes));
+    Promise.all(reasons.map((reason) => refused(reason))).then((nodes) => K.fill(why, nodes));
     K.fill(bulk, h("div", { class: "row" }, tally, exportButton, status), forms, why);
     return tally;
   }
@@ -392,7 +390,7 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
       return h("li", { class: "row" }, h("span", {}, K.named(g.name), ` · ${count(g.count, "row")}`), button, status);
     })) : null;
     views = h("details", { class: "save-view", id: "save-view" }, h("summary", {}, "Save a view"), removal, groupForm(groups));
-  } else if (notOnPlan && savePlan && !sample) views = savePlan(notOnPlan);
+  } else if (notOnPlan && savePlan) views = savePlan(notOnPlan);
 
   return [
     chips,

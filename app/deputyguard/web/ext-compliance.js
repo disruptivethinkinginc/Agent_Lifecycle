@@ -562,7 +562,7 @@ export async function viewDecision(x, id) {
   const approved = approval ? `${kit.cap(kit.words(approval.state || "recorded"))}${approval.approver ? ` by ${approval.approver}` : ""}${approval.at ? `, ${kit.day(approval.at)}` : ""}` : "Missing";
   const name = (l) => x.CHAIN[l.link] || kit.cap(kit.words(l.link));
   const review = t.reviews[0] || null;
-  const writes = can(space, "compliance.manage") && space && !space.workspace.synthetic;
+  const writes = can(space, "compliance.manage") && Boolean(space);
   const which = choice("lookup-link", LOOKUPS);
   const found = text("lookup-found", { maxlength: "300" });
   const kept = text("lookup-kept", { maxlength: "120" });
