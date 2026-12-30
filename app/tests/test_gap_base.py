@@ -27,7 +27,7 @@ from conftest import APP, CHROME, NODE, free_port, seeded_world
 
 WEB = Path(__file__).resolve().parents[1] / "deputyguard" / "web"
 PACKAGES = ('base', 'setup', 'record', 'cases', 'disposal', 'compliance', 'legal', 'people', 'industry', 'workbench',
-            'inventory', 'casework', 'lifecycle', 'agent')
+            'inventory', 'casework', 'lifecycle', 'agent', 'find')
 
 
 def auth(principal: str, workspace: str | None = None) -> dict:

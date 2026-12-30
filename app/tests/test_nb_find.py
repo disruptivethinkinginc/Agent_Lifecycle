@@ -20,7 +20,7 @@ from deputyguard.authz import ROLE_PERMISSIONS, context_for_principal
 from deputyguard.rest import create_app
 
 from conftest import APP, CHROME, NODE, free_port, only, seeded_world
-from test_dg02 import (OP, asset, auth, create, events, imp, installs, mcp, ok, plan, read, register, roster,  # noqa: F401
+from test_dg02 import (OP, asset, auth, create, events, imp, installs, mcp, ok, plan, read, register,  # noqa: F401
                        send, status, w)
 from test_dg02c import AUD, CCO, LEGAL, exam, x  # noqa: F401
 from test_dg03 import err

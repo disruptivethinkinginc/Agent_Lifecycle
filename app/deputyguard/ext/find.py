@@ -28,7 +28,7 @@ from ..errors import Conflict, InvalidRequest, NotFound, ServiceError
 from ..groups import MAX_GROUPS, MAX_PRIVATE, NAME_LIMIT, rule_says
 from ..opkit import Operation, Param, Setting
 from ..textmatch import bare, rank
-from .inventory import CONDITIONS, NOT_RECORDED, Page, _join, _n
+from .inventory import Page, _n
 from .workbench import QUICK
 
 NAME = "find"
