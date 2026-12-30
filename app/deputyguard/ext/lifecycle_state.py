@@ -7,9 +7,10 @@ workspace recorded and a state a source reported are told apart on every stage, 
 """
 from __future__ import annotations
 
+import json
 from datetime import date
 
-from ..domain import iso, parse_timestamp
+from ..domain import iso, parse_timestamp, sha256
 from ..findings import material
 from ..known import arrived
 from ..requests import capability_key
@@ -83,9 +84,13 @@ class State:
         kept = self.base.recorded(view.tenant.id, event)
         return {"at": kept.at, "by_says": kept.by_says}
 
-    def revision(self, view, agent) -> int:
-        """How many entries this part of the record holds: a decision names the one it was made on."""
-        return len(self._of(view, agent, *OWN, "version_recorded"))
+    def revision(self, view, an, agent) -> int:
+        """One number for what a decision rests on: the entries here, the version, the access and the owner. A decision
+        names the one it was made on, so nothing that arrived while the page was open is approved unseen."""
+        owner = an.accountable(agent)
+        rests_on = [[e.seq for e in self._of(view, agent, *OWN, "version_recorded")], self.version_of(view, agent)["every"],
+                    sorted(map(str, self.reaches(an, agent))), owner.person_id if owner is not None else None]
+        return int(sha256(json.dumps(rests_on))[:12], 16)      # small enough for a browser to hand back exactly
 
     # -- the tier --
 

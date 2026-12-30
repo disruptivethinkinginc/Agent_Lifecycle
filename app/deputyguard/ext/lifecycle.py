@@ -313,7 +313,7 @@ class Service(State):
         tier = st["tier"]
         if tier is not None and ctx.role not in scheme.APPROVERS[tier["tier"]]:
             raise Forbidden(f"A {tier['tier']} tier is decided by the risk owner.")
-        if seen != self.revision(view, agent):
+        if seen != self.revision(view, an, agent):
             raise StaleRevision("Something was recorded on this system after you opened it. Read it again, then decide.")
         payload: dict[str, Any] = {"decision": decision}
         if decision != "approve":
@@ -734,7 +734,7 @@ class Service(State):
                    | {"who": s["person"]["name"] if s["role"] is None else f"{ROLE_TITLES[s['role']]} role",
                       "mine": (s["person"]["member"] == ctx.principal if s["role"] is None else s["role"] == ctx.role)}
                    for s in steps],
-            can=can, why_not=why, revision=self.revision(view, agent),
+            can=can, why_not=why, revision=self.revision(view, an, agent),
             outcome=self._outcome(view, done) if done is not None else None,
             people=[c.model_dump() for c in self.ws._choices(view, an)] if can["deputy"] else [],
             questions=scheme.questions() if can["tier"] else [], confirms=[

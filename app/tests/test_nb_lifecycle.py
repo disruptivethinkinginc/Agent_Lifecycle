@@ -343,6 +343,18 @@ def test_lif4_access_gained_after_the_approval_puts_it_out_of_date_too(live):
     assert page["stage"]["stage"] == "under_review"
 
 
+def test_lif4_access_reported_while_the_approver_reads_the_page_is_never_covered_unseen(ready):
+    """An approval covers the access the approver was shown. A source that reports more in between makes them read it again."""
+    seen = life(ready, ready.a, REVIEWER)["revision"]
+    ok(imp(ready, [{"asset_key": only(e.subject for e in events(ready, ready.ws, "asset_proposed")), "resource": "payments",
+                    "resource_name": "Payments", "operation": "write", "classification": "restricted"}], W2,
+           "access", "access_grants"))
+    assert life(ready, ready.a, REVIEWER)["revision"] != seen
+    assert code(approve(ready, ready.a, seen=seen)) == (409, "stale_revision")
+    assert events(ready, ready.ws, "approval_decided") == []
+    ok(approve(ready, ready.a))
+
+
 def test_w4_an_overdue_review_shows_for_the_owner_who_attests_under_their_own_sign_in(live):
     live.clock.set("2027-07-05T09:00:00Z")
     page = life(live, live.a)
