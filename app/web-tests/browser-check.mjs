@@ -59,6 +59,8 @@ const browser = spawn(chrome, [
   "--headless=new", "--remote-debugging-port=0", `--user-data-dir=${join(work, "profile")}`, "--no-first-run",
   "--no-default-browser-check", "--disable-extensions", "--disable-background-networking", "--disable-component-update",
   "--disable-sync", "--disable-default-apps", "--metrics-recording-only", "--no-proxy-server",
+  // A phase changes the address far faster than a person can. Past 200 changes in ten seconds Chrome holds further ones back.
+  "--disable-ipc-flooding-protection",
   "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1", "about:blank",
 ], { stdio: "ignore" });
 

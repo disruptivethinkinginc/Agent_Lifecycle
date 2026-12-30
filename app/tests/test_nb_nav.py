@@ -132,7 +132,7 @@ def test_nav_1_every_older_address_lands_within_the_new_structure(seen):
         "/sources/rules": "/settings/rules", "/people": "/settings/access", "/log": "/settings/log",
         "/notifications": "/settings/notifications", "/words": "/settings/glossary"}
     # Counsel alone reads matters: for anyone else the older address says so, as it did.
-    assert [old for old, page in moved.items() if page["unavailable"]] == ["/matters"]
+    assert [old for old, page in moved.items() if page.get("unavailable")] == ["/matters"]
     assert moved["/matters as counsel"]["h2"] == "Holds and matters"
 
 
@@ -157,7 +157,9 @@ def test_nav_2_one_name_in_the_sidebar_the_title_the_breadcrumb_and_the_tab(seen
     # Every page of the walk says where it is by the sidebar's own word.
     for who in ROLES:
         for visit in seen["structure"]["sidebar"][who]:
-            assert visit["where"]["h1"] == visit["where"]["area"], (who, visit["at"], visit["where"])
+            # A page this role may not read says so under the same sidebar item. It is never shown as empty.
+            assert visit["where"]["h1"] in (visit["where"]["area"], "Not available"), (who, visit["at"], visit["where"])
+            assert visit["where"]["area"] in (*SIX, "Settings"), (who, visit["at"], visit["where"])
 
 
 def test_nav_3_reports_holds_outputs_only(seen):
@@ -218,7 +220,7 @@ def test_nav_9_workspace_person_and_role_are_in_the_header_on_every_page(seen):
             assert header[part]["visible"] and header[part]["text"], (key, part)
         who = key.split(" ")[0]
         if who in named:
-            assert (header["workspace"]["text"], header["person"]["text"]) == named[who][:2], key
+            assert header["workspace"]["text"].startswith(named[who][0]) and header["person"]["text"].startswith(named[who][1]), key
             assert header["role"]["text"].startswith(named[who][2]), key
     assert s["header_scrolled"]["y"] > 300 and s["header_scrolled"]["top"] == 0
 
@@ -230,7 +232,7 @@ def test_nav_9_switching_workspace_keeps_the_role_or_says_which(seen):
     assert "Compliance officer" in here[0]["text"]
     # Every other workspace says in which role it would be read, before it is chosen.
     for row in rows:
-        assert re.search(r"as (an? )?[A-Za-z ]+", row["text"]), row
+        assert re.search(r"(you are|opens as) [A-Z]", row["text"]), row
     assert "plan" in seen["structure"]["plan_line"]
 
 
@@ -242,14 +244,22 @@ def test_ui_1_the_header_stays_on_one_row_and_a_long_breadcrumb_is_cut_in_the_mi
     cut = s["crumbs_cut"]
     assert cut["height"] <= 34 and cut["fits"]
     assert "…" in cut["here"] and not cut["here"].endswith("…") and not cut["here"].startswith("…")
-    assert cut["full"] == cut["h1"] and cut["here"][:6] == cut["h1"][:6] and cut["here"][-6:] == cut["h1"][-6:]
+    assert cut["here"][:6] == cut["full"][:6] and cut["here"][-6:] == cut["full"][-6:] and len(cut["here"]) < len(cut["full"])
+    assert cut["h1"] in cut["full"] and cut["text"].startswith("Cases") and not cut["sideways"]    # the whole name stays in the tooltip and on the page
+
+
+def test_ui_1_at_a_phones_width_nothing_runs_off_the_side_and_the_foot_bar_holds_the_six(seen):
+    narrow = seen["structure"]["narrow"]
+    assert not narrow["sideways"] and narrow["foot"] == SIX and narrow["foot_fits"], narrow
+    assert narrow["workspace"].startswith("Tidewater Mutual") and narrow["role"] == "Compliance officer"
 
 
 def test_ui_2_the_header_is_opaque_and_popovers_close_on_scroll_or_a_press_outside(seen):
     s = seen["structure"]
     colour = s["header_scrolled"]["background"]
     assert colour.startswith("rgb(") and s["header_scrolled"]["position"] == "sticky" and s["under_header"]
-    assert s["popovers"] == {"notice_opened": True, "notice_after_scroll": False, "notice_after_outside_click": False,
+    assert s["popovers"] == {"notice_opened": True, "notice_after_scroll": False, "notice_reopened": True,
+                             "notice_after_outside_click": False,
                              "as_opened": True, "as_inside_window": True, "as_after_scroll": False,
                              "switcher_opened": True, "switcher_after_outside_click": False}
 

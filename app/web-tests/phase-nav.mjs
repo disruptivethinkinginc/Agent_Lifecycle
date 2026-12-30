@@ -26,8 +26,9 @@ export function phases(t) {
     return { label: a.querySelector("span").textContent.trim(), href: a.getAttribute("href").slice(1).split("?")[0], top: Math.round(r.top), left: Math.round(r.left), current: a.getAttribute("aria-current") === "page" }; })`);
   const page = () => js(`(() => { const text = (el) => (el ? el.textContent.trim().replace(/\\s+/g, " ") : null); const q = (s) => document.querySelector(s);
     const tab = q('#section-tabs [aria-current="page"]');
+    const trail = () => Array.from(q("#crumbs").children).filter((el) => !el.hidden && !el.classList.contains("crumb-sep")).map(text).join(" › ");
     return { path: location.hash.slice(1).split("?")[0], h1: text(q("#main h1")), h1s: document.querySelectorAll("#main h1").length, h2: text(q("#tab-title")),
-      tab: text(tab), tabs: Array.from(document.querySelectorAll("#section-tabs a")).map(text), crumbs: text(q("#crumbs")), title: document.title,
+      tab: text(tab), tabs: Array.from(document.querySelectorAll("#section-tabs a")).map(text), crumbs: trail(), title: document.title,
       area: text(q('#nav [aria-current="page"] span, #nav-foot [aria-current="page"] span')) }; })()`);
   // The header at the top of the window: one row, opaque, and naming the workspace, the person and the role.
   const header = () => js(`(() => { const bar = document.getElementById("context"); const r = bar.getBoundingClientRect();
@@ -42,22 +43,28 @@ export function phases(t) {
       crumbs: { height: Math.round(c.height), fits: crumbs.scrollWidth <= crumbs.clientWidth + 1, text: crumbs.textContent.trim().replace(/\\s+/g, " "),
         full: (crumbs.querySelector(".crumb-here") || { getAttribute: () => null }).getAttribute("title") } }; })()`);
   const ready = 'document.querySelector("#main h1")';
+  // Go to an address and wait for its screen. An address already open is not asked for again.
+  const mover = (d) => async (hash, isReady, what) => {
+    if (await js(`location.hash === ${JSON.stringify(hash)}`)) { await until(isReady, what); return; }
+    await d.fresh(hash, isReady, what);
+  };
 
   return {
     // NAV-1 to NAV-6, NAV-9, UI-1, UI-2, UI-5, PPL-2, QUE-3: the samples, read as their own people.
     structure: async () => {
       const out = { dead_controls: [], six: SIX };
       const d = t.driver(out);
+      const go = mover(d);
       await begin("ins-cco");
       await shot("workbench-cco");
 
       // The sidebar: the same items in the same places on every page, for every role.
       out.sidebar = {};
-      const PAGES = ["/workbench", "/inventory", "/cases", "/obligations/deadlines", "/assurance", "/reports", "/settings", "/settings/glossary"];
+      const PAGES = ["/inventory", "/cases", "/obligations/deadlines", "/assurance", "/reports", "/settings", "/settings/glossary", "/workbench"];
       for (const who of ["ins-cco", "ins-it", "ins-sec", "ins-counsel", "ins-audit", "acct-tech", "lab-tech"]) {
         const seen = [];
         for (const at of PAGES) {
-          await d.fresh(`#${at}?as=${who}`, ready, `${at} as ${who}`);
+          await go(`#${at}?as=${who}`, ready, `${at} as ${who}`);
           // What the sidebar holds the moment the page is asked for, and once it has settled.
           seen.push({ at, items: await nav(), where: await page() });
         }
@@ -67,28 +74,28 @@ export function phases(t) {
 
       // While a page loads the sidebar already holds what it will hold.
       await js('(window.__navs = [], window.__watch = new MutationObserver(() => window.__navs.push(Array.from(document.querySelectorAll("#nav a span:first-of-type")).map((s) => s.textContent).join("|"))), window.__watch.observe(document.getElementById("nav"), { childList: true, subtree: true }), true)');
-      await d.fresh("#/obligations/deadlines?as=ins-cco", 'document.getElementById("tab-title")', "deadlines, watched");
-      await d.fresh("#/cases?as=ins-cco", 'document.getElementById("cases-index")', "cases, watched");
+      await go("#/obligations/deadlines?as=ins-cco", 'document.getElementById("tab-title")', "deadlines, watched");
+      await go("#/cases?as=ins-cco", 'document.getElementById("cases-index")', "cases, watched");
       out.while_loading = await js("(window.__watch.disconnect(), Array.from(new Set(window.__navs)))");
 
       // Every section and every tab of it: one name in the sidebar, the page title, the breadcrumb and the tab.
       out.sections = {};
       for (const [label, root] of [["Cases", "/cases"], ["Obligations", "/obligations"], ["Assurance", "/assurance"], ["Reports", "/reports"], ["Settings", "/settings"]]) {
-        await d.fresh(`#${root}?as=ins-cco`, ready, `${label} as the compliance officer`);
+        await go(`#${root}?as=ins-cco`, ready, `${label} as the compliance officer`);
         const first = await page();
         const tabs = await js('Array.from(document.querySelectorAll("#section-tabs a")).map((a) => a.getAttribute("href"))');
         const pages = [];
         for (const href of tabs) {
-          await d.fresh(href, 'document.querySelector("#main h1") && document.getElementById("tab-title")', `a tab of ${label}`);
+          await go(href, 'document.querySelector("#main h1") && document.getElementById("tab-title")', `a tab of ${label}`);
           pages.push(await page());
         }
         out.sections[label] = { first, pages };
       }
-      await d.fresh("#/reports?as=ins-cco", 'document.getElementById("tab-title")', "Reports");
+      await go("#/reports?as=ins-cco", 'document.getElementById("tab-title")', "Reports");
       await shot("reports-cco");
       out.reports = { tabs: (await page()).tabs, links: await js(`Array.from(document.querySelectorAll('#main a[href^="#/"]')).map((a) => a.getAttribute("href").slice(1).split("?")[0])`),
         text: await d.shown() };
-      await d.fresh("#/reports?as=ins-it", 'document.getElementById("tab-title")', "Reports as IT");
+      await go("#/reports?as=ins-it", 'document.getElementById("tab-title")', "Reports as IT");
       out.reports.it_tabs = (await page()).tabs;
 
       // The older addresses: each lands on its new home, and the address bar says so.
@@ -96,36 +103,37 @@ export function phases(t) {
       for (const old of ["/today", "/requests", "/requests/service", "/requests/retirement", "/requests/disposal", "/requests/access", "/matters", "/offboardings",
         "/deadlines", "/rules", "/reports/reviews", "/reports/downloads", "/providers", "/audit-rooms", "/releases", "/brief", "/previews", "/trend",
         "/sources", "/sources/connections", "/sources/plan", "/sources/rules", "/people", "/log", "/notifications", "/words"]) {
-        await d.fresh(`#${old}?as=ins-cco`, ready, `the older address ${old}`);
+        await go(`#${old}?as=ins-cco`, ready, `the older address ${old}`);
         out.moved[old] = { ...(await page()), unavailable: (await js(textOf("#main h1"))) === "Not available" };
       }
-      await d.fresh("#/matters?as=ins-counsel", 'document.getElementById("tab-title")', "matters as counsel");
+      await go("#/matters?as=ins-counsel", 'document.getElementById("tab-title")', "matters as counsel");
       out.moved["/matters as counsel"] = await page();
       out.kept = { people_members: null };
-      await d.fresh("#/people?as=ins-cco", 'document.getElementById("members")', "the members page under Settings");
+      await go("#/people?as=ins-cco", 'document.getElementById("members")', "the members page under Settings");
       out.kept.people_members = await js('document.querySelectorAll("#members tbody tr").length');
       out.access = await page();
       await shot("settings-access");
-      await d.fresh("#/words?as=ins-cco", 'document.getElementById("words-list")', "the glossary under Settings");
+      await go("#/words?as=ins-cco", 'document.getElementById("words-list")', "the glossary under Settings");
       out.glossary = await page();
 
       // A record's home: an incident under Cases, a deadline under Obligations, an examination under Assurance.
       out.homes = {};
-      await d.fresh("#/cases/incidents?as=ins-cco", 'document.querySelector("#cases-index tbody a")', "the incidents of the index");
-      await d.fresh(await js('document.querySelector("#cases-index tbody a").getAttribute("href")'), 'document.querySelector("#main h1")', "an incident");
+      await go("#/cases/incidents?as=ins-cco", 'document.querySelector("#cases-index tbody a")', "the incidents of the index");
+      await go(await js('document.querySelector("#cases-index tbody a").getAttribute("href")'), 'document.querySelector("#main h1")', "an incident");
       await until('location.hash.startsWith("#/incident/")', "the incident's address");
       out.homes.incident = await page();
+      const incident = await js("location.hash");
       out.header_on_incident = await header();
       await shot("incident");
-      await d.fresh("#/assurance?as=ins-cco", 'document.querySelector(\'#main a[href^="#/exam/"]\')', "the examinations");
-      await d.fresh(await js(`document.querySelector('#main a[href^="#/exam/"]').getAttribute("href")`), 'document.querySelector("#main h1")', "an examination");
+      await go("#/assurance?as=ins-cco", 'document.querySelector(\'#main a[href^="#/exam/"]\')', "the examinations");
+      await go(await js(`document.querySelector('#main a[href^="#/exam/"]').getAttribute("href")`), 'document.querySelector("#main h1")', "an examination");
       out.homes.exam = await page();
-      await d.fresh("#/cases/exceptions?as=ins-cco", 'document.querySelector("#cases-index tbody a")', "the exception cases of the index");
-      await d.fresh(await js('document.querySelector("#cases-index tbody a").getAttribute("href")'), 'document.querySelector("#main h1")', "an exception case");
+      await go("#/cases/exceptions?as=ins-cco", 'document.querySelector("#cases-index tbody a")', "the exception cases of the index");
+      await go(await js('document.querySelector("#cases-index tbody a").getAttribute("href")'), 'document.querySelector("#main h1")', "an exception case");
       out.homes.exception = await page();
-      await d.fresh("#/inventory/assets?as=ins-cco", `document.querySelector('#main a[href^="#/asset/"]')`, "the systems");
+      await go("#/inventory/assets?as=ins-cco", `document.querySelector('#main a[href^="#/asset/"]')`, "the systems");
       const record = await js(`(Array.from(document.querySelectorAll('#main a[href^="#/asset/"]')).sort((a, b) => b.textContent.length - a.textContent.length)[0]).getAttribute("href")`);
-      await d.fresh(record, 'document.querySelector("#main h1")', "a system's record");
+      await go(record, 'document.querySelector("#main h1")', "a system's record");
       out.homes.asset = await page();
       out.header_on_record = await header();
       await shot("record");
@@ -133,10 +141,10 @@ export function phases(t) {
       // The header: who and where, on one row, at the top of a 1100 by 700 window, also after scrolling.
       out.header = {};
       for (const [who, at] of [["ins-cco", "/workbench"], ["ins-cco", "/obligations/deadlines"], ["ins-it", "/inventory"], ["acct-tech", "/settings"]]) {
-        await d.fresh(`#${at}?as=${who}`, ready, `${at} as ${who}`);
+        await go(`#${at}?as=${who}`, ready, `${at} as ${who}`);
         out.header[`${who} ${at}`] = await header();
       }
-      await d.fresh("#/workbench?as=ins-cco", ready, "the workbench");
+      await go("#/workbench?as=ins-cco", ready, "the workbench");
       out.window = { width: await js("innerWidth"), height: await js("innerHeight") };
       await js("(scrollTo(0, 900), true)");
       await t.sleep(150);
@@ -147,14 +155,25 @@ export function phases(t) {
 
       // A long breadcrumb is cut in the middle, on one row.
       await js("(scrollTo(0, 0), true)");
-      await d.fresh(record, 'document.querySelector("#main h1")', "the record again");
-      await t.send("Emulation.setDeviceMetricsOverride", { width: 760, height: 700, deviceScaleFactor: 1, mobile: false });
+      await go(incident, 'document.querySelector("#main h1")', "the incident again");
+      await t.send("Emulation.setDeviceMetricsOverride", { width: 420, height: 700, deviceScaleFactor: 1, mobile: false });
       await t.sleep(200);
-      out.crumbs_cut = await js('(() => { const c = document.getElementById("crumbs"); const r = c.getBoundingClientRect(); const here = c.querySelector(".crumb-here"); return { height: Math.round(r.height), fits: c.scrollWidth <= c.clientWidth + 1, text: c.textContent.trim(), here: here.textContent, full: here.getAttribute("title"), h1: document.querySelector("#main h1").textContent.trim() }; })()');
+      out.crumbs_cut = await js('(() => { const c = document.getElementById("crumbs"); const r = c.getBoundingClientRect(); const here = c.querySelector(".crumb-here"); return { height: Math.round(r.height), fits: c.scrollWidth <= c.clientWidth + 1, text: c.textContent.trim(), here: here.textContent, full: here.getAttribute("title"), h1: document.querySelector("#main h1").textContent.trim(), sideways: document.documentElement.scrollWidth > innerWidth + 1 }; })()');
+      await shot("crumbs-cut");
+      await size();
+
+      // A phone's width: nothing runs off the side, and the bar at the foot holds the same six.
+      await t.send("Emulation.setDeviceMetricsOverride", { width: 360, height: 700, deviceScaleFactor: 1, mobile: false });
+      await go("#/workbench?as=ins-cco", ready, "the workbench, narrow");
+      await t.sleep(200);
+      out.narrow = { sideways: await js("document.documentElement.scrollWidth > innerWidth + 1"), foot: await d.texts("#tabbar a"),
+        foot_fits: await js('Array.from(document.querySelectorAll("#tabbar a")).every((a) => a.scrollWidth <= a.clientWidth + 1)'),
+        workspace: await js(textOf("#workspace-name")), role: await js(textOf("#who-role")) };
+      await shot("narrow");
       await size();
 
       // Popovers close when the page is scrolled or something else is pressed.
-      await d.fresh("#/workbench?as=ins-cco", ready, "the workbench");
+      await go("#/workbench?as=ins-cco", ready, "the workbench");
       const open = () => js('({ notice: document.getElementById("notice").open, as: !document.getElementById("viewing-as").hidden, switcher: !document.getElementById("switcher").hidden })');
       out.popovers = {};
       await js('(document.querySelector("#notice summary").click(), true)');
@@ -163,8 +182,11 @@ export function phases(t) {
       await js("(scrollTo(0, 300), true)");
       await until('!document.getElementById("notice").open', "the simulation note to close on scroll");
       out.popovers.notice_after_scroll = (await open()).notice;
-      await js('(scrollTo(0, 0), document.querySelector("#notice summary").click(), true)');
+      const top = async () => { await js("(scrollTo(0, 0), true)"); await until("scrollY === 0", "the top of the page"); await t.sleep(200); };
+      await top();
+      await js('(document.querySelector("#notice summary").click(), true)');
       await t.sleep(100);
+      out.popovers.notice_reopened = (await open()).notice;
       await js('(document.querySelector("#main h1").click(), true)');
       out.popovers.notice_after_outside_click = (await open()).notice;
       await js('(document.getElementById("principal").click(), true)');
@@ -174,7 +196,8 @@ export function phases(t) {
       await js("(scrollTo(0, 300), true)");
       await until('document.getElementById("viewing-as").hidden', "the viewing-as panel to close on scroll");
       out.popovers.as_after_scroll = (await open()).as;
-      await js('(scrollTo(0, 0), document.getElementById("space-toggle").click(), true)');
+      await top();
+      await js('(document.getElementById("space-toggle").click(), true)');
       out.popovers.switcher_opened = (await open()).switcher;
       await shot("switcher");
       // Switching workspace keeps the role or says which role the other workspace is read in.
@@ -186,14 +209,14 @@ export function phases(t) {
       // Role landings: the sidebar item opens the part of the section this role works in.
       out.landing = {};
       for (const who of ["ins-sec", "ins-cco", "ins-counsel", "ins-it", "ins-audit"]) {
-        await d.fresh(`#/workbench?as=${who}`, ready, `the workbench as ${who}`);
+        await go(`#/workbench?as=${who}`, ready, `the workbench as ${who}`);
         out.landing[who] = Object.fromEntries((await nav()).map((item) => [item.label, item.href]));
       }
-      await d.fresh("#/workbench?as=ins-cco", ready, "the workbench");
+      await go("#/workbench?as=ins-cco", ready, "the workbench");
       out.badge = await js('(() => { const b = document.querySelector("#nav .nav-count"); return b ? { text: b.textContent.trim(), on: b.closest("a").querySelector("span").textContent.trim() } : null; })()');
 
       // The index of cases: one list, a filter by type and a way to start one.
-      await d.fresh("#/cases?as=ins-cco", 'document.getElementById("cases-index")', "the index of cases");
+      await go("#/cases?as=ins-cco", 'document.getElementById("cases-index")', "the index of cases");
       await shot("cases-cco");
       const index = () => js(`({ types: Array.from(new Set(Array.from(document.querySelectorAll("#cases-index tbody tr")).map((r) => r.cells[0].textContent.trim()))),
         rows: document.querySelectorAll("#cases-index tbody tr").length, says: (document.getElementById("cases-count") || { textContent: "" }).textContent.trim(),
@@ -202,7 +225,7 @@ export function phases(t) {
       out.cases = { all: await index() };
       await js('(() => { const s = document.getElementById("case-type"); s.value = "incidents"; s.dispatchEvent(new Event("change")); return true; })()');
       await until('location.hash.startsWith("#/cases/incidents")', "the filter's own address");
-      await until('document.getElementById("cases-index") && document.getElementById("case-type").value === "incidents"', "the incidents alone");
+      await until('document.getElementById("cases-count") && document.getElementById("tab-title").textContent.trim() === "Incidents"', "the incidents alone");
       out.cases.incidents = await index();
       out.cases.incidents_page = await page();
       // A sample is read-only: the button is there and says so when pressed.
@@ -210,20 +233,20 @@ export function phases(t) {
       out.cases.sample_new = await js(textOf("#new-case-panel"));
       await d.scan();
       // Counsel alone reads matters. IT's index holds no hold and no matter title.
-      await d.fresh("#/cases?as=ins-counsel", 'document.getElementById("cases-index")', "the index as counsel");
+      await go("#/cases?as=ins-counsel", 'document.getElementById("cases-count")', "the index as counsel");
       out.cases.counsel = await index();
-      await d.fresh("#/cases?as=ins-it", 'document.getElementById("cases-index")', "the index as IT");
+      await go("#/cases?as=ins-it", 'document.getElementById("cases-count")', "the index as IT");
       out.cases.it = await index();
-      out.cases.it_text = await js(textOf("#cases-index"));
-      await d.fresh("#/cases/holds?as=ins-it", ready, "the holds as IT");
+      out.cases.it_text = await js(textOf("#cases-page"));
+      await go("#/cases/holds?as=ins-it", ready, "the holds as IT");
       out.cases.it_holds = await page();
 
       // A plan leaves Groups out. The way in is there on every plan and says so, in the sidebar's place and by address.
       out.plans = {};
       for (const who of ["lab-tech", "acct-tech"]) {
-        await d.fresh(`#/inventory?as=${who}`, 'document.getElementById("groups-link")', `inventory as ${who}`);
+        await go(`#/inventory?as=${who}`, 'document.getElementById("groups-link")', `inventory as ${who}`);
         const link = await js('document.getElementById("groups-link").getAttribute("href")');
-        await d.fresh(link, ready, `groups as ${who}`);
+        await go(link, ready, `groups as ${who}`);
         out.plans[who] = { ...(await page()), gate: await js('Boolean(document.getElementById("plan-gate"))'), nav: (await nav()).map((item) => item.label) };
       }
 
@@ -235,15 +258,16 @@ export function phases(t) {
     own: async () => {
       const out = { dead_controls: [] };
       const d = t.driver(out);
+      const go = mover(d);
       // The business owner's stand-in is looked at before it is a member of anything.
       await begin("owner");
       out.before = { title: await js(textOf("#main h1")), role: await js(textOf("#who-role")) };
-      await d.fresh("#/workbench?as=operator", 'document.getElementById("today-headline")', "the operator's workbench");
+      await go("#/workbench?as=operator", 'document.getElementById("today-headline")', "the operator's workbench");
       out.operator = { name: await js(textOf("#who-name")), role: await js(textOf("#who-role")), workspace: await js(textOf("#workspace-name")) };
       const ws = await js('fetch("/v1/workspace", { headers: { Authorization: "Bearer local-fixture-operator" } }).then((r) => r.json()).then((w) => w.workspace.id)');
 
       // The operator adds two people under Settings, Access.
-      await d.fresh("#/settings/access?as=operator", 'document.getElementById("person-add") || document.getElementById("add-who")', "the members page");
+      await go("#/settings/access?as=operator", 'document.getElementById("person-add") || document.getElementById("add-who")', "the members page");
       out.access = { h1: await js(textOf("#main h1")), tab: await js(textOf('#section-tabs [aria-current="page"]')), sidebar: await d.texts("#nav a span:first-of-type, #nav-foot a span:first-of-type") };
       for (const [who, role] of [["owner", "owner"], ["compliance", "compliance"]]) {
         await d.set("add-who", who);
@@ -256,19 +280,19 @@ export function phases(t) {
       for (const who of ["owner", "compliance"]) {
         await d.press("principal");
         const href = await js(`(Array.from(document.querySelectorAll("#viewing-as-people a")).find((a) => a.getAttribute("href").includes("as=${who}")) || { getAttribute: () => null }).getAttribute("href")`);
-        await d.fresh(href || `#/workbench?as=${who}&ws=${ws}`, 'document.getElementById("today-headline") || document.getElementById("not-added")', `the workbench as ${who}`);
+        await go(href || `#/workbench?as=${who}&ws=${ws}`, 'document.getElementById("today-headline") || document.getElementById("not-added")', `the workbench as ${who}`);
         out.members[who] = { listed: Boolean(href), name: await js(textOf("#who-name")), role: await js(textOf("#who-role")), workspace: await js(textOf("#workspace-name")),
           hello: await js(textOf("#hello")), sidebar: await d.texts("#nav a span:first-of-type"), main: (await d.shown()).replace(/\s+/g, " ").slice(0, 600) };
         await shot(`member-${who}`);
         // Back at the operator, the way the walkthrough went.
-        await d.fresh(`#/workbench?as=operator`, 'document.getElementById("today-headline")', "the operator again");
+        await go(`#/workbench?as=operator`, 'document.getElementById("today-headline")', "the operator again");
       }
       // Without naming the workspace too: a person with one workspace is taken to it, in their own role.
-      await d.fresh("#/workbench?as=owner", 'document.getElementById("today-headline") || document.getElementById("not-added")', "the owner, no workspace named");
+      await go("#/workbench?as=owner", 'document.getElementById("today-headline") || document.getElementById("not-added")', "the owner, no workspace named");
       out.members.owner_plain = { name: await js(textOf("#who-name")), role: await js(textOf("#who-role")) };
 
       // Back restores where the page was scrolled to and what was opened on it.
-      await d.fresh("#/settings?as=operator", 'document.getElementById("sources-detail")', "Settings");
+      await go("#/settings?as=operator", 'document.getElementById("sources-detail")', "Settings");
       await js('(document.getElementById("sources-detail").open = true, true)');
       await js("(scrollTo(0, 260), true)");
       await t.sleep(150);
@@ -282,27 +306,28 @@ export function phases(t) {
       out.back = { before, away, after: { y: await js("Math.round(scrollY)"), open: await js('document.getElementById("sources-detail").open') } };
       // A fresh visit to the same page starts at its top, with nothing opened.
       await js(`(document.querySelector('#nav a[href^="#/inventory"]').click(), true)`);
-      await until('location.hash.startsWith("#/inventory")', "the inventory again");
+      await until('location.hash.startsWith("#/inventory") && document.querySelector("#main h1").textContent.trim() === "Inventory"', "the inventory again");
       await js(`(document.querySelector("#nav-foot a").click(), true)`);
       await until('location.hash.startsWith("#/settings") && document.getElementById("sources-detail")', "Settings, opened afresh");
       await t.sleep(150);
       out.back.fresh = { y: await js("Math.round(scrollY)"), open: await js('document.getElementById("sources-detail").open') };
 
       // A case is started from the index.
-      await d.fresh("#/cases?as=operator", 'document.getElementById("cases-index") || document.getElementById("cases-none")', "the index of cases");
+      await go("#/cases?as=operator", 'document.getElementById("cases-index") || document.getElementById("cases-none")', "the index of cases");
       out.cases = { h1: await js(textOf("#main h1")), empty: await js(textOf("#cases-none")) };
       await d.press("new-case");
       out.cases.kinds = await d.texts("#new-case-kind option");
       await d.pick("new-case-kind", "Take a system out of service");
       await js('(document.getElementById("new-case-kind").dispatchEvent(new Event("change")), true)');
+      await until('document.querySelectorAll("#new-case-system option").length > 1', "the systems a case can be about");
       out.cases.systems = (await d.texts("#new-case-system option")).length;
       await js('(() => { const s = document.getElementById("new-case-system"); s.value = s.options[1].value; s.dispatchEvent(new Event("change")); return true; })()');
       out.cases.will = await js(textOf("#new-case-says"));
       await shot("new-case");
       await d.press("new-case-go");
-      await until('location.hash.startsWith("#/quarantine/new/") && document.querySelector("#main h1")', "the out-of-service preview the index led to");
+      await until('location.hash.startsWith("#/quarantine/new/") && document.querySelector("#main h1") && !document.getElementById("cases-page")', "the out-of-service preview the index led to");
       out.cases.started = { path: (await path()).replace(/agt_[0-9a-f]{20}/, "{id}"), h1: await js(textOf("#main h1")), area: await js(textOf('#nav [aria-current="page"] span')),
-        crumbs: await js(textOf("#crumbs")) };
+        crumbs: (await page()).crumbs };
       await d.scan();
       return d.finish();
     },
@@ -311,6 +336,7 @@ export function phases(t) {
     board: async () => {
       const out = { dead_controls: [] };
       const d = t.driver(out);
+      const go = mover(d);
       await size();
       await t.send("Page.navigate", { url: `${t.base}/#/workbench?as=board` });
       await until('document.getElementById("brief-headline")', "the brief, which is all a board reader holds");
@@ -318,7 +344,7 @@ export function phases(t) {
       out.sidebar = await d.texts("#nav a span:first-of-type, #nav-foot a span:first-of-type");
       out.tabs = await d.texts("#section-tabs a");
       out.who = { name: await js(textOf("#who-name")), role: await js(textOf("#who-role")) };
-      await d.fresh("#/cases?as=board", 'document.getElementById("brief-headline")', "cases asked for by a board reader");
+      await go("#/cases?as=board", 'document.getElementById("brief-headline")', "cases asked for by a board reader");
       out.asked_for_cases = await path();
       return d.finish();
     },
