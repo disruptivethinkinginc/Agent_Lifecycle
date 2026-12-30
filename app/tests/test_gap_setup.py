@@ -367,9 +367,8 @@ def test_g037_one_statement_reconciles_today_the_systems_the_download_and_the_de
     says = counts["says"]
     assert says["systems"].startswith("17 systems are in this workspace: ")
     assert "The three add to 18, which is not the 17 systems: 1 app is not a system" in says["today"]
-    assert says["download"] == ("The inventory download holds 18 rows: 17 systems and 1 application that a "
-                                "computer list or an application summary names. A row is one system or one "
-                                "application.")
+    assert says["download"] == ("The inventory download holds 18 rows: 17 systems and 1 AI app. A row is "
+                                "one system or one application.")
     assert "one system, counted in two places" in says["deployments"]
     assert {k["kind"] for k in counts["kinds"]} == {"automation", "agent", "tool", "unclassified", "ai_app"}
     assert all(k["says"] for k in counts["kinds"]) and "register" not in counts["statement"].lower()
@@ -384,8 +383,7 @@ def test_g038_one_count_of_sources_names_the_one_that_is_not_connected(w):
         cover["boundaries"]["expected"], cover["boundaries"]["connected"], cover["boundaries"]["fresh"])
     twelfth = only(g["boundary"] for g in cover["gaps"] if g["status"] == "not_connected")
     assert sources["not_connected"] == [twelfth]
-    assert sources["says"] == (f"12 sources are expected. 11 are connected and 1 is not ({twelfth}). "
-                               "All 11 are current.")
+    assert sources["says"] == f"11 of 12 expected sources connected, all current. Not connected: {twelfth}."
     # The same count wherever it is asked for, and Settings lists the twelfth as a row.
     assert read(w, "/v1/setup/summary", "ins-cco")["sources"] == sources
     account = read(w, "/v1/sources/account", "ins-cco")
@@ -832,7 +830,7 @@ def test_console_the_inventory_opens_on_everything_with_counts_that_reconcile(co
     assert e["measures"] is True and e["write_controls"] == 0           # a sample ticks rows to export them, no more
     assert re.fullmatch(r"\d+ of 13 rows shown", e["outside"]) and e["apps"] == "8 of 13 rows shown"
     # G-057: the download says what its rows are and as of when.
-    assert e["download"].startswith("Downloaded 14 rows as of ") and "5 systems and 9 applications" in e["download"]
+    assert e["download"].startswith("Downloaded 14 rows as of ") and "5 systems, 8 AI apps and 1 other application" in e["download"]
     assert "14 rows" in s["reports"] and "As of" in s["reports"]
     assert s["map"]["narrowed"].endswith("not out of the inventory.") and len(s["map"]["choices"]) == 4
     assert "since each one's first import: 7 changes" in s["changes"]    # G-039: the page says what its count holds
@@ -844,7 +842,8 @@ def test_console_every_system_is_ai_or_not_and_coverage_is_one_number(console):
     assert ai["rows"] == 17 and ai["bar"] is True and ai["form"] is False   # a sample cannot record an answer
     assert ai["says"].startswith("17 systems = ") and "no answer recorded" in ai["people"]
     assert ai["heads"][:2] == ["System", "What a source saw"]              # plain words, not workload and signs
-    assert re.match(r"\d+ of \d+ systems? ha(s|ve) been (reviewed|assessed)", s["today"]["coverage"])
+    # One sentence about coverage on every screen (INF-3). What is assessed or reviewed is stated on Coverage instead.
+    assert s["today"]["coverage"].startswith("10 of 11 expected sources connected, 8 current.")
     assert "Personal and unmanaged computers" in s["today"]["no_source"] and s["today"]["not_included"] is False
     assert "Owner" in s["applications"]["columns"] and "Since the first import" in s["applications"]["columns"]
     assert "No source in this workspace covers" in s["exam"] and "Personal and unmanaged computers" in s["exam"]
@@ -859,7 +858,7 @@ def test_console_settings_come_in_sections_with_one_count_and_how_data_arrived(c
     assert st["shown"] == ["sources"] and st["rules_shown"] == ["rules"]
     # G-038: the same sentence about sources on Settings, Inventory and Today.
     # Inventory states coverage in the one sentence the next build gives every screen; its count is the same count.
-    assert st["count"] == console["sample"]["today"]["sources"] and "11 sources are expected" in st["count"]
+    assert st["count"] == console["sample"]["today"]["sources"] and st["count"].startswith("10 of 11 expected sources connected, 8 current. Not connected:")
     assert "of 11 expected sources connected" in console["sample"]["everything"]["coverage"]
     assert "The three add to 13, which is not the 5 systems" in console["sample"]["today"]["counts"]      # G-037
     assert all("sample workspace" in text for text in st["arrived"][:3]) and st["raw_codes"] is False
@@ -924,7 +923,7 @@ def test_console_owners_answers_marks_and_typed_entries_carry_a_name(console):
     assert "Sensitive" in o["mark"] and "Holds client payment details" in o["mark"] and "Marked" in o["mark"]
     t_ = o["typed"]
     assert "Meeting notes bot is on your list, typed in by" in t_["tool"] and "what a person entered" in t_["tool"]
-    assert "Sam Okafor was added" in t_["person"] and "2027-01-15" in t_["leaving"]
+    assert "Sam Okafor was added" in t_["person"] and "Fri 15 Jan 2027" in t_["leaving"]
     assert {"typed_entry", "product_owner_set", "ai_decision", "asset_mark"} <= set(console["events"])
 
 

@@ -484,6 +484,7 @@ def test_industry_console_the_first_screen_offers_a_sample_for_each_kind_and_eac
     assert utility["system"].startswith("Not assessed, by choice")
     assert "Claims · Line of business" in s["insurer"]["parts"] and "not a finding that" in s["insurer"]["claims"]
     # A sample is read-only: no button, no write, no dead control, nothing fetched from anywhere else.
+    assert s["insurer_line"]["tables"] == 0 and "Claims" in s["insurer_line"]["says"] and s["insurer_line"]["href"].startswith("#/inventory/coverage")
     assert s["insurer"]["buttons"] == [] and s["writes"] == [] and s["dead_controls"] == []
     assert s["requests_elsewhere"] == [] and s["console_errors"] == []
 
@@ -502,6 +503,7 @@ def test_industry_console_the_question_is_asked_once_with_nothing_chosen_and_the
     assert k["files"].startswith("Small business or studio") and "samples/studio" in k["files"]
     assert "studio-devices.csv" in k["files"] and "invented" in k["files"]
     assert any("Imaging network" in row and "Not assessed, by choice" in row for row in k["stated"])
+    assert k["stated_line"].startswith("1 part of the organisation stated, 1 not assessed: Imaging network.")
     assert [p["state"] for p in seen["stored"]["parts"]] == ["out_by_choice"]
     assert k["dead_controls"] == [] and k["console_errors"] == [] and k["requests_elsewhere"] == []
 
@@ -512,6 +514,6 @@ def test_industry_console_a_compliance_officer_records_the_four_factors_on_the_i
     assert "a low probability cannot be shown" in k["after"]["reading"] and "Case file PF-7" in k["after"]["reading"]
     # The local compliance sign-in gave no name, and the record says exactly that.
     assert "by the compliance officer role, no person recorded" in k["after"]["recorded"]
-    assert k["after"]["disclosures"] == ["A vendor (synthetic)", "2026-12-20", "Routing", "12"]
+    assert k["after"]["disclosures"] == ["A vendor (synthetic)", "Sun 20 Dec 2026", "Routing", "12"]
     assert seen["stored"]["events"] == 1
     assert sorted(set(k["writes"])) == ["POST /v1/boundary", "POST /v1/incidents/{id}/assessment", "POST /v1/settings"]

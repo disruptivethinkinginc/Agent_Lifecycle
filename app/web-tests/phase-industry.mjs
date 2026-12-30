@@ -45,7 +45,10 @@ export function phases(t) {
       await d.fresh(`#/asset/${inside}?as=util-sec`, 'document.getElementById("asset-boundary")', "a system inside the operational-technology boundary");
       out.utility.system = await one("#asset-boundary");
 
+      // Reports says it in one line, with the way to the table.
       await d.fresh("#/reports?as=ins-cco", 'document.getElementById("boundary")', "the insurer's Reports with its lines of business");
+      out.insurer_line = { says: await one("#boundary"), tables: await js('document.querySelectorAll("#boundary table").length'), href: await js('document.querySelector("#boundary a").getAttribute("href")') };
+      await d.fresh("#/inventory/coverage?as=ins-cco", 'document.getElementById("boundary")', "the insurer's Coverage page with its lines of business");
       out.insurer = { parts: await d.texts("#boundary table tbody tr td:first-child"), claims: (await d.texts("#boundary .boundary-says li")).find((s) => s.startsWith("Claims")) || null,
         buttons: await d.texts("#boundary button") };
       return d.finish();
@@ -74,8 +77,11 @@ export function phases(t) {
       await d.set("boundary-label", "Imaging network");
       await d.set("boundary-state", "out_by_choice");
       await d.set("boundary-note", "Left to the imaging vendor");
-      await d.record("boundary-save", 'document.querySelector("#boundary-edit table")', "the stated zone");
-      out.stated = await d.texts("#boundary-edit table tbody tr");
+      await d.record("boundary-save", 'document.getElementById("boundary-stated")', "the stated zone");
+      out.stated_line = await one("#boundary-stated");
+      await d.fresh("#/inventory/coverage?as=operator", 'document.querySelector("#boundary table")', "the stated zone on Coverage");
+      out.stated = await d.texts("#boundary table tbody tr");
+      await d.fresh("#/sources?as=operator", 'document.getElementById("boundary-edit")', "Settings again");
 
       // A compliance officer records the four factors on the incident that was opened for this test.
       const incident = (await api("/v1/incidents", "compliance")).incidents[0].id;

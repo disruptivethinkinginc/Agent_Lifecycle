@@ -699,8 +699,8 @@ def test_console_statements_use_one_scale_and_evidence_is_named_not_coded(consol
     system = console["sample"]["system"]
     assert system["chips"] and set(system["chips"]) <= SCALE_WORDS and "Not known" in system["chips"]
     assert system["codes_in_text"] == 0
-    assert all(re.search(r"^Evidence: [A-Z].* \(\d{4}-\d{2}-\d{2}\)", line) for line in system["evidence_summaries"])
-    assert all(re.search(r" · \w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d UTC ", row) for row in system["evidence_rows"])
+    assert all(re.search(r"^Evidence: [A-Z].* \(\w{3} \d{1,2} \w{3} \d{4}\)", line) for line in system["evidence_summaries"])
+    assert all(re.search(r" · \w{3} \d{1,2} \w{3} \d{4}, \d\d:\d\d ", row) for row in system["evidence_rows"])
     assert all(row.endswith(tuple(SCALE_WORDS)) for row in system["evidence_rows"])
     evidence = console["sample"]["evidence"]
     assert "Brought in by" in evidence["provenance"] and "not a fingerprint of the original file" in evidence["provenance"]
@@ -757,7 +757,7 @@ def test_console_a_person_enters_what_stops_an_approval_a_version_and_who_does_a
     assert local["stops"]["sentence"].startswith("If this is switched off: this work stops: Matching supplier invoices")
     assert local["stops"]["chip"] == "Entered by a person, not verified"
     assert local["stops"]["by"].endswith("by Dana Whitfield, IT operator.")
-    assert local["approval"]["says"].startswith("Approved by Helen Brandt, Finance director on 2026-11-20, version r1.")
+    assert local["approval"]["says"].startswith("Approved by Helen Brandt, Finance director on Fri 20 Nov 2026, version r1.")
     assert local["approval"]["chip"] == "Entered by a person, not verified"
     assert local["approval"]["in_place"].startswith("Cannot be compared")
     assert "credit notes" in only(local["versions"]) and "Entered by a person, not verified" in only(local["versions"])
@@ -781,13 +781,13 @@ def test_console_one_offboarding_record_is_opened_assigned_ticked_and_not_closed
     assert "No sign-in is tied" in local["person"]["sign_in_before"]
     # The tie is recorded from the Access part of the person's record now, in that part's words.
     assert local["person"]["sign_in_after"].startswith("Ana Ruiz holds the Business owner role here")
-    assert off["title"] == "Offboarding: Ana Ruiz" and off["lede"] == "Last day 2027-01-15. 0 of 4 tasks ticked."
+    assert off["title"] == "Offboarding: Ana Ruiz" and off["lede"] == "Last day Fri 15 Jan 2027. 0 of 4 tasks ticked."
     assert off["tasks"] == 4 and off["picture_nodes"] >= 3 and off["table_rows"] >= 1   # a table for the picture
     # The message goes through the outbox: text to copy, and a place to record what a person did with it.
     assert off["buttons"] == ["Print or save as PDF", "Copy message", "Record this"] and "Nothing was sent" in off["note"]
-    assert "Cy Okoro" in off["ticked"] and "2027-01-10" in off["ticked"] and "Agreed with Cy by phone" in off["ticked"]
+    assert "Cy Okoro" in off["ticked"] and "Sun 10 Jan 2027" in off["ticked"] and "Agreed with Cy by phone" in off["ticked"]
     assert off["lede_after"].endswith("1 of 4 tasks ticked.") and "Tasks are still open" in off["close_refused"]
-    assert only(off["listed"]).startswith("Ana Ruiz2027-01-15Open1 of 4")
+    assert only(off["listed"]).startswith("Ana RuizFri 15 Jan 2027Open1 of 4")
     assert "offboarding_closed" not in console["events"]
 
 

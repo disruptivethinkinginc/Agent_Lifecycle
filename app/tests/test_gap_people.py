@@ -512,7 +512,7 @@ def test_g121_the_switcher_lists_the_workspaces_and_keeps_the_section_in_view(se
 
 def test_g143_the_bar_says_how_old_the_answer_is_shows_the_whole_path_and_the_tab_names_the_workspace(seen):
     bar = seen["sample"]["bar"]
-    assert re.fullmatch(r"As of \w{3} \d+ \w{3} \d{4}, \d\d:\d\d UTC · \d+ of \d+ sources up to date", bar["as_of"])
+    assert re.fullmatch(r"As of \w{3} \d+ \w{3} \d{4}, \d\d:\d\d UTC · 10 of 11 expected sources connected, 8 current", bar["as_of"])
     assert bar["as_of_href"].startswith("#/settings")                       # the sources are a part of Settings now
     assert bar["title"] == "Workbench · Alder & Finch Accounting (sample workspace) · DeputyGuard"
     nested = seen["sample"]["nested"]

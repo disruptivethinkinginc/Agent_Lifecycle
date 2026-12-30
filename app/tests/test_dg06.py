@@ -995,9 +995,9 @@ def test_dg06_console_a_destruction_is_previewed_cleared_by_someone_else_and_rea
     assert seen["reviewer_task_controls"] == 0 and seen["task_controls"] > 0
     assert seen["cleared"] == "Cleared to begin · nothing is disposed of yet"
     assert seen["after_tasks"].startswith("Disposal in progress · 0 of")            # a task is not a receipt
-    assert seen["after_receipts"] == "Disposal pending · 1 copy can still be recovered · recheck on 2027-01-16"
-    assert only(seen["recovery"]).startswith("Nightly backup · Backup administrator · until 2027-01-16 · 19 days")
-    assert seen["sample_withheld"] is True and any("2027-01-16" in why for why in seen["withheld"])
+    assert seen["after_receipts"] == "Disposal pending · 1 copy can still be recovered · recheck on Sat 16 Jan 2027"
+    assert only(seen["recovery"]).startswith("Nightly backup · Backup administrator · until Sat 16 Jan 2027 · 19 days")
+    assert seen["sample_withheld"] is True and any("Sat 16 Jan 2027" in why for why in seen["withheld"])
     assert seen["operator_sign_offered"] is False and seen["primary_destroy_button"] is False
     assert seen["today"] and seen["passport"] and seen["requests"]
     assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []

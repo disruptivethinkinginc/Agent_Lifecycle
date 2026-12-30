@@ -652,7 +652,7 @@ class Destructions:
             run.signed = {"by": event.actor, "at": _stamp(at), "note": p["note"], "generation": run.generation}
             run.records.append({**p["certificate"], "validity": "current"})
             run.milestones.append({"at": _stamp(at), "what": "signed", "generation": run.generation,
-                                   "text": f"Signed by {event.actor}. A sample document was drawn."})
+                                   "text": "Signed off. A sample document was drawn."})
         elif kind == "destruction_cancelled":
             run.stopped = {"by": event.actor, "at": _stamp(at), "note": p["note"], "disposition": p["disposition"],
                            "disposed": p["disposed"], "of": p["of"]}

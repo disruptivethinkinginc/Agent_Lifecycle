@@ -293,7 +293,7 @@ export function phases(t) {
       // The matter's own details, and its chronology.
       await d.set("matter-learned", "2026-12-20");
       await d.set("matter-description", "A supplier disputes two invoices.");
-      await d.record("matter-detail-save", '(document.getElementById("matter-learned-on") || {}).textContent === "2026-12-20"', "the saved details");
+      await d.record("matter-detail-save", '(document.getElementById("matter-learned-on") || {}).textContent === "Sun 20 Dec 2026"', "the saved details");
       out.learned_on = await first("#matter-learned-on");
       out.chronology = await d.texts("#matter-chronology .chronology li, #matter-chronology tbody tr");
       out.chronology_text = await first("#matter-chronology");

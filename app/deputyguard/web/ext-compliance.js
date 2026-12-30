@@ -931,7 +931,7 @@ async function assetDecisions(context) {
 // their own, and the stamp says so instead of making one up.
 async function printBlock() {
   return [h("div", { class: "row doc-tools no-print", id: "doc-tools" }, kit.printButton("print-page")),
-    h("p", { class: "stamp small", id: "stamp" }, h("span", { class: "print-only printed-at" }, `Printed ${kit.timeWords(new Date().toISOString())}. `), `Read by ${await reader()}. This screen has no fingerprint of its own: each record it shows is named by its own identifier. A print is a convenience copy, not a records archive.`)];
+    h("p", { class: "stamp small", id: "stamp" }, `Read by ${await reader()}. This screen has no fingerprint of its own: each record it shows is named by its own identifier. A print is a convenience copy, not a records archive.`)];
 }
 
 // --- what this package hands other screens --------------------------------------------------------------------
@@ -981,7 +981,6 @@ function start(given) {
   });
   // A printed document shows every part: what is folded on screen is opened for the print and folded again after.
   addEventListener("beforeprint", () => {
-    for (const stamp of document.querySelectorAll(".printed-at")) stamp.textContent = `Printed ${kit.timeWords(new Date().toISOString())}. `;
     for (const part of document.querySelectorAll("#main .doc details:not([open]):not(.no-print)")) { part.open = true; part.dataset.opened = "print"; }
   });
   addEventListener("afterprint", () => {

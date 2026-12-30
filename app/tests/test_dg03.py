@@ -827,7 +827,7 @@ def test_dg03_console_a_request_is_drafted_invalidated_by_a_send_path_and_then_a
     assert seen["invalidated"]["decide_controls_for_reviewer"] == []          # nothing to press on a dead approval
     assert seen["own_request"]["technician_can_decide"] is False
     assert seen["approved"]["state"] == "Approved" and "not the same as in place" in seen["approved"]["actual"]
-    assert seen["approved"]["approved_by"] == "reviewer"
+    assert seen["approved"]["approved_by"] == "the reviewer role, no person recorded"
     assert seen["in_place"]["actual"].startswith("In place as approved")
     assert seen["columns"] == ["Requested", "Approved", "Actual"]
 

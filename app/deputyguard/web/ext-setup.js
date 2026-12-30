@@ -171,7 +171,7 @@ export async function typedForms() {
   const toolOwner = h("select", { id: "typed-tool-owner" }, h("option", { value: "" }, "Nobody yet"), people.filter((p) => p.roster_status !== "leaving").map((p) => h("option", { value: p.id }, p.display_name)));
   const leaver = h("select", { id: "typed-leaver" }, h("option", { value: "" }, "Choose a person"), people.map((p) => h("option", { value: p.id }, p.display_name)));
   const lastDay = h("input", { type: "date", id: "typed-last-day" });
-  if (K.state.typed) { result.textContent = K.state.typed; K.state.typed = null; }
+  if (K.state.typed) { result.textContent = K.worded(K.state.typed); K.state.typed = null; }
   const clean = (body) => Object.fromEntries(Object.entries(body).filter(([, v]) => v !== "" && v !== null));
   return h("div", { class: "card", id: "typed-forms" },
     h("h2", {}, "No file? Type it in"),
@@ -280,7 +280,7 @@ export async function schedules() {
     status.textContent = "Reading.";
     try { const made = await K.send("/v1/schedules/run", {}); K.state.scheduleSaid = made.says; K.render(); } catch (error) { status.textContent = `Not read: ${error.message}`; }
   });
-  if (K.state.scheduleSaid) { status.textContent = K.state.scheduleSaid; K.state.scheduleSaid = null; }
+  if (K.state.scheduleSaid) { status.textContent = K.worded(K.state.scheduleSaid); K.state.scheduleSaid = null; }
   return [
     h("h2", { id: "schedules-head" }, "Read schedules"),
     h("p", { class: "muted", id: "schedules-simulation" }, page.simulation),
@@ -345,7 +345,7 @@ function coverageNote(page, measures) {
   if (!page) return null;
   const c = page.coverage;
   return h("div", { class: "card", id: "coverage-number" },
-    measures ? h("p", { id: "coverage-headline" }, `${measures.coverage.says}. `, h("a", { href: K.link("/inventory/coverage") }, "How this is counted")) : null,
+    measures ? h("p", { id: "coverage-headline" }, h("span", { id: "today-source-count" }, measures.coverage.detail), " ", h("a", { href: K.link("/inventory/coverage") }, "How this is counted")) : null,
     h("details", { id: "no-source-for" }, h("summary", {}, "What no source here covers at all"),
       h("ul", { class: "unknowns" }, c.no_source_for.map((line) => h("li", {}, line))),
       h("p", { class: "muted small" }, "Nothing here says these are clean, and their size is not known.")),
@@ -412,7 +412,7 @@ export function install(kit) {
   kit.extend("reports.top", async () => {
     const [d, measures] = await Promise.all([downloadSays(), kit.slot("measures")]);
     return [measures ? h("p", { id: "reports-coverage" }, `${measures.coverage.says}. `, h("a", { href: kit.link("/inventory/coverage") }, "How this is counted")) : null,
-      d ? h("p", { class: "muted", id: "download-says" }, d.says) : null];
+      d ? h("p", { class: "muted", id: "download-says" }, d.says, ` As of ${kit.when(d.as_of)}.`) : null];
   });
   // A system's page: what a person marked it as (G-106).
   kit.extend("asset.top", marksBlock);

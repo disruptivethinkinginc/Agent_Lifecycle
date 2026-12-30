@@ -790,7 +790,7 @@ def test_browser_counsel_places_a_wider_hold_copies_the_notice_and_records_by_ha
     assert any(o.startswith("Payroll runner (A-2)") for o in m["system_options"])
     assert "Mailbox: ap@hale.example" in m["scope"] and "Indexa search logs" in m["scope"]
     assert "restricts nothing about them" in m["scope"]
-    assert any(f.startswith("Period covered") and "2026-01-01 to 2026-06-30" in f for f in m["facts"])
+    assert any(f.startswith("Period covered") and "Thu 1 Jan 2026 to Tue 30 Jun 2026" in f for f in m["facts"])
     assert any(f.startswith("Written instruction") for f in m["facts"])
     # G-060: every custodian starts at "Not yet sent"; the notice is there to copy; told is a person's record.
     assert m["hold_state"] == "In force" and m["bindings"] == ["Not yet sent", "Not yet sent"]
@@ -802,7 +802,7 @@ def test_browser_counsel_places_a_wider_hold_copies_the_notice_and_records_by_ha
                for line in m["record_after"])
     assert m["custody"][:3] == ["Done", "Not yet", "Not yet"]
     # G-064 and G-093: the matter's own details and its chronology, for counsel only.
-    assert m["learned_on"] == "2026-12-20"
+    assert m["learned_on"] == "Sun 20 Dec 2026"
     assert "hold" in m["chronology_text"].lower() and "Priya Raman" in m["chronology_text"]
     # G-090: the outbox slot draws text to copy and a state a person records. Nothing is sent.
     assert "2026-044" not in m["outbox_text"] and m["outbox_copy"] == "Copy message"
@@ -904,12 +904,12 @@ def test_browser_an_incident_has_an_account_a_countdown_a_chronology_and_every_d
     assert len(v["plain_chronology"]) == 2 and "Incident INC-0001 opened." in v["plain_chronology"][0]
     # Under a rule set, with a fact: the next date, how long is left, its owner and who would send.
     assert v["systems_kept"] == "Systems affectedPayroll runner"     # a field left as it was kept its value
-    assert v["next"].startswith("Next legal date: Thu 31 Dec 2026, 07:00, America/Chicago time, in 71 h.")
+    assert v["next"].startswith("Next legal date: in 71 h.") and "under Clocks" in v["next"]
     assert "Owner: Cy Okoro." in v["next"] and "sent by Ana Ruiz" in v["next"] and "DeputyGuard sends nothing." in v["next"]
     # G-093: the fact sits where it happened, before the record of opening; what is due follows the line for now.
     assert "The provider's awareness." in v["chronology"][0] and "Incident INC-0001 opened." in v["chronology"][1]
-    assert v["chronology"][-1].startswith("13:00 UTCDue. Legal due:") and "Not a legal date." in v["chronology"][-2]
-    assert v["chronology_now"] == ["Now: Mon 28 Dec 2026, 14:00 UTC"]
+    assert v["chronology"][-1].startswith("13:00Due. Legal due:") and "Not a legal date." in v["chronology"][-2]
+    assert v["chronology_now"] == ["Now: Mon 28 Dec 2026, 14:00"]
     # G-087: the axis, with the internal target hollow, and the same dates in a table beneath. The old strip stays.
     assert "table beneath lists the same dates" in v["axis_label"] and v["strip"] is True
     assert [flag.split(":")[0] for flag in v["axis_flags"]] == ["Internal target", "Legal date"]

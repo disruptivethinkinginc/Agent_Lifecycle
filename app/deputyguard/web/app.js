@@ -125,7 +125,7 @@ const cacheKey = () => `${state.principal}|${state.space || ""}`;
 
 class ApiError extends Error {
   constructor(status, code, message, data) {
-    super(message || "The request failed.");
+    super(worded(message || "The request failed."));       // a refusal is read on the screen like any other sentence
     this.status = status;
     this.code = code;
     this.data = data || null;
@@ -1154,7 +1154,7 @@ async function viewInventory(tab) {
 function downloadedSays(text, says) {
   const rows = Math.max(0, text.trim().split("\n").length - 1);
   return says && says.rows === rows
-    ? `Downloaded ${count(rows, "row")} as of ${when(says.as_of)}: ${count(says.systems, "system")} and ${count(says.applications, "application")}. A row is one system or one application.`
+    ? `Downloaded ${count(rows, "row")} as of ${when(says.as_of)}: ${says.says.slice(says.says.indexOf(": ") + 2)}`
     : `Downloaded ${count(rows, "row")}.`;
 }
 
@@ -2212,7 +2212,7 @@ async function viewQuarantineNew(id) {
     const [scope, templates] = await Promise.all([kit.slot("deploymentChoice", page.asset.id), kit.slot("caseTemplates")]);
     if (templates) templates.pick.addEventListener("change", () => {
       const chosen = templates.page.templates.find((t) => t.key === templates.pick.value);
-      templates.says.textContent = chosen ? chosen.says : templates.page.says;
+      templates.says.textContent = worded(chosen ? chosen.says : templates.page.says);
       if (chosen) { review.value = chosen.review_on; cycle.value = chosen.cycle; }
     });
     const saved = h("span", { class: "muted small", role: "status" });
@@ -3315,7 +3315,7 @@ async function viewRetirement(id) {
           o.overdue ? [" ", tag("Review overdue", "high"), ` Nothing was assumed gone. ${o.escalated_to || "A named person"} decides what happens next.`] : null)))
         : h("p", { class: "muted", id: "nothing-remains" }, "Nothing is recorded as remaining. That covers what was declared, and nothing else."),
       c.holds.length ? [h("h4", {}, "Holds"), h("ul", { class: "unknowns", id: "holds" }, c.holds.map((x) => h("li", {}, h("strong", {}, x.item),
-        ` · ${x.basis || "no basis recorded"} · placed by ${actor(x.placed_by)}${x.custodian ? ` · ${x.custodian}` : ""}${x.review_on ? ` · review ${x.review_on}` : ""} · ${x.applied === "confirmed" ? "confirmed held by its system" : x.applied === "unknown" ? "its system could not be read" : "not yet confirmed by its system"}`,
+        ` · ${x.basis || "no basis recorded"} · placed by ${x.placed_by}${x.custodian ? ` · ${x.custodian}` : ""}${x.review_on ? ` · review ${x.review_on}` : ""} · ${x.applied === "confirmed" ? "confirmed held by its system" : x.applied === "unknown" ? "its system could not be read" : "not yet confirmed by its system"}`,
         x.complete ? null : ` · missing: ${list(x.missing)}`)))] : null,
       inQuarantine(c.recorded_in_quarantine),
       h("h4", {}, "Stays where it is"), h("ul", { class: "unknowns" }, c.preserve.map((p) => h("li", {}, p))),
@@ -6069,7 +6069,7 @@ async function people() {
 // knows them. What already reads as words is left as it is.
 function actor(who, nameThen) {
   if (!who) return nameThen || "nobody named";
-  if (/[\s,]/.test(who)) return who;
+  if (/[\s,A-Z]/.test(who)) return who;
   return state.folks ? state.folks.says(who, nameThen) : nameThen || "a person of this workspace";
 }
 

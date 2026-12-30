@@ -1099,9 +1099,9 @@ def test_g136_console_the_case_opens_on_its_checks_by_group_what_is_exposed_and_
     assert all(words.endswith(": Open.") for words in first["strip_words"])         # a state in words, not a colour
     assert first["count_says"].startswith("0 of 7 checks confirmed.")
     assert first["exposed"].startswith("Still exposed: no report from its own system yet shows")
-    assert any(line.startswith("Cy Okoro for C2") and "due 2026-12-30" in line for line in first["waits"])
+    assert any(line.startswith("Cy Okoro for C2") and "due Wed 30 Dec 2026" in line for line in first["waits"])
     assert any(line.startswith("Nobody named yet for") for line in first["waits"])
-    assert first["review"].startswith("Review on 2027-01-04.")
+    assert first["review"].startswith("Review on Mon 4 Jan 2027.")
     # The map of what is being cut has a table of the same facts: the check rows, each with how it is known.
     assert first["map"] is True and "The table of checks below gives the same facts" in first["map_label"]
     assert first["columns"] == ["Ref", "Check", "Result", "Source, time and how it arrived", "With", "Hand-off"]
@@ -1144,8 +1144,8 @@ def test_g063_console_a_neighbours_hold_is_one_line_with_its_reference_and_no_ma
 def test_g091_g021_console_a_message_is_copied_a_person_is_named_and_all_are_recorded_as_asked(console):
     seen = console["case"]
     assert seen["copied"]["posts"] == 0 and ("Nothing was sent" in seen["copied"]["status"] or "would not copy" in seen["copied"]["status"])
-    assert any(line.startswith("Ana Ruiz for C3") and "due 2026-12-31" in line for line in seen["named"]["waits"])
-    assert seen["named"]["with"][2].startswith("Ana Ruiz, named on 2026-12-28") and "Answer due 2026-12-31" in seen["named"]["with"][2]
+    assert any(line.startswith("Ana Ruiz for C3") and "due Thu 31 Dec 2026" in line for line in seen["named"]["waits"])
+    assert seen["named"]["with"][2].startswith("Ana Ruiz, named on Mon 28 Dec 2026") and "Answer due Thu 31 Dec 2026" in seen["named"]["with"][2]
     assert seen["all_asked"]["task_controls"] == 7 and seen["all_asked"]["acknowledged"] is True
     assert seen["all_asked"]["headline"] == "Out of service asked for · 0 of 7 confirmed"     # asking confirms nothing
     tasks = {k["ref"]: k["task"] for k in console["case_after"]["checks"]}
@@ -1206,7 +1206,7 @@ def test_g128_g032_console_requests_opens_on_what_waits_on_you_with_a_list_under
     listed = seen["list"]
     assert listed["shown"] == ["panel-service"] and listed["current"].startswith("Out of service")
     assert listed["columns"] == ["Case", "System", "State", "Where it stands", "Review"]
-    assert seen["review_on"] == "2027-01-04" and "2027-01-04" in listed["row"] and "2027-01-05" not in listed["row"]
+    assert seen["review_on"] == "2027-01-04" and "Mon 4 Jan 2027" in listed["row"] and "5 Jan 2027" not in listed["row"]
     assert seen["sample"]["buttons"] == ["New case"] and len(seen["sample"]["tabs"]) == 6
 
 
@@ -1217,13 +1217,13 @@ def test_g117_console_a_request_says_who_it_waits_on_and_keeps_two_proofs_apart(
     assert request["asks"].startswith("Nobody is being waited on") or "Maria Okafor" in request["asks"] or request["asks"]
     assert request["handoff"].startswith("To: the administrator of the system that grants access to Accounts ledger")
     assert request["copy"] is True and request["said"] == "Nobody has recorded that it was put in place."
-    assert request["approved_by"] == "reviewer"
+    assert request["approved_by"] == "Maria Okafor, Reviewer"
     word = seen["word"]
     assert "Lee Park says it was put in place. Entered by Dana Whitfield, IT operator, not verified." in word["said"]
     assert word["seen"].startswith("Not listed") and "not the same as in place" in word["actual"]
     renewal = seen["renewal"]
     assert renewal["state"] == "Draft" and renewal["other"] is False
-    assert any("2027-06-30" in line for line in renewal["differs"])
+    assert any("Wed 30 Jun 2027" in line for line in renewal["differs"])
 
 
 def test_g024_g025_console_a_reviewer_reads_their_desk_and_refuses_new_access_where_it_is_shown(console):

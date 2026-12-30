@@ -995,19 +995,19 @@ def test_dg03c_console_a_clock_runs_from_a_fact_loosens_only_on_review_and_a_pre
     assert seen["yearly"] == ["Yearly filing covering 2026 | Running"]
     assert seen["opened"] == "Not started"                   # opening an incident starts no clock
     first = seen["first"]
-    assert (first["state"], first["due"]) == ("Running", "2026-12-30 09:30 (America/New_York)")
+    assert (first["state"], first["due"]) == ("Running", "Wed 30 Dec 2026, 09:30 ET")
     assert first["utc"] == "Wed 30 Dec 2026, 14:30 UTC" and first["awaiting"] is True and seen["method"] is True
     assert seen["compliance_confirms"] is False and seen["counsel_records"] is False
     # One row for the incident, with its notice folded in. The time is said once, in the alerts strip.
     assert len(seen["attention"]) == 1 and "Legal deadline, in the alert above" in seen["attention"][0]
-    assert "09:30" in seen["attention_alert"] and "America/New York time" in seen["attention_alert"]
+    assert "Wed 30 Dec 2026, 09:30 ET" in seen["attention_alert"]          # another zone than the page, so it is named
     assert seen["confirmed"]["awaiting"] is False
     # A later trigger would loosen the deadline. The earlier one governs until counsel has reviewed the change.
     assert seen["second"]["due"] == first["due"] and seen["first"]["proposed"] == ""
-    assert seen["second"]["proposed"] == ("Change awaiting counsel's review Calculation 2 would move it to 2026-12-30 "
-                                          "11:30 (America/New_York). Until it is reviewed, this due time stands.")
+    assert seen["second"]["proposed"] == ("Change awaiting counsel's review Calculation 2 would move it to Wed 30 Dec "
+                                          "2026, 11:30 ET. Until it is reviewed, this due time stands.")
     assert len(seen["pending"]) == 1 and seen["pending"][0].startswith("INC-0001")
-    assert seen["third"]["due"] == "2026-12-30 11:30 (America/New_York)" and seen["third"]["awaiting"] is False
+    assert seen["third"]["due"] == "Wed 30 Dec 2026, 11:30 ET" and seen["third"]["awaiting"] is False
     assert seen["third"]["proposed"] == ""
     assert seen["kept"] == [True, False]                     # the first calculation is superseded and kept
     assert seen["met"]["state"] == "Done on time" and seen["receipt"] is True

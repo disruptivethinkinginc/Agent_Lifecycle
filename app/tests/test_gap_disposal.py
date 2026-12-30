@@ -793,7 +793,7 @@ def test_console_a_retirement_case_names_people_says_one_plan_sentence_and_dates
     assert not [text for text in seen["decided"] if text.strip().lower() in ("confirmed", "decided: confirmed")]
     assert any("Dana Whitfield, IT operator" in line for line in seen["history"]) and seen["chronology"] >= 4
     # G-031: one recoverable-until date, with its source beside it.
-    assert only(seen["dates"]).startswith("Recoverable until 2027-01-16. Source: Backup system")
+    assert only(seen["dates"]).startswith("Recoverable until Sat 16 Jan 2027. Source: Backup system")
     assert seen["rules"] and all(text for text in seen["rules"])
 
 
@@ -832,7 +832,7 @@ def test_console_a_reviewer_clears_part_of_a_list_with_a_condition_and_withdraws
     # G-065, G-066: what blocks the list by retention, and the copies nothing here can reach.
     assert seen["headline"].startswith("Draft · ") and seen["stage"].startswith("Not cleared yet.")
     assert any(step.startswith("Assistant memory is blocked by retention.") for step in seen["steps"])
-    assert any("kept until 2031-04-15 under the rule \"Client work files\"" in line for line in seen["retention"])
+    assert any("kept until Tue 15 Apr 2031 under the rule \"Client work files\"" in line for line in seen["retention"])
     assert any(line.startswith("Blocked by retention.") for line in seen["row_blocks"])
     assert [line.split(" · ")[0] for line in seen["outside"]] == ["Embeddings of the invoices", "Prompt logs"]
     # G-025, G-068: part of the list, with a condition, by a named person, with the fingerprint of the list they saw.
@@ -842,7 +842,7 @@ def test_console_a_reviewer_clears_part_of_a_list_with_a_condition_and_withdraws
     record_ = only(part["records"])
     assert "by Ravi Menon, " in record_ and "sha256:" in record_ and "The list they saw · " in record_
     assert part["still_offered"] and part["withdraw_offered"] and not part["sign_offered"]
-    assert part["headline"] == "Blocked · Assistant memory holds records kept until 2031-04-15"
+    assert part["headline"] == "Blocked · Assistant memory holds records kept until Tue 15 Apr 2031"
     gone = seen["withdrawn"]
     assert "withdrawn by Ravi Menon, " in gone["by"] and gone["records"] == 2 and gone["chronology"] >= 3
     assert any("Ravi Menon" in line and "month-end close moved" in line for line in gone["history"])
@@ -873,7 +873,7 @@ def test_console_records_copies_and_their_links_are_listed_drawn_and_added_to(sh
     seen = shown["records"]
     # G-065: the record of a system says what records it leaves, and the screen behind it lists them.
     assert "still kept" in seen["passport"]["says"] and "1 of 1" in seen["passport"]["says"]
-    assert only(seen["passport"]["lines"]).startswith("\"Client conversation transcripts\" is kept until 2031-04-15")
+    assert only(seen["passport"]["lines"]).startswith("\"Client conversation transcripts\" is kept until Tue 15 Apr 2031")
     assert seen["passport"]["outside"].startswith("2 copies held by a vendor or an AI provider")
     system_ = seen["system"]
     assert "Blocks disposal" in only(system_["records"]) and "Client work files (7 years)" in only(system_["records"])

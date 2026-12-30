@@ -693,7 +693,7 @@ def test_dg02c_console_counsel_places_a_hold_it_reads_a_neutral_block_and_a_back
 def test_dg02c_console_compliance_freezes_a_sample_opens_an_exception_and_records_a_partial_production(browser):
     seen = browser["dg02c"]
     assert seen["snapshot"] == "EX-21:r1" and seen["sample"].startswith("9 of 12 sampled decisions")
-    assert seen["exception_state"] == "Open" and seen["exception_after"] == "Risk accepted until 2027-03-31"
+    assert seen["exception_state"] == "Open" and seen["exception_after"] == "Risk accepted until Wed 31 Mar 2027"
     assert seen["still_a_gap"] is True
     assert seen["production"] == "Partial production · 1 produced, 1 missing"
     # Print, and the one thing an auditor may record: a sample, previewed first and then confirmed.

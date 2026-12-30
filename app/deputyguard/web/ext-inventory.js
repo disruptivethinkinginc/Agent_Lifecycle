@@ -236,7 +236,7 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
       K.download(`${lines.join("\n")}\n`, "text/csv", "deputyguard-systems.csv");
       status.textContent = `Downloaded ${count(rows().length, "row")} as of ${K.when(page.as_of)}, with every column. Dates in the file are written as YYYY-MM-DD.`;
     });
-    const after = async (says) => { page = { ...await get("/v1/inventory/systems") }; await withLifecycle(page.rows); status.textContent = says; draw(); drawChips(); };
+    const after = async (says) => { page = { ...await get("/v1/inventory/systems") }; await withLifecycle(page.rows); status.textContent = K.worded(says); draw(); drawChips(); };
     const action = (id, label, ...form) => h("details", { class: "bulk-action", id }, h("summary", {}, label), h("div", { class: "row" }, form));
     const forms = [];
     const reasons = [];
@@ -464,7 +464,7 @@ function addPerson(page) {
     try {
       const made = await K.send("/v1/people/records", body(extra));
       if (made.status !== "match") { done(made); return; }
-      status.textContent = made.says;
+      status.textContent = K.worded(made.says);
       K.fill(asked, made.matches.map((m, i) => {
         const yes = h("button", { type: "button", id: `person-same-${i}` }, "Yes, the same person");
         yes.addEventListener("click", () => sendIt({ same_as: m.id }));

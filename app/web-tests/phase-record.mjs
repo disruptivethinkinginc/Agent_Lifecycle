@@ -10,7 +10,7 @@ export function phases(t) {
     await t.send("Page.navigate", { url: `${t.base}/#/today?as=${who}` });
     await t.until('document.getElementById("today-headline")', `Today as ${who}`);
   };
-  const named = () => t.until('Array.from(document.querySelectorAll("#main details.evidence-named summary")).some((s) => /\\(\\d{4}-\\d{2}-\\d{2}\\)/.test(s.textContent))', "evidence named by its source");
+  const named = () => t.until('Array.from(document.querySelectorAll("#main details.evidence-named summary")).some((s) => /\\(\\w{3} \\d+ \\w{3} \\d{4}\\)/.test(s.textContent))', "evidence named by its source");
 
   return {
     // A read-only sample: the verdict, the six stages, the tabs, the one scale, evidence by source, and no control
@@ -126,7 +126,7 @@ export function phases(t) {
       await d.pick("work-person", "Cy");
       await d.set("work-due", "2027-01-15");
       await d.record("assign-work", 'document.querySelector("#exit-work tbody tr strong")', "an exit-plan item given to a person");
-      out.work_after = (await d.texts("#exit-work tbody tr")).filter((row) => row.includes("2027-01-15"));
+      out.work_after = (await d.texts("#exit-work tbody tr")).filter((row) => row.includes("Fri 15 Jan 2027"));
 
       // History: who, why and when, in order.
       out.history = (await d.texts('.record-pane[data-pane="history"] .chrono-row')).slice(-4);

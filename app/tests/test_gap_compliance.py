@@ -1051,9 +1051,9 @@ def test_g071_console_where_the_decisions_come_from_is_drawn_stated_and_reconcil
 
 def test_g021_console_a_gap_names_its_person_and_date_or_says_nobody_is_assigned(console):
     review, case = console["sample"]["review"], console["practice"]["case"]
-    assert all(part in review["assigned"] for part in ("Soren Halvorsen", "Due 2027-01-11", "EXC-0001", "Open"))
+    assert all(part in review["assigned"] for part in ("Soren Halvorsen", "Due Mon 11 Jan 2027", "EXC-0001", "Open"))
     assert "Nobody assigned" in review["unassigned"] and "can supply it" in review["unassigned"]
-    assert "Soren Halvorsen" in case["on_review"] and "Due 2027-01-15" in case["on_review"]
+    assert "Soren Halvorsen" in case["on_review"] and "Due Fri 15 Jan 2027" in case["on_review"]
 
 
 def test_g048_console_a_trace_has_an_approval_step_drawn_as_missing_when_no_record_is_offered(console):
@@ -1086,9 +1086,9 @@ def test_g054_console_evidence_screens_print_and_say_who_read_them_as_of_when(co
         stamp = s[screen]["stamp"]
         assert "Read by Priya Nair (sample person), Compliance officer" in stamp and "sha256:" in stamp, screen
         assert PRINT in s[screen]["buttons"], screen
-    assert "as of Mon 28 Dec 2026, 14:00 UTC" in s["review"]["stamp"] and CSV in s["review"]["buttons"]
+    assert "as of Mon 28 Dec 2026, 09:00." in s["review"]["stamp"] and CSV in s["review"]["buttons"]
     assert s["trace"]["buttons"] == [PRINT, TEXT]
-    assert s["trace"]["sheet"][0] == "Decision UWD-0977 was declined on 2026-06-19."
+    assert s["trace"]["sheet"][0] == "Decision UWD-0977 was declined on Fri 19 Jun 2026."
     assert s["trace"]["sheet"][-1].startswith("DeputyGuard keeps references to where each record is kept.")
     # A screen that keeps no fingerprint of its own prints with who and when, and says so.
     assert s["system"]["print"] is True and "no fingerprint of its own" in s["system"]["stamp"]
@@ -1118,13 +1118,13 @@ def test_g079_g086_console_evidence_owed_names_a_person_or_says_nobody_was_asked
     assert "1 of 9 pieces of evidence of testing" in s["report"]["testing"] and s["report"]["oversight"] == "Partly on record"
     seen = s["assurance"]
     assert seen["states"] == ["Asked for", "Not on record", "On record, as entered"] and seen["bars"] == 2
-    assert "Dana Okafor" in seen["asked"] and "2027-01-15" in seen["asked"] and seen["owed"] == 10
+    assert "Dana Okafor" in seen["asked"] and "Fri 15 Jan 2027" in seen["asked"] and seen["owed"] == 10
     assert "not verified" in seen["kept"] and "not verified" in seen["oversight"] and seen["forms"] == 0
     assert "not a filing requirement" in seen["scope"] and "nothing is treated as met" in seen["scope"]
     local = p["assurance"]
     assert local["on_record_before"] == 0                                    # nothing is on record by default
     assert f"Entered by {OFFICER_NAME}, Compliance officer, not verified" in local["kept"]
-    assert "Soren Halvorsen" in local["asked"] and "2027-01-20" in local["asked"]
+    assert "Soren Halvorsen" in local["asked"] and "Wed 20 Jan 2027" in local["asked"]
     assert local["owed_after"] == local["owed_before"] - 1
 
 
@@ -1174,10 +1174,10 @@ def test_g073_console_a_case_says_what_keeps_it_closed_and_a_failed_retest_reope
     assert "Priya Nair (sample person), Compliance officer" in s["case"]["opened"] and s["case"]["forms"] == 0
     assert s["case"]["criteria"].startswith("Nobody has said") and s["case"]["retests"].startswith("No retest is recorded")
     assert p["case"]["criteria"].startswith("To stay closed: The provider's release notes")
-    assert "A retest is due by 2027-02-15" in p["case"]["criteria"] and p["case"]["retest_form"] is False
+    assert "A retest is due by Mon 15 Feb 2027" in p["case"]["criteria"] and p["case"]["retest_form"] is False
     # The officer who closed it is not offered the retest. The auditor is, and a failed one reopens the case.
     assert r["officer"] == {"state": "Closed", "retest_form": False,
-                            "closed": f"Closed by {OFFICER_NAME}, Compliance officer, Mon 28 Dec 2026, 14:00 UTC: "
+                            "closed": f"Closed by {OFFICER_NAME}, Compliance officer, Mon 28 Dec 2026, 14:00: "
                                       "The provider sent the revision"}
     assert (r["before"]["state"], r["after"]["state"]) == ("Closed", "Open")
     assert r["after"]["reopened"].startswith("Reopened by a failed retest") and AUDITOR_NAME in r["after"]["reopened"]
@@ -1188,9 +1188,9 @@ def test_g073_console_a_case_says_what_keeps_it_closed_and_a_failed_retest_reope
 
 def test_g084_console_an_audit_room_is_opened_read_through_and_closed(console):
     p, r = console["practice"], console["retest"]
-    for part in ("AR-001", f"{AUDITOR_NAME}, Internal audit", "EX-31", "2027-01-31", "Open"):
+    for part in ("AR-001", f"{AUDITOR_NAME}, Internal audit", "EX-31", "Sun 31 Jan 2027", "Open"):
         assert part in p["room"]["row"], part
-    assert "EX-31 until 2027-01-31" in p["room"]["note"] and p["room"]["reviews"] == ["EX-31 · Underwriting review, second run"]
+    assert "EX-31 until Sun 31 Jan 2027" in p["room"]["note"] and p["room"]["reviews"] == ["EX-31 · Underwriting review, second run"]
     assert "Closed early" in r["room"]["row"] and r["room"]["review_title"] == "Not available"
     assert "has ended" in r["room"]["mine"]
     assert console["sample"]["rooms"]["form"] is False
