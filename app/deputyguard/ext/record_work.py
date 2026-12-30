@@ -409,7 +409,9 @@ class Work:
         slot = OWNER_ROLE[role]
         said = self.ws.typed_text(note, "note", 300, required=response != "accept")
         review = None
-        if response == "accept" and slot == "business":
+        if next_review is None and self.ws._agent(view, asset_id).declared_lifecycle == "proposed":
+            pass                    # a proposed system gets its review date from its tier, when it goes live
+        elif response == "accept" and slot == "business":
             review = self.ws.future_date(next_review, "next_review")
         elif next_review is not None:
             raise InvalidRequest("next_review is recorded only when an accountable owner accepts.")

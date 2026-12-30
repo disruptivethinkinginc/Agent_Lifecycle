@@ -391,22 +391,23 @@ class Service:
 
     # -- G-011: typing a tool, a person or a leaving date --
 
-    def _typed_run(self, ctx: AuthContext, tenant, observation: dict, at: str, what: dict) -> None:
+    def _typed_run(self, ctx: AuthContext, tenant, observation: dict | list[dict], at: str, what: dict) -> None:
         tenant = accounts.ensure_typed_source(self.store, tenant)
         scope = tenant.scope(accounts.TYPED_SOURCE["key"])
         run_id = csvio.run_identity(scope.key, "typed", at, True, [what])
-        observation = {"spec": "deputyguard.observation/1", "event_id": f"{run_id}:t:1", "event_version": 1,
-                       "occurred_at": at, **{k: v for k, v in observation.items() if v is not None}}
+        rows = observation if isinstance(observation, list) else [observation]
+        rows = [{"spec": "deputyguard.observation/1", "event_id": f"{run_id}:t:{n}", "event_version": 1,
+                 "occurred_at": at, **{k: v for k, v in row.items() if v is not None}} for n, row in enumerate(rows, 1)]
         envelope = {"manifest": {"spec": "deputyguard.run/1", "run_id": run_id, "scope": scope.key,
                                  "collector_version": "typed-entry-1", "started_at": at, "ended_at": at,
                                  "watermark": at, "observed_partitions": list(scope.expected_partitions), "pages": 1,
-                                 "rows": 1, "complete": True, "reason_codes": []},
-                    "observations": [observation]}
+                                 "rows": len(rows), "complete": True, "reason_codes": []},
+                    "observations": rows}
         try:
             report = import_run(self.store, tenant.id, envelope, received_at=self.inv.clock())
         except ImportRejected as error:
             raise InvalidRequest(f"That could not be recorded: {error.code}.") from None
-        if report.accepted != 1:
+        if report.accepted != len(rows):
             raise InvalidRequest("That could not be recorded. Check each value and try again.")
         self.ws.requests.after_import(ctx)
         self.store.append_event(tenant.id, "typed_entry", subject=what["key"], actor=ctx.principal,
@@ -719,7 +720,8 @@ class Service:
     def _reviewed(self, an, agent) -> bool:
         """Reviewed has one meaning on every screen: the owner's review is recorded and in date (INF-2)."""
         review = self.ws._review(an, agent.key)
-        return agent.lifecycle == "registered" and review is not None and not review.overdue
+        return (agent.lifecycle == "registered" and review is not None and not review.overdue
+                and an.decisions.reviews[agent.key].attested)
 
     def everything(self, ctx: AuthContext) -> Page:
         view, an = self.ws._open(ctx)
