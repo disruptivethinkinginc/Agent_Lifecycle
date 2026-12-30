@@ -405,8 +405,8 @@ class Service:
         today = self.inv.clock().date()
         return Answer(templates=[{**t, "review_on": (today + timedelta(days=t["review_after_days"])).isoformat()}
                                  for t in TEMPLATES],
-                      says="A template fills in a review date and how often fresh reports are asked for. It decides "
-                           "nothing: no timer acts when a date passes, and a person reviews the case.")
+                      says="A template fills in a check-back date and how often fresh reports are asked for. It decides "
+                           "nothing: no timer acts when a date passes, and a person checks the case.")
 
     # -- G-053: one report of an out-of-service case, for an auditor --
 
@@ -720,8 +720,8 @@ class Service:
                      f"Asked by {says(v.requested.by)}. Someone other than the person who asked decides it.",
                      href, "Decide the request", v.asset, v.requested.at)
             elif v.can.submit and v.requested.by == me:
-                wait("access_draft", f"Your draft for {v.asset.name} has not been sent for review: {what}",
-                     v.asks["says"], href, "Send for review", v.asset, v.requested.at)
+                wait("access_draft", f"Your draft for {v.asset.name} has not been sent for approval: {what}",
+                     v.asks["says"], href, "Send for approval", v.asset, v.requested.at)
             if v.approved and v.approved.by == me:
                 gave("access_approval", f"Access for {v.asset.name}: {_names(v.approved.operations)} on "
                                         f"{v.resource.name}", v.approved.at, v.approved.until,
@@ -730,19 +730,19 @@ class Service:
         for _, v in ws.quarantines._rows(ctx, view, an):                   # noqa: SLF001
             href = f"/#/quarantine/{v.id}"
             if "decide_release" in v.offers:
-                wait("release_plan", f"{v.number}: review the release plan for {v.asset.name}",
-                     "Someone who did not draft it has to review it. Approving lifts nothing by itself.", href,
-                     "Review the release plan", v.asset, number=v.number)
+                wait("release_plan", f"{v.number}: decide on the release plan for {v.asset.name}",
+                     "Someone who did not draft it has to decide on it. Approving lifts nothing by itself.", href,
+                     "Decide on the release plan", v.asset, number=v.number)
             if "confirm" in v.offers:
                 wait("draft_case", f"{v.number}: confirm the plan for {v.asset.name}", v.still_exposed, href,
                      "Confirm the plan", v.asset, v.requested_at, v.number)
             elif v.can["manage"] and v.state == "open" and v.clocks["business"]["state"] == "overdue":
-                wait("overdue_review", f"{v.number}: the review of {v.asset.name} is overdue", v.review["says"], href,
+                wait("overdue_review", f"{v.number}: the check-back on {v.asset.name} is overdue", v.review["says"], href,
                      "Extend, draft a release or close the case", v.asset, number=v.number)
             if v.can["manage"] and v.state == "open" and v.watch.get("state") == "changed":
                 wait("case_changed", f"{v.number}: the sources show something this case does not cover",
                      " ".join(p["says"] for p in v.watch["new_paths"] + v.watch["changed"]), href,
-                     "Review what is new", v.asset, number=v.number)
+                     "Decide on what is new", v.asset, number=v.number)
             release = v.release or {}
             if release.get("approver") == me:
                 gave("release_approval", f"{v.number}: release plan for {v.asset.name}", None, None,
@@ -767,7 +767,7 @@ class Service:
             if "approve" in v.offers:
                 wait("retirement_plan", f"{v.number}: approve the retirement plan for {v.asset.name}",
                      "The plan is approved by someone who did not ask for it, on the exact list it shows.", href,
-                     "Review the plan", v.asset, v.requested_at, v.number)
+                     "Decide on the plan", v.asset, v.requested_at, v.number)
             if "sign" in v.offers:
                 wait("retirement_sign", f"{v.number}: sign off the retirement of {v.asset.name}", v.headline, href,
                      "Read the record and sign", v.asset, number=v.number)
@@ -814,7 +814,7 @@ class Service:
             counts={"waiting": len(waiting), "given": len(given), "copies": len(copies),
                     "handoffs_named": sum(1 for x in handoffs if x["named"]),
                     "handoffs_unnamed": sum(1 for x in handoffs if not x["named"])},
-            says=("What this sign-in can act on now, what it has cleared with the date each clearance lapses, and "
+            says=("What your role can act on now, what it has cleared with the date each clearance lapses, and "
                   "copies that still exist. A hand-off is yours when the person named on it has the name you gave "
                   "for yourself: a match of names, not a verified identity."))
 
@@ -839,7 +839,7 @@ class Service:
                      "says": ((f"Refused by {who} on {routed['at'][:10]}, and removal asked for."
                                if refused else f"Removal was asked for by {who} on {routed['at'][:10]}."
                                if routed["decision"] == "ask_removal" else
-                               f"Referred to {person.display_name if person else 'someone'} for review by {who} on "
+                               f"Referred to {person.display_name if person else 'someone'} by {who} on "
                                f"{routed['at'][:10]}.")
                               + (" It stays open until a source shows the access gone." if current else
                                  " The access has changed since, so this no longer covers it."))}
@@ -867,7 +867,7 @@ class Service:
         self.inv.store.append_event(
             view.tenant.id, "change_routed", subject=agent.key, actor=ctx.principal, at=self.inv.clock(),
             payload={"decision": "ask_removal", "revision": finding.revision, "refused": True,
-                     "note": f"Refused by a reviewer: {said}" + ("" if said[-1] in ".!?" else ".")})
+                     "note": f"Refused by an approver: {said}" + ("" if said[-1] in ".!?" else ".")})
         return self.access_review(ctx, agent.id)
 
     # -- G-115: rules at the level of one operation --
@@ -1054,7 +1054,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="quarantine_report", path="/v1/quarantines/{case_id}/report", permission="inventory.read",
         title="Assemble a report of an out-of-service case",
-        description="One document for a reviewer or an auditor: scope, checks with how each is known, evidence "
+        description="One document for an approver or an auditor: scope, checks with how each is known, evidence "
                     "with source and time, what remains exposed, who decided and the limits. Not a certificate.",
         call=_op("quarantine_report"), params=(_CASE,)),
     Operation(
@@ -1078,8 +1078,8 @@ OPERATIONS: tuple[Operation, ...] = (
         call=_op("asset_deployments"), params=(_ASSET,)),
     Operation(
         name="cases_templates", path="/v1/cases/templates", permission="inventory.read",
-        title="List the named review cadences",
-        description="Named review cadences for an out-of-service case: when to review and how often to ask for "
+        title="List the named check-back cadences",
+        description="Named check-back cadences for an out-of-service case: when to check back and how often to ask for "
                     "fresh reports. A template decides nothing.",
         call=_op("cases_templates")),
     Operation(
@@ -1091,9 +1091,9 @@ OPERATIONS: tuple[Operation, ...] = (
         call=_op("operation_rules")),
     Operation(
         name="access_review", path="/v1/assets/{asset_id}/access-review", permission="inventory.read",
-        title="Show the review of new access on one system",
+        title="Show the decision on new access on one system",
         description="The open item about new access on one system, what was already asked and by whom, and what a "
-                    "reviewer accepted until when.",
+                    "approver accepted until when.",
         call=_op("access_review"), params=(_ASSET,)),
     # writes: each a record of this workspace and nothing else
     Operation(
@@ -1152,7 +1152,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="change_refuse", path="/v1/findings/{finding_id}/refusal", permission="requests.decide", method="POST",
         feature="approvals", title="Refuse new access and ask for its removal",
-        description="A reviewer refuses access that a source already lists and asks for its removal, with the "
+        description="An approver refuses access that a source already lists and asks for its removal, with the "
                     "reason. A record of a decision: nothing is removed by it, and the item stays open until a "
                     "source shows the access gone.",
         call=_op("change_refuse"),
@@ -1175,7 +1175,7 @@ OPERATIONS: tuple[Operation, ...] = (
                       max_length=600),
                 Param("decision_owner_id", "Who decides what happens to it, from owners_list.", max_length=64),
                 Param("review_on", "YYYY-MM-DD, after today and within a year. Planned cases only.", max_length=10),
-                Param("retrospective_reviewer_id", "Emergency cases: who reviews it afterwards.", max_length=64),
+                Param("retrospective_reviewer_id", "Emergency cases: who checks it afterwards.", max_length=64),
                 Param("expected_cycle", "The business cycle that would show whether it is still needed.",
                       max_length=200))),
     Operation(
@@ -1207,7 +1207,7 @@ OPERATIONS: tuple[Operation, ...] = (
         name="access_renew", path="/v1/access-requests/{request_id}/renewal", permission="requests.propose",
         method="POST", feature="approvals", title="Draft a renewal of an access request",
         description="Record a new draft that asks for the same access again until a later date, linked to the "
-                    "original and compared with it. A draft: it asks nobody for anything until it is sent for review.",
+                    "original and compared with it. A draft: it asks nobody for anything until it is sent for approval.",
         call=lambda service, ctx, **a: service.workspace.requests.renew(ctx, **a),
         params=(_REQUEST,
                 Param("operation_key", "Your own identifier for this draft.", required=True, max_length=64),

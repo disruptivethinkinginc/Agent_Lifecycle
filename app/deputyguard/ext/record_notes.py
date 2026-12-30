@@ -21,7 +21,7 @@ from .base import Recorded
 ANY_ID = re.compile(r"^[a-z]{2,4}_[0-9a-f]{20}$")
 MAX_NAMES = 60
 LOOK_BACK_DAYS = 3660                # an approval or a version change dated further back than this is refused
-KIND_SAYS = {"system": "A system's own answer, read over a scripted connection in this build",
+KIND_SAYS = {"system": "A system's own answer, read over a simulated connection",
              "file": "An uploaded file", "person": "Entered by a person, not verified"}
 FINGERPRINT_OF = ("A fingerprint of what was kept from this extract: the rows as they were stored here, with the "
                   "extract's time and whether it was complete. It is not a fingerprint of the original file, which "
@@ -147,7 +147,7 @@ class Notes:
     def _in_register(self, view, asset_id):
         agent = self.ws._agent(view, asset_id)
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only a system on your systems list can carry this record.")
+            raise InvalidRequest("Only a registered system can carry this record.")
         return agent
 
     def _own_only(self, ctx, view, an, agent) -> bool:
@@ -361,7 +361,7 @@ class Notes:
             names = sorted({c.agent_name or c.agent_key for c in shared.consumers
                             if c.agent_id and c.agent_id != agent.id} - {None})
             thing = shared.resource.display_name or shared.resource.native.id
-            hidden = f" and {shared.consumers_omitted} more that this sign-in cannot see" if shared.consumers_omitted else ""
+            hidden = f" and {shared.consumers_omitted} more that your role cannot see" if shared.consumers_omitted else ""
             if names or hidden:
                 listed = " and ".join(names) if names else "Other systems"
                 out.append(f"{listed}{hidden} also use{'s' if len(names) == 1 and not hidden else ''} {thing}, by "

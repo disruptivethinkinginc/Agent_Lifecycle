@@ -116,7 +116,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="findings_list", path="/v1/findings", permission="inventory.read",
         title="Today: what needs a decision",
-        description="The short queue from five rules (owner missing, unreviewed AI, material access change, exit "
+        description="The short queue from five rules (owner missing, AI not triaged, material access change, exit "
                     "incomplete, retired activity returned), ordered by consequence, deadline and confidence. "
                     "What was already present at the first import is grouped as one baseline review. Sources "
                     "that cannot be relied on are always listed.",
@@ -219,15 +219,15 @@ OPERATIONS: tuple[Operation, ...] = (
         )),
     Operation(
         name="group_remove", path="/v1/groups/{group_id}/remove", permission="groups.manage", feature="groups",
-        method="POST", title="Remove a saved group",
-        description="Remove a saved group. The assets, applications and findings it showed are untouched.",
+        method="POST", title="Remove a saved view",
+        description="Remove a saved view. The assets, applications and findings it showed are untouched.",
         call=lambda service, ctx, **a: service.workspace.groups.group_remove(ctx, **a),
         params=(
             Param("group_id", "Group identifier from groups_list.", required=True, in_path=True, max_length=64),
         )),
     Operation(
         name="owner_assign", path="/v1/assets/{asset_id}/owner", permission="ownership.assign", method="POST",
-        title="Propose an owner or a backup for an asset",
+        title="Propose an owner or a deputy for an asset",
         description="Record a person on the current roster as the proposed accountable owner, or as the backup. "
                     "The owner-missing item stays open until their acceptance is recorded. No access is granted, "
                     "restored or removed.",
@@ -274,7 +274,7 @@ OPERATIONS: tuple[Operation, ...] = (
         method="POST", title="Draft an access request",
         description="Record a draft request for one asset to read, write, delete or send on one named resource, "
                     "with its purpose, an end date, the person who will confirm removal and the exit action. A "
-                    "draft asks nobody for anything and changes no access: a person sends it for review "
+                    "draft asks nobody for anything and changes no access: a person sends it for approval "
                     "elsewhere, and someone other than the requester decides it. The same operation_key with the "
                     "same body returns the original draft. Never include a token, password or key.",
         call=lambda service, ctx, **a: service.workspace.requests.propose(ctx, **a),
@@ -291,7 +291,7 @@ OPERATIONS: tuple[Operation, ...] = (
             Param("expires_on", "YYYY-MM-DD, after today and within a year. Unbounded access is refused.",
                   required=True, max_length=10),
             Param("owner_id", "The accountable owner, from owners_list. Default: the asset's.", max_length=64),
-            Param("backup_id", "A backup owner, from owners_list.", max_length=64),
+            Param("backup_id", "A deputy, from owners_list.", max_length=64),
             Param("verifier_id", "Who will confirm the access is gone again, from owners_list.", required=True,
                   max_length=64),
             Param("exit_action", "What removes this access again, in a sentence.", required=True, max_length=400),
@@ -319,7 +319,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="access_request_decide", path="/v1/access-requests/{request_id}/decision", permission="requests.decide",
         feature="approvals", method="POST", title="Decide an access request",
-        description="A reviewer approves, rejects or sends back a request that is in review. The person who asked "
+        description="An approver approves, rejects or sends back a request that is waiting for a decision. The person who asked "
                     "can never decide it, whatever role they hold. An approval may cover less than was asked, "
                     "never more, and records a decision: it puts nothing in place.",
         call=lambda service, ctx, **a: service.workspace.requests.decide(ctx, **a),
@@ -343,27 +343,27 @@ OPERATIONS: tuple[Operation, ...] = (
         )),
     Operation(
         name="change_route", path="/v1/findings/{finding_id}/route", permission="changes.route",
-        feature="approvals", method="POST", title="Ask for new access to be removed or reviewed",
+        feature="approvals", method="POST", title="Ask for new access to be removed or decided on",
         description="For a material access change: record that removal was asked for, or that a named person was "
-                    "asked to review it. The item stays open until a source shows the access gone or a reviewer "
+                    "asked to review it. The item stays open until a source shows the access gone or an approver "
                     "decides.",
         call=lambda service, ctx, **a: service.workspace.requests.change_route(ctx, **a),
         params=(
-            Param("finding_id", "Identifier of a material access change on Today.", required=True, in_path=True,
+            Param("finding_id", "Identifier of a material access change on the Workbench.", required=True, in_path=True,
                   max_length=64),
             Param("decision", "ask_removal or refer.", required=True, max_length=20),
             Param("expected", "The item's revision, as read.", required=True, max_length=32),
             Param("note", "What was asked, in a sentence.", max_length=300),
-            Param("refer_to", "With refer: the person asked to review, from owners_list.", max_length=64),
+            Param("refer_to", "With refer: the person asked to decide, from owners_list.", max_length=64),
         )),
     Operation(
         name="change_approve", path="/v1/findings/{finding_id}/approval", permission="requests.decide",
         feature="approvals", method="POST", title="Accept new access for a stated time",
-        description="A reviewer accepts access that a source already lists, until a date. It is raised again when "
+        description="An approver accepts access that a source already lists, until a date. It is raised again when "
                     "the date passes or the access changes further. Nothing is granted by it.",
         call=lambda service, ctx, **a: service.workspace.requests.change_approve(ctx, **a),
         params=(
-            Param("finding_id", "Identifier of a material access change on Today.", required=True, in_path=True,
+            Param("finding_id", "Identifier of a material access change on the Workbench.", required=True, in_path=True,
                   max_length=64),
             Param("expected", "The item's revision, as read.", required=True, max_length=32),
             Param("until", "YYYY-MM-DD, after today and within a year.", required=True, max_length=10),
@@ -371,13 +371,13 @@ OPERATIONS: tuple[Operation, ...] = (
         )),
     Operation(
         name="contracts_list", path="/v1/contracts", permission="inventory.read",
-        title="List retirement contracts",
-        description="Every unattended asset in the register with the state of its retirement contract: missing, "
+        title="List exit plans",
+        description="Every unattended asset in the register with the state of its exit plan: missing, "
                     "incomplete, complete or needing a refresh after a material change.",
         call=lambda service, ctx, **a: service.workspace.contracts.contracts_list(ctx, **a)),
     Operation(
         name="contract_get", path="/v1/assets/{asset_id}/contract", permission="inventory.read",
-        title="Open an asset's retirement contract",
+        title="Open an asset's exit plan",
         description="How to turn this asset off: what starts it, what it runs as, each thing it can reach with who "
                     "else is on it and the exit action, who confirms it has stopped, what happens to its data and "
                     "when this is next reviewed. Rebuilt from evidence; anything unanswered is a named gap.",
@@ -387,7 +387,7 @@ OPERATIONS: tuple[Operation, ...] = (
         )),
     Operation(
         name="contract_record", path="/v1/assets/{asset_id}/contract", permission="contracts.manage", method="POST",
-        title="Record a retirement contract",
+        title="Record an exit plan",
         description="Record the answers only a person can give. Each record replaces the one before it. It "
                     "describes a shutdown and performs none.",
         call=lambda service, ctx, **a: service.workspace.contracts.contract_record(ctx, **a),
@@ -559,7 +559,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="quarantine_release_decide", path="/v1/quarantines/{case_id}/release-plans/decision",
         permission="quarantine.review", feature="guided_release", method="POST", title="Review a release plan",
-        description="A reviewer approves or rejects a release plan. The person who drafted it can never decide "
+        description="An approver approves or rejects a release plan. The person who drafted it can never decide "
                     "it. An approval lists the steps for each administrator; the case counts as released only when "
                     "readings taken afterwards show every check passed.",
         call=lambda service, ctx, **a: service.workspace.quarantines.release_decide(ctx, **a),
@@ -647,7 +647,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="retirement_decide", path="/v1/retirements/{case_id}/approval", permission="retirement.review",
         method="POST", title="Review a retirement plan",
-        description="A reviewer approves or rejects the exact plan that was read, by its digest. The person who "
+        description="An approver approves or rejects the exact plan that was read, by its digest. The person who "
                     "drafted the case can never decide it. An approval lapses, and stops counting when the plan or "
                     "what the sources show changes.",
         call=lambda service, ctx, **a: service.workspace.retirements.decide(ctx, **a),
@@ -757,7 +757,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="destruction_decide", path="/v1/destructions/{case_id}/approval", permission="destruction.review",
         method="POST", feature="destroy", title="Clear or reject a destruction manifest",
-        description="A reviewer clears or rejects the exact manifest that was read, by its digest. The person who "
+        description="An approver clears or rejects the exact manifest that was read, by its digest. The person who "
                     "asked for the case can never decide it. A clearance is leave to begin, never proof that "
                     "anything was disposed of; it lapses, and stops counting when the manifest changes.",
         call=lambda service, ctx, **a: service.workspace.destructions.decide(ctx, **a),
@@ -823,7 +823,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="certificate_get", path="/v1/destructions/{case_id}/certificate", permission="inventory.read",
         mcp_feature="destroy", title="Read a case's sample document",
-        description="The current sample document of a destruction case if an independent reviewer has signed this "
+        description="The current sample document of a destruction case if an independent approver has signed this "
                     "generation, the reasons none is drawn if not, and every superseded one. A read. The document "
                     "is a sample scoped to one manifest: never an actual certificate and not a legal conclusion.",
         call=lambda service, ctx, **a: service.workspace.destructions.certificate(ctx, **a),
@@ -904,8 +904,8 @@ OPERATIONS: tuple[Operation, ...] = (
         title="Show the pilot preparation checklist",
         description="Facts about the fixtures in this workspace: connectors connected, complete reads, open source "
                     "tasks, whether a scheduler and an access authority have both reported on a case, and whether "
-                    "an independent reviewer exists. Not a readiness decision. No named customer integration is "
-                    "enabled in this build.",
+                    "an independent approver exists. Not a readiness decision. No named customer integration is "
+                    "enabled.",
         call=lambda service, ctx, **a: service.workspace.connectors.checklist(ctx, **a)),
     Operation(
         name="source_coverage", path="/v1/sources/coverage", permission="inventory.read",
@@ -1040,7 +1040,7 @@ OPERATIONS: tuple[Operation, ...] = (
         name="hold_release", path="/v1/matters/{matter_id}/release", permission="matters.manage", method="POST",
         title="Release a hold",
         description="Counsel releases one hold. It disposes of nothing and approves nothing: an asset under "
-                    "another hold stays restricted, and any disposal still needs its own review.",
+                    "another hold stays restricted, and any disposal still needs its own decision.",
         call=lambda service, ctx, **a: service.workspace.preservation.hold_release(ctx, **a),
         params=(
             Param("matter_id", "Matter identifier.", required=True, in_path=True, max_length=64),
@@ -1054,7 +1054,7 @@ OPERATIONS: tuple[Operation, ...] = (
         title="Show notification routes",
         description="Where this workspace asks for attention outside the console: a primary and a backup route, "
                     "each bound to a workspace or tenant identifier and a conversation identifier, with its last "
-                    "test. Simulated in this build: DeputyGuard sends nothing. The in-app queue is on every plan.",
+                    "test. Simulated: DeputyGuard sends nothing. The in-app queue is on every plan.",
         call=lambda service, ctx, **a: service.workspace.notify.routes_get(ctx, **a)),
     Operation(
         name="routes_save", path="/v1/notifications/routes", permission="routes.manage", method="POST",
@@ -1075,7 +1075,7 @@ OPERATIONS: tuple[Operation, ...] = (
         name="route_test", path="/v1/notifications/routes/test", permission="routes.manage", method="POST",
         feature="routes", title="Test a notification route",
         description="Deliver a fixed line with nothing sensitive in it to one route's simulated destination, and "
-                    "record whether it was accepted. Nothing leaves this build.",
+                    "record whether it was accepted. Nothing leaves DeputyGuard.",
         call=lambda service, ctx, **a: service.workspace.notify.route_test(ctx, **a),
         params=(Param("route", "primary or fallback.", required=True, max_length=12),)),
     Operation(
@@ -1309,7 +1309,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="applicability_review", path="/v1/applicability/{applicability_id}/review",
         permission="applicability.review", method="POST", feature="compliance",
-        title="Review somebody else's applicability decision",
+        title="Make the second check of somebody else's applicability decision",
         description="Agree with a decision another person recorded, or dispute it. A dispute goes to the "
                     "responsible official the profile names.",
         call=lambda service, ctx, **a: service.workspace.obligations.applicability_review(ctx, **a),
@@ -1349,7 +1349,7 @@ OPERATIONS: tuple[Operation, ...] = (
         method="POST", title="Record facts, counts or a classification",
         description="Record what is now known about an incident. Every call is a new calculation and the earlier "
                     "ones are kept. A change that would move a due time later, or end a running clock, is a "
-                    "proposal until counsel reviews it.",
+                    "proposal until counsel checks it.",
         call=lambda service, ctx, **a: service.workspace.clocks.incident_record(ctx, **a),
         params=(
             Param("incident_id", "Incident identifier.", required=True, in_path=True, max_length=64),
@@ -1368,7 +1368,7 @@ OPERATIONS: tuple[Operation, ...] = (
         )),
     Operation(
         name="calculation_review", path="/v1/incidents/{incident_id}/review", permission="clocks.review",
-        method="POST", title="Review a calculation",
+        method="POST", title="Check a calculation",
         description="Counsel confirms the newest calculation, or sends it back. Until then nothing it would "
                     "loosen applies.",
         call=lambda service, ctx, **a: service.workspace.clocks.calculation_review(ctx, **a),
@@ -1422,13 +1422,13 @@ OPERATIONS: tuple[Operation, ...] = (
         name="report_get", path="/v1/reports/previews/{report_id}", permission="compliance.read",
         title="Show a report preview",
         description="One preview as it was drawn: its sections, what is unresolved, what was left out and who is "
-                    "named to review it. Never final, signed, released or submitted.",
+                    "named to check it. Never final, signed, released or submitted.",
         call=lambda service, ctx, **a: service.workspace.reports.report_get(ctx, **a),
         params=(Param("report_id", "Preview identifier.", required=True, in_path=True, max_length=64),)),
     Operation(
         name="report_preview", path="/v1/reports/previews", permission="compliance.manage", method="POST",
         feature="compliance", title="Draw a report preview",
-        description="Draw a preview for a named person to review. For one examination: the AI governance evidence "
+        description="Draw a preview for a named person to check. For one examination: the AI governance evidence "
                     "appendix, the examiner package or the annual review. For one incident: the deadline record. "
                     "For the workspace as a whole: the service provider accountability report or the records and "
                     "disposition manifest. It is a snapshot of what DeputyGuard holds, with what it does not hold "
@@ -1438,7 +1438,7 @@ OPERATIONS: tuple[Operation, ...] = (
         params=(
             Param("kind", "ai_governance_appendix, examiner_package, annual_review, deadline_record, "
                           "provider_accountability or records_disposition.", required=True, max_length=32),
-            Param("reviewer_id", "The person named to review it, from owners_list.", required=True, max_length=64),
+            Param("reviewer_id", "The person named to check it, from owners_list.", required=True, max_length=64),
             Param("exam_id", "For the appendix, the examiner package and the annual review: the examination, from "
                              "exams_list.", max_length=64),
             Param("incident_id", "For the deadline record: the incident.", max_length=64),

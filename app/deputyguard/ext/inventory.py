@@ -49,8 +49,8 @@ CONDITION_GROUPS = {
 # key, label, group, what it means. The five that were groups and the seven that were Show options keep their keys.
 CONDITIONS: tuple[tuple[str, str, str, str], ...] = (
     ("owner_missing", "Owner missing", "items", "An open item says nobody on the current staff list answers for it."),
-    ("unreviewed_ai", "Unreviewed AI", "items", "An AI tool or app in use that no list records a review of."),
-    ("material_access_change", "Material access change", "items", "It gained access that nobody has reviewed."),
+    ("unreviewed_ai", "AI not triaged", "items", "An AI tool or app in use that no list records a review of."),
+    ("material_access_change", "Material access change", "items", "It gained access that nobody has decided on."),
     ("exit_incomplete", "Exit incomplete", "items", "It is retired on the systems list and something of it is still in place."),
     ("retired_activity_returned", "Retired activity returned", "items", "It is retired on the systems list and a source saw it act again."),
     ("nobody", "Nobody named as owner", "ownership", "No name is recorded as its owner."),
@@ -66,7 +66,7 @@ CONDITIONS: tuple[tuple[str, str, str, str], ...] = (
     ("outside", "Can send outside the company", "reach", "A source shows it can reach something outside the company."),
     ("sensitive", "Can reach sensitive information", "reach", "A source shows it can reach confidential or restricted information."),
     ("shared", "Shares an account", "reach", "It runs as an account another system also uses."),
-    ("not_listed", "Found, not registered", "record", "A source found it and it is not on the systems list."),
+    ("not_listed", "Found, not registered", "record", "A source found it and it is not registered."),
     ("marked", "Marked by a person", "record", "A person marked it sensitive, out of scope or operational technology."),
     ("held", "On hold", "record", "A hold is in force for it. Nothing about why is shown here."),
 )
@@ -786,7 +786,7 @@ class Service:
                          "your own, the IT operator gives a person a role from this page." if view.tenant.synthetic else
                          "No sign-in is tied to this person, so their answers are recorded by someone else on their "
                          "behalf."),
-            sign_in_says=f"A sign-in in this build is {SIGN_IN_SAYS}.", as_of=iso(view.now))
+            sign_in_says=f"A sign-in is {SIGN_IN_SAYS}.", as_of=iso(view.now))
 
     # -- one add flow (PPL-3) and access from the record (PPL-4) --
 
@@ -799,7 +799,7 @@ class Service:
                                      "name the role.")
             return
         if role not in accounts.ROLES:
-            raise InvalidRequest("role is not a role of this build.")
+            raise InvalidRequest("role is not one of the roles here.")
         if not isinstance(sign_in, str) or store.account_by_key(sign_in) is None:
             raise InvalidRequest("Choose which local sign-in is theirs. A role is held by a sign-in.")
         held = store.members(tenant.id).get(sign_in)

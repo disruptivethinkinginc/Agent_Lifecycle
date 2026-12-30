@@ -46,8 +46,8 @@ SETTINGS: tuple[Setting, ...] = ()           # workspace settings this package k
 NOT_ADVICE = ("Retention rules here are what a member typed, or synthetic examples. They are not legal advice and "
               "nobody has checked them against a law, a contract or a regulator.")
 NOT_VERIFIED = "Entered by {by}, not verified."
-PROTOTYPE = ("This prototype disposes of nothing and retires nothing itself. Its gates are simulated: each change is "
-             "a proposal for a named person, and each proof was brought in by a member from fixtures.")
+PROTOTYPE = ("DeputyGuard disposes of nothing and retires nothing itself. Its gates are simulated: each change is "
+             "a proposal for a named person, and each proof was brought in by a member, from sample files.")
 RELATIONS = {"derived_from": "made from", "replicated_to": "copied to", "restorable_from": "can be restored from",
              "held_by": "held by"}
 HOLDERS = {"inside": "Inside the organisation", "vendor": "A vendor", "ai_provider": "An AI provider"}
@@ -431,7 +431,7 @@ class Service:
         view, an = self.ws._open(ctx, "records.manage")
         agent = self.ws._agent(view, asset_id)
         if not agent.key:
-            raise InvalidRequest("Only a system on your systems list has a retention record.")
+            raise InvalidRequest("Only a registered system has a retention record.")
         tid = view.tenant.id
         if rule_id is not None and rule_id not in self._rules(tid):
             raise NotFound()
@@ -457,7 +457,7 @@ class Service:
         view, _ = self.ws._open(ctx, "records.manage")
         agent = self.ws._agent(view, asset_id)
         if not agent.key:
-            raise InvalidRequest("Only a system on your systems list has copies recorded for it.")
+            raise InvalidRequest("Only a registered system has copies recorded for it.")
         if relation not in RELATIONS or holder_kind not in HOLDERS or evidence not in EVIDENCE:
             raise InvalidRequest("relation is one of " + ", ".join(RELATIONS) + "; holder_kind one of "
                                  + ", ".join(HOLDERS) + "; evidence one of " + ", ".join(EVIDENCE) + ".")
@@ -622,7 +622,7 @@ class Service:
             "columns": ["Item", "Standing", "Holder", "Until", "Source of that date", "Rule"],
             "rows": [[o["item"], o["kind"], o["custodian"],
                       (o["recoverable_until"] or {}).get("date") or o["review_on"],
-                      (o["recoverable_until"] or {}).get("says") or "the review date recorded on this case",
+                      (o["recoverable_until"] or {}).get("says") or "the check-back date recorded on this case",
                       o["rule_says"]] for o in v.obligations]} if v.obligations else None})
         if v.asset.id:
             system = self.system(ctx, v.asset.id)
@@ -642,7 +642,7 @@ class Service:
                   "It says nothing about copies or backups nobody declared, or about what a shared model learned.",
                   "Names typed by a member are shown as entered and are not verified."]
         return self._document(ctx, view, f"/#/retention/record/{v.id}", "retirement_evidence_record",
-                              "Retirement Evidence Record", "SYNTHETIC RECORD · made from fixtures · not a certificate",
+                              "Retirement Evidence Record", "SYNTHETIC RECORD · made from sample data · not a certificate",
                               shown is not None, why_not, sections, limits, case=v.number, system=v.asset.name)
 
     def _list_rows(self, v) -> tuple[list[str], list[list]]:
@@ -723,7 +723,7 @@ class Service:
                   "Names typed by a member are shown as entered and are not verified."]
         return self._document(
             ctx, view, f"/#/retention/proof/{v.id}", "sample_proof_of_disposal", "Sample proof-of-disposal document",
-            "SAMPLE ONLY · not an actual certificate · this prototype disposes of nothing", sample is not None,
+            "SAMPLE ONLY · not an actual certificate · DeputyGuard disposes of nothing", sample is not None,
             [] if sample is not None else ["No sample document can be made yet.", *answer.withheld_because],
             sections, limits, case=v.number, system=v.asset.name, list_fingerprint=v.manifest["digest"])
 
@@ -841,13 +841,13 @@ class Service:
         if plan is None:
             standing = "No recovery plan is recorded." + (" One is needed: see why." if needed else "")
         elif plan["review"] is None:
-            standing = (f"A recovery plan was written by {plan['written_by']}. Nobody else has reviewed it, so it "
+            standing = (f"A recovery plan was written by {plan['written_by']}. Nobody else has approved it, so it "
                         "is a draft.")
         elif plan["review"]["decision"] == "approve":
-            standing = (f"The recovery plan written by {plan['written_by']} was reviewed and accepted by "
+            standing = (f"The recovery plan written by {plan['written_by']} was read and accepted by "
                         f"{plan['review']['by_says']} at {plan['review']['at']}.")
         else:
-            standing = (f"The recovery plan was reviewed by {plan['review']['by_says']} and sent back: "
+            standing = (f"The recovery plan was read by {plan['review']['by_says']} and sent back: "
                         f"{plan['review']['note']}")
         good = [x for x in drills if x["meets_the_rule"]]
         standing += (f" Last drill that met the rule: {good[-1]['held_on']}, as entered and not verified."
@@ -876,9 +876,9 @@ class Service:
         said = self._text(note, "note", 300, required=decision == "reject")
         plans = [e for e in self.inv.store.events(view.tenant.id, "recovery_plan_set") if e.subject == v.id]
         if not plans:
-            raise NotPending("No recovery plan is recorded for this case, so there is nothing to review.")
+            raise NotPending("No recovery plan is recorded for this case, so there is nothing to decide on.")
         if plans[-1].actor == ctx.principal:
-            raise SelfApproval("The person who wrote a recovery plan cannot review it. Someone else has to.")
+            raise SelfApproval("The person who wrote a recovery plan cannot approve it. Someone else has to.")
         self._append(ctx, view.tenant.id, "recovery_plan_reviewed", v.id,
                      {"decision": decision, "plan": plans[-1].seq, **({"note": said} if said else {})})
         return self.recovery(ctx, case_id)
@@ -1147,7 +1147,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="destruction_clearance", path="/v1/destructions/{case_id}/clearances", permission="destruction.review",
         method="POST", feature="destroy", title="Clear all or part of a disposal list, refuse it, or withdraw",
-        description="A reviewer clears the exact list that was read, by its fingerprint: all of it or the items "
+        description="An approver clears the exact list that was read, by its fingerprint: all of it or the items "
                     "named, with a condition if there is one; refuses it with a reason; or withdraws a clearance "
                     "before any work has started. The person who asked for the case can never decide it. A "
                     "clearance is permission to begin, never proof that anything was disposed of.",
@@ -1175,7 +1175,7 @@ OPERATIONS: tuple[Operation, ...] = (
         name="destruction_document", path="/v1/destructions/{case_id}/document", permission="inventory.read",
         title="Show the sample proof-of-disposal document of a case",
         description="A sample document for a signed case, or why none can be made yet. Always a sample: never an "
-                    "actual certificate. It states that this prototype disposes of nothing.",
+                    "actual certificate. It states that DeputyGuard disposes of nothing.",
         call=_svc("disposal_document"), params=(_CASE,)),
     Operation(
         name="retirement_document", path="/v1/retirements/{case_id}/document", permission="inventory.read",
@@ -1192,21 +1192,21 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="retirement_recovery", path="/v1/retirements/{case_id}/recovery", permission="inventory.read",
         title="Show the recovery plan and restore drills of a retirement case",
-        description="Whether a restore could bring back what was removed, the recovery plan and who reviewed it, "
+        description="Whether a restore could bring back what was removed, the recovery plan and who decided on it, "
                     "and the restore drills people reported. DeputyGuard restores nothing.",
         call=_svc("recovery"), params=(_CASE,)),
     Operation(
         name="retirement_recovery_plan", path="/v1/retirements/{case_id}/recovery-plan", permission="retirement.manage",
         method="POST", title="Write the recovery plan of a retirement case",
         description="Store how a restore would be done in isolation and how what was removed is removed again "
-                    "before release. It is a draft until somebody else reviews it.",
+                    "before release. It is a draft until somebody else approves it.",
         call=_svc("recovery_plan"),
         params=(_CASE, Param("summary", "What would be restored and when.", required=True, max_length=400),
                 Param("isolation", "Where it is restored, apart from service.", required=True, max_length=300),
                 Param("reapply", "How what was removed is removed again before release.", required=True, max_length=300))),
     Operation(
         name="retirement_recovery_review", path="/v1/retirements/{case_id}/recovery-plan/review",
-        permission="retirement.review", method="POST", title="Review a recovery plan",
+        permission="retirement.review", method="POST", title="Decide on a recovery plan",
         description="Somebody other than its author accepts a recovery plan or sends it back with a reason.",
         call=_svc("recovery_review"),
         params=(_CASE, Param("decision", "approve or reject.", required=True, max_length=20),

@@ -102,7 +102,7 @@ async function handedOver(kind, subjectId) {
   const note = text("release-note", { maxlength: "300" });
   return h("div", { class: "card", id: "handed-over" },
     h("h3", {}, "Handed over"),
-    h("p", { class: "muted small" }, "A record that a named person reviewed this and gave it to someone, as a print or a file. DeputyGuard sends nothing and files nothing."),
+    h("p", { class: "muted small" }, "A record that a named person checked this and gave it to someone, as a print or a file. DeputyGuard sends nothing and files nothing."),
     rows.length ? h("ul", { class: "unknowns", id: "release-list" }, rows.map((r) => h("li", {},
       `${r.number}: handed to ${r.recipient}, ${r.format_says.toLowerCase()}. `, byLine(r),
       r.same_person ? " The person who handed it over also prepared it." : null, r.note ? ` Note: ${r.note}` : null,
@@ -143,11 +143,11 @@ async function reviewsCard(x, space) {
     page = await kit.get("/v1/exams");
     cases = await kit.get("/v1/exceptions");
   } catch (error) {
-    if (error.code === "plan_required") return x.planGate("Compliance workspace", error, "compliance");
+    if (error.code === "plan_required") return x.planGate("Examinations", error, "compliance");
     if (error.status !== 403) throw error;
     return h("div", { class: "card", id: "compliance" },
-      h("h3", {}, "Compliance workspace"),
-      h("p", { class: "muted" }, "Review populations, sampled decisions and decision traces are read by a compliance officer, counsel or an auditor. This sign-in is none of those. What restricts disposal of an asset is on its passport, and what each source covers is under Settings; both are open to everyone who reads the inventory."));
+      h("h3", {}, "Examinations"),
+      h("p", { class: "muted" }, "Examination populations, sampled decisions and decision traces are read by a compliance officer, counsel or an auditor. Your role is none of those. What restricts disposal of a system is on its record, and what each source covers is under Settings; both are open to everyone who reads the inventory."));
   }
   const rooms = await quiet(kit.get("/v1/audit-rooms"));
   const ref = text("exam-ref", { maxlength: "24" });
@@ -156,8 +156,8 @@ async function reviewsCard(x, space) {
   const to = date("exam-to");
   return [rooms && rooms.mine ? h("div", { class: "verdict plain", id: "audit-room-note" }, h("strong", {}, "Audit room"), ` ${rooms.mine.says}`) : null,
     h("div", { class: "card", id: "compliance" },
-      h("h3", {}, "Compliance workspace"),
-      h("p", { class: "muted" }, "The same evidence, read for a review: what the connected sources list, which sampled decisions have their support on record, and the chain behind one decision. Counts only. No rate, score or conclusion is given."),
+      h("h3", {}, "Examinations"),
+      [h("p", { class: "muted" }, "The same evidence, read for an examination: what the connected sources list, which sampled decisions have their support on record, and the chain behind one decision."), kit.limit("Counts only. No rate, score or conclusion is given.")],
       kit.table([
         { label: "Examination", cell: (e) => [h("a", { href: link(`/exam/${e.id}`) }, `${e.ref} · ${e.title}`)] },
         { label: "Period", cell: (e) => `${kit.day(e.period_start)} to ${kit.day(e.period_end)}` },
@@ -175,7 +175,7 @@ async function reviewsCard(x, space) {
       ], cases.cases), h("p", { class: "muted small" }, cases.says)] : null,
       page.can.open ? h("details", { class: "evidence", id: "open-exam" },
         h("summary", {}, "Open an examination"),
-        kit.field("exam-ref", "Reference, such as EX-21", ref), kit.field("exam-title", "What is being reviewed", title),
+        kit.field("exam-ref", "Reference, such as EX-21", ref), kit.field("exam-title", "What is being examined", title),
         kit.field("exam-from", "Period from", from), kit.field("exam-to", "Period to", to),
         h("div", { class: "row" }, kit.recorder("exam-open", "Open examination", true,
           () => ({ ref: ref.value, title: title.value, period_start: from.value, period_end: to.value }), "/v1/exams",
@@ -199,7 +199,7 @@ export async function viewReports(x) {
     kit.head("Reports", "What you can hand to a manager or an insurer."),
     x.inventoryCard(),
     await digestCard(),
-    h("h2", {}, "Planned, not in this build"),
+    h("h2", {}, "What is not produced here"),
     x.planned([
       ["Sending the digest", "the digest is a preview on this page. Nothing is emailed or posted."],
       ["A brief drawn every quarter", "the one-page brief under Brief is the document to hand to management. It is drawn when someone opens it. Nothing draws it on a schedule and nothing is sent."],
@@ -218,7 +218,7 @@ const resultWords = (r) => `${r.supported} of ${r.sampled} supported${r.not_foun
 // Choose, then see what would be drawn, then confirm. Only the chosen method's fields are shown.
 function freezeCard(id, may) {
   const method = choice("sample-method", [["random", "At random, from a sample label"], ["judgment", "By judgment, with a reason"]]);
-  const keep = choice("sample-keep", [["shared", "For the review: kept beside the others, for everyone who reads it"],
+  const keep = choice("sample-keep", [["shared", "For the examination: kept beside the others, for everyone who reads it"],
     ...(may.working ? [["working", "A working sample: private to me, changing nothing anyone else sees"]] : [])]);
   const size = h("input", { type: "number", id: "sample-size", min: "1", max: "200" });
   const seed = text("sample-seed", { maxlength: "64" });
@@ -259,7 +259,7 @@ function freezeCard(id, may) {
   });
   return h("details", { class: "evidence no-print", id: "freeze" },
     h("summary", {}, "Freeze a sample"),
-    h("p", { class: "muted small" }, "Freezing keeps the population, the method and the evidence versions as they are now. A new sample replaces nothing: every sample is kept, and the review's result changes only when a compliance officer marks another sample as the one relied on."),
+    h("p", { class: "muted small" }, "Freezing keeps the population, the method and the evidence versions as they are now. A new sample replaces nothing: every sample is kept, and the examination's result changes only when a compliance officer marks another sample as the one relied on."),
     kit.field("sample-method", "How it is chosen", method), kit.field("sample-keep", "What it is frozen as", keep),
     random, judgment,
     h("div", { class: "row" }, ask, status),
@@ -272,10 +272,10 @@ function samplesCard(id, revs) {
   const which = choice("rely-sample", others.map((r) => [r.id, `${r.snapshot} · ${METHOD[r.method] || r.method} · ${resultWords(r.result)}`]));
   const why = text("rely-reason", { maxlength: "300" });
   return h("div", { class: "card", id: "samples" },
-    h("h3", {}, `Every sample frozen for this review (${revs.revisions.length})`),
+    h("h3", {}, `Every sample frozen for this examination (${revs.revisions.length})`),
     h("p", { class: "muted" }, revs.says),
     relied ? h("div", { class: "verdict plain", id: "relied" },
-      h("strong", {}, `The review reports ${relied.snapshot}`),
+      h("strong", {}, `The examination reports ${relied.snapshot}`),
       relied.how === "marked" ? [` Marked as the one relied on by ${relied.by_says}: ${relied.reason} `, byLine(relied, "Marked")]
         : " It is the first sample frozen, and nobody has marked another.") : null,
     kit.table([
@@ -284,7 +284,7 @@ function samplesCard(id, revs) {
       { label: "Frozen", cell: (r) => kit.when(r.frozen_at) },
       { label: "How", cell: (r) => [METHOD[r.method] || r.method, h("div", { class: "muted small" }, r.method === "random" ? `Sample label: ${r.seed}` : r.rationale)] },
       { label: "Result", cell: (r) => [`${r.result.supported} of ${r.result.sampled} supported`, h("div", { class: "muted small" }, `${r.size} drawn from ${r.population}`)] },
-    ], revs.revisions, "No sample is frozen for this review yet."),
+    ], revs.revisions, "No sample is frozen for this examination yet."),
     revs.marks.length > 1 ? h("details", { class: "evidence", id: "marks" },
       h("summary", {}, `Every mark, in order (${revs.marks.length})`),
       h("ul", { class: "unknowns" }, revs.marks.map((m) => h("li", {}, `${m.snapshot}: ${m.reason} `, byLine(m, "Marked"))))) : null,
@@ -293,10 +293,10 @@ function samplesCard(id, revs) {
       h("ul", { class: "unknowns", id: "working-list" }, revs.working.map((r) => h("li", {}, h("a", { class: "mono", href: link(`/sample/${r.id}`) }, r.snapshot),
         ` · ${METHOD[r.method] || r.method} · ${resultWords(r.result)} · frozen ${kit.when(r.frozen_at)}`)))] : null,
     revs.can.rely && others.length ? h("details", { class: "evidence no-print", id: "rely-form" },
-      h("summary", {}, "Mark the sample this review relies on"),
-      h("p", { class: "muted small" }, "The review's headline, this page and its row under Assurance follow this mark and nothing else. Nobody marks a sample they drew themselves. Every earlier mark is kept."),
+      h("summary", {}, "Mark the sample this examination relies on"),
+      kit.limit("The examination's headline, this page and its row under Assurance follow this mark and nothing else. Nobody marks a sample they drew themselves. Every earlier mark is kept."),
       kit.field("rely-sample", "Which sample", which), kit.field("rely-reason", "Why this one", why),
-      kit.risky("rely-ask", "Mark as relied on", "Every figure this review reports will come from the sample you chose, for everyone who reads it. The other samples stay as they are.",
+      kit.risky("rely-ask", "Mark as relied on", "Every figure this examination reports will come from the sample you chose, for everyone who reads it. The other samples stay as they are.",
         kit.recorder("rely-confirm", "Yes, rely on this sample", false, () => ({ sample_id: which.value, reason: why.value }), `/v1/exams/${id}/relied-sample`))) : null,
     revs.can.freeze ? freezeCard(id, revs.can) : null);
 }
@@ -310,15 +310,15 @@ function populationCard(id, p) {
   const source = text("scope-source", { maxlength: "120", value: stated ? stated.control_source || "" : "" });
   const tone = { matches: "ok", differs: "high" }[p.reconciliation.state] || "medium";
   return h("div", { class: "card", id: "decision-population" },
-    h("h3", {}, "Where this review's decisions come from"),
+    h("h3", {}, "Where this examination's decisions come from"),
     h("p", { class: "muted" }, p.says),
     h("div", { class: "diagram", id: "population-picture" }, h("div", { class: "graph-scroll" }, kit.viz.flow({ wide: true,
       label: "From the decision source to the sample relied on. The lists below give the same facts.",
       columns: [
         { title: "Decision source", nodes: p.sources.map((s, i) => ({ id: `s${i}`, label: s.label, kind: "record", tone: s.status === "fresh" ? "ok" : "warn",
           sub: `${s.owner || "owner not recorded"} · complete to ${kit.day(s.last_complete_at) || "not known"}` })) },
-        { title: "In the review's period", nodes: [{ id: "in", label: kit.count(p.in_period, "decision"), sub: "The rule below gives the days", kind: "check" },
-          ...(p.outside_period ? [{ id: "late", label: `${p.outside_period} outside the period`, sub: "listed by the source, not in this review", kind: "unknown", tone: "plain" }] : [])] },
+        { title: "In the examination's period", nodes: [{ id: "in", label: kit.count(p.in_period, "decision"), sub: "The rule below gives the days", kind: "check" },
+          ...(p.outside_period ? [{ id: "late", label: `${p.outside_period} outside the period`, sub: "listed by the source, not in this examination", kind: "unknown", tone: "plain" }] : [])] },
         { title: "The sample relied on", nodes: [{ id: "yes", label: `${p.sampled} sampled`, sub: p.snapshot || "no sample yet", kind: "record", tone: p.sampled ? "ok" : "plain" },
           { id: "no", label: `${p.not_sampled} not sampled`, sub: "nothing is said about these", kind: "unknown", tone: "plain" }] }],
       edges: [...p.sources.map((s, i) => ({ from: `s${i}`, to: "in" })), ...(p.outside_period ? p.sources.map((s, i) => ({ from: `s${i}`, to: "late", inferred: true })) : []),
@@ -331,15 +331,15 @@ function populationCard(id, p) {
     h("ul", { class: "unknowns", id: "population-outside" }, p.outside.map((line) => h("li", {}, line))),
     h("details", { class: "evidence" }, h("summary", {}, `Decisions by issuing system (${p.by_system.length})`),
       kit.table([{ label: "System", cell: (s) => [s.name, s.key ? h("div", { class: "muted small mono" }, s.key) : null] }, { label: "Decisions in the period", num: true, cell: (s) => s.decisions }], p.by_system, "No decision is tied to a system."),
-      p.silent_systems.length ? h("p", { class: "muted small" }, `On your systems list with no decision listed in the period: ${kit.list(p.silent_systems.map((s) => s.key || s.name))}.`) : null),
-    h("h4", {}, "What a person stated this review covers"),
+      p.silent_systems.length ? h("p", { class: "muted small" }, `Registered with no decision listed in the period: ${kit.list(p.silent_systems.map((s) => s.key || s.name))}.`) : null),
+    h("h4", {}, "What a person stated this examination covers"),
     stated ? [h("p", { id: "scope-stated" }, stated.covers), stated.outside.length ? h("ul", { class: "unknowns", id: "scope-outside-list" }, stated.outside.map((o) => h("li", {}, h("strong", {}, `Outside: ${o.what}. `), o.why))) : null,
       h("p", { class: "muted small" }, `${stated.basis}. `, byLine(stated))]
-      : h("p", { class: "muted", id: "scope-stated" }, "Nobody has stated what this review covers and what is outside it."),
+      : h("p", { class: "muted", id: "scope-stated" }, "Nobody has stated what this examination covers and what is outside it."),
     h("div", { class: `verdict ${tone}`, id: "reconciliation" }, h("strong", {}, { matches: "The counts match", differs: "The counts differ", not_recorded: "Not reconciled" }[p.reconciliation.state] || kit.cap(kit.words(p.reconciliation.state))),
       ` ${p.reconciliation.says}`, p.reconciliation.basis ? ` ${p.reconciliation.basis}.` : null),
     p.can.state_scope ? h("details", { class: "evidence no-print", id: "scope-form" },
-      h("summary", {}, "State what this review covers"),
+      h("summary", {}, "State what this examination covers"),
       h("p", { class: "muted small" }, "Your statement, kept with your name. It is entered by a person and not verified, and it changes no count."),
       kit.field("scope-covers", "What it covers, in a sentence", covers),
       kit.field("scope-outside", "What is outside it, one a line, as: what: why", outside),
@@ -375,7 +375,7 @@ export async function viewExam(x, id) {
         { label: "Sampled", value: gaps.sampled, of: dp.in_period, note: `${gaps.sampled} of ${dp.in_period} · ${gaps.snapshot}` },
         { label: "Support on record", value: gaps.supported, of: dp.in_period, tone: "ok", note: `${gaps.supported} of ${gaps.sampled} sampled` },
         { label: "Support incomplete", value: gaps.incomplete, of: dp.in_period, tone: gaps.incomplete ? "warn" : "ok", note: `${gaps.incomplete} of ${gaps.sampled} sampled` }] })),
-        h("p", { class: "muted small" }, "Bars are measured against the decisions in the period. Counts only: no rate, score or conclusion is given, and nothing is said about a decision that was not sampled.")] : null,
+        kit.limit("Bars are measured against the decisions in the period. Counts only: no rate, score or conclusion is given, and nothing is said about a decision that was not sampled.")] : null,
       gaps.gaps.length ? h("ul", { class: "unknowns", id: "gap-list" }, gaps.gaps.map((g) => h("li", {}, `${gap(g.type)} · ${g.count}`))) : null,
       h("p", {}, gaps.statement),
       h("p", { class: "muted small" }, `Scope: ${gaps.scope}. `,
@@ -434,9 +434,9 @@ export async function viewSample(x, id) {
     tools(csvButton("sample-csv", columns, rows, `${s.snapshot.replace(/[^A-Za-z0-9-]+/g, "-")}.csv`, s.frozen_at)),
     s.private ? h("div", { class: "verdict plain", id: "sample-standing" }, h("strong", {}, "A working sample, private to you"),
       " Only you can open it. It takes no revision number, no figure anyone else reads comes from it, and it cannot be marked as relied on or handed over.")
-      : s.relied ? h("div", { class: "verdict ok", id: "sample-standing" }, h("strong", {}, "The review relies on this sample"),
-        mark && mark.how === "marked" ? [` Marked by ${mark.by_says}: ${mark.reason} `, byLine(mark, "Marked")] : " It is the first sample frozen for this review, and nobody has marked another.")
-        : h("div", { class: "verdict plain", id: "sample-standing" }, h("strong", {}, "Kept beside the others"), " The review does not report this sample. Its figures are read here and nowhere else."),
+      : s.relied ? h("div", { class: "verdict ok", id: "sample-standing" }, h("strong", {}, "The examination relies on this sample"),
+        mark && mark.how === "marked" ? [` Marked by ${mark.by_says}: ${mark.reason} `, byLine(mark, "Marked")] : " It is the first sample frozen for this examination, and nobody has marked another.")
+        : h("div", { class: "verdict plain", id: "sample-standing" }, h("strong", {}, "Kept beside the others"), " The examination does not report this sample. Its figures are read here and nowhere else."),
     h("div", { class: "card", id: "sample-facts" },
       h("dl", { class: "facts" },
         h("div", {}, h("dt", {}, "Population"), h("dd", { class: "num" }, s.population.count)),
@@ -589,7 +589,7 @@ export async function viewDecision(x, id) {
         { title: "Can it be reconstructed", nodes: [{ id: "r", label: whole ? "On record" : "Cannot reconstruct", sub: whole ? "Every link has a record" : `${kit.count(t.unresolved.length, "link")} missing`, kind: whole ? "record" : "unknown", tone: whole ? "ok" : "warn" }] }],
       edges: [{ from: "ap", to: "d", tone: approval ? null : "warn", inferred: !approval },
         ...t.chain.map((l, i) => ({ from: `l${i}`, to: "d", tone: l.state === "missing" ? "warn" : null, inferred: l.state !== "on_record" })), { from: "d", to: "r", tone: whole ? null : "warn" }] })),
-      h("p", { class: "muted small" }, "A dashed line is a link with no record behind it. Nothing is filled in where the record is silent.")),
+      kit.limit("A dashed line is a link with no record behind it. Nothing is filled in where the record is silent.")),
     h("ol", { class: "chain", id: "chain" },
       h("li", { class: `chain-link ${approval ? "on_record" : "missing"}`, id: "approval-step" },
         h("div", { class: "chain-head" }, h("span", { class: "chain-name" }, "Approval of the system"), approval ? kit.tag(kit.cap(kit.words(approval.state || "recorded")), "ok") : kit.tag("Missing", "high")),
@@ -605,7 +605,7 @@ export async function viewDecision(x, id) {
         h("div", { class: "muted small" }, l.says),
         l.state === "on_record" && l.kept_in ? h("div", { class: "muted small kept-in" }, `Reference only, kept in ${l.kept_in}. DeputyGuard holds the reference, not the record.`) : null,
         l.lookup ? h("div", { class: "lookup", id: `lookup-${l.link}` }, h("strong", {}, "Looked up by a person: "), l.lookup.found,
-          l.lookup.reviewer ? ` Reviewer: ${l.lookup.reviewer}${l.lookup.outcome_says ? `, ${l.lookup.outcome_says.toLowerCase()}` : ""}.` : "",
+          l.lookup.reviewer ? ` Reviewed by: ${l.lookup.reviewer}${l.lookup.outcome_says ? `, ${l.lookup.outcome_says.toLowerCase()}` : ""}.` : "",
           l.lookup.dated ? ` Dated ${l.lookup.dated}.` : "", l.lookup.kept_in ? ` Read in ${l.lookup.kept_in}.` : "",
           h("div", { class: "muted small" }, `${l.lookup.basis}. It does not change whether this link is on record.`)) : null,
         kit.evidence(l.evidence)))),
@@ -635,7 +635,7 @@ export async function viewDecision(x, id) {
         ...(kept.value ? { kept_in: kept.value } : {}), ...(reviewer.value ? { reviewer: reviewer.value } : {}), ...(outcome.value ? { outcome: outcome.value } : {}),
         ...(dated.value ? { dated: dated.value } : {}) }), `/v1/decisions/${id}/lookups`))) : null,
     await handedOver("decision", id),
-    h("p", { class: "muted small" }, "These are references to where each record is kept. The reason's words, a score and a person's name are not held here unless a person typed in what they looked up, and nothing is filled in where the record is silent."),
+    kit.limit("These are references to where each record is kept. The reason's words, a score and a person's name are not held here unless a person typed in what they looked up, and nothing is filled in where the record is silent."),
     await stamp(`Decision ${t.ref}`, t.as_of, t.digest));
 }
 
@@ -649,13 +649,13 @@ export async function viewPreviews(x) {
   const subjects = [...exams.exams.map((e) => [`ai_governance_appendix|${e.id}`, `Appendix · ${e.ref} ${e.title}`]),
     ...cases.incidents.map((i) => [`deadline_record|${i.id}`, `Deadline record · ${i.number}`])];
   const subject = choice("preview-subject", subjects);
-  const reviewer = h("select", { id: "preview-reviewer" }, kit.options(roster(owners), "Choose the reviewer"));
+  const reviewer = h("select", { id: "preview-reviewer" }, kit.options(roster(owners), "Choose who checks it"));
   const redaction = choice("preview-redaction", page.redactions.map((r) => [r.redaction, r.words]));
   const words = Object.fromEntries(page.kinds.map((k) => [k.kind, k.words]));
-  const documents = [...exams.exams.flatMap((e) => [[`examiner_package|${e.id}`, `Examiner package · ${e.ref} ${e.title}`], [`annual_review|${e.id}`, `Annual review · ${e.ref} ${e.title}`]]),
+  const documents = [...exams.exams.flatMap((e) => [[`examiner_package|${e.id}`, `Examiner package · ${e.ref} ${e.title}`], [`annual_review|${e.id}`, `Annual compliance review · ${e.ref} ${e.title}`]]),
     ["provider_accountability|", "Service provider accountability report · this workspace"], ["records_disposition|", "Records and disposition list · this workspace"]];
   const document_ = choice("document-kind", documents);
-  const documentReviewer = h("select", { id: "document-reviewer" }, kit.options(roster(owners), "Choose the reviewer"));
+  const documentReviewer = h("select", { id: "document-reviewer" }, kit.options(roster(owners), "Choose who checks it"));
   return h("div", {},
     kit.head("Report previews", page.says, crumbs("Report previews")),
     h("div", { class: "card", id: "previews" },
@@ -664,29 +664,29 @@ export async function viewPreviews(x) {
         { label: "Preview", cell: (r) => h("a", { href: link(`/report/${r.id}`) }, `${r.number} · ${x.REPORT_KIND[r.kind] || words[r.kind] || r.title}`) },
         { label: "For", cell: subjectOf },
         { label: "Drawn", cell: (r) => kit.when(r.generated_at) },
-        { label: "Named reviewer", cell: (r) => x.named(r.reviewer) },
+        { label: "Who checks it", cell: (r) => x.named(r.reviewer) },
         { label: "Copy", cell: (r) => kit.cap(r.redaction) },
         { label: "State", cell: (r) => (r.superseded_by ? kit.tag(`Replaced by ${r.superseded_by}`, "plain") : kit.tag("Newest", "ok")) },
       ], page.reports, "No preview has been drawn in this workspace."),
       page.can.preview && subjects.length ? h("details", { class: "evidence", id: "preview-form" },
         h("summary", {}, "Draw a preview"),
-        h("p", { class: "muted small" }, "A preview is a snapshot for a named person to review. It is never final, signed or submitted, and nothing is sent to anyone."),
-        kit.field("preview-subject", "What to draw", subject), kit.field("preview-reviewer", "Named reviewer", reviewer), kit.field("preview-redaction", "Copy", redaction),
+        kit.limit("A preview is a snapshot for a named person to check. It is never final, signed or submitted, and nothing is sent to anyone."),
+        kit.field("preview-subject", "What to draw", subject), kit.field("preview-reviewer", "Who checks it", reviewer), kit.field("preview-redaction", "Copy", redaction),
         h("div", { class: "row" }, kit.recorder("preview-draw", "Draw preview", false, () => {
           const [kind, id] = subject.value.split("|");
           return { kind, reviewer_id: reviewer.value, redaction: redaction.value, ...(kind === "deadline_record" ? { incident_id: id } : { exam_id: id }) };
         }, "/v1/reports/previews", (made) => goTo(`/report/${made.id}`)))) : null),
     h("div", { class: "card", id: "linked-reports" },
       h("h3", {}, "Documents assembled from what is on record"),
-      h("p", { class: "muted" }, "Each is put together from what DeputyGuard holds and says what is missing. None of them is a filing, and each is drawn as a working copy for a named person to review."),
+      kit.limit("Each is put together from what DeputyGuard holds and says what is missing. None of them is a filing, and each is drawn as a working copy for a named person to check."),
       kit.table([
         { label: "Document", cell: (k) => [k.words, h("div", { class: "muted small" }, k.says)] },
-        { label: "About", cell: (k) => ({ exam: "One review", incident: "One incident", workspace: "The workspace" })[k.subject] || k.subject },
+        { label: "About", cell: (k) => ({ exam: "One examination", incident: "One incident", workspace: "The workspace" })[k.subject] || k.subject },
         { label: "Newest preview", cell: (k) => { const newest = page.reports.find((r) => r.kind === k.kind && !r.superseded_by); return newest ? h("a", { href: link(`/report/${newest.id}`) }, `${newest.number} · ${kit.when(newest.generated_at)}`) : "Not drawn yet"; } },
       ], page.kinds),
       page.can.preview ? h("details", { class: "evidence", id: "document-form" },
         h("summary", {}, "Draw one of these documents"),
-        kit.field("document-kind", "Which document", document_), kit.field("document-reviewer", "Named reviewer", documentReviewer),
+        kit.field("document-kind", "Which document", document_), kit.field("document-reviewer", "Who checks it", documentReviewer),
         h("div", { class: "row" }, kit.recorder("document-draw", "Draw the document", false, () => {
           const [kind, id] = document_.value.split("|");
           return { kind, reviewer_id: documentReviewer.value, redaction: "working", ...(id ? { exam_id: id } : {}) };
@@ -698,7 +698,7 @@ export async function viewReport(x, id) {
   const title = x.REPORT_KIND[r.kind] || r.title;
   const state = (sec) => pair(x.SECTION_STATE, sec.state);
   const asText = () => `${[`${r.number} · ${title}`, "Preview · not final, not signed, not submitted", `For: ${subjectOf(r)}`, `Drawn: ${r.generated_at}`,
-    `Prepared by: ${r.prepared_by_says || r.prepared_by}`, `Named reviewer: ${x.named(r.reviewer)}`, `Copy: ${r.redaction_says}`, "",
+    `Prepared by: ${r.prepared_by_says || r.prepared_by}`, `Who checks it: ${x.named(r.reviewer)}`, `Copy: ${r.redaction_says}`, "",
     ...r.sections.flatMap((sec) => [`${sec.title} [${state(sec)[0]}]`, ...sec.lines.map((line) => `  - ${line}`), ...sec.missing.map((line) => `  - Missing: ${line}`),
       ...(sec.table ? [`  Table: ${sec.table.columns.join(" | ")}`, ...sec.table.rows.map((row) => `  ${row.join(" | ")}`)] : []), ""]),
     ...(r.unresolved.length ? ["Unresolved", ...r.unresolved.map((line) => `  - ${line}`), ""] : []),
@@ -716,7 +716,7 @@ export async function viewReport(x, id) {
         h("div", {}, h("dt", {}, "For"), h("dd", {}, subjectOf(r))),
         h("div", {}, h("dt", {}, "Drawn"), h("dd", {}, kit.when(r.generated_at))),
         h("div", {}, h("dt", {}, "Prepared by"), h("dd", { id: "prepared-by" }, r.prepared_by_says || r.prepared_by)),
-        h("div", {}, h("dt", {}, "Named reviewer"), h("dd", {}, x.named(r.reviewer))),
+        h("div", {}, h("dt", {}, "Who checks it"), h("dd", {}, x.named(r.reviewer))),
         h("div", {}, h("dt", {}, "Copy"), h("dd", {}, r.redaction_says)))),
     r.sections.map((sec) => h("div", { class: "card report-section", id: `section-${sec.key}` },
       h("h3", {}, sec.title, " ", h("span", { class: `tag ${state(sec)[1]} section-state` }, state(sec)[0])),
@@ -773,7 +773,7 @@ async function viewAssurance() {
   return h("div", { class: "doc" },
     kit.head("Evidence of testing and oversight", page.says, crumbs("Evidence of testing and oversight")),
     tools(csvButton("owed-csv", columns, () => page.owed.map((o) => [o.area, o.kind_says, o.asset ? `${o.asset.name} (${o.asset.key})` : "", pair(KEPT, o.state)[0], o.who || "", o.due || ""]), "evidence-owed.csv", page.as_of)),
-    h("p", { class: "muted small", id: "assurance-scope" }, `Asked about: ${page.scope_says} A kind of evidence here is a name for a document, not a filing requirement, and nothing is treated as met until a person records where it is kept.`),
+    kit.limit({ id: "assurance-scope" }, `Asked about: ${page.scope_says} A kind of evidence here is a name for a document, not a filing requirement, and nothing is treated as met until a person records where it is kept.`),
     h("div", { class: "two" },
       h("div", { class: "card", id: "testing-summary" }, h("h3", {}, "Testing"), h("div", { class: "graph-scroll plain" }, kit.viz.bars({ label: "Evidence of testing: what is on record and what is owed", rows: sum(page.summary.testing) }))),
       h("div", { class: "card", id: "oversight-summary" }, h("h3", {}, "Oversight"), h("div", { class: "graph-scroll plain" }, kit.viz.bars({ label: "Evidence of oversight: what is on record and what is owed", rows: sum(page.summary.oversight) })))),
@@ -825,7 +825,7 @@ async function viewProviders() {
         { label: "Systems that depend on it", cell: (p) => (p.systems.length ? p.systems.map((s, i) => [i ? ", " : "", h("a", { href: link(`/asset/${s.id}`) }, s.name || s.key)]) : "None recorded") },
         { label: "Contract and notice terms", cell: (p) => [p.contract_ref || h("span", { class: "muted" }, "Contract: not recorded"), h("div", { class: "small" }, p.notice_terms || "Notice terms: not recorded")] },
         { label: "Due diligence", cell: (p) => (p.diligence_date ? [p.diligence_date, p.diligence_ref ? h("div", { class: "muted small" }, p.diligence_ref) : null] : h("span", { class: "muted" }, "Not recorded")) },
-        { label: "Incidents", cell: (p) => (p.incidents.length ? p.incidents.map((i) => i.number).join(", ") : p.incidents_recorded ? `${p.incidents_recorded} recorded, not shown to this sign-in` : "None recorded") },
+        { label: "Incidents", cell: (p) => (p.incidents.length ? p.incidents.map((i) => i.number).join(", ") : p.incidents_recorded ? `${p.incidents_recorded} recorded, not shown to your role` : "None recorded") },
         { label: "On whose word", cell: (p) => [h("span", { class: "small" }, p.basis), p.missing.length ? h("div", { class: "small" }, kit.tag("Not recorded", "medium"), ` ${p.missing.join("; ")}`) : null] },
       ], page.providers, "No provider is recorded in this workspace.")),
     page.named_by_sources.length ? h("div", { class: "card", id: "providers-named" }, h("h3", {}, "Named by a source, with no provider record"),
@@ -859,7 +859,7 @@ async function viewReleases() {
         { label: "By whom, and when", cell: (r) => [byLine(r), r.same_person ? h("div", { class: "small" }, "The same person prepared it.") : null] },
         { label: "Fingerprint", cell: (r) => h("span", { class: "mono small" }, r.fingerprint) },
       ], page.releases, "Nothing has been recorded as handed over.")),
-    h("p", { class: "muted small" }, "A hand-over is recorded from the page of the thing that was handed over: a report preview, a frozen sample, a review or a decision."));
+    kit.limit("A hand-over is recorded from the page of the thing that was handed over: a report preview, a frozen sample, an examination or a decision."));
 }
 
 const ROOM = { open: ["Open", "ok"], ended: ["Ended", "plain"], closed: ["Closed early", "plain"] };
@@ -876,16 +876,16 @@ async function viewRooms() {
       kit.table([
         { label: "Room", cell: (r) => h("span", { class: "nowrap" }, r.number) },
         { label: "Auditor", cell: (r) => r.member_says },
-        { label: "Reads", cell: (r) => (r.exam.ref ? h("a", { href: link(`/exam/${r.exam.id}`) }, `${r.exam.ref} · ${r.exam.title}`) : "A review that is no longer listed") },
+        { label: "Reads", cell: (r) => (r.exam.ref ? h("a", { href: link(`/exam/${r.exam.id}`) }, `${r.exam.ref} · ${r.exam.title}`) : "An examination that is no longer listed") },
         { label: "Until", cell: (r) => r.ends_on },
         { label: "State", cell: (r) => [kit.tag(...pair(ROOM, r.state)), h("div", { class: "muted small" }, r.says)] },
         { label: "Opened", cell: (r) => [byLine(r.opened, "Opened"), r.closed ? h("div", {}, byLine(r.closed, "Closed")) : null] },
         ...(page.can.open ? [{ label: "End it", cell: (r) => (r.state === "open" ? h("div", { class: "row" }, kit.recorder(`room-close-${r.id}`, "Close the room now", false, () => ({}), `/v1/audit-rooms/${r.id}/closure`)) : "") }] : []),
-      ], page.rooms, page.mine ? "No room is listed for you." : "No audit room has been opened. Until one is, an auditor who is a member reads every review.")),
+      ], page.rooms, page.mine ? "No room is listed for you." : "No audit room has been opened. Until one is, an auditor who is a member reads every examination.")),
     page.can.open ? h("details", { class: "card section", id: "room-form", open: !page.rooms.length },
       h("summary", {}, "Open an audit room"),
-      h("p", { class: "muted small" }, "From then on that sign-in reads only the reviews it has an open room for, until the date. A local record of who may read what: it is not a sign-in system, and nothing is sent to anyone."),
-      page.auditors.length ? [kit.field("room-member", "Auditor", who), kit.field("room-exam", "Review", review), kit.field("room-ends", "Last day it can be read", ends),
+      h("p", { class: "muted small" }, "From then on that sign-in reads only the examinations it has an open room for, until the date. A local record of who may read what: it is not a sign-in system, and nothing is sent to anyone."),
+      page.auditors.length ? [kit.field("room-member", "Auditor", who), kit.field("room-exam", "Examination", review), kit.field("room-ends", "Last day it can be read", ends),
         h("div", { class: "row" }, kit.recorder("room-open", "Open the room", false, () => ({ member: who.value, exam_id: review.value, ends_on: ends.value }), "/v1/audit-rooms"))]
         : h("p", { class: "muted" }, "Nobody is in this workspace as an auditor.")) : null);
 }
@@ -945,19 +945,6 @@ async function printBlock() {
 
 // --- what this package hands other screens --------------------------------------------------------------------
 
-const GLOSSARY = [
-  ["Sample relied on", "The one frozen sample a review reports. It is the first one frozen until a compliance officer marks another, with a reason. Nobody marks a sample they drew."],
-  ["Working sample", "A sample an auditor freezes for their own workpapers. Only they can open it, and no figure anyone else reads comes from it."],
-  ["Sample label", "The text a random sample is drawn from. The same label over the same population always gives the same sample."],
-  ["Decision population", "Every decision reference the decision source lists in a review's period. It is what the source lists, not the business system's own count."],
-  ["Control total", "The business system's own count of decisions, typed in by a person, to compare with the population."],
-  ["Retest", "A check of a closed exception case by someone who did not open, decide or close it. A failed retest reopens the case."],
-  ["Audit room", "A record that lets an auditor's sign-in read one review until a date."],
-  ["Hand-over record", "A record that a named person reviewed something and gave it to someone, as a print or a file. DeputyGuard sends nothing."],
-  ["Examiner package", "A preview assembled from what is on record for one review: scope, systems, population, sample, decisions, gaps and documents handed over. It says what is missing."],
-  ["On record", "A reference to where a record is kept is held here. Partly on record and Not on record say how much of what was asked for has one."],
-];
-
 async function briefItems() {
   const exams = await kit.get("/v1/exams").catch(() => null);
   if (!exams) return [];
@@ -966,7 +953,7 @@ async function briefItems() {
     const gaps = e.sample_id ? await kit.get(`/v1/exams/${e.id}/gaps`).catch(() => null) : null;
     if (gaps && gaps.sampled) out.push({ part: "tile", text: `${e.ref}: sampled decisions with their support on record (${gaps.snapshot})`, figure: gaps.supported, of: gaps.sampled });
   }
-  if (out.length) out.push({ part: "limit", text: "A review reports a sample of decisions. Nothing is said about a decision that was not sampled, and no rate or score is given." });
+  if (out.length) out.push({ part: "limit", text: "An examination reports a sample of decisions. Nothing is said about a decision that was not sampled, and no rate or score is given." });
   return out;
 }
 
@@ -995,6 +982,5 @@ function start(given) {
   addEventListener("afterprint", () => {
     for (const part of document.querySelectorAll('#main .doc details[data-opened="print"]')) { part.open = false; delete part.dataset.opened; }
   });
-  kit.contribute("glossary", () => GLOSSARY.map(([term, means]) => ({ term, means })));
   kit.contribute("brief", briefItems);
 }

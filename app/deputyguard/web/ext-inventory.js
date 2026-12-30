@@ -465,7 +465,7 @@ export async function coverageTab() {
       h("dl", { class: "terms", id: "measure-rules" }, three.map((x) => [h("dt", {}, x.label), h("dd", {}, `${x.says}. ${x.rule}`)]))),
     conditions && conditions.length ? h("div", { class: "card", id: "condition-card" },
       h("h3", {}, "What each condition counts"),
-      h("p", { class: "muted small" }, "A condition is a chip above the Systems table. Each counts the rows you are shown and nothing else."),
+      K.limit("A condition is a chip above the Systems table. Each counts the rows you are shown and nothing else."),
       [...groups.entries()].map(([name, list]) => [h("h4", {}, name),
         h("ul", { class: "plain-list", id: null, "data-conditions": name }, list.map((c) => h("li", { "data-condition": c.key }, h("strong", {}, c.label), ` · ${c.count} · `, h("span", { class: "muted" }, c.says))))])) : null,
   ];
@@ -570,7 +570,7 @@ export async function personRecord(id) {
     const tieStatus = h("span", { class: "muted small", role: "status", id: "tie-status" });
     const tie = h("button", { type: "button", id: "tie-go" }, "This member is this person");
     tie.addEventListener("click", async () => {
-      if (!member.value) { tieStatus.textContent = "Choose the member. Nothing was recorded."; return; }
+      if (!member.value) { K.missing(tieStatus, "Choose the member. Nothing was recorded.", member); return; }
       try { const made = await K.send(`/v1/people/records/${p.id}/access`, { sign_in: member.value }); K.state.personAccess = made.says; K.render(); } catch (error) { K.refused(tieStatus, error, "Not recorded"); }
     });
     give = h("div", { class: "card", id: "give-access" },
@@ -578,7 +578,7 @@ export async function personRecord(id) {
       h("p", { class: "muted small" }, `${page.sign_in_says} Nothing is sent to them.`),
       !page.can.give_access ? h("p", { class: "muted small", id: "no-new-role" }, "They are leaving, so no new role is given to them. A sign-in they already hold can still be tied to them.")
         : page.sign_ins.length ? h("div", { class: "row" }, K.field("give-role", "Role", role), K.field("give-sign-in", "Their local sign-in", signIn), go, status)
-          : h("p", { class: "muted small" }, "Every local sign-in of this build already holds a role here."),
+          : h("p", { class: "muted small" }, "Every local sign-in already holds a role here."),
       page.members.length ? h("div", { class: "row" }, K.field("tie-member", page.can.give_access ? "Or somebody who is already a member" : "A member of this workspace", member), tie, tieStatus) : null);
   }
 

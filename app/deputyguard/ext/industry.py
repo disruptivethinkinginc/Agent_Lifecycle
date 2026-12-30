@@ -80,9 +80,9 @@ WORDS: dict[str, dict[str, str]] = {
 # One sentence for the top of a screen, by the screen's place name, where a kind reads a word differently.
 NOTES: dict[str, dict[str, str]] = {
     "adviser": {
-        "exam": "A review here is your own firm's internal review. It is not a regulator's examination, and "
+        "exam": "An examination here is your own firm's internal one. It is not a regulator's examination, and "
                 "nobody from outside is arriving.",
-        "reports": "Reviews listed here are your own firm's internal reviews. Opening one is not a regulator's "
+        "reports": "Examinations listed here are your own firm's internal ones. Opening one is not a regulator's "
                    "examination.",
         "deadlines": "For an adviser, a service provider's notice to the firm and the firm's notice to clients "
                      "are two separate clocks, each from its own starting fact.",
@@ -111,7 +111,7 @@ NOTES: dict[str, dict[str, str]] = {
                    "operational technology and issues no command to any system.",
     },
     "insurer": {
-        "reports": "A review covers the lines of business it names. A line with no source connected is not "
+        "reports": "An examination covers the lines of business it names. A line with no source connected is not "
                    "assessed, and is never counted as clear.",
     },
 }

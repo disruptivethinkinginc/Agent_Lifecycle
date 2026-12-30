@@ -544,7 +544,7 @@ class Compliance:
             link("deployment", system.key or system.id if system else None,
                  (f"Issued by {system.name}" + (f", revision {revision}" if revision else "")
                   + (". That system is retired now; it was the issuer then." if retired else ".")) if system else "",
-                 "The deployment that issued this decision cannot be tied to a system on your systems list.",
+                 "The deployment that issued this decision cannot be tied to a registered system.",
                  system=system, historical=retired, revision=revision),
             link("model_revision", d.get("model_revision"), "The model revision in service is on record.",
                  "No model revision is on record for this decision."),
@@ -702,7 +702,7 @@ class Compliance:
         sheet = [f"Decision {entry['ref']} was {record.result} on {record.occurred_at[:10]}."]
         sheet.append((f"It was issued by {system.name}" + (f", version {revision}" if revision else "") + "."
                       + (" That system has since been retired." if chain[0].historical else ""))
-                     if system else "The system that issued it cannot be tied to a system on your systems list.")
+                     if system else "The system that issued it cannot be tied to a registered system.")
         for link in chain[1:]:
             line = f"{names[link.link][0].upper()}{names[link.link][1:]} {said[link.state]}"
             if link.state == "on_record":

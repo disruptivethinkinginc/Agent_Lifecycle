@@ -17,7 +17,7 @@ const NOT_SHOWN = "Not shown to this role";
 const RISK_TONE = { high: "high", medium: "medium", low: "plain" };
 const APPROVAL = { approved: ["Approved", "ok"], claimed: ["Approval claimed, no record", "medium"], out_of_date: ["Approval out of date", "medium"], none: ["No approval on record", "plain"] };
 // How firmly a thing is known, in the width of one line. The scale's own words stand in the details.
-const SHORT = { system: "scripted connection", file: "uploaded file", person: "entered by a person, not verified", asked: "asked, not confirmed", open: "not confirmed", unknown: "not known" };
+const SHORT = { system: "simulated connection", file: "uploaded file", person: "entered by a person, not verified", asked: "asked, not confirmed", open: "not confirmed", unknown: "not known" };
 
 // --- one line per fact, with the rest a press away (AGT-5) ------------------------------------------------------
 

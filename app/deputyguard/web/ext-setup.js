@@ -261,7 +261,7 @@ export async function dataRules() {
         K.recorder("signal-rules-save", "Save signal rules", false, () => ({ signal_retention_days: Number(days.value), signal_min_group: Number(group.value) }), "/v1/settings")) : null),
     h("div", { class: "card", id: "marks-summary" },
       h("h3", {}, "Marks on systems"),
-      h("p", { class: "muted" }, "A person can mark a system on its own page. A mark changes what is shown and counted here and nothing about the system."),
+      [h("p", { class: "muted" }, "A person can mark a system on its own page."), K.limit("A mark changes what is shown and counted here and nothing about the system.")],
       h("ul", { class: "plain-list" }, page.marks.choices.map((m) => h("li", {}, `${page.marks.counts[m.mark]} marked. `, m.says)))),
   ];
 }
@@ -442,14 +442,4 @@ export function install(kit) {
       ...(page ? [{ part: "limit", text: page.coverage.not_covered_says, figure: null, of: null, who: null, due: null }] : []),
     ];
   });
-  kit.contribute("glossary", () => [
-    { term: "Your list", means: "The automations, agents and tools you imported or typed in yourself. A registry export and what a connection reads are separate sources." },
-    { term: "AI app", means: "An application with AI features that a computer list or an application summary names. It is not a system on your list until somebody adds it." },
-    { term: "Left out", means: "Named by a file and not kept because of a plan limit. It is not assessed, which is not the same as clean." },
-    { term: "No sign of AI seen", means: "No connected source showed a sign of AI for this system. It does not mean the system is not AI." },
-    { term: "Identified by name", means: "The file had no staff number or key, so the name itself tells this person or system apart. Two with the same name cannot be told apart." },
-    { term: "Files only", means: "A workspace setting that refuses every connection. Lists come in as files a person chooses." },
-    { term: "Read schedule", means: "How often a connection is to be read. In this build a read happens when a person asks for what is due." },
-    { term: "Mark", means: "What a person recorded about a system: sensitive, out of scope or operational technology. It changes what is shown here and nothing about the system." },
-  ]);
 }

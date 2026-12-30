@@ -139,7 +139,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="decision_plan", path="/v1/findings/{finding_id}/plan", permission="ownership.assign", method="POST",
         title="Name who decides an item, and by when",
-        description="Name the person who decides one item on Today, the date it is due, or both. " + NOBODY_TOLD,
+        description="Name the person who decides one item on the Workbench, the date it is due, or both. " + NOBODY_TOLD,
         call=_mine("decision_plan"),
         params=(Param("finding_id", "Item identifier from findings_list.", required=True, in_path=True, max_length=64),
                 Param("decider_id", "Person identifier from owners_list.", max_length=64),

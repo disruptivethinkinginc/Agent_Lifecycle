@@ -139,7 +139,7 @@ class Service:
             note=("Invented people of a sample workspace. Nothing here is a real sign-in." if tenant.synthetic else
                   "Invented people of a practice copy. Whoever made the copy plays each of them, and none of them is "
                   "a real sign-in." if tenant.practice_of else
-                  "Names are what each person typed about themselves. A sign-in in this build is a stand-in, "
+                  "Names are what each person typed about themselves. A sign-in is a stand-in, "
                   "not authentication."))
 
     # -- settings --

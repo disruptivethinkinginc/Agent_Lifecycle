@@ -608,7 +608,7 @@ class Preservation:
             says=("Nothing of this system's may be disposed of while a reason is listed. Taking it out of service "
                   "and removing its access are not affected." if reasons else
                   "No restriction is recorded for this system. That is not clearance to dispose of anything: "
-                  "disposal has its own review."))
+                  "disposal has its own decision."))
 
     def matters_list(self, ctx: AuthContext) -> MattersPage:
         self.inv.require(ctx, "matters.read")

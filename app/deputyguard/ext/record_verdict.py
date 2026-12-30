@@ -149,8 +149,8 @@ class Verdicts:
         states = {"found": "done" if declared else "now", "owned": "done" if owned else "open",
                   "exit_plan": "none", "out_of_service": "none", "retired": "none", "disposed": "none"}
         says = {
-            "found": (f"On your systems list as {REGISTER.get(declared, declared)} since {_day(agent.lifecycle_since)}"
-                      if declared else "Seen running. Not on your systems list."),
+            "found": (f"Registered as {REGISTER.get(declared, declared)} since {_day(agent.lifecycle_since)}"
+                      if declared else "Seen running and not registered."),
             "owned": (f"{business.name} is accountable" if owned else
                       f"{business.name} is named and cannot answer for it now" if business.name else
                       "No accountable owner is named"),
@@ -182,11 +182,11 @@ class Verdicts:
                                  else "none" if r_now.decision == "draft" or unapproved else "now")
         elif declared in ("retired", "removed"):
             states["retired"] = "done"
-            says["retired"] = (f"Listed as {declared} on your systems list since {_day(agent.lifecycle_since)}. "
+            says["retired"] = (f"Listed as {declared} on the systems list since {_day(agent.lifecycle_since)}. "
                                "No retirement case.")
         elif declared == "retiring":
             states["retired"] = "now"
-            says["retired"] = f"Listed as being retired on your systems list since {_day(agent.lifecycle_since)}."
+            says["retired"] = f"Listed as being retired on the systems list since {_day(agent.lifecycle_since)}."
         if d_now is not None:
             links["disposed"] = (d_now.number, f"/#/destruction/{d_now.id}")
             says["disposed"] = d_now.headline

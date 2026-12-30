@@ -34,7 +34,7 @@ IDENTITY_PREDICATES = (Predicate.RUNS_AS, Predicate.CAN_ASSUME, Predicate.USES_C
 
 REVIEW_SUMMARY = {
     "disputed_mapping": "Mappings assign this running system to more than one agent. It is counted under none "
-                        "of them until a reviewer resolves it.",
+                        "of them until an approver resolves it.",
     "candidate_link": "Something running that is mapped to nothing shares a display name with an agent on the systems list. A name can "
                       "propose a link but cannot establish one.",
     "unresolved_attribution": "Activity was observed on an identity that more than one running system can "

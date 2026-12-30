@@ -13,7 +13,7 @@ export const WRITES = [/^\/v1\/people$/,
   /^\/v1\/me\/marks$/, /^\/v1\/pilot\/scores$/];
 
 const FIGURES = [["open_decisions", "Open decisions"], ["high_decisions", "Of them, high consequence"], ["overdue", "Overdue"],
-  ["sources_out_of_date", "Sources out of date"], ["unowned", "Systems with no accountable owner"], ["systems", "Systems on the list"]];
+  ["sources_out_of_date", "Sources out of date"], ["unowned", "Systems with no accountable owner"], ["systems", "Registered systems"]];
 
 export function install(kit) {
   const { h } = kit;
@@ -48,7 +48,7 @@ export function install(kit) {
       add.hidden = !(chosen && person && chosen.fits);
       says.className = chosen && !chosen.fits ? "warning" : "muted";
       says.textContent = !chosen || !person ? (chosen ? `${chosen.does}${chosen.fits ? "" : ` ${chosen.why_not}`}` : "Choose a local sign-in and a role.")
-        : !chosen.fits ? `Not possible on this plan. ${chosen.why_not} A business owner, a board reader or a reviewer can read here without taking a place.`
+        : !chosen.fits ? `Not possible on this plan. ${chosen.why_not} A business owner, a board reader or an approver can read here without taking a place.`
           : `This will record: ${person.name || person.label} works here as ${chosen.title}. ${chosen.does} Nothing is sent to them: tell them yourself that their sign-in is "${person.label}".`;
     };
     who.addEventListener("change", choose);
@@ -163,7 +163,7 @@ export function install(kit) {
       page.scores.length ? [h("h3", {}, "Scores recorded so far"), h("ul", { class: "plain-list", id: "scores" }, page.scores.map((sc) => h("li", {},
         `${sc.counts.found} found, ${sc.counts.missed} missed, ${sc.counts.unexpected} unexpected, ${sc.counts.extra} extra, from ${kit.count(sc.rows, "row")}. `, kit.recordedLine(sc))))] : null,
       h("h2", {}, "Dry run"),
-      h("div", { class: "card", id: "dry-run" }, kit.tag("Not built as a switch", "medium"), h("p", {}, page.dry_run.says), h("ol", { class: "steps" }, page.dry_run.steps.map((line) => h("li", {}, line)))));
+      h("div", { class: "card", id: "dry-run" }, kit.tag("No separate switch", "medium"), h("p", {}, page.dry_run.says), h("ol", { class: "steps" }, page.dry_run.steps.map((line) => h("li", {}, line)))));
   }
 
   // --- Leaving DeputyGuard -----------------------------------------------------------------------
@@ -235,12 +235,4 @@ export function install(kit) {
       can(space, "inventory.read") ? h("li", {}, h("a", { href: kit.link("/pilot") }, "Pilot workbook"), ": templates and scoring for someone evaluating DeputyGuard.") : null,
       can(space, "inventory.read") ? h("li", {}, h("a", { href: kit.link("/leaving") }, "Leaving DeputyGuard"), ": what you take with you and what still has to be managed.") : null)));
 
-  kit.contribute("glossary", () => [
-    { term: "Place", means: "A person who counts against the plan's limit on people. An IT operator, a viewer and a security lead take a place; roles that only answer, read or decide do not." },
-    { term: "Board copy", means: "The one-page brief with staff given by role and not by name." },
-    { term: "Weekly check", means: "A mark a person leaves to say they looked through a workspace this week. It also keeps that period's figures for the trend." },
-    { term: "Period", means: "The figures kept at one weekly check. The trend compares periods; nothing is worked out for a period nobody kept." },
-    { term: "Workspace log", means: "One line per call: who asked, in DeputyGuard or through an assistant, for which operation, and how it ended. No question, answer or content." },
-    { term: "Waiting on you", means: "Work that is your role's to do next, or that names you. Everything else is Waiting on others." },
-  ]);
 }

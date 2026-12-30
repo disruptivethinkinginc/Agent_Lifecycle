@@ -16,7 +16,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 SCALE = {
-    "system": "Read from the system itself (a scripted connection in this build)",
+    "system": "Read from the system itself (a simulated connection)",
     "file": "From an uploaded file",
     "person": "Entered by a person, not verified",
     "asked": "Asked, not confirmed",

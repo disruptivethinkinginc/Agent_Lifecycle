@@ -66,7 +66,7 @@ REFS = {
               "the word mail and a mailbox on a reserved test domain such as it-duty@company.test"),
 }
 AUDIENCE_WORDS = {"technician": "IT", "security": "Security on call", "compliance": "Compliance", "legal": "Counsel",
-                  "reviewer": "Reviewers"}
+                  "reviewer": "Approvers"}
 ROLE_AUDIENCE = {"technician": "technician", "security": "security", "compliance": "compliance", "legal": "legal",
                  "reviewer": "reviewer"}
 # An audience may have a route of its own, used before the workspace's. Counsel never has one: a task for counsel
@@ -77,10 +77,10 @@ EVENT_WORDS = {
     "preservation_restriction": "Preservation required", "restricted_task": "A hold needs you",
     "recurrence": "Activity after retirement", "missing_evidence": "Evidence missing",
     "short_clock": "Urgent reporting deadline", "deadline": "Legal deadline",
-    "calculation_review": "Deadline calculation to review",
+    "calculation_review": "Deadline calculation to check",
     "applicability_question": "Does a rule apply to this system?",
     "applicability_dispute": "Disputed classification",
-    "review_due": "Review overdue", "quarantine_review": "Out of service (quarantine): review date",
+    "review_due": "Review overdue", "quarantine_review": "Out of service (quarantine): check-back date",
     "source_stale": "Source out of date", "access_changed": "Access changed", "request_waiting": "Request waiting",
     "handoff_waiting": "Hand-off not confirmed", "disposal_case": "Disposal case",
 }
@@ -110,7 +110,7 @@ EVENTS = [
     {"event": "review_due", "audience": "technician", "urgency": "normal", "acknowledge_within_minutes": None,
      "then": None, "everyday": True, "says": "A system whose recorded review date has passed."},
     {"event": "quarantine_review", "audience": "security", "urgency": "normal", "acknowledge_within_minutes": None,
-     "then": None, "everyday": True, "says": "A system out of service (quarantine) whose review date is within two "
+     "then": None, "everyday": True, "says": "A system out of service (quarantine) whose check-back date is within two "
                                              "days, and again once it has passed."},
     {"event": "source_stale", "audience": "technician", "urgency": "normal", "acknowledge_within_minutes": None,
      "then": None, "everyday": True, "says": "A source whose newest import is out of date or incomplete."},
@@ -118,10 +118,10 @@ EVENTS = [
      "then": None, "everyday": True, "says": "Access in place that was not approved, is wider than approved or "
                                              "outlived its approval."},
     {"event": "request_waiting", "audience": "reviewer", "urgency": "normal", "acknowledge_within_minutes": None,
-     "then": None, "everyday": True, "says": "An access request waiting for a reviewer."},
+     "then": None, "everyday": True, "says": "An access request waiting for an approver."},
     {"event": "handoff_waiting", "audience": "technician", "urgency": "normal", "acknowledge_within_minutes": None,
      "then": None, "everyday": True, "says": "A retirement hand-off with no report from its system yet, or a "
-                                             "review of what remains that is overdue."},
+                                             "check of what remains that is overdue."},
     {"event": "disposal_case", "audience": "reviewer", "urgency": "normal", "acknowledge_within_minutes": None,
      "then": None, "everyday": True, "says": "A disposal case waiting for someone else to clear its list, blocked "
                                              "or reopened."},
@@ -484,7 +484,7 @@ class Notify:
                     f"to {AUDIENCE_WORDS[backup]} next.",
                 ]},
             lookup_says="A team or channel name here is what a person typed. Showing a name a provider confirmed "
-                        "would take a live lookup, which this build does not do.")
+                        "would take a live lookup, and DeputyGuard makes none.")
 
     @staticmethod
     def _route(service, workspace_ref, conversation_ref, which: str) -> dict | None:
@@ -666,7 +666,7 @@ class Notify:
                          if m["what"] == "reopened" and m["generation"] == case.generation), now)
             first = make_id("ntc", tenant_id, case.id, str(case.generation), "recurrence", "security", "0")
             add("recurrence", "security", case.id, case.generation, 0,
-                f"{case.number} · Review required. Activity returned after retirement. Acknowledge and open the "
+                f"{case.number} · Check required. Activity returned after retirement. Acknowledge and open the "
                 "case.", when, "immediate", f"/retirement/{case.id}", deadline=iso(when + ACK_WINDOW))
             answered = acks.get(first)
             if (answered is None and now - when > ACK_WINDOW) or (answered and answered["at"] - when > ACK_WINDOW):
@@ -764,7 +764,7 @@ class Notify:
             if item["what"] == "unreviewed_calculation":
                 number = numbers.get(item["incident"]["id"], "an incident")
                 add("calculation_review", "legal", item["incident"]["id"], item["calculation"], 0,
-                    f"{number} · A deadline calculation is waiting for your review. Until you review it, the "
+                    f"{number} · A deadline calculation is waiting for you to check it. Until you do, the "
                     "deadline is shown as not confirmed. Open the incident.",
                     parse_timestamp(item["at"]), "high", f"/incident/{item['incident']['id']}")
         for row in obl.routed(self.store, tenant_id):

@@ -24,7 +24,7 @@ let K = null;
 
 // The one scale of how firmly a thing is known. The words are the server's; these are its fallbacks and tones.
 const SCALE = {
-  system: ["Read from the system itself (a scripted connection in this build)", "ok"],
+  system: ["Read from the system itself (a simulated connection)", "ok"],
   file: ["From an uploaded file", "plain"],
   person: ["Entered by a person, not verified", "medium"],
   asked: ["Asked, not confirmed", "progress"],
@@ -33,7 +33,7 @@ const SCALE = {
 };
 const STAGES = ["Found", "Owned", "Exit plan agreed", "Out of service (quarantine)", "Retired", "Disposed of"];
 const MARK = { done: "Recorded", now: "In progress", open: "Open", none: "Not started", disputed: "Disputed" };
-const HELD_AS = { business: "accountable owner", technical: "technical owner", backup: "backup owner" };
+const HELD_AS = { business: "accountable owner", technical: "technical owner", backup: "deputy" };
 const CONSOLE = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const EVIDENCE_ID = /^ev_[0-9a-f]{20}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -414,7 +414,7 @@ function departurePicture(off) {
       { label: "They are its", cell: (r) => K.list(r.b.roles.map((role) => HELD_AS[role] || role)) },
       { label: "Where it stands", cell: (r) => r.b.verdict },
       { label: "It touches", cell: (r) => K.cap(r.t) },
-    ], rows, "No system on your systems list names this person by staff reference."));
+    ], rows, "No system in the inventory names this person by staff reference."));
 }
 
 // --- screens ---------------------------------------------------------------------------------------
@@ -483,7 +483,7 @@ async function viewOffboardings() {
       { label: "State", cell: (r) => K.tag(r.state === "open" ? "Open" : "Closed", r.state === "open" ? "medium" : "plain") },
       { label: "Tasks ticked", num: true, cell: (r) => `${r.progress.done} of ${r.progress.total}` },
       { label: "Opened", cell: (r) => h("span", { class: "muted small" }, K.recordedLine(r.opened, "Opened")) },
-    ], page.offboardings, "No offboarding record has been opened. Open one from a person's page, under Inventory, Owners."),
+    ], page.offboardings, "No offboarding record has been opened. Open one from a person's page, under Inventory, People."),
     h("p", { class: "muted small" }, page.note));
 }
 
@@ -520,7 +520,7 @@ async function viewMine() {
     K.head("My systems", who ? `What names ${who}, and what is being asked of you.` : "What names you, and what is being asked of you.", h("a", { href: K.link("/workbench") }, "Workbench")),
     asOfLine(page.context),
     h("div", { class: "toolbar" }, K.printButton("print-mine")),
-    !page.person ? h("div", { class: "verdict medium", id: "mine-nobody" }, h("strong", {}, "Nothing is addressed to this sign-in yet"), page.note) : null,
+    !page.person ? h("div", { class: "verdict medium", id: "mine-nobody" }, h("strong", {}, "Nothing is addressed to you yet"), page.note) : null,
     page.person ? [
       h("h2", {}, `Systems you are asked to answer for (${page.asks.length})`),
       page.asks.length ? page.asks.map(askCard) : h("p", { class: "empty", id: "mine-no-asks" }, "Nobody is waiting for you to accept a system."),
@@ -534,7 +534,7 @@ async function viewMine() {
         h("h4", {}, "What was decided"),
         s.decisions.length ? h("ul", { class: "unknowns" }, s.decisions.slice(0, 5).map((d) => h("li", {}, `${moment(d.at)}: ${d.text}`, d.reason ? [" ", h("q", {}, d.reason)] : null)))
           : h("p", { class: "muted" }, "No decision about it is recorded.")))
-        : h("p", { class: "empty" }, "No system on your systems list names you by staff reference."),
+        : h("p", { class: "empty" }, "No system in the inventory names you by staff reference."),
       h("p", { class: "muted small", id: "mine-note" }, page.note)] : null);
 }
 
@@ -556,7 +556,7 @@ export function ownerBlocks(page, space, offboardings, members) {
     const last = dateBox("off-last-day", { value: p.end_date || null });
     record.push(h("p", { class: "muted" }, "One record for this person: what they answer for, who takes each thing over and by when. Opening it changes nothing in any other system and tells nobody."),
       K.field("off-last-day", p.end_date ? "Their last day, as the staff list gives it" : "Their last day (the staff list gives none)", last),
-      h("div", { class: "row" }, K.recorder("start-offboarding", "Start offboarding", true, () => filled([["last_day", last.value]]), `/v1/owners/${p.id}/offboarding`,
+      h("div", { class: "row" }, K.recorder("start-offboarding", "Start its retirement", true, () => filled([["last_day", last.value]]), `/v1/owners/${p.id}/offboarding`,
         (made) => { location.hash = K.link(`/offboarding/${made.id}`); })));
   } else {
     record.push(h("p", { class: "muted", id: "offboarding-none" }, "No offboarding record is open for this person. An IT operator opens one."));
@@ -626,7 +626,7 @@ export function install(kit) {
     const page = await kit.get("/v1/me/systems").catch(() => null);
     if (!page || (!page.person && role !== "owner")) return null;
     if (!page.person) {
-      return h("div", { class: "verdict medium", id: "owner-today" }, h("strong", {}, "Nothing is addressed to this sign-in yet"), page.note);
+      return h("div", { class: "verdict medium", id: "owner-today" }, h("strong", {}, "Nothing is addressed to you yet"), page.note);
     }
     const work = page.systems.reduce((sum, s) => sum + s.work.length, 0);
     return h("div", { class: "card owner-today", id: "owner-today" },
@@ -673,16 +673,4 @@ export function install(kit) {
       ...page.asks.map((a) => ({ part: "decision", text: a.text, figure: null, of: null, who: page.person.display_name, due: null }))];
   });
 
-  kit.contribute("glossary", () => [
-    { term: "Verdict", means: "The one line that says where a system stands: its stage, how firmly that is known, and what remains. It is made in one place on the server, so every screen shows the same line." },
-    { term: "How firmly known", means: "One scale used for every statement: read from the system itself, from an uploaded file, entered by a person and not verified, asked and not confirmed, not confirmed, or not known." },
-    { term: "Evidence disagrees", means: "Two records say different things about the same system. Both are named with their dates, and the more cautious one governs until a fresh source settles it." },
-    { term: "Nothing known", means: "No connected source lists anything. That is not the same as switched off, and it is never worded as confirmed." },
-    { term: "Superseded", means: "An earlier case about the same system that a later case replaced. It is kept and is no longer the one a verdict reads." },
-    { term: "Approval record", means: "Who approved a system, on what date, which version, and where the approval itself is kept. A person enters it; DeputyGuard does not check the place it names." },
-    { term: "What stops", means: "A sentence a person enters about a system: the work that stops if it is switched off, how much, what people do meanwhile and how it is turned back on." },
-    { term: "Exit-plan item", means: "One unanswered part of a system's exit plan, or one step to turn it off, given to a named person with a date." },
-    { term: "Offboarding record", means: "One record for a person who is leaving: the systems they answer for, who takes each over, and a list of tasks that are assigned, dated and ticked. It sends nothing and changes no other system." },
-    { term: "My systems", means: "The page a business owner sees: the systems that name them and the questions waiting for their own answer." },
-  ]);
 }

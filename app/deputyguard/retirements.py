@@ -146,7 +146,7 @@ KINDS_NOT_ADDED = (
      "Shared by design. Only this system's own use of one is ever removed, so there is no check for the whole thing."),
     ("Encryption keys and their versions",
      "A key that is destroyed cannot be put back, and destroying one can make other records unreadable. It needs a "
-     "review of its own that this build does not have. A key is listed as a credential reference and revoked."),
+     "decision of its own that DeputyGuard does not record. A key is listed as a credential reference and revoked."),
     ("Devices and endpoints", "A device is never wiped from here. A launch path on one is declared as a local copy."),
     ("Logs, traces and telemetry held by a monitoring system",
      "They are records. They stay, and what happens to them is decided under a retention rule."),
@@ -171,14 +171,14 @@ PROVES = {
                     "Independent technical verification."),
     "unobservable": ("{source} could not be read: {result}.", "Any successful outcome."),
 }
-NEXT_WORDS = {"approve_plan": "Have a reviewer approve the plan", "revise_plan": "Review the plan against what changed",
+NEXT_WORDS = {"approve_plan": "Have the plan approved", "revise_plan": "Check the plan against what changed",
               "hand_off": "Hand each change to its administrator", "request_evidence": "Ask for the missing reports",
               "decide_data": "Decide what happens to what it leaves behind", "export_status": "Export status",
               "investigate_activity": "Investigate what ran", "check_other_services": "Check the affected service with its owner",
-              "review_obligations": "Review what remains on its date", "sign_off": "Have a reviewer sign it off",
+              "review_obligations": "Check what remains on its date", "sign_off": "Have an approver sign it off",
               "name_decision_owner": "Name someone on the roster who decides"}
 HISTORY = {"retirement_requested": "Case drafted", "retirement_revised": "Plan revised",
-           "retirement_decided": "Plan reviewed", "retirement_task": "Hand-off recorded",
+           "retirement_decided": "Plan decided", "retirement_task": "Hand-off recorded",
            "retirement_readings": "System reports imported", "retirement_signed": "Signed off",
            "retirement_cancelled": "Case cancelled"}
 NOTE_ORDER = {"collateral_impact": 0, "reopened": 1, "obligation_overdue": 2, "plan_changed": 3, "draft": 4,
@@ -698,9 +698,9 @@ class Retirements:
             until = row.get("until")
             limit = (collected.date() + timedelta(days=REVIEW_WITHIN_DAYS)).isoformat()
             missing = [name for name, value in (("custodian", row.get("custodian")), ("basis", row.get("basis")),
-                                                ("review date", until)) if not value]
+                                                ("check-back date", until)) if not value]
             if until and not collected.date().isoformat() < until <= limit:
-                missing.append(f"review date within {REVIEW_WITHIN_DAYS} days")
+                missing.append(f"check-back date within {REVIEW_WITHIN_DAYS} days")
             run.holds.setdefault(key, []).append({
                 "check": spec["ref"], "item": spec.get("name") or spec["label"], "basis": row.get("basis"),
                 "custodian": row.get("custodian"), "placed_by": source, "review_on": until, "note": row.get("result"),
@@ -831,7 +831,7 @@ class Retirements:
                                   f"{', '.join(remaining[:5])}{' and more' if len(remaining) > 5 else ''}.")
             elif unlisted:
                 out["reason"] = (f"{len(unlisted)} {'entry is' if len(unlisted) == 1 else 'entries are'} in neither "
-                                 "list. The scope has to be reviewed.")
+                                 "list. The scope has to be decided again.")
             else:
                 return good(latest, "disposition_verified")
             out["read"] = True
@@ -843,7 +843,7 @@ class Retirements:
                 if (run.transfers.get(key) or {}).get("complete"):
                     return good(latest, "transferred")
                 out["reason"] = (f"{latest['source']} reports it transferred. Nobody is recorded as having accepted "
-                                 "custody, with a date for its next review.")
+                                 "custody, with a date for its next check.")
             elif result == "recoverable":
                 if (run.residuals.get(key) or {}).get("complete"):
                     return good(latest, "recoverable")
@@ -1129,7 +1129,7 @@ class Retirements:
                                            "work until the resource reports past its lifetime.",
             "unclassified": "Nothing it leaves behind has been declared. That is not the same as nothing.",
             "action_required": "Something it leaves behind has no settled outcome yet.",
-            "retained_under_policy": "What it leaves behind is kept under a named custodian with a review date. A "
+            "retained_under_policy": "What it leaves behind is kept under a named custodian with a check-back date. A "
                                      "kept item is not erased.",
             "transferred": "Custody of what it leaves behind was transferred. That proves the transfer only.",
             "disposition_verified": "Everything declared as left behind is reported gone by its own system.",
@@ -1169,7 +1169,7 @@ class Retirements:
         if owner["status"] not in ("active", "on_leave"):
             to = facts.escalated.name if facts.escalated and facts.escalated.name else None
             blocked.append({"reason": f"{owner['name']}, who decides for this case, has left. " + (
-                f"{to}, the backup owner, is asked to take it." if to else "Nobody is named to take it."),
+                f"{to}, the deputy, is asked to take it." if to else "Nobody is named to take it."),
                 "resolver": to or "A workspace technician"})
         if facts.changed:
             blocked.append({"reason": "What the sources show has changed since the plan was written. "
@@ -1180,7 +1180,7 @@ class Retirements:
                                        "stale": "The plan or the evidence changed after it was approved.",
                                        "expired": "The approval has lapsed.",
                                        "rejected": "The plan was rejected."}[facts.approval["state"]],
-                            "resolver": "A reviewer who did not draft it"})
+                            "resolver": "An approver who did not draft it"})
         if facts.preserved:
             blocked.append({"reason": f"{PRESERVE_TEXT} Nothing of this system's is handed off for disposal.",
                             "resolver": "Legal"})
@@ -1224,8 +1224,8 @@ class Retirements:
                        "Every check is reported. Nothing is called verified on this plan. ") + self._remains(facts.obligations)
         else:
             summary = f"{len(done)} of {len(checks)} checks {word}. " + (
-                f"{_names(c['label'] for c in rest)} still need{'s' if len(rest) == 1 else ''} review." if rest
-                else "Nothing is waiting for review.")
+                f"{_names(c['label'] for c in rest)} still need{'s' if len(rest) == 1 else ''} a current report." if rest
+                else "Nothing is waiting for a decision.")
 
         holds = []
         for spec in specs:
@@ -1245,7 +1245,7 @@ class Retirements:
         for o in facts.obligations:
             if o["overdue"]:
                 notices.append({"kind": "escalation", "to": o["escalated_to"], "at": _stamp(now), "sent": False,
-                                "text": f"{o['item']}: the review due {o['review_on']} has passed. Nothing was "
+                                "text": f"{o['item']}: the check-back due {o['review_on']} has passed. Nothing was "
                                         "assumed gone and nothing was accepted by default."})
         suppression = None
         for spec in specs:
@@ -1318,7 +1318,7 @@ class Retirements:
                                "since, and nobody has approved it as it stands.",
                       "expired": f"Plan approved by {reviewer}. That approval has lapsed."}[standing],
                   "signed": says(run.signed["by"]) if run.signed else None,
-                  "says": "The person who decides answers for the system. The reviewer approves the plan and is "
+                  "says": "The person who decides answers for the system. The approver approves the plan and is "
                           "never the person who asked."}
         chronology = self._chronology(record, run, refs, history, obligations, says)
         manage, review = ctx.allows("retirement.manage"), ctx.allows("retirement.review")
@@ -1369,7 +1369,7 @@ class Retirements:
                     for h in holds]
         reasons += [f"{o['item']} is still recoverable until {o['recoverable_until']['date']}; {o['custodian']} "
                     "holds it." for o in obligations if o["kind"] == "recoverable"]
-        reasons.append("Irreversible work needs the exact disposal list cleared by an independent reviewer, an out-of-service "
+        reasons.append("Irreversible work needs the exact disposal list cleared by an independent approver, an out-of-service "
                        "case with its checks confirmed or current evidence, current proof of disposal for every target "
                        "and an independent "
                        "sign-off.")
@@ -1471,7 +1471,7 @@ class Retirements:
                   "who": says(r.get("by")), "source": r["source"], "recorded_at": r.get("recorded_at")}
                  for r in run.readings]
         rows += [{"at": f"{o['review_on']}T00:00:00Z", "kind": "due", "who": None, "source": None, "recorded_at": None,
-                  "text": f"Review of {o['item']} is due. {o['custodian']} holds it."}
+                  "text": f"A check of {o['item']} is due. {o['custodian']} holds it."}
                  for o in obligations if o["review_on"]]
         return sorted(rows, key=lambda r: r["at"])
 
@@ -1524,7 +1524,7 @@ class Retirements:
             lines.append("OTHER SERVICES")
             lines += [f"  {a['name']}: {a['because']}" for a in v["other_services_affected"]]
         lines.append("WHAT REMAINS")
-        lines += [f"  {o['item']}: {o['kind']}; {o['custodian']}; review {o['review_on']}"
+        lines += [f"  {o['item']}: {o['kind']}; {o['custodian']}; check back {o['review_on']}"
                   + (" (overdue)" if o["overdue"] else "") for o in v["obligations"]] or ["  Nothing recorded."]
         approval = v["plan"]["approval"]
         lines += ["", "NEXT: " + " | ".join(NEXT_WORDS.get(a, a.replace("_", " ")) for a in v["next_actions"]),
@@ -1592,12 +1592,12 @@ class Retirements:
                 detail = v.milestones[-1]["text"] if v.milestones else "The earlier record is kept and superseded."
             elif overdue:
                 kind, step = "obligation_overdue", "Ask its custodian what happened to it"
-                detail = (f"{overdue[0]['item']}: the review due {overdue[0]['review_on']} has passed. Nothing was "
+                detail = (f"{overdue[0]['item']}: the check-back due {overdue[0]['review_on']} has passed. Nothing was "
                           f"assumed gone. {overdue[0]['escalated_to']} decides what happens next.")
             elif v.plan["changed"]:
-                kind, step, detail = "plan_changed", "Review the plan against what changed", " ".join(v.plan["changes"][:2])
+                kind, step, detail = "plan_changed", "Check the plan against what changed", " ".join(v.plan["changes"][:2])
             elif v.decision == "draft":
-                kind, step, detail = "draft", "Have a reviewer approve the plan", "Drafted. Nothing has been handed off."
+                kind, step, detail = "draft", "Have the plan approved", "Drafted. Nothing has been handed off."
             elif v.decision == "observing":
                 kind, step = "observing", "Ask the resource for a report past the time shown"
                 detail = "Access already handed out may still work. Time passing confirms nothing."
@@ -1606,8 +1606,8 @@ class Retirements:
                 detail = "Still open: " + _names(rest[:3]) + ("." if len(rest) <= 3 else f" and {len(rest) - 3} more.")
             else:
                 kind = "retired"
-                step = ("Review what remains on its date" if v.obligations else
-                        "Have a reviewer sign it off" if v.decision == "retired_verified_in_scope" else "Export the status")
+                step = ("Check what remains on its date" if v.obligations else
+                        "Have an approver sign it off" if v.decision == "retired_verified_in_scope" else "Export the status")
                 detail = v.summary
             notes.append(CaseNote(id=v.id, number=v.number, state=kind, title=f"{v.number} · {v.asset.name}: {v.headline}",
                                   detail=detail, next_step=step, asset=v.asset, console=f"/#/retirement/{v.id}"))
@@ -1634,7 +1634,7 @@ class Retirements:
         reason = ws.typed_text(raw.get("reason"), "reason", 400)
         agent = ws._agent(view, raw.get("asset_id"))
         if not agent.key:
-            raise InvalidRequest("Only a system on your systems list can be retired here.")
+            raise InvalidRequest("Only a registered system can be retired here.")
         accountable = an.accountable(agent)
         people = {p.id: p for p in view.p.people.values()}
         owner = (ws.person_on_roster(view, an, raw["decision_owner_id"]) if raw.get("decision_owner_id") is not None
@@ -1957,7 +1957,7 @@ class Retirements:
         def build(view, an, record, run, facts):
             if run.handed_off:
                 raise CaseRefused("changes_made", "Changes were handed off for this case. Stopping here needs its own "
-                                                  "reviewed plan: nothing that was removed is put back automatically.")
+                                                  "approved plan: nothing that was removed is put back automatically.")
             if run.retired_at is not None or run.signed:
                 raise NotPending("This case is past the point of cancelling.")
             return {"note": said}

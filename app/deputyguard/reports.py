@@ -49,7 +49,7 @@ from .workspace import WorkspaceRef
 KINDS = {"ai_governance_appendix": "AI governance evidence appendix",
          "deadline_record": "Regulatory decision and deadline record",
          "examiner_package": "Examiner package",
-         "annual_review": "Annual review",
+         "annual_review": "Annual compliance review",
          "provider_accountability": "Service provider accountability report",
          "records_disposition": "Records and disposition list"}
 # What each kind is drawn for: one review, one incident, or the workspace as a whole.
@@ -58,7 +58,7 @@ SUBJECTS = {"ai_governance_appendix": "exam", "examiner_package": "exam", "annua
 # The four reports that are read together. Each preview lists the newest of the other three.
 LINKED = ("annual_review", "provider_accountability", "deadline_record", "records_disposition")
 KIND_SAYS = {
-    "ai_governance_appendix": "What is on record for one review, as a contribution to a yearly filing.",
+    "ai_governance_appendix": "What is on record for one examination, as a contribution to a yearly filing.",
     "deadline_record": "One incident: its facts, every calculation, the clocks, the decisions and the receipts.",
     "examiner_package": "One document for an examiner: scope, systems, what is not covered, the sample, every "
                         "sampled decision, the gaps with a person and a date, the sources and what was handed over.",
@@ -77,23 +77,23 @@ REFERENCE_COLUMNS = (("deployment", "Issuing system"), ("model_revision", "Model
                      ("vendor_revision", "Outside score revision"), ("human_review", "Review record"),
                      ("reason", "Reason record"), ("notice_reference", "Notice record"))
 REVIEW_SIGN_OFF = (
-    ("Sign-off of this annual review by the officer responsible for it", "Recorded outside DeputyGuard."),
+    ("Sign-off of this annual compliance review by the officer responsible for it", "Recorded outside DeputyGuard."),
     ("Any conclusion about whether the policies and procedures are adequate and effective",
      "A named person's. DeputyGuard draws none."),
-    ("Everything the review covers that no connected source lists", "Outside DeputyGuard."),
+    ("Everything the examination covers that no connected source lists", "Outside DeputyGuard."),
 )
 REDACTIONS = {"working": "Working copy: staff names and decision references are shown to people who may read them.",
               "board": "Board copy: no name of a member of staff and no decision reference."}
 SAYS = ("A preview of the evidence DeputyGuard holds for the systems its connected sources list. It is not a filing, "
         "not a certification and not a conclusion about compliance, and it says nothing about the rest of the "
-        "company. A named person reviews it before it is used anywhere.")
+        "company. A named person checks it before it is used anywhere.")
 SIGNATORIES = (
     ("Signature of the senior officer who certifies or acknowledges", "Recorded outside DeputyGuard."),
     ("Signature of the chief information security officer, or the alternative the rule allows where there is none",
      "Recorded outside DeputyGuard."),
     ("The entity-wide basis for the filing: every other system, programme and control of the whole company",
      "Outside DeputyGuard. This preview covers only the systems its connected sources list."),
-    ("Legal review of this appendix before it is relied on", "A named person's, recorded outside DeputyGuard."),
+    ("A legal check of this appendix before it is relied on", "A named person's, recorded outside DeputyGuard."),
 )
 
 
@@ -200,7 +200,7 @@ class Reports:
                    LIFECYCLE_WORDS[self.ws.compliance._lifecycle(agent)], agent.asset_type or "Not stated",
                    AI_WORDS[an.usage(agent).code]]
             rows.append(row if board else [*row, slot.name if slot and slot.name else "Nobody named"])
-        return _table("systems", ["Key", "System", "State on your systems list", "What the systems list calls it",
+        return _table("systems", ["Key", "System", "State in the inventory", "What the systems list calls it",
                                   "Signs of AI use seen", *([] if board else ["Accountable person"])], rows)
 
     @staticmethod
@@ -269,7 +269,7 @@ class Reports:
 
         counts = ", ".join(f"{people.by_lifecycle[name]} {LIFECYCLE_WORDS[name]}" for name in LIFECYCLE_ORDER
                            if people.by_lifecycle.get(name))
-        inventory = [f"{_plural(people.systems, 'system')} in the review population: {counts}. "
+        inventory = [f"{_plural(people.systems, 'system')} in the examination population: {counts}. "
                      f"Running in {_plural(people.deployments, 'place')}, counted separately.", people.statement]
         if people.registry_gap:
             inventory.append(f"{_plural(len(people.registry_gap), 'system')} come from a source other than the main "
@@ -290,7 +290,7 @@ class Reports:
                 f"Of {_plural(len(rows), 'system')}: {under} brought under an example rule set that was switched on by a named "
                 f"person, {outside} recorded as outside it, {by_state['with_counsel']} with counsel, "
                 f"{by_state['disputed']} disputed and {by_state['not_assessed']} not assessed.",
-                f"{by_state['reviewed']} of those decisions have been reviewed by a second person.",
+                f"{by_state['reviewed']} of those decisions have had a second check.",
                 "Nothing is inferred from the company's name, place or size."]
             open_rows = by_state["with_counsel"] + by_state["disputed"] + by_state["not_assessed"]
             if open_rows:
@@ -360,7 +360,7 @@ class Reports:
                               "calculation, an unconfirmed fact or an unclassified event.")
 
         sections = [
-            Section(key="inventory", title="Systems in the review population",
+            Section(key="inventory", title="Systems in the examination population",
                     state="supported" if people.complete else "partial", lines=inventory,
                     table=self._systems_table(view, an, board)),
             Section(key="applicability", title="Which systems the rule set applies to",
@@ -411,8 +411,8 @@ class Reports:
             review = calc.review
             calcs.append(f"Calculation {calc.number}, recorded by {who(calc.by)} at {calc.at} under rule set version "
                          f"{calc.pack_version}: {calc.reason}. "
-                         + (f"Review: {review['outcome']} by {who(review['by'])} at {review['at']}." if review
-                            else "Review: awaiting counsel.")
+                         + (f"Second check: {review['outcome']} by {who(review['by'])} at {review['at']}." if review
+                            else "Second check: awaiting counsel.")
                          + (" In force." if calc.in_force else " Kept as it was worked out."))
         started = [c for c in inc.clocks if c.legal_due_utc]
         lines = [f"{c.obligation['title']} ({c.obligation['citation']}): {c.status.replace('_', ' ')}; legal due "
@@ -473,15 +473,15 @@ class Reports:
         missing = []
         if stated:
             lines.append(f"Covers, as stated: {stated['covers']} ({stated['basis']}).")
-            lines += [f"Outside the review, as stated: {row['what']}. {row['why']}" for row in stated["outside"]]
+            lines += [f"Outside the examination, as stated: {row['what']}. {row['why']}" for row in stated["outside"]]
         else:
-            missing.append("Nobody has stated what this review covers and what is outside it.")
+            missing.append("Nobody has stated what this examination covers and what is outside it.")
         lines.append(rec["says"])
         if rec["state"] != "matches":
             missing.append("The population is not reconciled to the business system's own count."
                            if rec["state"] == "not_recorded" else
                            "The population differs from the business system's own count.")
-        return Section(key="scope", title="Scope of the review",
+        return Section(key="scope", title="Scope of the examination",
                        state="supported" if not missing else "partial" if stated else "unsupported",
                        lines=lines, missing=missing)
 
@@ -513,7 +513,7 @@ class Reports:
         sample, relied, revisions = parts["sample"], parts["relied"], parts["revisions"]
         if sample is None:
             return Section(key="sample", title="How the sample was drawn", state="unsupported",
-                           lines=["No sample has been frozen for this review."],
+                           lines=["No sample has been frozen for this examination."],
                            missing=["A frozen sample: without one there is no record of how the decisions were chosen."])
         how = (f"At random, by the published method ({sample.method_name}), with the sample label "
                f"\"{sample.seed}\"." if sample.method == "random" else
@@ -522,10 +522,10 @@ class Reports:
                  f"Frozen by {sample.frozen_by_says} at {sample.frozen_at}.",
                  sample.inclusion["rule"], sample.inclusion["excluded_rule"]]
         lines += [f"Left out: {row['ref']}. {row['reason']}" for row in sample.exclusions]
-        lines.append(f"This is the sample the review relies on: {relied['reason']}"
+        lines.append(f"This is the sample the examination relies on: {relied['reason']}"
                      + (f" Marked by {relied['by_says']} at {relied['at']}." if relied["how"] == "marked" else ""))
         lines.append(f"{_plural(len(revisions.revisions), 'sample')} "
-                     f"{'has' if len(revisions.revisions) == 1 else 'have'} been frozen for this review. "
+                     f"{'has' if len(revisions.revisions) == 1 else 'have'} been frozen for this examination. "
                      "Every one is kept.")
         if sample.method == "random":
             lines += [f"To draw it again outside DeputyGuard: step {n}. {step}"
@@ -648,7 +648,7 @@ class Reports:
         result = ([gaps.statement] if gaps.sampled else ["No decision has been sampled, so there is no result."])
         exceptions = [f"{_plural(len(cases), 'exception case')}: {states['open']} open, {states['risk_accepted']} "
                       f"with a risk accepted until a date, {states['closed']} closed. {retested} retested by "
-                      "someone independent." if cases else "No exception case is recorded for this review."]
+                      "someone independent." if cases else "No exception case is recorded for this examination."]
         exceptions += [f"{c.number}: {c.gap_says}, with {c.owner.name or 'nobody named'}, due {c.due}, "
                        f"{c.state.replace('_', ' ')}."
                        + (f" Retest: {c.retests[-1]['result']} by {c.retests[-1]['by_says']}." if c.retests else
@@ -665,12 +665,12 @@ class Reports:
                     missing=[f"{_plural(states['open'], 'exception case')} "
                              f"{'is' if states['open'] == 1 else 'are'} open."] if states["open"] else []),
             Section(key="sign_off", title="Sign-off", state="unsupported",
-                    lines=["Nobody signs this review in DeputyGuard. The checklist below is never ticked from here."],
+                    lines=["Nobody signs this examination in DeputyGuard. The checklist below is never ticked from here."],
                     missing=["The sign-off of the officer responsible, recorded outside DeputyGuard."]),
         ]
         unresolved = [line for section in sections for line in section.missing]
         omissions = ["Any conclusion about adequacy or effectiveness: that is a named person's.",
-                     "Everything the review covers that no connected source lists.",
+                     "Everything the examination covers that no connected source lists.",
                      "Consumers' names, prompts and the content of records are not kept by DeputyGuard."]
         sources = [f"{s.label}: {s.status}" + (f", last complete {s.last_complete_at}" if s.last_complete_at else "")
                    for s in people.scope]
@@ -804,7 +804,7 @@ class Reports:
             raise InvalidRequest(f"The {KINDS[kind].lower()} is a working document. It has no board copy.")
         if about == "exam":
             if incident_id is not None or exam_id is None:
-                raise InvalidRequest(f"The {KINDS[kind].lower()} is drawn for a review: give exam_id.")
+                raise InvalidRequest(f"The {KINDS[kind].lower()} is drawn for an examination: give exam_id.")
             if kind == "ai_governance_appendix":
                 built = self._appendix(ctx, view, an, exam_id, redaction == "board")
             elif kind == "examiner_package":

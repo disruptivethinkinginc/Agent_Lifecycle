@@ -25,11 +25,11 @@ OFF_ID = re.compile(r"^off_[0-9a-f]{20}$")
 DECIDES = "technician"               # the role that decides an item on Today unless a person is named for it
 ROLE_HELD = {"business": "accountable owner", "technical": "technical owner", "backup": "deputy"}
 # Who an exit-plan gap falls to, by how the gap begins. Anything else falls to the IT operator.
-GAP_ROLE = (("No backup owner", "Accountable owner"), ("Nobody is named to confirm", "Accountable owner"),
+GAP_ROLE = (("No deputy", "Accountable owner"), ("Nobody is named to confirm", "Accountable owner"),
             ("The person named to confirm", "Accountable owner"), ("What happens to the data", "Accountable owner"),
             ("No review date", "Accountable owner"), ("The review date", "Accountable owner"))
 LINK_NOTE = ("Recorded that this sign-in is this person. That is what a workspace member said, not a verified "
-             "identity: a sign-in in this build is a stand-in, not authentication.")
+             "identity: a sign-in is a stand-in, not authentication.")
 OFF_NOTE = ("Nothing was sent to anyone and nothing was changed in any other system. Copy the text into your own "
             "mail or ticket, or print this page. A tick is a person's word: no source is checked by it.")
 
@@ -366,10 +366,10 @@ class Work:
         context = self.ws._context(view, "/#/mine")
         person = self.linked_person(view, an, ctx.principal)
         if person is None:
-            note = ("A sample sign-in stands for a role, not for a person on the staff list, so nothing is addressed "
+            note = ("A sample's member stands for a role, not for a person on the staff list, so nothing is addressed "
                     "to it. In a workspace of your own, an IT operator says which person a business owner's sign-in "
                     "is." if view.tenant.synthetic or view.tenant.practice_of else
-                    "An IT operator has not said which person on the staff list this sign-in is, so nothing can be "
+                    "An IT operator has not said which person on the staff list you are, so nothing can be "
                     "addressed to it yet. They record that on the person's page, under Inventory, Owners.")
             return MySystems(context=context, person=None, asks=[], systems=[], note=note)
         base, by_key = self.ws.ext("base"), {a.key: a for a in self.ws._registered(view) if a.key}
@@ -385,7 +385,7 @@ class Work:
             asks.append(Ask(
                 kind="accept_ownership", asset=self._name(agent), role=held.role,
                 text=(f"Will you be accountable for {name}?" if slot == "business"
-                      else f"Will you be the backup owner of {name}?"),
+                      else f"Will you be the deputy of {name}?"),
                 asked_at=held.assigned_at, asked_by=base.who(view.tenant.id, proposal.by), question=held.question,
                 can_answer=ctx.allows("ownership.answer"),
                 needs_review=held.role == "owner" and agent.declared_lifecycle != "proposed", console=f"/#/asset/{agent.id}"))
@@ -593,7 +593,7 @@ class Work:
                               "text": f"Name who looks after {system} technically from {day}, and update the systems list."})
             if "backup" in roles:
                 tasks.append({"key": f"backup:{agent.key}", "asset_key": agent.key,
-                              "text": f"Name a new backup owner for {system}, and record their acceptance."})
+                              "text": f"Name a new deputy for {system}, and record their acceptance."})
             tasks.append({"key": f"handover:{agent.key}", "asset_key": agent.key,
                           "text": f"Get from {name} what only they know about {system}: what starts it, the account "
                                   "it runs as and who relies on it. Record it in its exit plan."})

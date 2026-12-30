@@ -28,7 +28,7 @@ DIGEST_DAYS = 7
 DIGEST_NOTE = "Preview only. Nothing is sent."
 NOT_LISTED = ("Listed in the earlier import and not listed in the later one. That is an observation, not "
               "confirmation that it is gone.")
-REGISTER_NOT_LISTED = ("Not listed in the later file. It is still on your systems list: a missing row is an observation, "
+REGISTER_NOT_LISTED = ("Not listed in the later file. It is still on the systems list: a missing row is an observation, "
                        "not a retirement.")
 REGISTER_FIELDS = (("display_name", "name"), ("asset_type", "type"), ("purpose", "purpose"),
                    ("business_owner_ref", "owner"), ("business_owner", "owner"), ("deputy_ref", "deputy"),
@@ -361,9 +361,9 @@ class History:
             f"({counts['new']} new, {counts['unresolved']} still open, {counts['unknown']} that could not be "
             "rechecked)."]
         sentences.append(
-            "Today also lists " + (", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else named[0])
+            "The Workbench also lists " + (", ".join(named[:-1]) + " and " + named[-1] if len(named) > 1 else named[0])
             + ", which are not findings and are not counted here." if named else
-            "Today lists nothing beyond these findings just now.")
+            "The Workbench lists nothing beyond these findings just now.")
         if counts["resolved"]:
             sentences.append(
                 f"{counts['resolved']} finding{' was' if counts['resolved'] == 1 else 's were'} open a week ago and "

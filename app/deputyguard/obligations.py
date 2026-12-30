@@ -60,7 +60,7 @@ SOFT_SAYS = {"guidance": "Guidance. It is not a filing requirement and carries n
 STATE_SAYS = {
     "not_assessed": "Not assessed. Nothing is inferred from where the company is, what it is or what a system is "
                     "called: a named person decides whether a rule set reaches this system.",
-    "decided": "Decided by a named person on the basis shown. Nobody else has reviewed it yet.",
+    "decided": "Decided by a named person on the basis shown. Nobody has made the second check yet.",
     "reviewed": "Decided by a named person, and a second person agreed.",
     "with_counsel": "Whether the rule set reaches this system is not known. The question is with counsel, and nobody "
                     "else settles it meanwhile.",
@@ -524,7 +524,7 @@ class Obligations:
                     f"kept at {check['checked_ref']}. That is their record: DeputyGuard checked nothing, and this "
                     "is not legal advice." if check else
                     f"Nobody has recorded checking version {newest} against the current rule. It is a synthetic "
-                    "example that no lawyer has reviewed.")))
+                    "example that no lawyer has checked.")))
         return out
 
     def _next_step(self, view: View, packs: list[PackView], ctx: AuthContext) -> dict | None:
@@ -802,8 +802,8 @@ class Obligations:
         if outcome not in ("agree", "dispute"):
             raise InvalidRequest("outcome must be agree or dispute.")
         if row["state"] != "decided":
-            raise CaseRefused("not_reviewable", "There is no decision waiting for a review here.")
+            raise CaseRefused("not_reviewable", "There is no decision waiting for a second check here.")
         if row["decided_by"] == ctx.principal:
-            raise CaseRefused("own_decision", "A review is somebody else's. You recorded this decision.")
+            raise CaseRefused("own_decision", "A second check is somebody else's. You recorded this decision.")
         words = self.ws.typed_text(note, "note", 300, required=outcome == "dispute")
         return {"outcome": outcome, "note": words, "official": profile(self.store, tenant_id)["responsible_official"]}

@@ -46,12 +46,12 @@ from .workspace import Context
 
 SOURCE_SPEC = "deputyguard.fixture-source/1"
 FEATURE = "connectors"
-SIMULATION = ("Every connector in this build reads a scripted source kept with the workspace on this computer: a "
-              "fixture, not a vendor's interface. Nothing is queried anywhere else, and no connector changes "
+SIMULATION = ("Every connector reads a simulated source kept with the workspace on this computer: a "
+              "made-up source, not a vendor's interface. Nothing is queried anywhere else, and no connector changes "
               "anything.")
-PERMISSION_NOTE = ("No named customer integration is enabled in this build. Each one needs separate permission "
+PERMISSION_NOTE = ("No named customer integration is enabled. Each one needs separate permission "
                    "first: a named sandbox, scoped identities, the fields to read and the specific action.")
-WHERE = "This computer. A scripted fixture kept with the workspace, not a vendor's interface."
+WHERE = "This computer. A simulated source kept with the workspace, not a vendor's interface."
 MAX_PAGES, MAX_ITEMS = 200, 5_000
 FRESH_SIGNAL = timedelta(days=8)
 PRODUCERS = ("managed-edr-export", "ide-usage-report", "runtime-telemetry", "ci-build-manifest")
@@ -303,15 +303,15 @@ TASKS = {
                        "that were approved. Until the new listing is approved its inventory bounds nothing, so "
                        "nothing missing from it is treated as gone. No tool was called.",
                        "Look at what changed with whoever runs the server, then approve the new listing"),
-    "item_rejected": ("The source sent something outside its contract", "At least one item carried a field the "
-                      "contract does not name, or something that looks like a secret. It was refused whole and "
+    "item_rejected": ("The source sent something it did not agree to send", "At least one item carried a field the "
+                      "agreement does not name, or something that looks like a secret. It was refused whole and "
                       "not kept, so this read is not complete and nothing is treated as gone.",
                       "Ask whoever administers the source to send only the agreed fields."),
     "source_unreachable": ("The source could not be reached", "Nothing was read. Nothing it listed before is "
                            "treated as gone.", "Check the source is there, then read it again."),
     "page_malformed": ("The source sent a page that could not be read", "The read stopped. Nothing it listed "
                        "before is treated as gone.", "Read it again, and tell whoever administers the source."),
-    "page_limit": ("The source has more pages than this build reads", "The read stopped at the limit, so it is "
+    "page_limit": ("The source has more pages than one read takes", "The read stopped at the limit, so it is "
                    "not complete and nothing is treated as gone.", "Ask for a narrower export."),
 }
 WHO = "Workspace technician"
@@ -328,10 +328,10 @@ def load_source(store, tenant_id: str, key: str, script: dict, *, at: datetime, 
     if tenant is None or tenant.synthetic:
         raise ValueError("not an operator workspace")
     if not isinstance(script, dict) or script.get("spec") != SOURCE_SPEC or script.get("connector") != key:
-        raise ValueError(f"a scripted source names the spec {SOURCE_SPEC} and its connector")
+        raise ValueError(f"a simulated source names the spec {SOURCE_SPEC} and its connector")
     frames = script.get("frames")
     if not isinstance(frames, list) or not frames or len(frames) > 50:
-        raise ValueError("a scripted source has between 1 and 50 frames")
+        raise ValueError("a simulated source has between 1 and 50 frames")
     clean = []
     for frame in frames:
         if not isinstance(frame, dict) or not set(frame) <= {"from", "pages", "missing", "fault", "tools"}:
@@ -760,7 +760,7 @@ class Connectors:
             context=self.ws._context(view, "/#/sources"),
             says="Units of work each connector did, kept apart for internal analysis. A request that got no answer "
                  "is still counted. These are counts of work and nothing more: nothing here is billed, and no rate "
-                 "is held anywhere in this build.",
+                 "is held anywhere.",
             connectors=rows, totals=totals, events_stored=len(self.store.events(view.tenant.id)))
 
     # -- AI-use signals --
@@ -873,16 +873,16 @@ class Connectors:
                  "reported on a case", pair,
                  "Both have given a report that a case accepted as evidence." if pair else
                  "Not yet. Connect both, then collect reports on an out-of-service or a retirement case."),
-            item("independent_reviewer", "Someone other than the operator can review", reviewer,
-                 "A reviewer is a member of this workspace." if reviewer else
-                 "No reviewer is a member of this workspace. Releases, retirements and disposal need one."),
+            item("independent_reviewer", "Someone other than the operator can decide", reviewer,
+                 "An approver is a member of this workspace." if reviewer else
+                 "No approver is a member of this workspace. Releases, retirements and disposal need one."),
             item("named_integration", "A named customer integration is enabled", False,
                  "None is, and none can be enabled from here. " + PERMISSION_NOTE),
         ]
         return Checklist(
             context=self.ws._context(view, "/#/sources"), items=items, named_integrations=[],
-            statement="A list of facts about fixtures in this workspace. It is not a readiness decision, a "
-                      "certification or a statement about any live system: every source here is scripted.")
+            statement="A list of facts about the simulated sources in this workspace. It is not a readiness decision, a "
+                      "certification or a statement about any live system: every source here is simulated.")
 
 
 def _public(run: dict) -> dict:

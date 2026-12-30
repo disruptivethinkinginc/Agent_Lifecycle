@@ -38,10 +38,10 @@ RESOURCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+-]{0,127}")
 SENSITIVITY = ("public", "internal", "confidential", "restricted", "unknown")
 DECISIONS = ("approve", "reject", "request_changes")
 NOT_A_RESOURCE = (ResourceKind.AGENT_RUNTIME, ResourceKind.ENDPOINT)
-NEEDS = "A decision by an independent reviewer: someone other than the person who asked."
+NEEDS = "A decision by an independent approver: someone other than the person who asked."
 PLAN_NOTE = ("Access requests and approvals are part of the Professional plan. Requests already recorded stay "
              "readable, and a material change still invalidates one that is pending. New access is shown on "
-             "Today on every plan.")
+             "the Workbench on every plan.")
 STATE_ORDER = {"in_place_without_approval": 0, "still_in_place_after_expiry": 1, "broader_than_approved": 2,
                "invalidated": 3, "in_review": 4}
 
@@ -283,18 +283,18 @@ class Requests:
         who = _join([r["says"] for r in reviewers])
         if state == "draft":
             text = ("Nobody has been asked yet. " + (
-                f"When you send it for review, it goes to {who}." if reviewers else
-                "When you send it for review it waits for a reviewer, and nobody in this workspace holds that role "
+                f"When you send it for approval, it goes to {who}." if reviewers else
+                "When you send it for approval it waits for an approver, and nobody in this workspace holds that role "
                 "yet: add one under Settings, Access."))
         elif state == "in_review":
             text = (f"Waiting on {who}." if reviewers else
-                    "Waiting for a reviewer, and nobody in this workspace holds that role: add one under Settings, Access.")
+                    "Waiting for an approver, and nobody in this workspace holds that role: add one under Settings, Access.")
         elif state == "approved":
             text = "Approved. The administrator of the granting system is asked next, by a person: nothing was sent."
         else:
             text = "Nobody is being asked: this request is " + state.replace("_", " ") + "."
         return {"reviewers": reviewers, "resource_owner": owner, "says": text,
-                "note": "Someone other than the person who asked decides it. DeputyGuard notifies nobody: a reviewer "
+                "note": "Someone other than the person who asked decides it. DeputyGuard notifies nobody: an approver "
                         "sees it on their own page."}
 
     def _handoff(self, record: RequestRecord, decision: dict | None, asset: str, resource: ResourceName,
@@ -365,7 +365,7 @@ class Requests:
                 "says": ("A renewal of an earlier request. " + (
                     "It asks for the same access. " if was["operations"] == now["operations"] else "")
                     + (f"It asks for more than was approved then: {_join(beyond)}. " if beyond else "")
-                    + "A renewal is reviewed like any other request: nothing carries over from the earlier "
+                    + "A renewal is decided like any other request: nothing carries over from the earlier "
                       "approval.")}, later
 
     def _foreign(self, an: Analysis, agent: Agent | None, record: RequestRecord) -> list[CapabilityView]:
@@ -544,7 +544,7 @@ class Requests:
             name = (agent.display_name or agent.key) if agent else record.body["asset_key"]
             if actual.status in ("in_place_without_approval", "still_in_place_after_expiry", "broader_than_approved"):
                 kind, detail = actual.status, actual.statement
-                step = {"in_place_without_approval": "Ask for it to be removed, or propose and review it",
+                step = {"in_place_without_approval": "Ask for it to be removed, or propose it and have it decided",
                         "still_in_place_after_expiry": "Ask for it to be removed, or propose a renewal",
                         "broader_than_approved": "Ask for the extra access to be removed"}[kind]
                 title = {"in_place_without_approval": f"{name} has access that was not approved: {what}",
@@ -553,9 +553,9 @@ class Requests:
             elif state == "invalidated":
                 kind, title = "invalidated", f"A request for {name} was invalidated by a change: {what}"
                 detail = " ".join(record.invalidated["reasons"])
-                step = "Review the new access first. Propose it again if it is still needed, or withdraw it."
+                step = "Decide on the new access first. Propose it again if it is still needed, or withdraw it."
             elif state == "in_review":
-                kind, title = "in_review", f"A request for {name} is waiting for a reviewer: {what}"
+                kind, title = "in_review", f"A request for {name} is waiting for an approver: {what}"
                 detail = f"Asked for by {self.ws.ext('base').who(view.tenant.id, record.by)}. Someone else has to decide it."
                 step = "Decide the request"
             else:
@@ -594,7 +594,7 @@ class Requests:
         }
         agent = ws._agent(view, raw.get("asset_id"))
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only a system on your systems list can be the subject of a request.")
+            raise InvalidRequest("Only a registered system can be the subject of a request.")
         accountable = an.accountable(agent)
         owner = ws.person_on_roster(view, an, raw["owner_id"]) if raw.get("owner_id") is not None else None
         backup = ws.person_on_roster(view, an, raw["backup_id"]) if raw.get("backup_id") is not None else None
@@ -632,7 +632,7 @@ class Requests:
         view, an = self.ws._open(ctx, "requests.propose")
         record = self._record(an, request_id)
         if record.effective_state(an.today) != "draft":
-            raise NotPending("Only a draft can be sent for review.")
+            raise NotPending("Only a draft can be sent for approval.")
         if expected_revision != record.revision:
             raise StaleRevision()
         # What the asset can do now is what the reviewer is shown. Anything material beyond it, later, is a change.
@@ -660,7 +660,7 @@ class Requests:
         if state == "invalidated":
             raise ApprovalInvalidated()
         if state != "in_review":
-            raise NotPending("Only a request that is in review can be decided.")
+            raise NotPending("Only a request that is waiting for a decision can be decided.")
         if expected_revision != record.revision:
             raise StaleRevision()
         approved: list[str] = []
@@ -786,7 +786,7 @@ class Requests:
             raise InvalidRequest("decision must be ask_removal or refer.")
         said = self.ws.typed_text(note, "note", 300, required=False)
         if (decision == "refer") != (refer_to is not None):
-            raise InvalidRequest("refer names the person asked to review. ask_removal names nobody.")
+            raise InvalidRequest("refer names the person asked to decide. ask_removal names nobody.")
         finding, agent, _ = self._change(view, an, finding_id)
         person = self.ws.person_on_roster(view, an, refer_to) if decision == "refer" else None
         if expected != finding.revision:
@@ -809,7 +809,7 @@ class Requests:
             raise StaleRevision("The access this item is about has changed. Read it again.")
         routed = an.decisions.routed.get(agent.key)
         if routed is not None and routed["revision"] == finding.revision and routed["by"] == ctx.principal:
-            raise SelfApproval("The person who referred this for review cannot be the one to accept it.")
+            raise SelfApproval("The person who referred this cannot be the one to accept it.")
         if an.accountable(agent) is None:
             raise OwnerRequired()
         keys = sorted({capability_key(c) for c in paths})

@@ -31,7 +31,7 @@ from .service import View, valid_id
 from .textmatch import bare
 from .workspace import Context
 
-RULE_GROUPS = (("owner_missing", "Owner missing"), ("unreviewed_ai", "Unreviewed AI"),
+RULE_GROUPS = (("owner_missing", "Owner missing"), ("unreviewed_ai", "AI not triaged"),
                ("material_access_change", "Material access change"), ("exit_incomplete", "Exit incomplete"),
                ("retired_activity_returned", "Retired activity returned"))
 RULES = tuple(rule for rule, _ in RULE_GROUPS)
@@ -63,7 +63,7 @@ FIELD_SAYS = {"type": "type", "approval": "approval", "lifecycle": "place in its
               "finding": "open item", "ai": "AI features", "installed": "installed on a computer"}
 VALUE_SAYS = {"not_on_roster": "no longer on the staff list", "not_matched": "not matched to the staff list",
               "name_only": "a name only", "unassigned": "nobody named", "roster_unavailable": "no staff list to check",
-              "departed": "has left", "owner_missing": "owner missing", "unreviewed_ai": "AI nobody has reviewed",
+              "departed": "has left", "owner_missing": "owner missing", "unreviewed_ai": "AI nobody has triaged",
               "material_access_change": "access that changed", "exit_incomplete": "exit plan incomplete",
               "retired_activity_returned": "ran after it was retired", "unclassified": "not classified",
               "unreviewed": "not reviewed"}
@@ -269,8 +269,8 @@ class Groups:
     def groups_list(self, ctx: AuthContext) -> GroupsPage:
         self.inv.require(ctx, "inventory.read")
         view = self.inv.view(ctx)
-        unknowns = ["A group shows what current evidence supports. A source that is out of date cannot show that "
-                    "something has left a group."]
+        unknowns = ["A view shows what current evidence supports. A source that is out of date cannot show that "
+                    "something has left a view."]
         return GroupsPage(
             context=self.ws._context(view, "/#/groups", unknowns), groups=self._views(ctx, view),
             vocabulary={subject: {field: list(values) for field, values in fields.items()}
@@ -282,7 +282,7 @@ class Groups:
         if fields is None:
             raise InvalidRequest("subject must be asset or application.")
         if not all or len(all) > MAX_CONDITIONS:
-            raise InvalidRequest(f"A group takes 1 to {MAX_CONDITIONS} conditions.")
+            raise InvalidRequest(f"A view takes 1 to {MAX_CONDITIONS} conditions.")
         conditions = []
         for raw in all:
             if (not isinstance(raw, dict) or set(raw) != {"field", "op", "value"}
@@ -349,9 +349,9 @@ class Groups:
             same = [v for i, v in saved.items() if v["shared"] == shared and i != view_id
                     and (shared or v["by"] == ctx.principal)]
             if shared and len(same) >= MAX_GROUPS:
-                raise InvalidRequest(f"This build keeps up to {MAX_GROUPS} shared views in a workspace.")
+                raise InvalidRequest(f"A workspace keeps up to {MAX_GROUPS} shared views.")
             if not shared and len(same) >= MAX_PRIVATE:
-                raise InvalidRequest(f"This build keeps up to {MAX_PRIVATE} views of your own.")
+                raise InvalidRequest(f"You can keep up to {MAX_PRIVATE} views of your own.")
         group_id = view_id or "grp_" + secrets.token_hex(10)
         now = self.inv.clock()
         if held is not None and held["shared"] and not shared:

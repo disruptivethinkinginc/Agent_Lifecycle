@@ -209,6 +209,4 @@ export function install(kit) {
   // For another package's screen: whether this is a sample or a practice copy, and what to put on a control of its own
   // that is shut in a sample.
   kit.provide("demo", () => ({ sample: on.sample, practice: on.practice, disabled: (reason) => (on.sample ? attributes(reason) : {}) }));
-  kit.contribute("glossary", () => [
-    { term: "Practice copy", means: "A disposable copy of a sample, where one person can play every role and record what the sample only shows. It is kept in memory, belongs to whoever made it, and counts against no plan." }]);
 }

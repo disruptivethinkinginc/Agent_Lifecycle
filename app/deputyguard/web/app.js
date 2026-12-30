@@ -47,7 +47,7 @@ const ADDED = { [REVIEWER]: "reviewer", compliance: "compliance", counsel: "lega
 const PRINCIPALS = [
   { key: OPERATOR, group: "Your own workspace", label: "IT operator · your workspace" },
   { key: "operator-2", group: "Your own workspace", label: "IT operator · a second workspace" },
-  { key: REVIEWER, group: "People added to a workspace", label: "Reviewer · approves what someone else asked for" },
+  { key: REVIEWER, group: "People added to a workspace", label: "Approver · approves what someone else asked for" },
   { key: "security", group: "People added to a workspace", label: "Security lead · containment" },
   { key: "compliance", group: "People added to a workspace", label: "Compliance officer · assembles the record" },
   { key: "counsel", group: "People added to a workspace", label: "Counsel · matters and holds" },
@@ -425,7 +425,7 @@ const ROSTER = {
   not_matched: "Reference not on any roster", name_only: "Name only, no staff reference", unassigned: "Nobody named",
   roster_unavailable: "No roster imported",
 };
-const REGISTER = { active: "On your systems list", proposed: "Proposed", retiring: "Being retired", retired: "Recorded as retired", removed: "Removed from the systems list" };
+const REGISTER = { active: "Registered", proposed: "Proposed", retiring: "Being retired", retired: "Recorded as retired", removed: "Removed from the systems list" };
 
 // --- first visit -------------------------------------------------------------------------------
 
@@ -484,7 +484,7 @@ function createForm(after) {
     h("p", { class: "muted small", id: "create-kind-help" }, kindAbout, "Asked once. It picks the words used here, the example rule set that is pointed at and the sample to look at. It switches nothing on, and you can change it in Settings."),
     viewing ? h("p", { class: "muted small", id: "create-as" }, "You are looking at a sample. Creating a workspace switches you to the IT operator stand-in of this computer: the sample is left as it is.") : null,
     button, status,
-    h("p", { class: "terms" }, "The Free plan covers 25 computers, 5 automations or agents, 1 inventory list and 1 person, with no end date. No password and no card: this build has no real sign-in, and the workspace is kept in a file on this computer."));
+    h("p", { class: "terms" }, "The Free plan covers 25 computers, 5 automations or agents, 1 inventory list and 1 person, with no end date. No password and no card: the sign-in is a local stand-in, and the workspace is kept in a file on this computer."));
 }
 
 async function viewWelcome() {
@@ -497,7 +497,7 @@ async function viewWelcome() {
   const leaving = () => { if (state.principal !== OPERATOR) state.switched = "You are now viewing as the IT operator stand-in of this computer, in a workspace of your own. The sample you were looking at is as it was."; };
   return h("div", { class: "start" },
     h("div", {},
-      h("p", { class: "kicker" }, "Simulation build. Runs on this computer."),
+      h("p", { class: "kicker" }, "Simulation. Runs on this computer."),
       h("h1", { class: "display" }, "See every AI tool and automation your team uses, and who answers for each."),
       h("p", { class: "pitch" }, "Add the lists you already have. DeputyGuard reads them in your browser and shows what you have, who owns it, what it can reach and what to do first. It changes nothing in any other system."),
       mine.length
@@ -511,7 +511,7 @@ async function viewWelcome() {
         : createForm("/add"),
       h("div", { class: "row", id: "start-actions" }, h("a", { class: "next quiet", id: "look-around", href: link("/today") }, "Look around a sample instead"),
         h("a", { class: "next quiet", id: "preview-first", href: link("/preview") }, "Preview a file before adding it")),
-      h("p", { class: "muted small" }, "The sample is a fictional accounting firm, read-only. A previewed file is read in this browser and is not sent or saved.")),
+      extCopy.limit("The sample is a fictional accounting firm, read-only. A previewed file is read in this browser and is not sent or saved.")),
     h("div", { class: "card start-sample", id: "start-sample" },
       h("div", { class: "row" }, h("h3", {}, "What you will see"), tag("Sample", "plain")),
       s ? [
@@ -523,7 +523,7 @@ async function viewWelcome() {
       ] : h("p", { class: "muted" }, "The sample could not be read just now."),
       h("h4", {}, "View a sample as"),
       h("div", { class: "view-as" }, SAMPLE_VIEWS.map(([label, who, path]) => h("a", { class: "next quiet", href: `#${path}?as=${who}` }, label))),
-      h("p", { class: "muted small" }, "Each opens a read-only sample as that role would see it. A file you add is read in this browser and sent only when you press Import in a workspace of your own. This build has no live connection to any system.")));
+      [h("p", { class: "muted small" }, "Each opens a read-only sample as that role would see it."), extCopy.limit("A file you add is read in this browser and sent only when you press Import in a workspace of your own. There is no live connection to any system.")]));
 }
 
 // --- Today -------------------------------------------------------------------------------------
@@ -547,7 +547,7 @@ function findingItem(f) {
         f.status === "cannot_recheck" ? tag("Cannot recheck: source out of date", "medium") : null,
         f.status === "awaiting_acceptance" ? tag("Owner proposed, not yet accepted", "medium") : null,
         f.status === "awaiting_removal" ? tag("Removal asked for, not yet shown by a source", "medium") : null,
-        f.status === "referred" ? tag("Referred for review, not yet decided", "medium") : null,
+        f.status === "referred" ? tag("Referred, not yet decided", "medium") : null,
         h("span", { class: "muted small" }, count(f.supporting_records, "supporting record"),
           f.first_seen ? ` · first seen ${day(f.first_seen)}` : "")),
       f.consequence_says ? h("p", { class: "muted small q-why" }, f.consequence_says) : null,
@@ -566,7 +566,7 @@ function findingItem(f) {
 const NOTICE = {
   preservation_restriction: "Preservation", restricted_task: "Restricted task", recurrence: "Activity after retirement",
   missing_evidence: "Missing evidence", short_clock: "Reporting clock", deadline: "Deadline",
-  calculation_review: "Calculation to review", applicability_question: "Applicability question",
+  calculation_review: "Calculation to check", applicability_question: "Applicability question",
   applicability_dispute: "Disputed classification",
 };
 // --- One-page brief -------------------------------------------------------------------------------
@@ -605,7 +605,7 @@ async function viewBrief() {
       c.sources || c.systems ? h("div", { class: "graph-scroll plain" }, bars({ label: "What is covered, as counted from the connected sources", rows: [
         ...(state.coverage && state.coverage.of ? [coverageBar(state.coverage)] : []),
         ...(c.devices_managed ? [{ label: "Computers that reported", value: c.devices_reporting, of: c.devices_managed, tone: c.devices_reporting === c.devices_managed ? "ok" : "warn", note: `${c.devices_reporting} of ${c.devices_managed} listed` }] : []),
-        ...(c.systems ? [{ label: "Systems with an accountable owner", value: c.systems - c.unowned, of: c.systems, tone: c.unowned ? "warn" : "ok", note: `${c.systems - c.unowned} of ${c.systems} on the list` }] : [])] })) : null,
+        ...(c.systems ? [{ label: "Systems with an accountable owner", value: c.systems - c.unowned, of: c.systems, tone: c.unowned ? "warn" : "ok", note: `${c.systems - c.unowned} of ${c.systems} registered` }] : [])] })) : null,
       h("p", { class: "small", id: "brief-not-assessed" }, h("strong", {}, "Not assessed against a rule set: "), page.not_assessed.says),
 
       h("h2", {}, "Needs a decision first"),
@@ -636,7 +636,7 @@ async function viewBrief() {
       h("h2", {}, "Who answers for what"),
       page.owners.length ? h("ul", { class: "brief-list", id: "brief-owners" },
         page.owners.map((o) => h("li", {}, h("strong", {}, `${o.who}: `), o.systems.join(", "))))
-        : h("p", { class: "muted" }, "No automation or agent is on the list."),
+        : h("p", { class: "muted" }, "No automation or agent is registered."),
       page.tools.length ? [h("h2", {}, "AI tools found"), h("div", { class: "graph-scroll plain" }, bars({ label: "AI tools found, by computers", rows: page.tools.map((t) => ({ label: t.name, value: t.computers, of: most,
         tone: t.approval === "approved" ? "ok" : "warn", note: `${count(t.computers, "computer")} · ${words(t.approval)}` })) }))] : null,
       held.length ? [h("h2", {}, "Restrictions in force"), h("ul", { class: "brief-list", id: "brief-held" }, held.map(({ a, c: limits }) => h("li", {}, h("strong", {}, a.display_name || a.key), `: ${limits.reasons.map((r) => `${r.text}${r.reference ? ` (${r.reference})` : ""}`).join(" ")}`)))] : null,
@@ -658,20 +658,20 @@ async function viewBrief() {
 
 const HELLO = {
   technician: ["You run this workspace", ["You add lists, name owners and open and work cases.", "DeputyGuard records and checks. It changes nothing in any other system."]],
-  reviewer: ["You are the reviewer here", ["You decide what someone else asked for, never your own request.", "You do not add lists or open cases."]],
+  reviewer: ["You are the approver here", ["You decide what someone else asked for, never your own request.", "You do not add lists or open cases."]],
   security: ["You lead containment here", ["You open and work out-of-service cases and record incidents.", "A check counts only when the system that governs it reports it."]],
-  compliance: ["You assemble the record here", ["You open reviews, freeze samples, record incidents and decide which rule sets apply.", "You decide nothing legal here, and nothing is filed for you."]],
+  compliance: ["You assemble the record here", ["You open examinations, freeze samples, record incidents and decide which rule sets apply.", "You decide nothing legal here, and nothing is filed for you."]],
   legal: ["You are counsel here", ["Only you see matter titles. Everyone else sees a reference and is told to contact Legal.", "DeputyGuard preserves nothing itself and cannot stop deletion in another system."]],
-  auditor: ["You read and sample here", ["You can read every review and the evidence behind it, and freeze a sample of your own.", "You cannot edit, decide or import. Notices reach you to read, not to act on."]],
+  auditor: ["You read and sample here", ["You can read every examination and the evidence behind it, and freeze a sample of your own.", "You cannot edit, decide or import. Notices reach you to read, not to act on."]],
   owner: ["You answer for the systems you are named on", ["You can read the inventory and each system's record.", "You do not add lists, open cases or decide requests."]],
   board: ["You read the one-page brief", ["It holds counts, dates and who decides, with staff given by role and not by name.", "You cannot open a record, a case or a list. Ask the IT operator for anything behind a figure."]],
-  records: ["You look after retention and disposal here", ["You read the inventory and review a retirement or disposal plan that someone else asked for.", "DeputyGuard deletes nothing itself."]],
+  records: ["You look after retention and disposal here", ["You read the inventory and decide on a retirement or disposal plan that someone else asked for.", "DeputyGuard deletes nothing itself."]],
   privacy: ["You are the privacy officer here", ["You read the compliance record and record an incident's facts.", "Nothing is filed for you, and nothing here is a legal conclusion."]],
   risk: ["You are a risk owner here", ["You read the compliance record, with each exception case and who accepted its risk.", "An accepted risk is a decision. It is never a passed check."]],
   steward: ["You are a data steward here", ["You read the inventory and the evidence behind it.", "You do not open cases or decide requests."]],
   viewer: ["You read this workspace", ["You can read the inventory and the evidence behind it.", "You cannot record anything."]],
 };
-const ROLE_NAME = { technician: "IT operator", reviewer: "Reviewer", security: "Security lead", compliance: "Compliance officer", legal: "Counsel", auditor: "Internal audit",
+const ROLE_NAME = { technician: "IT operator", reviewer: "Approver", security: "Security lead", compliance: "Compliance officer", legal: "Counsel", auditor: "Internal audit",
   viewer: "Viewer", owner: "Business owner", board: "Board or committee reader", records: "Records manager", privacy: "Privacy officer", risk: "Risk owner", steward: "Data steward" };
 // How long until a time, counted from the workspace's own clock and never from this computer's.
 function until(dueUtc, asOf) {
@@ -727,7 +727,7 @@ function foundPanel(found, page, space, products, agents) {
       h("div", { class: "stat" }, h("span", { class: "stat-figure" }, String(s.ai_tools)), h("span", { class: "stat-says" }, s.ai_tools === 1 ? "AI tool found" : "AI tools found"),
         h("span", { class: "stat-from" }, inv.length ? `Counted from: ${inv.join(", ")}` : "No inventory list was imported, so none can be counted")),
       h("div", { class: `stat ${agents.length - owned ? "medium" : "ok"}` }, h("span", { class: "stat-figure" }, String(agents.length - owned)), h("span", { class: "stat-says" }, "with no accountable owner"),
-        h("span", { class: "stat-from" }, `Of ${count(agents.length, "automation")} on your list`)),
+        h("span", { class: "stat-from" }, `Of ${count(agents.length, "automation")} in the inventory`)),
       h("div", { class: `stat ${out.length || partial.length ? "medium" : "ok"}` }, h("span", { class: "stat-figure" }, String(out.length + partial.length)), h("span", { class: "stat-says" }, out.length + partial.length === 1 ? "thing not included" : "things not included"),
         h("span", { class: "stat-from" }, out.length || partial.length ? "Listed below, with what each names" : "Every list you added was imported in full"))),
     h("h3", {}, "What was imported"),
@@ -760,7 +760,7 @@ function firstPictures(page, products, agents) {
     h("div", { class: "card" }, h("h3", {}, "Who answers for what"),
       owners.length ? h("ul", { class: "plain-list" }, owners.map(([who, list]) => h("li", { class: "owner-line" },
         who ? h("strong", {}, who) : tag("Nobody named", "medium"), " ", list.map((a, i) => [i ? ", " : "", h("a", { href: link(`/asset/${a.id}`) }, a.display_name || a.key)]))))
-        : h("p", { class: "muted" }, "No automation or agent is on your list yet."),
+        : h("p", { class: "muted" }, "No automation or agent is in the inventory yet."),
       h("p", { class: "muted small" }, h("a", { href: link("/inventory/map") }, "Open the connection map"), " to see what each can reach.")));
 }
 
@@ -872,7 +872,7 @@ async function viewToday() {
         h("div", {}, h("dt", {}, "AI tools"), h("dd", { class: "num" }, s.ai_tools)),
         h("div", {}, h("dt", {}, "Automations"), h("dd", { class: "num" }, s.automations)),
         h("div", {}, h("dt", {}, "Agents"), h("dd", { class: "num" }, s.agents)),
-        h("div", {}, h("dt", {}, "Running but not on your list"), h("dd", { class: "num" }, s.candidates)),
+        h("div", {}, h("dt", {}, "Running but not registered"), h("dd", { class: "num" }, s.candidates)),
         h("div", {}, h("dt", {}, "Devices listed"), h("dd", { class: "num", id: "devices-listed" }, s.devices_managed === null ? "Not known" : s.devices_managed)),
         h("div", {}, h("dt", {}, "Sources out of date"), h("dd", { class: "num" }, s.sources_overdue))),
       h("p", { id: "coverage", class: s.devices_managed !== null && s.devices_reporting < s.devices_managed ? "warning" : "muted" },
@@ -916,7 +916,7 @@ function filterBox(container) {
 function assetsTab() {
   return extInventory.systemsTab({ miniRail: extRecord.miniRail, download: inventoryDownload(),
     savePlan: (error) => h("div", { class: "save-view-plan", id: "save-view-plan" },
-      h("p", { class: "muted small" }, "Conditions, filters and the address of a view are on every plan. Saving a view of your own is not on this one. ", error.message),
+      extCopy.limit("Conditions, filters and the address of a view are on every plan. Saving a view of your own is not on this one. ", error.message),
       extSetup.comparePlans("compare-plans-groups")) });
 }
 
@@ -944,7 +944,7 @@ async function applicationsTab() {
     assign = h("div", { class: "card", id: "app-owner-card" }, h("h3", {}, "Name an owner for applications"),
       h("p", { class: "muted small" }, "An IT operator names an owner in a workspace of your own. A sample is read-only."));
   }
-  return [h("p", { class: "muted small" }, "Installed is not the same as used. Counts from a summary are shown beside device records and never added to them."),
+  return [extCopy.limit("Installed is not the same as used. Counts from a summary are shown beside device records and never added to them."),
     table([
       ...(assign && page.people.length ? [{ label: "Pick", cell: (p) => {
         const box = h("input", { type: "checkbox", "aria-label": `Pick ${p.name}`, "data-pick": p.id });
@@ -1006,13 +1006,13 @@ function compareCard(sources) {
   });
   return h("div", { class: "card" },
     h("h3", {}, "Compare the two newest complete imports of a source"),
-    h("p", { class: "muted" }, "Only complete imports that covered the same thing are compared. Something that is no longer listed is reported as that, not as removed."),
+    extCopy.limit("Only complete imports that covered the same thing are compared. Something that is no longer listed is reported as that, not as removed."),
     h("div", { class: "row" }, h("label", { for: "compare-source" }, "Source"), select, button), output);
 }
 
 async function changesTab() {
   const [page, imports] = await Promise.all([get("/v1/changes"), get("/v1/imports")]);
-  return [compareCard(imports.sources), h("h3", {}, "Since the first import"), h("p", { class: "muted small" }, "Measured against each source's first complete import. What was already there is not listed. Repeat sightings are collapsed."),
+  return [compareCard(imports.sources), h("h3", {}, "Since the first import"), extCopy.limit("Measured against each source's first complete import. What was already there is not listed. Repeat sightings are collapsed."),
     page.says ? h("p", { class: "muted", id: "changes-says" }, page.says) : null,
     table([
       { label: "When", cell: (c) => when(c.at) },
@@ -1030,7 +1030,7 @@ async function contractsTab() {
   const [page, measures] = await Promise.all([get("/v1/contracts"), kit.slot("measures")]);
   const t = page.totals;
   const counted = measures ? measures.population.beside.find((b) => b.key === "not_retired") : null;
-  return [h("p", { class: "muted small" }, "How each automation or agent would be turned off, agreed while it is still running. An exit plan describes a shutdown. Recording one stops nothing."),
+  return [[h("p", { class: "muted small" }, "How each automation or agent would be turned off, agreed while it is still running."), extCopy.limit("An exit plan describes a shutdown. Recording one stops nothing.")],
     // Why this number is not the number of systems: a retired system has no exit plan left to keep.
     counted ? h("p", { id: "exit-plans-says" }, counted.says) : null,
     h("dl", { class: "facts" },
@@ -1041,7 +1041,7 @@ async function contractsTab() {
       { label: "Exit plan", cell: (r) => tag(...(CONTRACT[r.state] || [words(r.state), ""])) },
       { label: "Gaps", num: true, cell: (r) => r.gaps },
       { label: "Next review", cell: (r) => r.review_on || "Not set" },
-    ], page.assets, "No automation or agent is on your systems list yet, so there is no exit plan to keep.")];
+    ], page.assets, "No automation or agent is in the inventory yet, so there is no exit plan to keep.")];
 }
 
 // Potential use, observed use and a documented agent are three different statements. None is a finding.
@@ -1060,9 +1060,9 @@ async function aiUseTab() {
   return [
     await extSetup.aiOrNot(),
     h("h3", {}, "By the strongest sign a source has seen"),
-    h("p", { class: "muted" }, "Scripts, jobs and automations on your list, by the strongest sign a connected source has seen. No script, prompt or response is held here."),
-    part("use-observed", "Seen calling a model", page.observed_use, page.says.observed_use, "No connected source has tied a model call to a system on your list."),
-    part("use-potential", "Could call a model", page.potential_use, page.says.potential_use, "No system on your list declares an AI library or names a model."),
+    [h("p", { class: "muted" }, "Scripts, jobs and automations in the inventory, by the strongest sign a connected source has seen."), extCopy.limit("No script, prompt or response is held here.")],
+    part("use-observed", "Seen calling a model", page.observed_use, page.says.observed_use, "No connected source has tied a model call to a registered system."),
+    part("use-potential", "Could call a model", page.potential_use, page.says.potential_use, "No registered system declares an AI library or names a model."),
     page.agent_candidates.length ? part("use-candidates", "Looks like an agent, not documented as one", page.agent_candidates, page.says.agent_candidates, "") : null,
     part("use-agents", "Documented agents seen running", page.confirmed_agents, page.says.confirmed_agents, "No documented agent has been seen both calling a model and looping over tools."),
     h("div", { class: "card", id: "use-outside" }, h("h3", {}, `Outside coverage · ${page.outside_coverage.length}`),
@@ -1101,12 +1101,12 @@ async function mapTab() {
     if (!has[only]) return;
     drawn += 1;
     const pid = who ? `p:${who}` : "p:none";
-    if (!people.has(pid)) people.set(pid, who ? { id: pid, kind: "person", label: who, sub: answers.gone ? "Named on the list" : "Business owner", n: 0 } : { id: pid, kind: "unknown", tone: "unknown", label: "Nobody named", sub: "No business owner", n: 0 });
+    if (!people.has(pid)) people.set(pid, who ? { id: pid, kind: "person", label: who, sub: answers.gone ? "Named on the systems list" : "Business owner", n: 0 } : { id: pid, kind: "unknown", tone: "unknown", label: "Nobody named", sub: "No business owner", n: 0 });
     people.get(pid).n += 1;
     const sid = `s:${a.id}`;
     const retired = a.declared_lifecycle === "retired" || a.declared_lifecycle === "removed";
     systems.push({ id: sid, kind: "asset", tone: who ? (retired ? "quiet" : "plain") : "warn", label: name, href: link(`/asset/${a.id}`),
-      sub: `${cap(words(a.asset_type))} · ${a.declared_lifecycle ? words(a.declared_lifecycle) : "not on the systems list"}` });
+      sub: `${cap(words(a.asset_type))} · ${a.declared_lifecycle ? words(a.declared_lifecycle) : "not registered"}` });
     edges.push({ from: pid, to: sid, tone: who ? "plain" : "unknown" });
     const d = deps[i];
     if (!d) { unread += 1; return; }
@@ -1135,7 +1135,7 @@ async function mapTab() {
     .map((p) => ({ ...p, sub: `${p.sub} · ${count(p.n, "system")}` }));
   const columns = [
     { title: "Answerable", nodes: owners },
-    { title: "Systems", nodes: systems, empty: "No system on your systems list" },
+    { title: "Systems", nodes: systems, empty: "No system in the inventory" },
     ...(accounts.size ? [{ title: "Runs as", nodes: order(accounts) }] : []),
     { title: "Can reach", nodes: order(things), empty: "No access listed" },
   ];
@@ -1167,7 +1167,7 @@ async function mapTab() {
     })),
     page.agents.length > shown.length ? h("p", { class: "muted small" }, `The map draws the first ${shown.length} of ${page.agents.length} systems. The Systems tab lists all of them.`) : null,
     unread ? h("p", { class: "warning small" }, `What ${count(unread, "system")} can reach could not be read just now, so the map shows less than is on record for ${unread === 1 ? "it" : "them"}.`) : null,
-    h("p", { class: "muted small" }, "The map shows what connected sources list. Something missing from it has not been shown to be absent."),
+    extCopy.limit("The map shows what connected sources list. Something missing from it has not been shown to be absent."),
   ];
 }
 const MAP_ONLY = [["all", "Everything"], ["outside", "Can send outside the company"], ["shared", "Shares an account or a resource"], ["nobody", "Nobody named as owner"]];
@@ -1289,10 +1289,10 @@ function proposalCard(card, space, role) {
   const canAdd = space.operations.includes("person_record_add");
   const path = `/v1/assets/${card.asset.id}/owner`;
   const pre = owner ? "owner" : "backup";
-  const parts = [h("h3", {}, owner ? "Accountable owner" : "Backup owner"),
+  const parts = [h("h3", {}, owner ? "Accountable owner" : "Deputy"),
     h("p", {}, slot && slot.name ? [h("strong", {}, flaggedName(slot.name)), " · ", tag(ROSTER[slot.roster_status] || words(slot.roster_status), slot.roster_status === "active" ? "ok" : "medium"),
       h("span", { class: "muted small" }, slot.basis === "accepted" ? " · accepted in this workspace" : " · named in the systems list")]
-      : h("span", { class: "muted" }, owner ? "Nobody answers for this system." : "No backup is named."))];
+      : h("span", { class: "muted" }, owner ? "Nobody answers for this system." : "No deputy is named."))];
   if (held) {
     parts.push(h("p", {}, "Proposed: ", h("strong", {}, flaggedName(held.owner.name || "Someone no longer on the roster")),
       ` · recorded ${day(held.assigned_at)} by ${actor(held.assigned_by)} · `, tag(...(PROPOSAL[held.state] || [words(held.state), ""]))));
@@ -1305,7 +1305,7 @@ function proposalCard(card, space, role) {
     }
     parts.push(h("p", { class: "muted" }, held.note));
   } else if (canAssign) {
-    parts.push(h("p", { class: "muted" }, `No ${owner ? "owner" : "backup"} has been proposed in this workspace.`));
+    parts.push(h("p", { class: "muted" }, `No ${owner ? "owner" : "deputy"} has been proposed in this workspace.`));
   }
   if (canAssign && held && held.state === "awaiting_acceptance" && space.operations.includes("owner_respond")) {
     const note = h("input", { type: "text", id: `${pre}-note`, maxlength: "300", autocomplete: "off" });
@@ -1324,14 +1324,14 @@ function proposalCard(card, space, role) {
       h("div", { class: "row" }, recorder(`${pre}-accept`, "Record acceptance", true, answer("accept"), `${path}/response`)),
       // A refusal recorded for someone else asks twice, like releasing a hold.
       risky(`${pre}-decline`, "Record that they declined",
-        `This records a refusal on their behalf, under your name. ${owner ? "The system then has nobody proposed as accountable owner" : "The system then has no backup proposed"} until someone else is proposed. Record it?`,
+        `This records a refusal on their behalf, under your name. ${owner ? "The system then has nobody proposed as accountable owner" : "The system then has no deputy proposed"} until someone else is proposed. Record it?`,
         recorder(`${pre}-decline-confirm`, "Yes, record that they declined", false, answer("decline"), `${path}/response`))));
   }
   if (canAssign && (card.people.length || canAdd)) {
     // Somebody who is on no staff list is added here, through the one add flow, and is then chosen.
     const select = h("select", { id: `${pre}-select` }, options(card.people));
     const choose = h("div", { class: "row", hidden: !card.people.length }, h("label", { for: `${pre}-select` }, "Who"), select,
-      recorder(`assign-${pre}`, held ? `Propose a different ${owner ? "owner" : "backup"}` : `Propose this ${owner ? "owner" : "backup"}`, false,
+      recorder(`assign-${pre}`, held ? `Propose a different ${owner ? "owner" : "deputy"}` : `Propose this ${owner ? "owner" : "deputy"}`, false,
         () => ({ owner_id: select.value, role }), path));
     select.addEventListener("change", () => { choose.hidden = !select.options.length; });
     parts.push(card.people.length ? null : h("p", { class: "muted" }, "Nobody is on a staff list here yet. Say who it is, or ", h("a", { href: link("/add", { at: "list-roster" }) }, "bring in a staff list"), "."),
@@ -1393,16 +1393,16 @@ function contractCard(card, contract, space) {
       return payload;
     };
     form.push(h("details", { class: "section", id: "contract-form" },
-      h("summary", {}, contract.recorded ? "Record it again" : "Record the contract", h("span", { class: "hint" }, "each record replaces the one before it")),
+      h("summary", {}, contract.recorded ? "Record it again" : "Record the exit plan", h("span", { class: "hint" }, "each record replaces the one before it")),
       h("p", { class: "muted small" }, "Answer what you know. Anything left unanswered stays a named gap. Name accounts and actions, never a password, key or token."),
       field("contract-verifier", "Who confirms that it has stopped", verifier),
-      space.operations.includes("person_record_add") ? extAgent.addHere(verifier, { id: "verifier", then: "Record the contract to keep it." }) : null,
+      space.operations.includes("person_record_add") ? extAgent.addHere(verifier, { id: "verifier", then: "Record the exit plan to keep it." }) : null,
       field("contract-starts", "What starts it, where no source shows a trigger", starts),
       field("contract-runs-as", "The account it runs as, by name, where no source shows one", runsAs),
       field("contract-retention", "What happens to the data it leaves", retention),
       field("contract-review", "When this is next reviewed, within a year", review),
       exits.map((e, i) => field(`exit-${i}`, `How to disconnect: ${e.label}${e.carried ? " (one is already carried by an approved request)" : ""}`, e.input)),
-      h("div", { class: "row" }, recorder("record-contract", "Record contract", false, build, `/v1/assets/${card.asset.id}/contract`))));
+      h("div", { class: "row" }, recorder("record-contract", "Record exit plan", false, build, `/v1/assets/${card.asset.id}/contract`))));
   }
   return [h("h2", {}, "Exit plan"),
     h("div", { class: "card", id: "contract" },
@@ -1434,8 +1434,8 @@ function contractCard(card, contract, space) {
 // or a reviewer who did not route it closes the item, and a reviewer's acceptance is a decision, not evidence.
 function changeCard(finding, card, space) {
   const base = `/v1/findings/${finding.id}`;
-  const parts = [h("h3", {}, "Review this change"),
-    h("p", { class: "muted" }, "A source lists access that no approved request covers. Asking for removal or for a review records that you asked. The item stays open until a source shows the access gone, or a reviewer accepts it until a date. An acceptance is a recorded decision, not evidence that the access is safe, and it grants nothing.")];
+  const parts = [h("h3", {}, "Decide on this change"),
+    h("p", { class: "muted" }, "A source lists access that no approved request covers. Asking for removal or for a decision records that you asked. The item stays open until a source shows the access gone, or an approver accepts it until a date. An acceptance is a recorded decision, not evidence that the access is safe, and it grants nothing.")];
   if (space.operations.includes("change_route")) {
     const note = h("input", { type: "text", id: "route-note", maxlength: "300", autocomplete: "off" });
     const person = h("select", { id: "refer-to" }, options(card.people));
@@ -1447,13 +1447,13 @@ function changeCard(finding, card, space) {
     };
     parts.push(field("route-note", "What you asked, in a sentence (optional)", note),
       h("div", { class: "row" }, recorder("ask-removal", "Record that removal was asked for", false, routed("ask_removal"), `${base}/route`)),
-      card.people.length ? h("div", { class: "row" }, h("label", { for: "refer-to" }, "Or ask this person to review it"), person,
-        recorder("refer-change", "Refer for review", false, routed("refer"), `${base}/route`)) : null);
+      card.people.length ? h("div", { class: "row" }, h("label", { for: "refer-to" }, "Or ask this person to decide it"), person,
+        recorder("refer-change", "Refer for a decision", false, routed("refer"), `${base}/route`)) : null);
   }
   if (space.operations.includes("change_approve")) {
     const until = h("input", { type: "date", id: "accept-until" });
     const why = h("input", { type: "text", id: "accept-note", maxlength: "300", autocomplete: "off" });
-    parts.push(h("h4", {}, "A reviewer's decision"),
+    parts.push(h("h4", {}, "An approver's decision"),
       h("p", { class: "muted small" }, "Not offered to the person who referred it. It needs an accountable owner on the current roster, and it is raised again when the date passes or the access changes further."),
       field("accept-until", "Accept until, within a year", until), field("accept-note", "Why it is acceptable (optional)", why),
       h("div", { class: "row" }, recorder("accept-change", "Accept until this date", false, () => {
@@ -1664,7 +1664,7 @@ async function viewAsset(id) {
     section("Owner and deputy", null, true, ownerRows(a.owners)),
 
     section("Credentials by reference", count(accounts.length, "account"), false,
-      h("p", { class: "muted small" }, "Accounts and credential references only. Secret values are never collected, stored or shown."),
+      extCopy.limit("Accounts and credential references only. Secret values are never collected, stored or shown."),
       accounts.length
         ? table([
           { label: "Acts as", cell: (i) => nmf(i.resource) },
@@ -1748,7 +1748,7 @@ async function viewAsset(id) {
         { label: "How firmly known", cell: (c) => extRecord.chip({ basis: c.known, source: c.source, at: c.as_of }) },
       ], off.exit_checks),
       h("h4", {}, "Steps, for the people who hold the access"),
-      h("p", { class: "muted small" }, "A checklist. DeputyGuard performs none of it in this build."),
+      h("p", { class: "muted small" }, "A checklist. DeputyGuard performs none of it."),
       stepList(off.steps),
       h("h4", {}, "After retirement"),
       h("ul", { class: "unknowns", id: "destroy-note" }, card.actions.filter((x) => x.action === "destroy").map((x) => h("li", {}, h("strong", {}, `${x.label}: `), x.reason, " ",
@@ -1776,7 +1776,7 @@ async function viewAsset(id) {
     section("Purpose, version and host", "what the systems list and the sources give", true,
       h("dl", { class: "kv" },
         h("dt", {}, "Purpose"), h("dd", {}, a.purpose ? flaggedName(a.purpose) : "Not recorded"),
-        h("dt", {}, "Systems list"), h("dd", {}, a.declared_lifecycle ? `${REGISTER[a.declared_lifecycle] || words(a.declared_lifecycle)} since ${day(a.lifecycle_since)}` : "Not on your systems list",
+        h("dt", {}, "Systems list"), h("dd", {}, a.declared_lifecycle ? `${REGISTER[a.declared_lifecycle] || words(a.declared_lifecycle)} since ${day(a.lifecycle_since)}` : "Found, not registered",
           ` · risk class ${words(a.risk_class)} · review due ${a.review_due || "not set"}`),
         h("dt", {}, "Usage evidence"), h("dd", {}, `${a.usage.label}. ${a.usage.safe_decision}.`, a.usage.signals.length ? ` Signals: ${a.usage.signals.map(words).join(", ")}.` : "", evidence(a.usage.evidence))),
       card.runs_here.length ? card.runs_here.map((r) => [
@@ -1791,7 +1791,7 @@ async function viewAsset(id) {
 
     pane("history",
     section("History", `${card.history.length} ${card.history.length === 1 ? "entry" : "entries"}`, true,
-      h("p", { class: "muted small" }, "Each line says where it comes from: a source's report, a member's decision, a step of a case, or a person's entry."),
+      extCopy.limit("Each line says where it comes from: a source's report, a member's decision, a step of a case, or a person's entry."),
       extRecord.historyList(card, card.context.generated_at))));
   show();
   extAgent.landing(page, { id, panes, show, page: top });
@@ -1824,7 +1824,7 @@ async function viewProduct(id) {
       p.new_since_baseline ? tag(`New since the first import (${day(p.appeared_at)})`, "medium") : tag("There at the first import", "plain"),
       p.current ? null : tag("Source out of date", "medium")),
     owner,
-    finding ? h("div", { id: "product-review" }, h("h2", {}, "Open review"), h("ul", { class: "queue plain" }, findingItem(finding))) : null,
+    finding ? h("div", { id: "product-review" }, h("h2", {}, "Open triage"), h("ul", { class: "queue plain" }, findingItem(finding))) : null,
     h("h2", {}, `Installed on ${count(p.installations.count, "named device")}`),
     p.installations.missing_unconfirmed ? h("p", { class: "muted" }, `${count(p.installations.missing_unconfirmed, "installation")} missing from the latest export. One export is not confirmation of removal.`) : null,
     table([
@@ -1948,7 +1948,7 @@ async function viewEvidence(id) {
       // The reference is the row's place in the extract. Whoever keeps or audits the records may read it.
       h("dt", {}, "Source reference"), h("dd", { id: "source-reference" }, reference.status === "available"
         ? [h("span", { class: "mono" }, `${reference.run_id} / ${reference.event_id} v${reference.event_version}`), h("div", { class: "muted small" }, "The import it arrived in, the row's own identifier and its version.")]
-        : "Not shown to this sign-in. The compliance officer and the internal auditor of a workspace can read it."),
+        : "Not shown to your role. The compliance officer and the internal auditor of a workspace can read it."),
       h("dt", {}, "Record"), h("dd", { class: "mono" }, e.id),
       h("dt", {}, "Digest"), h("dd", { class: "mono" }, e.payload_digest))),
     extRecord.provenanceCard(e));
@@ -1960,7 +1960,7 @@ async function viewEvidence(id) {
 // and what a source lists today. A control is drawn only where the server says this caller can use it.
 
 const REQUEST_STATE = {
-  draft: ["Draft", "plain"], in_review: ["In review", "medium"], approved: ["Approved", "ok"], rejected: ["Rejected", "plain"],
+  draft: ["Draft", "plain"], in_review: ["Waiting for a decision", "medium"], approved: ["Approved", "ok"], rejected: ["Rejected", "plain"],
   changes_requested: ["Sent back", "medium"], withdrawn: ["Withdrawn", "plain"], invalidated: ["Invalidated", "high"], expired: ["Expired", "medium"],
 };
 const ACTUAL = {
@@ -1977,7 +1977,7 @@ function requestGate(note) {
   return h("div", { class: "card", id: "plan-gate" },
     h("h3", {}, "Access requests: not part of this workspace's plan"),
     h("p", {}, note),
-    h("p", { class: "muted small" }, "Plans here are sample records. Nothing is charged, and no plan hides a warning, a source gap, an export or anything already recorded."));
+    extCopy.limit("Plans here are sample records. Nothing is charged, and no plan hides a warning, a source gap, an export or anything already recorded."));
 }
 
 // Requests opens on what waits on the person signed in. Each list keeps an address of its own, and every list
@@ -1990,7 +1990,7 @@ async function viewRequests(tab) {
   const counts = { access: page.requests.length, service: cases.cases.length, retirement: retirements.cases.length, disposal: destructions.cases.length };
   const panel = (key, ...children) => h("div", { class: "tab-panel", id: `panel-${key}`, hidden: key !== current }, children);
   return h("div", {},
-    head("Requests", "What waits on you comes first. Then what was asked for, what a reviewer allowed and what a source lists as in place. The three are kept apart."),
+    head("Requests", "What waits on you comes first. Then what was asked for, what an approver allowed and what a source lists as in place. The three are kept apart."),
     page.plan_note ? requestGate(page.plan_note) : null,
     h("div", { class: "tabs", role: "navigation", "aria-label": "Lists of requests", id: "request-tabs" },
       REQUEST_LISTS.map(([key, label]) => h("a", { href: link(key === "waiting" ? "/requests" : `/requests/${key}`), "aria-current": key === current ? "page" : null },
@@ -2009,8 +2009,8 @@ async function viewRequests(tab) {
         { label: "Asked by", cell: (r) => `${actor(r.requested_by)} · ${day(r.requested_at)}` },
       ], page.requests, page.can_propose
         ? "No access request has been recorded in this workspace yet."
-        : "No access request has been recorded in this workspace. This sign-in cannot draft one."),
-      h("p", { class: "muted small" }, "A request asks for access and grants none. An approval is a record of a decision. Only a source's own listing shows what is in place, and listed is not the same as used.")),
+        : "No access request has been recorded in this workspace. Your role cannot draft one."),
+      extCopy.limit("A request asks for access and grants none. An approval is a record of a decision. Only a source's own listing shows what is in place, and listed is not the same as used.")),
     panel("service",
       h("h2", { id: "cases" }, "Out of service (quarantine) cases"),
       h("p", { class: "muted small" }, "Taking a system out of service without removing it. A case lists what has to stop and reads each check from its own system. ", cases.simulation),
@@ -2039,7 +2039,7 @@ async function viewRequestNew() {
   if (!space.operations.includes("access_propose")) {
     return h("div", {}, head("Draft a request", null, crumbs),
       space.plan.includes.approvals
-        ? h("p", { class: "empty" }, "This sign-in cannot draft an access request.")
+        ? h("p", { class: "empty" }, "Your role cannot draft an access request.")
         : requestGate("Access requests and approvals are part of the Professional plan. Requests already recorded stay readable, and new access is shown on the Workbench on every plan."));
   }
   const [assets, owners] = await Promise.all([get("/v1/agents", { limit: 200 }), get("/v1/owners")]);
@@ -2047,7 +2047,7 @@ async function viewRequestNew() {
   const people = owners.owners.filter((p) => p.roster_status === "active" || p.roster_status === "on_leave").map((p) => ({ id: p.id, name: p.display_name }));
   if (!registered.length || !people.length) {
     return h("div", {}, head("Draft a request", null, crumbs),
-      h("p", { class: "empty" }, "A request names a system on your systems list and people on the current roster. Bring in a staff roster and a systems list first."),
+      h("p", { class: "empty" }, "A request names a registered system and people on the current roster. Bring in a staff roster and a systems list first."),
       h("p", {}, h("a", { class: "next quiet", href: link("/preview") }, "Preview and bring in a file")));
   }
   const wanted = state.query.get("asset");
@@ -2088,10 +2088,10 @@ async function viewRequestNew() {
       h("fieldset", { class: "field" }, h("legend", {}, "What it needs to do there"), h("div", { class: "row" }, boxes.map((b) => b.node))),
       field("req-purpose", "Why it needs this, in a sentence or two", purpose),
       field("req-sensitivity", "How sensitive the data there is", sensitivity),
-      field("req-narrower", "Why narrower access would not do (optional; a reviewer will ask if it can change, remove or send)", narrower),
-      field("req-expires", "Ends on, within a year. Access with no end date is not something a reviewer can approve.", expires),
+      field("req-narrower", "Why narrower access would not do (optional; an approver will ask if it can change, remove or send)", narrower),
+      field("req-expires", "Ends on, within a year. Access with no end date is not something an approver can approve.", expires),
       field("req-owner", "Accountable owner", owner),
-      field("req-backup", "Backup owner (optional)", backup),
+      field("req-backup", "Deputy (optional)", backup),
       field("req-verifier", "Who will confirm that the access is gone again", verifier),
       field("req-exit", "How to disconnect it: what removes this access again", exit),
       h("p", { class: "muted small" }, "Describe the access. Never paste a password, a key or a token: a request that looks like it carries one is refused."),
@@ -2106,8 +2106,8 @@ async function viewRequest(id) {
   const controls = [];
   if (r.can.submit) {
     controls.push(h("div", { class: "card", id: "submit" },
-      h("p", { class: "muted" }, "Sending it for review records what the system can do at this moment. A material change after that invalidates the request, and someone other than you decides it."),
-      h("div", { class: "row" }, recorder("submit-request", "Send for review", true, expected, `${base}/submit`))));
+      h("p", { class: "muted" }, "Sending it for approval records what the system can do at this moment. A material change after that invalidates the request, and someone other than you decides it."),
+      h("div", { class: "row" }, recorder("submit-request", "Send for approval", true, expected, `${base}/submit`))));
   }
   if (r.can.decide) {
     const boxes = requested.operations.map((o) => {
@@ -2131,7 +2131,7 @@ async function viewRequest(id) {
         recorder("send-back-request", "Send back for changes", false, decided("request_changes"), `${base}/decision`),
         recorder("reject-request", "Reject", false, decided("reject"), `${base}/decision`))));
   } else if (r.state === "in_review") {
-    controls.push(h("p", { class: "muted", id: "awaiting-reviewer" }, `Waiting for a reviewer. ${r.evaluation.needs} The person who asked can never decide it, whatever role they hold.`));
+    controls.push(h("p", { class: "muted", id: "awaiting-reviewer" }, `Waiting for an approver. ${r.evaluation.needs} The person who asked can never decide it, whatever role they hold.`));
   }
   if (r.can.withdraw) {
     controls.push(h("div", { class: "row", id: "withdraw" }, recorder("withdraw-request", "Withdraw this request", false, expected, `${base}/withdraw`),
@@ -2147,7 +2147,7 @@ async function viewRequest(id) {
       tag(`Ends ${requested.expires_on}`, "plain"), r.replayed ? tag("Already recorded: nothing new was stored", "plain") : null),
     h("p", { class: "muted small" }, asOf(r.context)),
     r.invalidated ? h("div", { class: "verdict high", id: "invalidated" }, h("strong", {}, `Invalidated on ${day(r.invalidated.at)}`),
-      r.invalidated.reasons.join(" "), " The reviewer was not shown that access, so this request cannot be decided or relied on. Review the new access first, then draft the request again if it is still needed.") : null,
+      r.invalidated.reasons.join(" "), " The approver was not shown that access, so this request cannot be decided or relied on. Decide on the new access first, then draft the request again if it is still needed.") : null,
 
     h("div", { class: "three", id: "three" },
       h("div", { class: "card" }, h("h3", {}, "Requested"),
@@ -2184,7 +2184,7 @@ async function viewRequest(id) {
       h("dt", {}, "Data sensitivity"), h("dd", {}, SENSITIVITY[r.data_sensitivity] || words(r.data_sensitivity)),
       h("dt", {}, "Why not narrower"), h("dd", {}, r.narrower_reason || "Not stated"),
       h("dt", {}, "Accountable owner"), h("dd", {}, person(r.owner, "Nobody named")),
-      h("dt", {}, "Backup owner"), h("dd", {}, person(r.backup, "Nobody named")),
+      h("dt", {}, "Deputy"), h("dd", {}, person(r.backup, "Nobody named")),
       h("dt", {}, "Confirms removal"), h("dd", {}, person(r.verifier, "Nobody named")),
       h("dt", {}, "How to disconnect it"), h("dd", {}, r.exit_action))),
 
@@ -2215,16 +2215,16 @@ const HANDOFF = {
   uncertain: "No response, so the outcome is not known. Read the current state before asking again.", verified: "",
 };
 const CASE_NOTE = {
-  contradicted: ["Contradicted", "high"], collateral_impact: ["Another service affected", "high"], overdue: ["Review overdue", "high"],
+  contradicted: ["Contradicted", "high"], collateral_impact: ["Another service affected", "high"], overdue: ["Check-back overdue", "high"],
   draft: ["Draft", "medium"], not_verified: ["Not yet confirmed", "medium"], release_proposed: ["Release proposed", "medium"],
   verified: ["Confirmed for the checks in its plan", "ok"],
 };
-const OUTCOME = { completed_reconciled: "Completed and reconciled", canceled: "Cancelled", held_for_review: "Held for review", handed_to_substitute: "Handed to a substitute" };
+const OUTCOME = { completed_reconciled: "Completed and reconciled", canceled: "Cancelled", held_for_review: "Held for a person to check", handed_to_substitute: "Handed to a substitute" };
 const EFFECT = { pause: "Pause", block: "Block", restrict: "Restrict", detach: "Detach", protect: "Protect", reconcile: "Reconcile", check: "Check" };
 const READING_COLUMNS = {
   control: ["check", "control", "check ref", "ref"], source: ["source", "system", "reported by"], kind: ["kind", "type"],
   result: ["result", "state", "reading"], occurred_at: ["occurred at", "occurred", "as of", "time"],
-  covers_through: ["covers through", "covers up to", "complete through"], until: ["until", "review on", "recheck on"],
+  covers_through: ["covers through", "covers up to", "complete through"], until: ["until", "check back on", "recheck on"],
   attributed: ["attributed", "attributed to it"], item: ["item", "subject"],
 };
 const newKey = () => `console-${Array.from(crypto.getRandomValues(new Uint8Array(10)), (b) => b.toString(16).padStart(2, "0")).join("")}`;
@@ -2242,14 +2242,14 @@ async function viewQuarantineNew(id) {
   let form = null;
   if (page.can_request && !page.open_case) {
     const people = roster(await get("/v1/owners"));
-    const mode = h("select", { id: "case-mode" }, h("option", { value: "planned" }, "Planned: reviewed on a date you set"), h("option", { value: "emergency" }, "Emergency: reviewed within the hour, by a named person"));
+    const mode = h("select", { id: "case-mode" }, h("option", { value: "planned" }, "Planned: checked on a date you set"), h("option", { value: "emergency" }, "Emergency: checked within the hour, by a named person"));
     const reason = h("input", { type: "text", id: "case-reason", maxlength: "400", autocomplete: "off" });
     const owner = h("select", { id: "case-owner" }, options(people, "Its accountable owner"));
     const review = h("input", { type: "date", id: "case-review" });
     const reviewer = h("select", { id: "case-reviewer" }, options(people, "Choose a person"));
     const cycle = h("input", { type: "text", id: "case-cycle", maxlength: "160", autocomplete: "off" });
-    const planned = field("case-review", "Review on (default: seven days from now). Nothing is released or removed when the date passes.", review);
-    const emergency = field("case-reviewer", "Who reviews this afterwards", reviewer);
+    const planned = field("case-review", "Check back on (default: seven days from now). Nothing is released or removed when the date passes.", review);
+    const emergency = field("case-reviewer", "Who checks this afterwards", reviewer);
     emergency.hidden = true;
     mode.addEventListener("change", () => { planned.hidden = mode.value !== "planned"; emergency.hidden = mode.value !== "emergency"; });
     const key = newKey();
@@ -2326,7 +2326,7 @@ async function viewQuarantineNew(id) {
       { label: "Check", cell: (c) => c.label },
       { label: "Confirmed by", cell: (c) => c.confirmed_by },
     ], page.required_checks, "Nothing to check."),
-    h("p", { class: "muted small" }, "A check counts only from a current report by the system named for it. A request, an acknowledgment and a person's own word never count."),
+    extCopy.limit("A check counts only from a current report by the system named for it. A request, an acknowledgment and a person's own word never count."),
     h("h2", {}, "Not authorized from here"),
     h("ul", { class: "unknowns" }, page.not_authorized_here.map((n) => h("li", {}, n))),
     casePlanNote(page.plan_note),
@@ -2340,7 +2340,7 @@ function caseRows(cases, emptyText) {
     { label: "System", cell: (c) => [c.asset.name || "A system with no name", c.deployment ? h("div", { class: "muted small" }, `One place it runs: ${c.deployment}`) : null] },
     { label: "State", cell: (c) => tag(...pair(CASE_STATE, c.state)) },
     { label: "Where it stands", cell: (c) => [c.headline, c.waits_on ? h("div", { class: "muted small" }, c.waits_on) : null] },
-    { label: "Review", cell: (c) => [c.review_on || day(c.review_due), c.overdue ? [" ", tag("Overdue", "high")] : null] },
+    { label: "Check back", cell: (c) => [c.review_on || day(c.review_due), c.overdue ? [" ", tag("Overdue", "high")] : null] },
   ], cases, emptyText);
 }
 
@@ -2360,7 +2360,7 @@ function readingsCard(c, base, kind = READINGS) {
   input.addEventListener("change", async () => {
     const file = input.files[0];
     if (!file) return;
-    if (file.size > FILE_LIMIT) { output.replaceChildren(h("p", { class: "error" }, "That file is larger than this build reads (5 MB). Nothing was read or sent.")); return; }
+    if (file.size > FILE_LIMIT) { output.replaceChildren(h("p", { class: "error" }, "That file is larger than DeputyGuard reads (5 MB). Nothing was read or sent.")); return; }
     const parsed = parseCsv(await file.text());
     const normal = (v) => String(v).toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
     const at = {};
@@ -2520,10 +2520,10 @@ async function viewQuarantine(id) {
     const why = text("extend-reason", 300);
     const until = h("input", { type: "date", id: "extend-date" });
     const who = h("select", { id: "extend-person" }, options(people));
-    extend = h("details", { class: "evidence", id: "extend" }, h("summary", {}, "Extend the review"),
+    extend = h("details", { class: "evidence", id: "extend" }, h("summary", {}, "Move the check-back date"),
       h("p", { class: "muted small" }, "A reason, a later date and who is accountable until then. Fresh reports are asked for. Nothing is released or restored."),
-      field("extend-reason", "Why more time is needed", why), field("extend-date", "New review date", until), field("extend-person", "Accountable until then", who),
-      h("div", { class: "row" }, recorder("extend-review", "Extend the review", false, () => ({ expected_revision: c.revision, reason: why.value, review_on: until.value, accountable_id: who.value }), `${base}/extension`)));
+      field("extend-reason", "Why more time is needed", why), field("extend-date", "New check-back date", until), field("extend-person", "Accountable until then", who),
+      h("div", { class: "row" }, recorder("extend-review", "Move the date", false, () => ({ expected_revision: c.revision, reason: why.value, review_on: until.value, accountable_id: who.value }), `${base}/extension`)));
   }
 
   let releaseControls = null;
@@ -2653,8 +2653,8 @@ async function viewQuarantine(id) {
         t.verified_as_of ? h("p", { class: "muted small" }, `Verified as of ${when(t.verified_as_of)}.`) : null),
       h("div", { class: "card" }, h("h3", {}, "Business: is it still needed?"),
         h("p", {}, tag(cap(words(b.state)), b.state === "overdue" ? "high" : "plain"), " ", b.text),
-        h("p", { class: "muted small" }, `Review due ${b.review_on || when(b.review_due)}.`, b.expected_cycle ? ` Watching: ${b.expected_cycle}.` : "",
-          c.retrospective_reviewer ? ` Reviewed afterwards by ${c.retrospective_reviewer.name}.` : ""),
+        h("p", { class: "muted small" }, `Check back by ${b.review_on || when(b.review_due)}.`, b.expected_cycle ? ` Watching: ${b.expected_cycle}.` : "",
+          c.retrospective_reviewer ? ` Checked afterwards by ${c.retrospective_reviewer.name}.` : ""),
         extend)),
 
     h("h2", {}, "Other services"),
@@ -2678,7 +2678,7 @@ async function viewQuarantine(id) {
 
     c.work_in_flight.length ? [h("h2", {}, "Work in flight"),
       h("div", { class: "card", id: "work-in-flight" },
-        h("p", { class: "muted small" }, "What it had started and not finished. Each item needs an outcome before a release can be drafted, and nothing runs again unless a release plan names it."),
+        [h("p", { class: "muted small" }, "What it had started and not finished."), extCopy.limit("Each item needs an outcome before a release can be drafted, and nothing runs again unless a release plan names it.")],
         c.work_in_flight.map((i) => {
           if (i.outcome) return h("div", { class: "row" }, h("span", { class: "mono" }, i.id), i.note, tag(OUTCOME[i.outcome.outcome] || cap(words(i.outcome.outcome)), "plain"), h("span", { class: "muted small" }, `by ${actor(i.outcome.by)}`));
           const what = h("select", { id: `outcome-${i.id}`, "aria-label": `Outcome for ${i.id}` }, Object.entries(OUTCOME).map(([value, label]) => h("option", { value }, label)));
@@ -2689,7 +2689,7 @@ async function viewQuarantine(id) {
     h("h2", {}, "Kept, and what remains"),
     h("div", { class: "card", id: "remains" },
       h("h4", {}, "Kept in place"), h("ul", { class: "unknowns" }, c.preserve.map((p) => h("li", {}, p))),
-      c.holds.length ? [h("h4", {}, "Under a hold"), h("ul", { class: "unknowns" }, c.holds.map((x) => h("li", {}, h("strong", {}, x.item), ` · held by ${x.custodian}${x.review_on ? ` · review ${x.review_on}` : ""}. ${x.note}`)))] : null,
+      c.holds.length ? [h("h4", {}, "Under a hold"), h("ul", { class: "unknowns" }, c.holds.map((x) => h("li", {}, h("strong", {}, x.item), ` · held by ${x.custodian}${x.review_on ? ` · check back ${x.review_on}` : ""}. ${x.note}`)))] : null,
       c.residuals.length ? [h("h4", {}, "Still recoverable elsewhere"), h("ul", { class: "unknowns" }, c.residuals.map((x) => h("li", {}, h("strong", {}, x.item), ` · ${x.custodian} · ${x.state}${x.next_recheck ? ` · check again ${x.next_recheck}` : ""}`)))] : null,
       h("p", { class: "muted small", id: "no-destruction" }, c.destruction.reason, " Taking a system out of service (quarantine) can be undone and keeps the evidence: nothing here deletes or disposes of anything.")),
 
@@ -2698,14 +2698,14 @@ async function viewQuarantine(id) {
       h("div", { class: "row" }, tag(cap(words(release.state)), release.state === "complete" ? "ok" : release.state === "failed" || release.state === "rejected" ? "high" : "medium"),
         h("span", { class: "muted small" }, `Drafted by ${actor(release.author)}${release.approver ? ` · approved by ${actor(release.approver)}` : ""} · accepted by ${release.owner}`)),
       release.resolution ? h("p", {}, release.resolution) : null,
-      release.note ? h("p", { class: "muted" }, `Reviewer's note: ${release.note}`) : null,
+      release.note ? h("p", { class: "muted" }, `Approver's note: ${release.note}`) : null,
       h("h4", {}, "Order of return"),
       h("ol", { class: "steps" }, release.steps.map((s) => h("li", {}, h("span", { class: "mono" }, s.control), ` ${s.label} · ${s.who}`))),
       h("p", { class: "muted small" }, release.access, " ", release.replay.length ? `Runs again: ${list(release.replay)}.` : "Nothing runs again.", " ", release.rollback),
       release.checks ? [h("h4", {}, "Checks after the approval"),
         h("dl", { class: "kv" }, h("dt", {}, "Downstream systems"), h("dd", {}, passed(release.checks.downstream)), h("dt", {}, "First cycle"), h("dd", {}, passed(release.checks.first_cycle)),
           h("dt", {}, "Other services"), h("dd", {}, passed(release.checks.survivors))),
-        h("p", { class: "muted small" }, "Each is read from reports taken after the approval. If one fails, the case goes back to containment review.")] : null) : null,
+        h("p", { class: "muted small" }, "Each is read from reports taken after the approval. If one fails, the case goes back to containment, to be checked again.")] : null) : null,
     releaseControls,
     !release && !releaseControls && c.state === "open" ? h("p", { class: "muted", id: "no-release" }, "No release plan has been drafted. Nothing returns to service by itself: a date passing releases nothing.") : null,
 
@@ -2738,7 +2738,7 @@ async function viewQuarantine(id) {
     h("h2", {}, "What happened, in order"),
     h("div", { id: "case-chronology" }, chronology(c.chronology || [], { now: c.as_of, label: "What happened on this case, in order" })),
     h("div", { class: "row" }, statusButton, h("span", { class: "muted small" }, "A plain-text summary of this page, made in this browser. Nothing is sent."),
-      h("a", { id: "case-report-link", href: link(`/quarantine/report/${c.id}`) }, "Open the report for a reviewer, with the linked bundle")),
+      h("a", { id: "case-report-link", href: link(`/quarantine/report/${c.id}`) }, "Open the report for an approver, with the linked bundle")),
     about(c.context));
 }
 
@@ -2764,7 +2764,7 @@ const RETIRE_TASK = {
   applied: "The earlier request had been applied. Nothing was asked again.",
 };
 const RETIRE_NOTE = {
-  collateral_impact: ["Another service affected", "high"], reopened: ["Reopened", "high"], obligation_overdue: ["Review overdue", "high"],
+  collateral_impact: ["Another service affected", "high"], reopened: ["Reopened", "high"], obligation_overdue: ["Check-back overdue", "high"],
   plan_changed: ["Plan out of date", "medium"], draft: ["Draft", "medium"], incomplete: ["Incomplete", "medium"],
   observing: ["Waiting on old access", "medium"], retired: ["Retired · confirmed for the checks in its plan", "ok"],
 };
@@ -2854,7 +2854,7 @@ function inQuarantine(items) {
   if (!items.length) return null;
   return [h("h4", {}, `On out-of-service case ${items[0].case}`),
     h("ul", { class: "unknowns", id: "in-quarantine" }, items.map((k) => h("li", {}, h("strong", {}, k.item),
-      ` · ${REMAINS[k.kind] || cap(words(k.kind))} · ${k.custodian}${k.review_on ? ` · review ${k.review_on}` : ""}`))),
+      ` · ${REMAINS[k.kind] || cap(words(k.kind))} · ${k.custodian}${k.review_on ? ` · check back ${k.review_on}` : ""}`))),
     h("p", { class: "muted small" }, "Declare each one on the retirement case, so that it is decided there and not forgotten.")];
 }
 
@@ -3122,7 +3122,7 @@ async function viewDestruction(id) {
         approval.by ? h("span", { class: "muted small", id: "cleared-by" }, ` ${{ rejected: "refused by", withdrawn: "withdrawn by" }[approval.state] || (approval.partial ? "cleared in part by" : "cleared by")} ${approval.by_says} on ${day(approval.at)}${approval.state === "current" ? ` · lasts until ${day(approval.expires_at)}` : ""}`) : null),
       approval.partial ? h("p", { id: "cleared-part" }, `Cleared: ${list(approval.cleared)}. Not cleared: ${list(approval.not_cleared)}.`) : null,
       approval.condition ? h("p", { id: "clearance-condition-says" }, h("strong", {}, "Condition: "), approval.condition) : null,
-      approval.note ? h("p", { class: "muted" }, `Reviewer's note: ${approval.note}`) : null,
+      approval.note ? h("p", { class: "muted" }, `Approver's note: ${approval.note}`) : null,
       h("p", { class: "muted small" }, `Checks: ${c.checkpoint.text}`),
       clear, withdraw,
       // Every decision on the list: who, when, the exact list they saw and any condition.
@@ -3320,10 +3320,10 @@ async function viewRetirement(id) {
     h("div", { class: "card", id: "plan" },
       h("p", {}, h("span", { class: "mono" }, `${c.plan.digest.slice(0, 19)}…`), ` · revision ${c.plan.revision} · `, tag(...pair(APPROVAL, approval.state)),
         approval.by ? h("span", { class: "muted small", id: "approved-by" }, ` ${approval.state === "rejected" ? "by" : "approved by"} ${approval.by_says || actor(approval.by)} on ${day(approval.at)}${approval.state === "current" ? ` · lasts until ${day(approval.expires_at)}` : ""}`) : null),
-      approval.note ? h("p", { class: "muted" }, `Reviewer's note: ${approval.note}`) : null,
+      approval.note ? h("p", { class: "muted" }, `Approver's note: ${approval.note}`) : null,
       c.plan.changed ? h("div", { class: "verdict medium", id: "plan-changed" }, h("strong", {}, "What the sources show has changed since this plan was written"),
         h("ul", { class: "unknowns" }, c.plan.changes.map((x) => h("li", {}, x)))) : null,
-      c.escalated_to ? h("p", { class: "muted" }, `${c.decision_owner.name} has left. ${c.escalated_to.name ? `${c.escalated_to.name}, the backup owner, is asked to take it.` : "Nobody is named to take it."}`) : null,
+      c.escalated_to ? h("p", { class: "muted" }, `${c.decision_owner.name} has left. ${c.escalated_to.name ? `${c.escalated_to.name}, the deputy, is asked to take it.` : "Nobody is named to take it."}`) : null,
       revise, plan),
 
     h("h2", {}, `Checks · ${c.checks.filter(done).length} of ${c.checks.length} ${independent ? "confirmed" : "reported"}`),
@@ -3355,13 +3355,13 @@ async function viewRetirement(id) {
     h("h2", {}, "What remains"),
     h("div", { class: "card", id: "remains" },
       c.obligations.length
-        ? h("ul", { class: "unknowns", id: "remains-list" }, c.obligations.map((o) => h("li", {}, h("strong", {}, o.item), ` · ${REMAINS[o.kind] || cap(words(o.kind))} · ${o.custodian}${o.basis ? ` · ${o.basis}` : ""} · review ${o.review_on}`,
+        ? h("ul", { class: "unknowns", id: "remains-list" }, c.obligations.map((o) => h("li", {}, h("strong", {}, o.item), ` · ${REMAINS[o.kind] || cap(words(o.kind))} · ${o.custodian}${o.basis ? ` · ${o.basis}` : ""} · check back ${o.review_on}`,
           o.recoverable_until ? h("div", { class: `muted small date-source${o.recoverable_until.disagree ? " disagree" : ""}` }, o.recoverable_until.disagree ? [tag("Two dates on record", "medium"), " "] : null, o.recoverable_until.says) : null,
           h("div", { class: "muted small rule-says" }, o.rule_says),
-          o.overdue ? [" ", tag("Review overdue", "high"), ` Nothing was assumed gone. ${o.escalated_to || "A named person"} decides what happens next.`] : null)))
+          o.overdue ? [" ", tag("Check-back overdue", "high"), ` Nothing was assumed gone. ${o.escalated_to || "A named person"} decides what happens next.`] : null)))
         : h("p", { class: "muted", id: "nothing-remains" }, "Nothing is recorded as remaining. That covers what was declared, and nothing else."),
       c.holds.length ? [h("h4", {}, "Holds"), h("ul", { class: "unknowns", id: "holds" }, c.holds.map((x) => h("li", {}, h("strong", {}, x.item),
-        ` · ${x.basis || "no basis recorded"} · placed by ${x.placed_by}${x.custodian ? ` · ${x.custodian}` : ""}${x.review_on ? ` · review ${x.review_on}` : ""} · ${x.applied === "confirmed" ? "confirmed held by its system" : x.applied === "unknown" ? "its system could not be read" : "not yet confirmed by its system"}`,
+        ` · ${x.basis || "no basis recorded"} · placed by ${x.placed_by}${x.custodian ? ` · ${x.custodian}` : ""}${x.review_on ? ` · check back ${x.review_on}` : ""} · ${x.applied === "confirmed" ? "confirmed held by its system" : x.applied === "unknown" ? "its system could not be read" : "not yet confirmed by its system"}`,
         x.complete ? null : ` · missing: ${list(x.missing)}`)))] : null,
       inQuarantine(c.recorded_in_quarantine),
       h("h4", {}, "Stays where it is"), h("ul", { class: "unknowns" }, c.preserve.map((p) => h("li", {}, p))),
@@ -3503,7 +3503,7 @@ function requestsCard(id, req, people) {
       { label: "Redaction", cell: (i) => (i.redaction ? REDACTION[i.redaction] || words(i.redaction) : "") },
       { label: "Delivery", cell: (i) => (i.delivery ? `Handed to ${i.delivery.recipient} on ${day(i.delivery.at)}` : "") },
       ...(req.can.step ? [{ label: "Next", cell: requestActions }] : []),
-    ], req.items, "Nothing has been requested for this review."),
+    ], req.items, "Nothing has been requested for this examination."),
     req.productions.length ? [h("h4", {}, "Documents handed over"),
       h("p", { id: "production-summary" }, h("strong", {}, `${last.partial ? "Partial production" : "Production"} · ${last.produced.length} produced, ${last.missing.length} missing`)),
       h("ul", { class: "unknowns" }, req.productions.map((p) => h("li", {},
@@ -3589,7 +3589,7 @@ function holdReadings(m, hold, base) {
   input.addEventListener("change", async () => {
     const file = input.files[0];
     if (!file) return;
-    if (file.size > FILE_LIMIT) { output.replaceChildren(h("p", { class: "error" }, "That file is larger than this build reads (5 MB). Nothing was read or sent.")); return; }
+    if (file.size > FILE_LIMIT) { output.replaceChildren(h("p", { class: "error" }, "That file is larger than DeputyGuard reads (5 MB). Nothing was read or sent.")); return; }
     const parsed = parseCsv(await file.text());
     const normal = (v) => String(v).toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
     const at = {};
@@ -3848,14 +3848,14 @@ async function viewMatter(id) {
       }, `/v1/matters/${id}/scoped-holds`))) : null,
     h("div", { class: "card", id: "matter-chronology" },
       h("h3", {}, "What happened, in order"),
-      h("p", { class: "muted small" }, "Every step recorded on this matter, with who stored it. A time a person gave is where the step sits; the time this computer stored it is shown beside it when the two differ."),
+      [h("p", { class: "muted small" }, "Every step recorded on this matter, with who stored it."), extCopy.limit("A time a person gave is where the step sits; the time this computer stored it is shown beside it when the two differ.")],
       chronology(m.chronology.map((row) => ({ ...row, href: row.href ? link(row.href) : null })), { now: m.as_of, label: "This matter, in order" })));
 }
 
 // --- notifications: simulated routes and what they took ------------------------------------------------
 
 const DELIVERY = { queued: ["Waiting", "plain"], accepted: ["Delivered to a route (simulated)", "ok"], failed: ["Not delivered", "high"], acknowledged: ["Marked as seen", "ok"], held: ["Held for quiet hours", "plain"], digest: ["Kept for the digest", "plain"] };
-const AUDIENCE = { technician: "IT", security: "Security", compliance: "Compliance", legal: "Legal", reviewer: "Reviewer", auditor: "Audit" };
+const AUDIENCE = { technician: "IT", security: "Security", compliance: "Compliance", legal: "Legal", reviewer: "Approver", auditor: "Audit" };
 const attempt = (a) => `${cap(a.service)} · ${a.state}${a.reason ? `: ${words(a.reason)}` : ""}`;
 const ROUTE_TONE = { "Tested and accepted": "ok", "Last delivery failed": "high", "Last test failed": "high" };
 const routeTag = (route, id) => h("span", { class: `tag ${ROUTE_TONE[route.mark] || "medium"} route-mark`, ...(id ? { id } : {}) }, route.mark);
@@ -3961,14 +3961,14 @@ async function viewNotifications() {
     h("div", { class: "card", id: "routes" },
       h("h3", {}, "Routes"),
       h("p", { class: "verdict plain", id: "routes-belong" }, routes.belongs_to),
-      h("p", { class: "muted" }, "A destination is an identifier a provider issued, never a display name: a channel can be renamed or reused. Everything that needs someone is also kept on the Workbench, on every plan, whatever happens to a route."),
+      extCopy.limit("A destination is an identifier a provider issued, never a display name: a channel can be renamed or reused. Everything that needs someone is also kept on the Workbench, on every plan, whatever happens to a route."),
       h("p", { class: "muted small" }, routes.lookup_says),
       routes.plan_note ? h("p", { class: "muted", id: "routes-plan" }, routes.plan_note) : null,
       primary.node, fallback.node,
       routes.can_change ? h("div", { class: "row" }, recorder("routes-save", "Save routes", true, body, "/v1/notifications/routes")) : null),
     h("div", { class: "card", id: "audience-routes" },
       h("h3", {}, "A route of one role's own"),
-      h("p", { class: "muted" }, "Tried first for a notice meant for that role, before the workspace's two routes. A task for counsel is never handed to a route: it is kept in DeputyGuard only."),
+      [h("p", { class: "muted" }, "Tried first for a notice meant for that role, before the workspace's two routes."), extCopy.limit("A task for counsel is never handed to a route: it is kept in DeputyGuard only.")],
       table([
         { label: "Role", cell: (a) => [a.words, h("div", { class: "muted small" }, a.holders_says)] },
         { label: "Its own route", cell: (a) => (a.route ? routeWords(a.route) : a.audience === "legal" ? "Never handed to a route. A task for counsel is kept in DeputyGuard only." : "None. The workspace's routes are used.") },
@@ -4023,7 +4023,7 @@ async function viewNotifications() {
         { label: "Attempts (simulated)", cell: (n) => (n.attempts.length ? h("ul", { class: "attempts" }, n.attempts.map((a) => h("li", { class: "attempt" }, attempt(a))))
           : h("span", { class: "muted small" }, "None")) },
         { label: "Seen", cell: (n) => (n.acknowledged_by ? `Seen by ${actor(n.acknowledged_by)}, ${when(n.acknowledged_at)}` : "Not yet marked as seen") },
-      ], sent.notices, "Nothing has been raised for this sign-in's role."),
+      ], sent.notices, "Nothing has been raised for your role."),
       routes.can_change ? h("div", { class: "row" }, recorder("dispatch", "Deliver what is due", false, () => ({}), "/v1/notifications/dispatch")) : null),
     messages && messages.messages.length ? h("div", { class: "card", id: "messages-by-hand" },
       h("h3", {}, "Messages people sent by hand"),
@@ -4045,7 +4045,7 @@ const PACK_STATE = { available: ["Not switched on", "plain"], active: ["Active",
 const AUTHORITY = { rule: ["Rule", "plain"], conditional_rule: ["Rule, on a condition", "plain"], guidance: ["Guidance", "medium"], policy: ["Internal policy", "medium"] };
 const APPLIES = { applies: "Applies", does_not_apply: "Does not apply", unknown: "Not known" };
 const APPLY_STATE = {
-  not_assessed: ["Not assessed", "plain"], decided: ["Decided, not reviewed", "medium"], reviewed: ["Reviewed", "ok"],
+  not_assessed: ["Not assessed", "plain"], decided: ["Decided, waiting for a second check", "medium"], reviewed: ["Second check made", "ok"],
   with_counsel: ["With counsel", "medium"], disputed: ["Disputed", "high"],
 };
 const CLOCK = {
@@ -4066,7 +4066,7 @@ async function regulatoryCard() {
   const active = duties ? duties.packs.filter((p) => p.state === "active") : [];
   return h("div", { class: "card", id: "regulatory" },
     h("h3", {}, "Obligations, deadlines and report previews"),
-    h("p", { class: "muted" }, "Requirements of a rule set a named approver switched on, the clocks that run from facts a person recorded, and previews for a named person to review. The rules are synthetic examples. Nothing here is a legal conclusion and nothing is filed or sent."),
+    [h("p", { class: "muted" }, "Requirements of a rule set a named approver switched on, the clocks that run from facts a person recorded, and previews for a named person to check."), extCopy.limit("The rules are synthetic examples. Nothing here is a legal conclusion and nothing is filed or sent.")],
     h("dl", { class: "facts" },
       duties ? h("div", {}, h("dt", {}, "Example rule sets active"), h("dd", { class: "num" }, active.length)) : null,
       clocks ? h("div", {}, h("dt", {}, "Clocks running"), h("dd", { class: "num", id: "clocks-open" }, open.length)) : null,
@@ -4166,11 +4166,11 @@ async function viewObligations() {
         { label: "Rule set", cell: (p) => [p.title, p.note ? h("div", { class: "muted small" }, p.note) : null] },
         { label: "Written for", cell: (p) => [p.entity_words, p.matches_profile ? h("div", { class: "small" }, tag("Matches the profile's kind", "plain")) : null,
           h("div", { class: "muted small place-match" }, `${p.places.length ? `Written around: ${p.places.join(", ")}. ` : ""}${p.place_match}`)] },
-        { label: "State", cell: (p) => [h("span", { class: `tag ${pair(PACK_STATE, p.state)[1]} pack-state` }, pair(PACK_STATE, p.state)[0]), p.review_due ? [" ", tag("Review overdue", "high")] : null] },
+        { label: "State", cell: (p) => [h("span", { class: `tag ${pair(PACK_STATE, p.state)[1]} pack-state` }, pair(PACK_STATE, p.state)[0]), p.review_due ? [" ", tag("Check overdue", "high")] : null] },
         { label: "Version", cell: (p) => [p.version || `Available: ${p.versions.join(", ")}`, p.earlier.length ? h("div", { class: "muted small" }, `Earlier, kept: ${p.earlier.map((e) => `${e.version}, retired ${day(e.retired_at)}`).join("; ")}`) : null] },
         { label: "Legal approver", cell: (p) => (p.approver ? p.approver.name : "") },
         { label: "Owner", cell: (p) => (p.owner ? p.owner.name : "") },
-        { label: "Review by", cell: (p) => p.review_by || "" },
+        { label: "Check again by", cell: (p) => p.review_by || "" },
         { label: "Checked by counsel", cell: (p) => [p.validation ? [tag("Checked", "ok"), h("div", { class: "small" }, recordedLine(p.validation.recorded, "Checked"), ` Note kept at: ${p.validation.checked_ref}.`)] : p.state === "active" ? tag("Not checked", "medium") : "",
           p.validation_says ? h("div", { class: "muted small validation-says" }, p.validation_says) : null] },
       ], page.packs),
@@ -4213,15 +4213,15 @@ async function viewObligations() {
         }, "/v1/obligations/exemptions"))) : null),
     h("div", { class: "card", id: "applicability" },
       h("h3", {}, "Which systems a rule set reaches"),
-      h("p", { class: "muted" }, "Decided by a named person, system by system, for a business activity. Nothing is inferred from where the company is, what it is or what a system is called."),
+      extCopy.limit("Decided by a named person, system by system, for a business activity. Nothing is inferred from where the company is, what it is or what a system is called."),
       table([
         { label: "System", cell: (a) => h("a", { href: link(`/asset/${a.asset.id}`) }, `${a.asset.key || ""} ${a.asset.name || ""}`.trim()) },
         { label: "State", cell: (a) => h("span", { class: `tag ${pair(APPLY_STATE, a.state)[1]} apply-state` }, pair(APPLY_STATE, a.state)[0]) },
         { label: "Decision", cell: (a) => [a.decision ? APPLIES[a.decision] : "", a.activity_words ? h("div", { class: "muted small" }, a.activity_words) : null] },
-        { label: "Basis", cell: (a) => [a.basis || "", a.note ? h("div", { class: "muted small" }, `Reviewer: ${a.note}`) : null] },
-        { label: "By", cell: (a) => [a.decided_by ? actor(a.decided_by) : "", a.decided_for ? h("div", { class: "muted small" }, `For ${a.decided_for.name}`) : null, a.reviewed_by ? h("div", { class: "muted small" }, `Reviewed by ${actor(a.reviewed_by)}`) : null] },
+        { label: "Basis", cell: (a) => [a.basis || "", a.note ? h("div", { class: "muted small" }, `Second check: ${a.note}`) : null] },
+        { label: "By", cell: (a) => [a.decided_by ? actor(a.decided_by) : "", a.decided_for ? h("div", { class: "muted small" }, `For ${a.decided_for.name}`) : null, a.reviewed_by ? h("div", { class: "muted small" }, `Second check by ${actor(a.reviewed_by)}`) : null] },
         { label: "With", cell: (a) => (a.routed_to ? `${a.routed_to.role}${a.routed_to.name ? `: ${a.routed_to.name}` : ""}` : "") },
-        ...(page.can.review ? [{ label: "Review", cell: review }] : []),
+        ...(page.can.review ? [{ label: "Check again", cell: review }] : []),
       ], page.applicability, "Applicability is decided once a rule set is switched on."),
       page.can.decide && live.length ? h("details", { class: "evidence", id: "apply-form" },
         h("summary", {}, "Record a decision"),
@@ -4243,12 +4243,12 @@ function clockColumns(withIncident) {
     { label: "Legal due", cell: (c) => (withIncident && running(c) ? h("span", { class: "legal-due muted small" }, STATED) : c.legal_due_local ? [h("strong", { class: "legal-due" }, there(c.legal_due_local, c.zone)), zoneNote(c.zone) ? h("div", { class: "muted small legal-utc" }, stampWords(c.legal_due_utc)) : null] : "") },
     { label: "Internal target", cell: (c) => (c.internal_target_local ? there(c.internal_target_local, c.zone) : "") },
     { label: "Status", cell: (c) => [h("span", { class: `tag ${pair(CLOCK, c.status)[1]} clock-state` }, pair(CLOCK, c.status)[0]),
-      c.review === "awaiting" && c.legal_due_utc ? [" ", tag("Awaiting counsel's review", "medium")] : null,
+      c.review === "awaiting" && c.legal_due_utc ? [" ", tag("Awaiting counsel's check", "medium")] : null,
       h("div", { class: "muted small" }, c.says),
       // A change that would loosen the clock is shown beside it and moves nothing until counsel has reviewed it.
-      c.proposed ? h("div", { class: "small proposed" }, tag("Change awaiting counsel's review", "medium"), " ",
-        c.proposed.effect === "would_end" ? `Calculation ${c.proposed.calculation} would end this clock. Until it is reviewed, this due time stands.`
-          : `Calculation ${c.proposed.calculation} would move it to ${there(c.proposed.legal_due_local, c.zone)}. Until it is reviewed, this due time stands.`) : null,
+      c.proposed ? h("div", { class: "small proposed" }, tag("Change awaiting counsel's check", "medium"), " ",
+        c.proposed.effect === "would_end" ? `Calculation ${c.proposed.calculation} would end this clock. Until it is checked, this due time stands.`
+          : `Calculation ${c.proposed.calculation} would move it to ${there(c.proposed.legal_due_local, c.zone)}. Until it is checked, this due time stands.`) : null,
       c.receipt ? h("div", { class: "muted small" }, `Receipt kept at: ${c.receipt.reference}`) : null] },
   ];
 }
@@ -4360,7 +4360,7 @@ async function viewDeadlines() {
   return h("div", {},
     head("Deadlines", page.says, [h("a", { href: link("/reports") }, "Reports"), " / Deadlines"]),
     page.clocks.length ? [dueStrip(page.clocks, page.as_of, "deadline-strip"),
-      h("p", { class: "muted small" }, `Counted from ${when(page.as_of)}, in each date's own time zone. The rule and source of each are under Every clock.`)] : null,
+      extCopy.limit(`Counted from ${when(page.as_of)}, in each date's own time zone. The rule and source of each are under Every clock.`)] : null,
     before ? null : datesAxis(dated, page.as_of),
     h("div", { class: "card", id: "clocks" },
       h("h3", {}, before ? `Open clocks due before ${before}` : "Every clock"),
@@ -4381,7 +4381,7 @@ async function viewDeadlines() {
         { label: "Zone", cell: (i) => i.zone },
         { label: "Clocks running", num: true, cell: (i) => i.open_clocks },
         { label: "Left to the next legal date", cell: (i) => (i.next_due_local ? cap(until(i.next_due_local, page.as_of)[0]) : "") },
-        { label: "Review", cell: (i) => (i.awaiting_review ? tag("Awaiting counsel's review", "medium") : "") },
+        { label: "Counsel's check", cell: (i) => (i.awaiting_review ? tag("Awaiting counsel's check", "medium") : "") },
       ], cases.incidents, "No incident is recorded in this workspace."),
       cases.can.open ? h("details", { class: "evidence", id: "incident-form" },
         h("summary", {}, "Open an incident"),
@@ -4504,7 +4504,7 @@ async function viewIncident(id) {
         : h("p", { class: "empty" }, "No matter is linked. A link is made from the matter's own page.")) : null,
     h("div", { class: "card", id: "incident-chronology" },
       h("h3", {}, "What happened, in order"),
-      h("p", { class: "muted small" }, "Each fact sits at the time it happened and each record at the time it was made, with who recorded it. What is still due follows the line for now."),
+      extCopy.limit("Each fact sits at the time it happened and each record at the time it was made, with who recorded it. What is still due follows the line for now."),
       chronology(inc.chronology.map((row) => ({ ...row, href: row.href ? link(row.href) : null })), { now: inc.as_of, label: `${inc.number}, in order` })),
     h("div", { class: "card", id: "incident-clocks" },
       h("h3", {}, "Clocks"),
@@ -4532,10 +4532,10 @@ async function viewIncident(id) {
       people.by_state.length ? h("p", { class: "muted small" }, `By state: ${people.by_state.map((x) => `${x.state} ${x.count}`).join(", ")}.`) : null) : null,
     h("div", { class: "card", id: "calculations" },
       h("h3", {}, "Every calculation, as it was worked out"),
-      h("p", { class: "muted" }, "A change is a new calculation. Nothing gets looser until counsel reviews it; anything stricter applies at once."),
+      extCopy.limit("A change is a new calculation. Nothing gets looser until counsel checks it; anything stricter applies at once."),
       inc.calculations.length ? h("ol", { class: "unknowns" }, inc.calculations.map((c) => h("li", { class: "calculation" },
         h("strong", {}, `Calculation ${c.number}`), ` · ${when(c.at)} · ${actor(c.by)} · rule set version ${c.pack_version}. ${c.reason}. `,
-        c.review ? tag(c.review.outcome === "confirmed" ? `Confirmed by ${actor(c.review.by)}` : `Sent back by ${actor(c.review.by)}`, c.review.outcome === "confirmed" ? "ok" : "medium") : tag("Not reviewed", "medium"),
+        c.review ? tag(c.review.outcome === "confirmed" ? `Confirmed by ${actor(c.review.by)}` : `Sent back by ${actor(c.review.by)}`, c.review.outcome === "confirmed" ? "ok" : "medium") : tag("Not checked yet", "medium"),
         c.in_force ? [" ", tag("In force", "ok")] : null, c.superseded ? [" ", tag("Superseded, kept", "plain")] : null,
         h("div", { class: "muted small" }, c.clocks.filter((k) => k.legal_due_utc).map((k) => `${titleOf(k.key)}: ${c.in_force ? "the due time under Clocks" : when(k.legal_due_utc)}`).join(" · ") || "No clock started in this calculation.")))) : h("p", { class: "empty" }, "Nothing has been worked out yet."),
       reviewing ? h("div", { class: "row", id: "review-row" }, act("calculation-confirm", `Confirm calculation ${newest.number}`, "confirmed"), act("calculation-return", "Send it back", "returned")) : null),
@@ -4559,7 +4559,7 @@ function planGate(title, error, id) {
   return h("div", { class: "card", id },
     h("h3", {}, `${title}: not part of this workspace's plan`),
     h("p", {}, error.message),
-    h("p", { class: "muted small" }, "Plans here are sample records. Nothing is charged, and no plan hides a warning, a source gap, an export or anything already recorded."));
+    extCopy.limit("Plans here are sample records. Nothing is charged, and no plan hides a warning, a source gap, an export or anything already recorded."));
 }
 
 // The inventory as a file. Available on every plan.
@@ -4580,7 +4580,7 @@ function inventoryCard() {
   });
   return h("div", { class: "card", id: "inventory-file" },
     h("h3", {}, "Inventory"),
-    h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, whether it is on the systems list, owner, usage evidence, device counts and whether the source is up to date. Cells a spreadsheet could read as a formula are written as text. Available on every plan."),
+    [h("p", { class: "muted" }, "Automations, agents and applications, stating the same facts as the screens: approval, whether it is on the systems list, owner, usage evidence, device counts and whether the source is up to date."), extCopy.limit("Cells a spreadsheet could read as a formula are written as text. Available on every plan.")],
     button, status);
 }
 
@@ -4591,7 +4591,7 @@ const viewExaminations = () => extCompliance.viewExaminations(reviewParts());
 
 // Connectors (DG-07). Why a read stopped short, in a few words, and what each kind of connector is for.
 const RUN_REASON = { page_missing: "a page did not arrive", access_denied: "the source refused the read", cursor_stale: "the source's place in the listing expired",
-  cursor_repeated: "the source handed over the same page twice", schema_changed: "its tool listing changed since it was approved", item_rejected: "an item did not fit the contract",
+  cursor_repeated: "the source handed over the same page twice", schema_changed: "its tool listing changed since it was approved", item_rejected: "an item was not in the agreed form",
   source_unreachable: "the source did not answer", page_malformed: "a page could not be read", page_limit: "the source had more pages than a read takes", no_source: "the source did not answer" };
 const CONNECTOR_KIND = { inventory: "Inventory", verification: "Verifies a check", signals: "AI-use signals" };
 const SIGNAL_LABEL = { present: "Installed or declared", configured: "Configured", running: "Started", potential: "Named in a build", discovery: "Tool list read",
@@ -4640,7 +4640,7 @@ function connectorCard(k) {
       h("dt", {}, "Reads"), h("dd", {}, k.reads.join(", ")),
       h("dt", {}, "Never collects"), h("dd", {}, k.never_collects.join(", ")),
       h("dt", {}, "Able to"), h("dd", {}, `${list(can.map(words))}${k.authority ? `, as ${k.authority}` : ""}. Not able to ${cannot.map(words).join(", ")}.`),
-      h("dt", {}, "Contract"), h("dd", { class: "mono small" }, k.contract),
+      h("dt", {}, "Form of its data"), h("dd", { class: "mono small" }, k.contract),
       h("dt", {}, "Expected every"), h("dd", {}, `${k.refresh_hours} h, when someone asks it to read. Nothing here reads by itself.`),
       h("dt", {}, "Where it runs"), h("dd", {}, k.where),
       run ? [h("dt", {}, "Newest read"), h("dd", {}, `${when(run.at)} · ${run.pages_received} of ${run.pages_expected === null || run.pages_expected === undefined ? "an unknown number of" : run.pages_expected} pages · ${run.items_kept} kept, ${run.items_rejected} refused · ${count(run.requests, "request")}`)] : null,
@@ -4721,7 +4721,7 @@ async function connectorSections() {
         + `${cover.devices_with_fresh_inventory} with a fresh inventory; ${cover.devices_with_fresh_launch_feed} with a fresh launch feed; `
         + `${count(cover.workloads_with_response_telemetry, "workload")} with verified response telemetry. `
         + `${count(signals.unverified, "event")} from a producer nobody approved, shown and counted for nothing. ${count(signals.rejected, "item")} refused whole.`)]
-      : h("p", { class: "empty" }, "This sign-in cannot read AI-use signals, or the plan does not include them."),
+      : h("p", { class: "empty" }, "Your role cannot read AI-use signals, or the plan does not include them."),
   ];
   const rest = [
     work ? [h("h2", { id: "workload-head" }, "Connection workload"),
@@ -4742,7 +4742,7 @@ async function connectorSections() {
     checklist ? [h("h2", { id: "pilot-head" }, "Pilot preparation"),
       h("p", { class: "muted" }, checklist.statement),
       h("ul", { class: "checklist", id: "pilot-checklist" }, checklist.items.map((i) => h("li", { class: i.met ? "ok" : "medium" },
-        tag(i.met ? "Shown in fixtures" : "Not shown", i.met ? "ok" : "medium"), " ", h("strong", {}, i.label), h("div", { class: "muted small" }, i.detail))))] : null,
+        tag(i.met ? "Shown with sample data" : "Not shown", i.met ? "ok" : "medium"), " ", h("strong", {}, i.label), h("div", { class: "muted small" }, i.detail))))] : null,
   ];
   return { connections: [connections, rest], signals: signalPart };
 }
@@ -4773,13 +4773,13 @@ async function viewSources(section) {
       missing.length ? [h("h2", {}, "Expected and not connected"), h("ul", { class: "unknowns" }, missing.map((g) => h("li", {}, flaggedName(g.boundary), ` (looked after by ${g.owner}). Nothing is known about it, and no count here includes it.`)))] : null,
       h("div", { class: "card", id: "notifications-card" },
         h("h3", {}, "Notifications"),
-        h("p", { class: "muted" }, "Where this workspace asks for attention outside DeputyGuard, and what each route took. Simulated in this build."),
+        h("p", { class: "muted" }, "Where this workspace asks for attention outside DeputyGuard, and what each route took. Simulated."),
         h("a", { class: "next quiet", id: "notifications-link", href: link("/notifications") }, "Notification routes and deliveries")),
     ],
     connections: [
-      connectors ? connectors.connections : h("p", { class: "empty", id: "no-connections" }, "This sign-in cannot see connections."),
+      connectors ? connectors.connections : h("p", { class: "empty", id: "no-connections" }, "Your role cannot see connections."),
       collected.length ? [h("h2", {}, "Sources read by collection"),
-        h("p", { class: "muted" }, "Sources DeputyGuard reads itself, read-only, from an approved address. A source it could not read to the end is marked incomplete, and an incomplete read clears nothing that was found before."),
+        [h("p", { class: "muted" }, "Sources DeputyGuard reads itself, read-only, from an approved address."), extCopy.limit("A source it could not read to the end is marked incomplete, and an incomplete read clears nothing that was found before.")],
         table([
           { label: "Source", cell: (s) => [flaggedName(s.label), h("div", { class: "muted small" }, `May tell us: ${s.permitted.join(", ")}`)] },
           { label: "Last attempt", cell: (s) => [tag(s.last_attempt.complete ? "Complete" : "Incomplete", s.last_attempt.complete ? "ok" : "medium"), ` ${when(s.last_attempt.at)}`,
@@ -4799,13 +4799,13 @@ async function viewSources(section) {
       h("h2", {}, "Plan"),
       planCard(space.plan),
       extSetup.comparePlans("compare-plans"),
-      h("h2", {}, "Planned, not in this build"),
+      h("h2", {}, "What DeputyGuard does not do"),
       planned([["Sign-in", "the sign-ins here are local stand-ins, not authentication."], ["Billing", "plans are sample records changed with a local command; nothing is charged."],
         ["Imports and reads that start by themselves", "every import is one you start, and a read schedule only says when a read is due: a person asks for what is due."],
         ["A sign-in for owners", "an owner's answer is recorded by a workspace member on their behalf, and the record names that member."],
         ["Granting access", "an approved request grants nothing. Only a source's own listing shows what is in place."],
-        ["Notifications outside this build", "routes are simulated: nothing is emailed or posted anywhere. What needs someone is on the Workbench."],
-        ["Live connections", "every source is a file you import or a scripted fixture on this computer. No named customer system is connected, and none can be from here."]]),
+        ["Notifications outside DeputyGuard", "routes are simulated: nothing is emailed or posted anywhere. What needs someone is on the Workbench."],
+        ["Live connections", "every source is a file you import or a simulated source on this computer. No named customer system is connected, and none can be from here."]]),
     ],
     rules: rules ? [h("h2", {}, "Data rules"), rules] : null,
     imports: [
@@ -4813,7 +4813,7 @@ async function viewSources(section) {
       h("div", { class: "card" },
         h("p", {}, space.imports.allowed
           ? "A file is read in this browser first. It is sent to this workspace only when you press Import, and only its recognized columns."
-          : "A file is read in this browser and is not sent. A sample sign-in cannot import; a local operator imports into their own workspace."),
+          : "A file is read in this browser and is not sent. A sample cannot take an import; in a workspace of your own you can."),
         h("a", { class: "next quiet", href: link("/add") }, space.imports.allowed ? "Add your lists" : "See how lists are added")),
       history.length ? [h("h2", {}, "Imports"),
         table([
@@ -4852,10 +4852,10 @@ function planCard(plan) {
       ? "This plan sets no limit on computers, automations or agents, inventory lists or people."
       : `This plan covers ${l.managed_devices} computers, ${l.tracked_agents} automations or agents, ${count(l.inventory_sources, "inventory list")} and ${people(l.technicians)}. A file above a limit is never cut short: you choose what to keep. An application summary with counts only is not an inventory list for this limit.`),
     h("p", { class: "muted" }, `In this workspace now: ${count(u.managed_devices, "computer")}, ${count(u.tracked_agents, "automation or agent", "automations or agents")}, ${count(u.inventory_sources, "inventory list")}, ${people(u.technicians)}.`),
-    h("p", { class: "muted" }, `Groups: ${yes("groups")}. Weekly digest: ${yes("digest")}. MCP reads of your own workspace: ${yes("mcp_reads")}. Access requests and approvals: ${yes("approvals")}.`),
+    h("p", { class: "muted" }, `Saved views: ${yes("groups")}. Weekly digest: ${yes("digest")}. MCP reads of your own workspace: ${yes("mcp_reads")}. Access requests and approvals: ${yes("approvals")}.`),
     plan.notices.length ? h("ul", { class: "unknowns" }, plan.notices.map((n) => h("li", {}, n))) : null,
     plan.history.length > 1 ? h("p", { class: "muted small" }, `Plan history: ${plan.history.map((x) => `${x.edition} from ${day(x.at)}`).join(", ")}.`) : null,
-    h("p", { class: "muted small" }, "Plans are sample records. They change only through a command run on this computer, never through this page. This build has no billing, and no plan hides a warning, a source gap or an export."));
+    extCopy.limit("Plans are sample records. They change only through a command run on this computer, never through this page. There is no billing, and no plan hides a warning, a source gap or an export."));
 }
 
 // --- browser-local file preview ----------------------------------------------------------------
@@ -4866,7 +4866,7 @@ function previewPanel(preview, canImport) {
     return h("div", { class: "error" }, h("strong", {}, "This file is empty. "), "There is no heading row and no data to read. Nothing was sent.");
   }
   if (!detected.format) {
-    return h("div", { class: "error" }, h("strong", {}, "This file does not fit a format this build reads. "),
+    return h("div", { class: "error" }, h("strong", {}, "This file does not fit a layout that can be read. "),
       detected.candidates ? `It could be more than one kind of list (${detected.candidates.map(words).join(" or ")}), and its columns do not say which. Add it on the Add information page, where you can say what it is.`
         : detected.missing.length ? `The closest is "${words(detected.closest)}", which also needs: ${detected.missing.map(words).join(", ")}.` : "No column matches a layout listed below.",
       " Nothing was sent.");
@@ -4879,7 +4879,7 @@ function previewPanel(preview, canImport) {
   return h("div", { class: "stack" },
     time.stale ? h("div", { class: "warning" }, h("strong", {}, `This export is ${time.ageDays} days old. `), "Treat it as the last known state, not as what is installed today.") : null,
     time.future ? h("div", { class: "warning" }, h("strong", {}, "The export date is in the future. "), "Check the date column before relying on this file.") : null,
-    time.column && time.unreadable ? h("div", { class: "warning" }, `${count(time.unreadable, "row")} had a date this build could not read. Dates are read as YYYY-MM-DD.`) : null,
+    time.column && time.unreadable ? h("div", { class: "warning" }, `${count(time.unreadable, "row")} had a date that could not be read. Dates are read as YYYY-MM-DD.`) : null,
     !mapped.rows.length ? h("div", { class: "warning" }, h("strong", {}, "No usable row. "), "The headings fit, but every row is missing a required value. Nothing was sent.") : null,
 
     h("div", { class: "card" },
@@ -4896,7 +4896,7 @@ function previewPanel(preview, canImport) {
         summary.resources !== null ? h("div", {}, h("dt", {}, "Resources"), h("dd", { class: "num" }, summary.resources)) : null,
         summary.grain === "device" || summary.grain === "aggregate" ? h("div", {}, h("dt", {}, "AI-capable products"), h("dd", { class: "num" }, summary.aiProducts)) : null,
         h("div", {}, h("dt", {}, "Source time"), h("dd", {}, timeText))),
-      parsed.truncated ? h("p", { class: "warning" }, "The file has more rows than this build reads at once. Only the first 5000 are shown, so this is not a complete list.") : null,
+      parsed.truncated ? h("p", { class: "warning" }, "The file has more rows than are read at once. Only the first 5000 are shown, so this is not a complete list.") : null,
       h("ul", { class: "unknowns" }, summary.notes.map((n) => h("li", {}, n)))),
 
     h("div", { class: "card" },
@@ -4930,7 +4930,7 @@ function previewPanel(preview, canImport) {
 
     h("p", { class: "muted small" }, canImport
       ? "Nothing has left this browser. Rows are sent only when you press Import."
-      : "Nothing has left this browser. A sample sign-in cannot import, so a previewed file is not sent or saved."));
+      : "Nothing has left this browser. A sample cannot take an import, so a previewed file is not sent or saved."));
 }
 
 function importResult(r) {
@@ -5079,7 +5079,7 @@ async function viewPreview() {
     if (file.size > FILE_LIMIT) {
       state.preview = null;
       show();
-      output.replaceChildren(h("p", { class: "error" }, "That file is larger than this build previews (5 MB). Nothing was read or sent."));
+      output.replaceChildren(h("p", { class: "error" }, "That file is larger than DeputyGuard previews (5 MB). Nothing was read or sent."));
       clear.hidden = false;
       return;
     }
@@ -5104,7 +5104,7 @@ async function viewPreview() {
         : "Reading, column matching and grouping happen in this browser. The file is not sent and not saved."),
     canImport ? h("p", { class: "muted", id: "one-file-note" }, "This page takes one file and shows the column matching in full. ",
       h("a", { href: link("/add") }, "Add every list at once"), " to see what the plan holds before anything is imported.") : null,
-    space === null ? h("p", { class: "warning" }, "This sign-in has no workspace yet, so a file can be previewed and not saved. ",
+    space === null ? h("p", { class: "warning" }, "You have no workspace yet, so a file can be previewed and not saved. ",
       h("a", { href: link("/today") }, "Create a workspace"), " to import it.") : null,
     h("div", { class: "filebox" },
       h("div", { class: "field" }, h("label", { for: "file" }, "A CSV file: a staff list, computers and their software, an application summary, your own list of automations and agents, an access list, a registry export, a scheduler export or an agent platform export"), input),
@@ -5112,8 +5112,8 @@ async function viewPreview() {
     h("h2", {}, "Preview"),
     output,
     importing,
-    h("h2", {}, "The layouts this build reads"),
-    h("p", { class: "muted small" }, "Column headings are matched loosely (for example Device, Hostname or Computer name). Each layout below has the steps to get the file, a request you can send and a sample file to download."),
+    h("h2", {}, "The layouts that can be read"),
+    [h("p", { class: "muted small" }, "Column headings are matched loosely (for example Device, Hostname or Computer name)."), extCopy.limit("Each layout below has the steps to get the file, a request you can send and a sample file to download.")],
     formats.map((format) => h("details", { class: "card section", id: `layout-${format.id}` },
       h("summary", {}, format.label, h("span", { class: "hint" }, format.says)),
       table([{ label: "Column", cell: (f) => f.label }, { label: "Needed", cell: (f) => (f.required ? (f.derive ? "Yes, or worked out from the name" : "Yes") : "Optional") },
@@ -5165,7 +5165,7 @@ function entryOf(file, format, fit, catalog, options) {
 }
 
 async function readList(file, formats, catalog, options) {
-  if (file.size > FILE_LIMIT) return { name: file.name, problem: "This file is larger than this build reads (5 MB). It was not read." };
+  if (file.size > FILE_LIMIT) return { name: file.name, problem: "This file is larger than DeputyGuard reads (5 MB). It was not read." };
   const text = await file.text();
   const parsed = parseCsv(text);
   if (text.trim() === "" || parsed.headers.every((header) => header === "")) return { name: file.name, problem: "This file is empty." };
@@ -5202,7 +5202,7 @@ async function viewAdd() {
     return h("div", {}, head("Add information", "Lists are added by the person who runs a workspace."),
       h("div", { class: "card" }, h("p", {}, space.workspace.synthetic
         ? "This is a read-only sample, so nothing can be added to it. A file can still be checked in this browser: it is read here and is not sent or saved."
-        : "This sign-in reads and records in this workspace and does not add lists to it. Its IT operator does."),
+        : "Your role reads and records in this workspace and does not add lists to it. Its IT operator does."),
       h("p", {}, h("a", { class: "next quiet", href: link("/preview") }, "Check one file in this browser"))),
       guides ? [h("h2", {}, "Where each list comes from"),
         h("p", { class: "muted" }, "The lists a workspace takes, with the steps to get each one, a request you can send to whoever has it and a sample file."),
@@ -5448,7 +5448,7 @@ async function viewAdd() {
     first ? stepper(2) : null,
     zone, board, typed,
     limits.managed_devices !== null ? h("div", { class: "card", id: "add-plan" }, h("p", { class: "muted" },
-      `The ${space.plan.edition} plan covers ${limits.managed_devices} computers, ${limits.tracked_agents} systems on your list, ${count(limits.inventory_sources, "computer list")} and ${count(limits.technicians, "person", "people")} who ${limits.technicians === 1 ? "runs" : "run"} the workspace. An application summary with counts only is kept beside the computer list and is not counted. A file above a limit is never cut short: you choose what to keep.`),
+      `The ${space.plan.edition} plan covers ${limits.managed_devices} computers, ${limits.tracked_agents} registered systems, ${count(limits.inventory_sources, "computer list")} and ${count(limits.technicians, "person", "people")} who ${limits.technicians === 1 ? "runs" : "run"} the workspace. An application summary with counts only is kept beside the computer list and is not counted. A file above a limit is never cut short: you choose what to keep.`),
       extSetup.comparePlans("compare-plans-add")) : null,
     h("p", { class: "small" }, h("a", { id: "check-one", href: link("/preview") }, "Check one file on its own"), h("span", { class: "muted" }, " · the column matching in full, and importing a single file")));
 }
@@ -5460,7 +5460,7 @@ async function viewAdd() {
 async function viewGroups() {
   const target = link("/inventory/systems");
   setTimeout(() => { if (pathOf(location.hash) === "/groups") location.replace(target); }, 0);
-  return h("div", {}, head("Inventory", "Groups are now the conditions above the Systems table."),
+  return h("div", {}, head("Inventory", "Conditions and saved views are above the Systems table."),
     h("p", {}, h("a", { class: "next quiet", href: target }, "Open the Systems table")));
 }
 
@@ -5537,7 +5537,7 @@ async function viewChoose(asked) {
   return h("div", { id: "choose-workspace" },
     h("h1", {}, many ? "Which workspace?" : "Your workspace"),
     h("p", { class: "lede" }, `${who.account.name || who.account.label} works in ${count(who.workspaces.length, "workspace")}. They are kept apart: what you do in one never reaches another, and the one you are in is named at the top of every screen.`),
-    many ? h("p", { class: "muted small", id: "board-says" }, "The one that needs you most is first. Each card holds counts only, read as you in that workspace: a figure your role may not read there is left out, never shown as nought.") : null,
+    many ? [h("p", { class: "muted small", id: "board-says" }, "The one that needs you most is first."), extCopy.limit("Each card holds counts only, read as you in that workspace: a figure your role may not read there is left out, never shown as nought.")] : null,
     search,
     grid,
     many ? h("details", { class: "card section", id: "weekly-list" }, h("summary", {}, "A weekly pass through several workspaces"),
@@ -5549,14 +5549,14 @@ async function viewChoose(asked) {
 }
 
 const ROLE_DOES = {
-  reviewer: "A reviewer reads the workspace and decides requests. A reviewer takes none of the plan's places, and can never decide a request they made themselves.",
-  compliance: "A compliance officer reads the same evidence for a review: opens reviews, assigns evidence gaps and assembles document requests. They operate nothing.",
+  reviewer: "An approver reads the workspace and decides requests. An approver takes none of the plan's places, and can never decide a request they made themselves.",
+  compliance: "A compliance officer reads the same evidence for an examination: opens examinations, assigns evidence gaps and assembles document requests. They operate nothing.",
   legal: "Counsel alone opens a matter, places a hold and releases it. Everyone else is told only that preservation is required.",
   auditor: "An auditor reads the record and freezes a sample. They edit nothing that operations own.",
   security: "A security lead works containment: out-of-service cases and what needs a responder at once.",
   owner: "A business owner answers for the systems they are named on, and reads the inventory to do it.",
   board: "A board or committee reader opens the one-page brief, without staff names, and nothing else.",
-  records: "A records manager keeps the retention record and reviews a retirement or disposal plan someone else asked for.",
+  records: "A records manager keeps the retention record and decides on a retirement or disposal plan someone else asked for.",
   privacy: "A privacy officer reads the compliance record and records an incident's facts.",
   risk: "A risk owner reads the compliance record, with each exception case and who accepted its risk.",
   steward: "A data steward reads the inventory and keeps the retention record.",
@@ -5564,11 +5564,11 @@ const ROLE_DOES = {
 function viewNotAdded() {
   const role = ADDED[state.principal];
   return h("div", {},
-    head("Not added to a workspace yet", "This stand-in works in someone else's workspace, once it has been added there."),
+    head("Not added to a workspace yet", "This member works in someone else's workspace, once it has been added there."),
     h("div", { class: "card", id: "not-added" },
-      h("p", {}, `Ask the IT operator of the workspace to add this stand-in under Settings, Access, as ${ROLE_WORDS[role] || role}. In the list there it is called "${(PRINCIPALS.find((p) => p.key === state.principal) || {}).says || state.principal}".`),
+      h("p", {}, `Ask the IT operator of the workspace to add this sign-in under Settings, Access, as ${ROLE_WORDS[role] || role}. In the list there it is called "${(PRINCIPALS.find((p) => p.key === state.principal) || {}).says || state.principal}".`),
       h("p", { class: "muted small" }, ROLE_DOES[role] || ""),
-      h("p", { class: "muted small" }, "Nothing is sent when a person is added: no invitation, no email and no password exist in this build. A stand-in is a local record of who is meant to work where, and whoever adds you tells you themselves.")));
+      h("p", { class: "muted small" }, "Nothing is sent when a person is added: no invitation, no email and no password exist. A sign-in here is a local record of who is meant to work where, and whoever adds you tells you themselves.")));
 }
 
 // --- routing -----------------------------------------------------------------------------------
@@ -5738,7 +5738,7 @@ function shell(area, space, badge, path, known) {
         space.principal.permissions.includes("inventory.read") ? h("li", {}, h("a", { href: link("/inventory/owners") }, "Owner brief: choose an owner")) : null),
       h("p", {}, again),
       board ? null : h("p", { class: "small" }, h("a", { id: "viewing-as-people-link", href: link("/settings/access") }, "Who is in this workspace, and in which role"))] : null,
-    h("details", { id: "other-stand-ins" }, h("summary", {}, "Every stand-in of this build"),
+    h("details", { id: "other-stand-ins" }, h("summary", {}, "Every stand-in"),
       groups.map((g) => [h("p", { class: "pop-sub" }, g), h("ul", { class: "pop-list" }, PRINCIPALS.filter((p) => p.group === g).map((p) =>
         h("li", {}, h("a", { href: `#/workbench?as=${p.key}`, "aria-current": p.key === state.principal ? "true" : null }, p.person ? `${p.label} · ${p.person}` : p.label))))])));
 
@@ -5820,7 +5820,7 @@ function fitCrumbs() {
 function failure(error) {
   const message = {
     401: "This sign-in is not known to the server.",
-    403: "This sign-in is not permitted to see that.",
+    403: "Your role is not permitted to see that.",
     404: "Not found in this workspace. It may belong to another workspace, or the link may be out of date.",
   }[error.status] || error.message || "Something went wrong.";
   document.title = `Not available · ${PRODUCT}`;

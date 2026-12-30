@@ -24,7 +24,7 @@ export const WRITES = [
 const PATH = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const CASE_PAGE = { quarantine: "quarantine", retirement: "retirement", destruction: "destruction" };
 const HOW = {
-  system: "Read from the system itself (a scripted connection in this build)", file: "From an uploaded file", person: "Entered by a person, not verified",
+  system: "Read from the system itself (a simulated connection)", file: "From an uploaded file", person: "Entered by a person, not verified",
   asked: "Asked, not confirmed", open: "Not confirmed", unknown: "Not known",
 };
 const ANSWERS = [["capture_first", "Capture first, then this may go ahead"], ["may_proceed", "This may go ahead"], ["do_not_proceed", "Do not start this"]];
@@ -227,14 +227,6 @@ export function install(kit) {
         { label: "Due", cell: (x) => x.due_on || "No date" },
       ], desk.handoffs, "No check is with a named person."));
   });
-  kit.contribute("glossary", () => [
-    { term: "Out of service (quarantine)", means: "A system that people have stopped from running without removing it. Each check is read from its own system, and nothing is deleted." },
-    { term: "Hand-off", means: "A change asked of the person who administers the system it belongs to. DeputyGuard sends nothing: it records who was asked and when." },
-    { term: "Still exposed", means: "What no report from its own system yet shows as stopped. It is a list of what is not known, not a finding that anything ran." },
-    { term: "Report from a system", means: "What a system said about one check at one time, with how it reached this workspace: read by a connected source, or brought in as a file by a person." },
-    { term: "Linked bundle", means: "A case's entries in order, each carrying the hash of the one before. It shows order and wording as stored on this computer. It is not a signature." },
-    { term: "Rule about one operation", means: "A statement that no system may read, write, delete or send on one resource, outside the company or anywhere. A violation needs a source that shows the operation in use." },
-  ]);
 
   // --- G-117: who an access request waits on, the two proofs, and a renewal ---
   kit.extend("request.end", async ({ id }) => {
@@ -262,7 +254,7 @@ export function install(kit) {
         kit.field("renew-until", "Ask for the same access again, ending on", until),
         h("div", { class: "row" }, kit.recorder("draft-renewal", "Draft a renewal", false, () => ({ operation_key: key, expires_on: until.value }),
           `/v1/access-requests/${id}/renewal`, (made) => { location.hash = kit.link(`/requests/${made.id}`); }),
-        h("span", { class: "muted small" }, "A renewal is a new draft, reviewed like any other. Nothing carries over from the earlier approval.")));
+        h("span", { class: "muted small" }, "A renewal is a new draft, decided like any other. Nothing carries over from the earlier approval.")));
     }
     return h("section", { class: "card", id: "request-more" },
       h("h2", {}, "Who this waits on"),
@@ -299,7 +291,7 @@ export function install(kit) {
     const bundleButton = bundle ? h("button", { type: "button", id: "download-bundle", class: "quiet-button",
       click: () => kit.download(JSON.stringify(bundle, null, 2), "application/json", `${r.number}-bundle.json`) }, "Download bundle (JSON)") : null;
     return h("div", { class: "case-report" },
-      kit.head(`${r.number} · report for review`, r.headline, h("a", { href: kit.link(`/quarantine/${id}`) }, `${r.number} · ${system(r.asset)}`)),
+      kit.head(`${r.number} · report to check`, r.headline, h("a", { href: kit.link(`/quarantine/${id}`) }, `${r.number} · ${system(r.asset)}`)),
       h("p", { class: "muted small", id: "report-about" }, `As of ${kit.when(r.as_of)}. Prepared from this workspace's records for ${r.prepared_for}. ${r.simulation}`),
       h("div", { class: "row no-print" }, kit.printButton("print-report"), reportButton, bundleButton,
         h("span", { class: "muted small" }, "Made in this browser. Nothing is sent.")),
@@ -392,8 +384,8 @@ export function install(kit) {
       { label: "Evidence", cell: (v) => kit.evidence(v.evidence, "Evidence") || "None" },
     ], items, empty);
     return h("div", {},
-      kit.head("Rules about one operation", "What no system may do, and where a source shows it done. A rule here blocks nothing: it says what to look for."),
-      h("p", { class: "muted small" }, `As of ${kit.when(page.as_of)}. ${page.says}`),
+      kit.head("Rules about one operation", "What no system may do, and where a source shows it done."),
+      kit.limit(`A rule here blocks nothing: it says what to look for. ${page.says}`),
       h("h2", {}, `Rules (${page.rules.length})`),
       kit.table([
         { label: "Rule", cell: (r) => [h("strong", {}, r.says), h("div", { class: "muted small" }, r.note)] },
@@ -406,18 +398,8 @@ export function install(kit) {
       h("p", { class: "muted small" }, "A source shows the operation in use against a rule in force."),
       rows(broken, "No source shows a rule broken. That is what the sources read here show, not proof that none was."),
       h("h2", { id: "rule-could" }, `Could do, not seen doing (${could.length})`),
-      h("p", { class: "muted small" }, "A source lists the access, and none shows it used. Reported apart, and not as a violation."),
-      rows(could, "No system is listed with access a rule prohibits."),
-      h("h2", {}, "How two kinds of signal are counted"),
-      lines(page.fixed.map((f) => f.says), "rule-fixed"),
-      kit.table([
-        { label: "Signal", cell: (e) => e.signal },
-        { label: "Embeddings counted", num: true, cell: (e) => e.embeddings },
-        { label: "Model runs counted", num: true, cell: (e) => e.generations },
-        { label: "Cache hits, kept apart", num: true, cell: (e) => e.cache_hits },
-        { label: "Report from the system", cell: (e) => e.says },
-      ], page.examples, "No example."),
-      h("p", { class: "muted small" }, "These three rows are worked examples on made-up signals. This build does not yet apply the counting to signals a source brings in."));
+      kit.limit("A source lists the access, and none shows it used. Reported apart, and not as a violation."),
+      rows(could, "No system is listed with access a rule prohibits."));
   }
 
   kit.routes.push([/^\/quarantine\/report\/(qtn_[0-9a-f]{20})$/, viewCaseReport, "requests", "quarantine-report"]);

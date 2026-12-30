@@ -7,8 +7,8 @@ DeputyGuard: a request is text for a person to copy.
 """
 from __future__ import annotations
 
-UNCHECKED = ("These steps describe the product's usual menus. They were not checked against the live product in "
-             "this build, and menus move. If a step does not match what you see, send the request below instead.")
+UNCHECKED = ("These steps describe the product's usual menus. They were not checked against the live product, "
+             "and menus move. If a step does not match what you see, send the request below instead.")
 
 GUIDES: tuple[dict, ...] = (
     {

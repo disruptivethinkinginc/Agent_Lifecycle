@@ -84,8 +84,8 @@ class RequestRecord:
 
 
 _HISTORY = {
-    "request_proposed": ("proposed", "Drafted. A draft asks for nothing until it is sent for review."),
-    "request_submitted": ("submitted", "Sent for review."),
+    "request_proposed": ("proposed", "Drafted. A draft asks for nothing until it is sent for approval."),
+    "request_submitted": ("submitted", "Sent for approval."),
     "request_withdrawn": ("withdrawn", "Withdrawn by the workspace."),
     "request_seen_in_place": ("seen_in_place", "The access export listed the approved access for the first time."),
 }

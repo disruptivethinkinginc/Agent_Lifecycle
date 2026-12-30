@@ -63,7 +63,7 @@ _WHY = {
                                                   "high risk",
     ("unreviewed_ai", "prohibited_present", "high"): "your own policy lists this product as prohibited, and a source shows it in use",
     ("unreviewed_ai", "outside_approved_scope", "low"): "the product is approved, and this use is outside what was approved",
-    ("unreviewed_ai", "new_product", "low"): "nobody has reviewed this product yet, which is not the same as prohibited",
+    ("unreviewed_ai", "new_product", "low"): "nobody has triaged this product yet, which is not the same as prohibited",
     ("unreviewed_ai", "baseline_product", "low"): "it was already here at the first import, so it is not a change",
     ("unreviewed_ai", "unregistered_runtime", "medium"): "it started running after the first import and is on no systems list",
     ("unreviewed_ai", "unregistered_runtime", "low"): "it was already running at the first import and is on no systems list",
@@ -247,7 +247,7 @@ class _Rules:
                            f"{len(agents)} system{'' if len(agents) == 1 else 's'}",
                      detail=f"Accountable owner of {len(business)}; named in another role on "
                             f"{len(agents) - len(business)}. Each needs a decision before the last day.",
-                     next_step="Start offboarding", confidence="confirmed", due=person.end_date,
+                     next_step="Start its retirement", confidence="confirmed", due=person.end_date,
                      consequence="high" if any(a.risk_class == "high" for a in business) else "medium",
                      evidence=person.evidence[:1] + [e for a in agents for e in a.evidence[:1]],
                      actions=[open_person(person.id)], current=self.roster_current(), supporting=len(agents))
@@ -292,18 +292,18 @@ class _Rules:
                              title=f"{product.name} is installed outside its approved teams: {', '.join(teams)} "
                                    f"({_devices(len(outside))})",
                              detail=f"Approved for {', '.join(sorted(allowed))}. Approve for these teams too, or "
-                                    "ask for removal.", next_step="Review team approval", **common)
+                                    "ask for removal.", next_step="Check team approval", **common)
             elif product.after_baseline:
                 self.add("unreviewed_ai", variant="new_product", consequence="low",
                          title=f"New AI application on {where}: {product.name}",
                          detail="First reported after the first import. No decision has been recorded.",
-                         next_step="Review product once", first_seen=product.appeared_at, **common)
+                         next_step="Triage product once", first_seen=product.appeared_at, **common)
             else:
                 state = "is installed on" if active else "is reported on"
                 self.add("unreviewed_ai", variant="baseline_product", consequence="low", baseline=True,
-                         title=f"{product.name} {state} {where} and has not been reviewed",
-                         detail="Already present at the first import. Unreviewed is not prohibited.",
-                         next_step="Review product once", first_seen=product.first_seen_at, **common)
+                         title=f"{product.name} {state} {where} and has not been triaged",
+                         detail="Already present at the first import. Not triaged is not the same as prohibited.",
+                         next_step="Triage product once", first_seen=product.first_seen_at, **common)
 
         for agent in self.v.agents():
             if agent.lifecycle != "discovered_candidate":
@@ -316,7 +316,7 @@ class _Rules:
             name = agent.display_name or nodes[0].native.id
             self.add("unreviewed_ai", self.asset(agent), agent.id,
                      variant="unregistered_runtime", baseline=not new, consequence="medium" if new else "low",
-                     title=f"{name} is running and is not on your systems list",
+                     title=f"{name} is running and is not registered",
                      detail="A source lists it as running. No systems list gives it an owner or a purpose.",
                      next_step="Enrol or retire", confidence="confirmed",
                      evidence=[e for node in nodes for e in node.evidence[:1]], actions=[open_asset(agent)],
@@ -364,7 +364,7 @@ class _Rules:
                      detail=f"New since the first import: {routes}. "
                             + (f"{verb} was observed on {observed_at}." if used else
                                f"No {verb.lower()} has been observed. This is what it could do, not what it did."),
-                     next_step="Review new access", consequence="high" if variant in ("external_send", "delete") else "medium",
+                     next_step="Decide on new access", consequence="high" if variant in ("external_send", "delete") else "medium",
                      confidence="confirmed" if used else "potential",
                      evidence=[e for c in new for e in c.evidence], actions=[open_asset(agent)],
                      current=all(c.current for c in new), first_seen=min(seen) if seen else None,
@@ -452,7 +452,7 @@ class _Rules:
                      title=f"{name} ran on {late[-1].occurred_at[:10]}, after it was removed from the systems list",
                      detail=f"{len(late)} run{'' if len(late) == 1 else 's'} tied to it after the systems list "
                             f"entry was removed on {on}. The systems list is kept as it was; this contradicts it.",
-                     next_step="Review what it did", consequence="high", confidence="confirmed",
+                     next_step="Check what it did", consequence="high", confidence="confirmed",
                      evidence=[r.id for r in reversed(late)], actions=[open_asset(agent)],
                      first_seen=late[0].occurred_at, last_confirmed=late[-1].occurred_at)
 

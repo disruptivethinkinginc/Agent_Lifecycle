@@ -589,9 +589,4 @@ export function install(kit) {
   kit.extend("retention.top", () => chooseOne());
   // The same panel for a page outside the case, such as a system's record.
   kit.provide("nextStep", ({ kind, id }) => (Object.hasOwn(PATHS, kind) ? panel(kind, id, null) : null));
-  kit.contribute("glossary", () => [
-    { term: "Next step", means: "At the top of every case: what is due, who does it and, when that is you, the control that records it. It is worked out from the case. Nothing is done by it." },
-    { term: "Second check", means: "A second person's reading of a decision and its basis. The person who decided never makes it, and it is not a legal conclusion." },
-    { term: "Put off", means: "A row kept out of your own Needs you until a date, with your reason. It changes no due date, and a legal deadline, anything a hold touches and anything overdue cannot be put off." },
-  ]);
 }

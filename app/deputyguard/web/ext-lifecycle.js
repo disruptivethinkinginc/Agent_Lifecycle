@@ -390,7 +390,7 @@ function newOwner(select) {
   const team = input("lp-new-team", { maxlength: "80" });
   const status = h("p", { class: "muted small", role: "status", id: "lp-new-status" });
   const asked = h("div", {});
-  const box = h("details", { id: "lp-new-owner" }, h("summary", { class: "small" }, "They are not on the list"));
+  const box = h("details", { id: "lp-new-owner" }, h("summary", { class: "small" }, "They are not on the staff list"));
   const chosen = (person) => {
     if (!Array.from(select.options).some((o) => o.value === person.id)) select.append(h("option", { value: person.id }, person.name));
     select.value = person.id;
@@ -408,7 +408,7 @@ function newOwner(select) {
       K.fill(asked, made.matches.map((m, i) => h("p", {}, `${m.says} `, button(`lp-same-${i}`, "Yes, the same person", m.id))), button("lp-new-anyway", "No, somebody new", "new"));
     } catch (error) { K.refused(status, error, "Not recorded"); }
   };
-  const go = h("button", { type: "button", id: "lp-new-go" }, "Put them on the list");
+  const go = h("button", { type: "button", id: "lp-new-go" }, "Add them to the staff list");
   go.addEventListener("click", () => add({}));
   box.append(field("lp-new-name", "Their name", name), field("lp-new-team", "Team (optional)", team), go, status, asked);
   return box;
@@ -447,9 +447,4 @@ export function install(kit) {
     }
     return null;
   });
-  kit.contribute("glossary", () => [
-    { term: "Risk tier", means: "Low, medium or high, worked out from five answers under an example scheme that ships with DeputyGuard. It says which evidence is needed, who approves and how often the system is reviewed." },
-    { term: "Attestation", means: "The accountable owner's statement, under their own sign-in, that a system's record is still right. One entered by IT says so and is not verified." },
-    { term: "Found item", means: "Something a source reported that is on no list here. It gets one outcome: added, not AI, a duplicate, or not allowed." },
-  ]);
 }

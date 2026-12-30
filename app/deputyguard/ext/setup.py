@@ -71,7 +71,7 @@ SETTINGS: tuple[Setting, ...] = (
 
 MARKS = {
     "sensitive": "Sensitive: handle what is written about it with care.",
-    "out_of_scope": "Out of scope: kept on the list and left out of reviews and counts of what needs work.",
+    "out_of_scope": "Out of scope: kept in the inventory and left out of reviews and counts of what needs work.",
     "operational_technology": "Operational technology: it runs plant or equipment. Nothing here proposes to "
                               "switch it off.",
 }
@@ -80,7 +80,7 @@ KINDS = {
     "automation": ("Automation", "A scheduled job, flow or script that runs without a person starting it each "
                                  "time. It may or may not use AI."),
     "agent": ("Agent", "A system that chooses its own next step and can act through the tools it was given."),
-    "tool": ("AI tool", "An AI product the business relies on, put on your list by a person."),
+    "tool": ("AI tool", "An AI product the business relies on, put in the inventory by a person."),
     "unclassified": ("Type not stated", "A system whose type no source and no person has stated."),
     "ai_app": ("AI app on computers", "An application with AI features that a computer list or an application "
                                       "summary names. It is counted from software lists. It is not a system on "
@@ -424,7 +424,7 @@ class Service:
         key = name_key(name)
         registered = self.ws._registered(view)
         if any(a.key == key for a in registered):
-            raise Conflict("Something with exactly this name is already on your list. Open it to change it.")
+            raise Conflict("Something with exactly this name is already in the inventory. Open it to change it.")
         cap = entitlements.limit(view.tenant.edition, "tracked_agents")
         if cap is not None and len(registered) >= cap:
             raise entitlements.exceeded(
@@ -441,7 +441,7 @@ class Service:
         after = self.inv.view(ctx)
         agent = next(a for a in after.agents() if a.key == key)
         return Page(status="recorded", asset={"id": agent.id, "key": key, "name": name, "type": type},
-                    says=f"{name} is on your list, typed in by {self.base.who(view.tenant.id, ctx.principal)}. "
+                    says=f"{name} is in the inventory, typed in by {self.base.who(view.tenant.id, ctx.principal)}. "
                          "No source has confirmed it: it is what a person entered.")
 
     def _person(self, view, person_id: str):
@@ -624,7 +624,7 @@ class Service:
             bars=[{"code": code, "label": SIGN_SAYS[code], "count": signs[code]} for code in SIGN_ORDER],
             decided={answer: decided[answer] for answer in ANSWERS}, ai_apps=apps,
             apps_say=(f"Beside these, {_n(apps, 'AI app')} {_are(apps)} installed on computers or named in an "
-                      "application summary. An app is not a system on your list and is not in the count above."
+                      "application summary. An app is not a registered system and is not in the count above."
                       if apps else "No AI app is named by a computer list or an application summary."),
             can_decide=ctx.allows("ai.classify") and not view.tenant.synthetic,
             answers=[{"answer": a, "says": s} for a, s in ANSWERS.items()],
@@ -683,16 +683,16 @@ class Service:
         if found:
             systems += f" A source also found {found} that nobody has listed: not a system until somebody registers it."
         today_sum = summary.ai_tools + summary.automations + summary.agents
-        today = (f"Today shows three figures that count different things. AI tools ({summary.ai_tools}) are AI apps "
+        today = (f"The Workbench shows three figures that count different things. AI tools ({summary.ai_tools}) are AI apps "
                  "named by a computer list or an application summary; they are applications, not systems. "
-                 f"Automations ({summary.automations}) and agents ({summary.agents}) are systems on your list.")
+                 f"Automations ({summary.automations}) and agents ({summary.agents}) are registered systems.")
         if today_sum != len(listed):
             uncounted = len(listed) - summary.automations - summary.agents
             today += (f" The three add to {today_sum}, which is not the {_n(len(listed), 'system')}: "
                       + ("1 app is not a system" if summary.ai_tools == 1 else
                          f"{summary.ai_tools} apps are not systems")
                       + (f", and {_n(uncounted, 'system')} {_are(uncounted)} neither an automation nor an agent "
-                         "on your list" if uncounted else "") + ".")
+                         "in the inventory" if uncounted else "") + ".")
         rows = len(agents) + len(products)
         others = len(products) - summary.ai_tools       # applications nobody calls AI: in the file, not in the table
         held = [_n(len(listed), "system")] + ([f"{found} found and not registered"] if found else []) + ([_n(summary.ai_tools, "AI app")] if summary.ai_tools else []) \
@@ -738,7 +738,7 @@ class Service:
                 "id": agent.id, "row": "system", "name": agent.display_name or agent.key or "No name recorded",
                 "kind": agent.asset_type, "kind_says": KINDS.get(agent.asset_type, KINDS["unclassified"])[0],
                 "listed": agent.lifecycle == "registered",
-                "listed_says": "On your list" if agent.lifecycle == "registered" else "Found by a source, not listed",
+                "listed_says": "Registered" if agent.lifecycle == "registered" else "Found by a source, not listed",
                 "lifecycle": agent.declared_lifecycle, "purpose": agent.purpose,
                 "owner": {"name": owner.name, "state": owner.roster_status},
                 "runs_as": runs_as, "shared_account": any(i.shared for i in identities),
@@ -876,8 +876,8 @@ class Service:
                 connected = self.ws.connectors._connected(states[manifest.key])
                 how, by = "connection", None
                 says = (f"Read through the connection {manifest.title}, which is "
-                        f"{'connected' if connected else 'not connected now'}. In this build a connection reads a "
-                        "scripted stand-in, never a live system.")
+                        f"{'connected' if connected else 'not connected now'}. A connection reads a "
+                        "simulated source, never a live system.")
             else:
                 event = sent.get(cfg.key)
                 how, by = "file", self.base.recorded(tenant.id, event).model_dump() if event else None
@@ -1043,9 +1043,9 @@ class Service:
         return Page(
             schedules=rows, as_of=iso(view.now),
             can_manage=ctx.allows("connectors.manage") and not view.tenant.synthetic and included,
-            simulation="A simulation. Nothing in this build runs by itself: a schedule says when a read is due, "
+            simulation="A simulation. Nothing runs by itself: a schedule says when a read is due, "
                        "and a read happens when a person asks for what is due. Every read starts from the first "
-                       "page; there is no incremental update. A connection reads a scripted stand-in, never a "
+                       "page; there is no incremental update. A connection reads a simulated source, never a "
                        "live system.",
             rules=f"A read that does not finish is tried again after 1 hour, then 2, then 4, up to "
                   f"{MAX_BACKOFF_HOURS}. After {STOP_AFTER} in a row the schedule stops until a person reads it "
@@ -1121,7 +1121,7 @@ OPERATIONS: tuple[Operation, ...] = (
               call=_call("guides")),
     Operation(name="plans_compare", path="/v1/plans", permission=None, title="Compare the plans",
               description="Every plan side by side: its limits and what it includes. No price, no purchase and no "
-                          "trial exists in this build.",
+                          "trial exists.",
               call=_call("plans")),
     Operation(name="imports_left_out", path="/v1/imports/left-out", permission="inventory.read",
               title="Show what was left out at import",
@@ -1151,7 +1151,7 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(name="sources_account", path="/v1/sources/account", permission="inventory.read",
               title="Show how each source's data arrived",
               description="Each source with its state in words and how what it holds arrived: a file and who sent "
-                          "it, a scripted connection, a sample, or typed in.",
+                          "it, a simulated connection, a sample, or typed in.",
               call=_call("sources_account")),
     Operation(name="data_rules", path="/v1/data-rules", permission="inventory.read",
               title="Show the workspace's data rules",
@@ -1175,7 +1175,7 @@ OPERATIONS: tuple[Operation, ...] = (
               call=_call("marks_get"), params=(_ASSET,)),
     Operation(name="typed_tool_add", path="/v1/typed/tools", permission="inventory.import", method="POST",
               title="Add a system by typing it",
-              description="Put one tool, automation or agent on the list by typing its name. Its key is worked "
+              description="Put one tool, automation or agent in the inventory by typing its name. Its key is worked "
                           "out from the name. The plan's limit applies." + _WRITES_NOTHING_ELSE,
               call=_call("typed_tool"),
               params=(Param("name", "What it is called.", required=True, max_length=120),
@@ -1241,6 +1241,6 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(name="schedules_run", path="/v1/schedules/run", permission="connectors.manage", method="POST",
               feature="connectors", title="Read what is due now",
               description="Read every connection whose schedule says it is due. It stands in for a timer, reads "
-                          "scripted stand-ins only and reaches no live system." + _WRITES_NOTHING_ELSE,
+                          "simulated sources only and reaches no live system." + _WRITES_NOTHING_ELSE,
               call=_call("schedules_run")),
 )
