@@ -602,7 +602,7 @@ def test_que6_every_kind_of_case_answers_in_a_sample_and_offers_nothing_there(de
     d = desk
     found = {
         "incident": (d.get("/v1/incidents", "ins-cco")["incidents"][0]["id"], "ins-cco"),
-        "exception": (d.get("/v1/exceptions", "ins-cco")["cases"][0]["id"], "ins-cco"),
+        "exception": (d.get("/v1/exceptions", "ins-cco")["cases"][0]["id"], "ins-risk"),     # the sample has a risk owner now, and accepting a risk is theirs
         "matter": (d.get("/v1/matters", "ins-counsel")["matters"][0]["id"], "ins-counsel")}
     for kind, (ident, who) in found.items():
         page = d.get("/v1/cases/next-step", who, kind=kind, case_id=ident)
@@ -928,6 +928,7 @@ def test_que4_in_the_browser_every_button_lands_on_the_control_it_names(gaps):
         shut = run("sample", cases=[["ins-cco", f"/incident/{sample['inc']}"], ["ins-cco", f"/exception/{sample['exc']}"], ["ins-counsel", f"/matter/{sample['mtr']}"]])
     assert seen["lost"] == [], json.dumps(seen["lost"], indent=1)
     assert seen["walked"] > 60
-    assert shut["assess"]["live"] == 0 and "read-only" in shut["assess"]["says"]
-    assert shut["assign"]["live"] == 0 and "(9)" in shut["assign"]["heading"] and "read-only" in shut["assign"]["says"]
-    assert all(not s["control"] for c in shut["cases"] for s in c["steps"]) and all(c["steps"] or c["done"] for c in shut["cases"])
+    # DEMO-1: the forms are drawn in a sample with every control off, and the reason stands once, at the top of the page.
+    assert shut["assess"]["live"] == 0 and shut["assess"]["off"] > 0 and "read-only" in shut["assess"]["says"]
+    assert shut["assign"]["live"] == 0 and shut["assign"]["off"] > 0 and "(9)" in shut["assign"]["heading"] and "read-only" in shut["assign"]["says"]
+    assert all(not s["records"] for c in shut["cases"] for s in c["steps"]) and all(c["steps"] or c["done"] for c in shut["cases"])

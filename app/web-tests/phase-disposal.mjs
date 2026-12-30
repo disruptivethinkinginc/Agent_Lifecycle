@@ -26,7 +26,7 @@ export function phases(t) {
   };
   const out = { dead_controls: [], loud_dispose: [] };
   const scan = async () => {
-    out.dead_controls.push(...await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`));
+    out.dead_controls.push(...await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled]:not([aria-describedby="demo-reason"]), #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`));
     // Nothing that stands out on any of these screens is called Destroy.
     const loud = await js('Array.from(document.querySelectorAll("#main button.primary, #main a.next:not(.quiet)")).map((e) => e.textContent.trim())');
     out.loud_dispose.push(...loud.filter((label) => /destroy|dispose|delete|purge|erase/i.test(label)));

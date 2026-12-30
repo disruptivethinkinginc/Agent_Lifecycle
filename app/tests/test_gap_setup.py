@@ -508,8 +508,9 @@ def test_g075_how_many_systems_are_assessed_is_one_number_and_what_no_source_cov
 
     assert page["headline"]["measure"] == "assessed" and page["headline"]["of"] == 17
     assert page["assessed"]["assessed"] + page["assessed"]["not_assessed"] == 17
-    assert page["assessed"]["not_assessed"] == 13
-    assert page["headline"]["says"] == ("4 of 17 systems have been assessed against the rule sets in force. 13 are "
+    # 5 and 12, not 4 and 13: the sample's proposed system (UW-17) is midway through approval, so its rule set is decided (DEMO-2).
+    assert page["assessed"]["not_assessed"] == 12
+    assert page["headline"]["says"] == ("5 of 17 systems have been assessed against the rule sets in force. 12 are "
                                         "not assessed.")
     for words in ("Personal and unmanaged", "inside software you already buy", "in a browser", "suppliers"):
         assert any(words in line for line in page["no_source_for"]), words

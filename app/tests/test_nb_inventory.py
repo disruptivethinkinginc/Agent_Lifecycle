@@ -64,7 +64,8 @@ def test_inv1_the_five_groups_and_the_seven_show_options_are_all_counted_conditi
     # The two groups that held something in the sample still do, as conditions.
     assert held["unreviewed_ai"]["count"] == 1 and "unreviewed_ai" in row(page, "Claude desktop app")["conditions"]
     assert "exit_incomplete" in row(page, "Quote Assistant")["conditions"]
-    assert held["not_assessed"]["count"] == 13
+    # 12, not 13: the sample's proposed system (UW-17) is midway through approval, so its rule set is decided (DEMO-2).
+    assert held["not_assessed"]["count"] == 12
     # A system inside a line that was stated as having no source says so on its own row.
     assert row(page, "Claims Triage Draft")["scope"]["state"] == "no_source"
     assert row(page, "Quote Assistant")["scope"] is None
@@ -83,7 +84,7 @@ def test_inv1_a_condition_never_counts_what_the_viewer_may_not_open(w):  # noqa:
     assert "not_assessed" not in {c["key"] for c in mine["conditions"]}
     assert all(r["rules"] is None and "not_assessed" not in r["conditions"] for r in mine["rows"])
     assert mine["measures"]["assessed"]["figure"] is None and "not shown to" in mine["measures"]["assessed"]["says"]
-    assert theirs["measures"]["assessed"]["figure"] == 4
+    assert theirs["measures"]["assessed"]["figure"] == 5
     assert "rules" not in mine["columns"]["default"] and "rules" in theirs["columns"]["default"]
     # A hold is told to every role as a reference and nothing more: no matter, no title, no count of matters.
     held = [r for r in mine["rows"] if "held" in r["conditions"]]
@@ -391,7 +392,7 @@ def test_inf2_approved_assessed_and_reviewed_are_three_measures_with_one_definit
     assert m["assessed"]["rule"] == "Assessed against a rule set: a rule-set decision is recorded."
     assert m["reviewed"]["rule"] == "Reviewed: the owner's review (attestation) is recorded and in date."
     assert (m["approved"]["figure"], m["approved"]["of"]) == (0, 17)
-    assert (m["assessed"]["figure"], m["assessed"]["of"]) == (4, 17)
+    assert (m["assessed"]["figure"], m["assessed"]["of"]) == (5, 17)
     assert m["reviewed"]["of"] == 17 and m["approved"]["says"] == "0 of 17 systems approved"
     # The same three, whoever asks: a role is never shown a different measure under the same heading.
     assert systems(w, IT)["measures"]["reviewed"] == m["reviewed"] and systems(w, IT)["measures"]["approved"] == m["approved"]
@@ -483,12 +484,12 @@ def test_console_inv5_the_default_columns_fit_a_1100_window_with_eight_rows_on_a
 def test_console_inv1_inv3_chips_filter_the_table_and_the_filter_lives_in_the_address(console):
     s = console["sample"]
     chips = s["chips"]
-    assert {"Unreviewed AI 1", "Not assessed against a rule set 13"} <= set(chips["with_something"])
+    assert {"Unreviewed AI 1", "Not assessed against a rule set 12"} <= set(chips["with_something"])
     assert chips["all"] >= 20 and chips["groups_and_show_options_missing"] == []
     f = s["filter"]
-    assert f["after_chip"]["count"] == "13 of 18 rows shown" and f["after_chip"]["rows"] == 13
+    assert f["after_chip"]["count"] == "12 of 18 rows shown" and f["after_chip"]["rows"] == 12
     assert "c=not_assessed" in f["after_chip"]["hash"] and f["after_chip"]["counts_on_screen"] == 1
-    assert f["pasted"]["rows"] == 13 and f["pasted"]["pressed"] == ["Not assessed against a rule set 13"]
+    assert f["pasted"]["rows"] == 12 and f["pasted"]["pressed"] == ["Not assessed against a rule set 12"]
     assert f["with_text"]["count"] == "1 of 18 rows shown" and "q=renewal" in f["with_text"]["hash"]
     assert f["empty"]["rows"] == 0 and f["empty"]["says"].startswith("Nothing matches these filters.")
     assert f["cleared"]["count"] == "18 rows: 17 systems and 1 AI app" and "c=" not in f["cleared"]["hash"]

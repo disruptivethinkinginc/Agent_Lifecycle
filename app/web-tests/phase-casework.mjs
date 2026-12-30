@@ -16,7 +16,7 @@ export function phases(t) {
   // Every step of the panel at the top of a case, as the reader sees it.
   const steps = () => t.js(`Array.from(document.querySelectorAll("#next-step .ns-step")).map((e) => {
     const say = (s) => (e.querySelector(s) || { textContent: "" }).textContent.trim().replace(/\\s+/g, " ");
-    return { key: e.dataset.step, mine: e.dataset.mine === "true", ask: say(".ns-ask"), who: say(".ns-who"), shut: say(".ns-shut"), control: Boolean(e.querySelector(".ns-act button, .ns-act a")) }; })`);
+    return { key: e.dataset.step, mine: e.dataset.mine === "true", ask: say(".ns-ask"), who: say(".ns-who"), shut: say(".ns-shut"), control: Boolean(e.querySelector(".ns-act button, .ns-act a")), records: Boolean(e.querySelector(".ns-act button:not([aria-disabled=true]):not([data-reads])")) }; })`);
   const change = (id, value) => t.js(`(() => { const e = document.getElementById(${q(id)}); e.value = ${q(value)}; e.dispatchEvent(new Event("change")); return true; })()`);
   const pickPerson = (id, name) => t.js(`(() => { const e = document.getElementById(${q(id)}); e.value = Array.from(e.options).find((o) => o.textContent.startsWith(${q(name)})).value;
     e.dispatchEvent(new Event("change")); return true; })()`);
@@ -278,7 +278,7 @@ export function phases(t) {
     // A sample offers no control that would be refused: each is absent or shut, with the reason beside it.
     sample: async () => {
       const { out, d, fresh } = await open("ins-cco");
-      const shut = async (id) => t.js(`(() => { const e = document.getElementById(${q(id)}); return { set: Boolean(e.querySelector("fieldset[disabled]")), live: Array.from(e.querySelectorAll("input, select, button")).filter((x) => !x.matches(":disabled") && !x.classList.contains("seg")).length, says: (e.querySelector(".ns-shut") || { textContent: "" }).textContent }; })()`);
+      const shut = async (id) => t.js(`(() => { const e = document.getElementById(${q(id)}); return { set: Boolean(e.querySelector("fieldset[disabled]")), live: Array.from(e.querySelectorAll("input, select, button")).filter((x) => !x.matches(':disabled, [aria-disabled="true"]') && !x.classList.contains("seg")).length, off: e.querySelectorAll('[aria-disabled="true"]').length, says: (document.getElementById("demo-reason") || { textContent: "" }).textContent }; })()`);
       await fresh("#/obligations?as=ins-cco&show=not_assessed&at=assess-form", 'document.getElementById("assess-form")', "the not-assessed view of the sample");
       out.assess = await shut("assess-form");
       await fresh("#/assurance/evidence?as=ins-cco&at=assign-owed", 'document.getElementById("assign-owed")', "who owes each, in the sample");
@@ -298,7 +298,7 @@ export function phases(t) {
       out.lost = [];
       out.buttons = {};
       for (const who of given.who) {
-        const page = await t.js(`fetch("/v1/me/workbench", { headers: { Authorization: ${q(`Bearer local-fixture-${who}`)} } }).then((r) => r.json())`);
+        const page = await t.js(`fetch("/v1/me/workbench", { headers: { Authorization: ${q(`Bearer local-fixture-${who}`)}${/^ins-|-tech$/.test(who) ? ', "X-DeputyGuard-Show": "actions"' : ""} } }).then((r) => r.json())`);
         const links = [...page.rows.map((r) => ({ from: r.ask, label: r.action.label, href: r.action.href, query: r.action.query || {} })),
           ...page.quick_actions.filter((a) => a.allowed).map((a) => ({ from: "Quick action", label: a.label, href: a.href, query: a.query || {} })),
           ...page.modules.flatMap((m) => m.lines.filter((l) => l.href).map((l) => ({ from: m.key, label: l.text, href: l.href, query: l.query || {} })))];

@@ -5,5 +5,6 @@
 ROUTES: dict[str, tuple[str, ...]] = {
     "/v1/practice": ("get", "post"), "/v1/practice/{copy_id}/restart": ("post",),
 }
-# On a sample: the one way forward. In a practice copy: starting it again, which asks first.
-BUTTONS: set[str] = {"Try this on a practice copy", "Start again", "Yes, start again", "Keep this copy"}
+# On a sample: the one way forward, outside #main, and what the new cases of the insurer sample draw. What a role could
+# record is drawn there too, shut, and is no enabled button: test_nb_demo.py walks it.
+BUTTONS: set[str] = {"Try this on a practice copy", "Download this page (text)", "Download status (text)"}

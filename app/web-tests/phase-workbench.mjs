@@ -12,7 +12,7 @@ export function phases(t) {
   const rows = () => t.js(`Array.from(document.querySelectorAll("#queue > li.q-card")).filter((e) => !e.hidden).map((e) => {
     const say = (s) => (e.querySelector(s) || { textContent: "" }).textContent.trim().replace(/\\s+/g, " ");
     return { ask: say(".q-title"), object: say(".q-kind"), why: say(".q-why"), who: say(".q-actor"), due: say(".q-due"), age: say(".q-age"),
-      buttons: e.querySelectorAll("a.next, button").length, action: say(":scope > a.q-next") }; })`);
+      buttons: e.querySelectorAll('a.next, button:not([aria-disabled="true"])').length, action: say(":scope > a.q-next") }; })`);
   const tabs = (d) => d.texts("#queue-switch .seg");
   // The count four ways: the first tab's label, the rows under it, the line beside the heading and what the
   // package offers the navigation.

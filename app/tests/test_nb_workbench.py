@@ -87,8 +87,9 @@ def held(world, client, ws: str) -> None:
     assert placed.status_code in (200, 201), placed.text
 
 
-def bench(client, who: str, workspace: str | None = None) -> dict:
-    response = client.get("/v1/me/workbench", headers=auth(who, workspace))
+def bench(client, who: str, workspace: str | None = None, *, shown: bool = False) -> dict:
+    """``shown`` asks as the console does for a sample: with what the role could do, which is shut there (DEMO-1)."""
+    response = client.get("/v1/me/workbench", headers={**auth(who, workspace), **({"X-DeputyGuard-Show": "actions"} if shown else {})})
     assert response.status_code == 200, (who, response.status_code, response.text[:300])
     return response.json()
 
@@ -289,8 +290,9 @@ def test_wb7_each_role_has_its_own_two_to_four_panels_of_five_lines_with_a_way_t
             assert module["lines"] or module["empty"], (who, module["key"])
             assert module["see_all"] and module["see_all"]["href"].startswith("/") and module["see_all"]["label"], (who, module["key"])
     cco = {m["key"]: m for m in bench(client, "ins-cco")["modules"]}
-    assert cco["assessment"]["bar"] == {"figure": 4, "of": 17, "label": "4 of 17 systems assessed against a rule set"}
-    assert cco["assessment"]["lines"][0]["text"] == "13 not assessed"
+    # 5 and 12, not 4 and 13: the sample's proposed system (UW-17) is midway through approval, so its rule set is decided (DEMO-2).
+    assert cco["assessment"]["bar"] == {"figure": 5, "of": 17, "label": "5 of 17 systems assessed against a rule set"}
+    assert cco["assessment"]["lines"][0]["text"] == "12 not assessed"
     assert "EX-17" in cco["examinations"]["lines"][0]["text"] and "9 of 12" in cco["examinations"]["lines"][0]["text"]
     assert cco["examinations"]["title"] == "Examinations and samples"
     assert cco["exceptions"]["lines"][0]["text"].startswith("EXC-0001 · open")
@@ -473,7 +475,7 @@ def seen():
             assert run.returncode == 0, run.stderr[-3000:] or run.stdout[-3000:]
             found[phase] = json.loads(run.stdout)
             found[phase]["stored"] = {t: len(world.store.events(t)) - n for t, n in before.items()}
-        found["rest"] = {who: bench(client, who) for who in ("ins-cco", "ins-counsel", "ins-audit", "ins-sec", "ins-it",
+        found["rest"] = {who: bench(client, who, shown=True) for who in ("ins-cco", "ins-counsel", "ins-audit", "ins-sec", "ins-it",
                                                               "acct-tech", "lab-tech")}
         yield found
     finally:
@@ -485,7 +487,9 @@ def test_wb1_the_first_row_is_on_the_first_screen_at_1100_by_700(seen):
     first = seen["sample"]["cco"]["first_screen"]
     assert first["window"] == [1100, 700]
     assert first["first_row"]["top"] >= 0 and first["first_row"]["bottom"] <= 700           # F1: no scrolling to reach it
-    assert first["rows_on_screen"] >= 3 and first["heading"] == "Workbench"
+    # Two whole rows and not three: a sample now says above them that it is read-only, where to try it and which role
+    # this is (DEMO-1, DEMO-3), and each row shows the actions it takes in a workspace, shut. WB-1 asks for the first.
+    assert first["rows_on_screen"] >= 2 and first["heading"] == "Workbench"
     assert "Priya Nair" in first["who"] and "Compliance officer" in first["who"] and "3 need you" in first["who"]
     assert first["blocks_above_queue"] <= 3 and first["heading_tag"] == "H1"                  # the heading with the role line, the alerts
     assert seen["sample"]["cco"]["title"].startswith("Workbench · Tidewater Mutual")
@@ -544,10 +548,10 @@ def test_wb7_wb10_panels_and_quick_actions_are_drawn_as_the_service_gave_them(se
     cco = seen["sample"]["cco"]
     # Two panels beside the rows and the others under them, as the service listed them.
     assert sorted(cco["modules"]) == sorted(["Deadlines", "Assessment", "Examinations and samples", "Exception cases"])
-    assert cco["see_all"] == 4 and cco["assessment"] == "4 of 17 systems assessed against a rule set"
+    assert cco["see_all"] == 4 and cco["assessment"] == "5 of 17 systems assessed against a rule set"
     assert cco["quick"]["labels"] == ["Assess a system", "Open an examination", "Record an incident", "Ask for evidence"]
-    # A sample: each is named as text with the reason said once, and none is a control.
-    assert cco["quick"]["links"] == 0 and len(cco["quick"]["reasons"]) == 1 and "read-only" in cco["quick"]["reasons"][0]
+    # A sample (DEMO-1): each opens its form, which is shut there. The page's bar says why once, so none says it here.
+    assert cco["quick"]["links"] == 4 and cco["quick"]["reasons"] == []
     own = seen["own"]["quick"]
     assert own["labels"] == ["Propose an agent", "Import a list", "Name an owner", "Start a retirement"] and own["links"] == 4
     assert seen["own"]["quick_opens"] == "Propose an agent"
@@ -556,7 +560,7 @@ def test_wb7_wb10_panels_and_quick_actions_are_drawn_as_the_service_gave_them(se
 def test_wb12_one_next_step_in_an_empty_workspace_and_the_kind_of_organisation_on_step_one(seen):
     empty = seen["sample"]["empty"]
     assert [c["ask"] for c in empty["rows"]] == ["Add your first list"] and empty["tabs"][0] == "Needs you (1)"
-    assert empty["rows"][0]["action"] == "Preview a list"
+    assert empty["rows"][0]["action"] == "Add a list"                          # the form is shown there too, and shut (DEMO-1)
     own = seen["own"]
     assert own["create"]["kind_on_step_one"] is True and own["create"]["kinds"] >= 3
     assert own["create"]["chosen_beforehand"] == ""                                           # nothing is chosen for the person

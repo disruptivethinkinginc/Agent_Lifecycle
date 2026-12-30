@@ -349,3 +349,107 @@ def test_no_statement_of_the_product_deletes_a_record():
     held = practice.build(seeded_world().store, INS, syn.fixed_clock())
     with pytest.raises(sa.exc.IntegrityError, match="append-only"), held.store.engine.begin() as conn:
         conn.execute(tables.workspace_events.delete())
+
+
+def test_a_copy_says_what_it_is_wherever_the_sample_and_a_workspace_of_one_s_own_say_it(d, c):
+    note = c.get("/v1/people", "technician")["says"]
+    assert note.startswith("Invented people of a practice copy.") and "sample cannot be changed" not in note
+    assert "In memory for a practice copy" in c.get("/v1/data-rules", "technician")["stored"]["where"]
+    told = json.dumps([c.get(path, "technician") for path in ("/v1/people", "/v1/members", "/v1/data-rules", "/v1/sources/account", "/v1/leaving")])
+    assert "file on this computer" not in told and "Imported from a file" not in told
+
+
+# -- the console, in headless Chrome at 1100 by 700 --------------------------------------------------------------------------
+
+@pytest.fixture(scope="module")
+def walked():
+    """``demo:walk``, ``demo:shut`` and ``demo:own`` over one disposable store, with the sample's log before and after."""
+    import uvicorn
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world, port = seeded_world(), free_port()
+    accounts.seed_operators(world.store)
+    server = uvicorn.Server(uvicorn.Config(create_app(world.store, world.service), host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+    made = TestClient(create_app(world.store, world.service)).post(
+        "/v1/workspaces", json={"name": "Harbor Line"}, headers={"Authorization": f"Bearer {syn.fixture_token('operator')}"})
+    assert made.status_code == 201
+    try:
+        found = {}
+        for phase in ("walk", "shut", "own"):
+            before = {t: dump(world.store, t) for t in world.store.tenant_ids()}
+            run = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME, f"demo:{phase}"],
+                                 capture_output=True, text=True, timeout=900)
+            assert run.returncode == 0, run.stderr[-3000:] or run.stdout[-3000:]
+            found[phase] = json.loads(run.stdout)
+            found[phase]["same"] = {t: dump(world.store, t) for t in world.store.tenant_ids()} == before
+        yield found
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+ROWS = ["Name who sends the incident notice", "Chase the vendor score revision", "Assign 9 evidence requests"]
+
+
+def test_console_nothing_done_in_the_browser_changed_a_byte_of_any_sample_or_workspace(walked):
+    assert {phase: page["same"] for phase, page in walked.items()} == {"walk": True, "shut": True, "own": True}
+    for phase, page in walked.items():
+        assert page["dead_controls"] == [] and page["console_errors"] == [], phase
+
+
+def test_console_the_sample_says_once_what_is_off_and_shows_the_way_forward_on_the_first_screen(walked):
+    s = walked["walk"]["sample"]
+    assert s["reasons"] == 1 and s["reason"] == "This sample is read-only, so what would record something is switched off."
+    assert s["way"] == "Try this on a practice copy" and s["way_in_view"]
+    assert s["first_row_in_view"]                                                          # WB-1 still holds with the bar
+    assert s["rows"] == ROWS                                                               # the owner's wireframe
+    assert s["roles"] == ["IT", "Compliance", "Counsel", "Audit", "Security", "Owner", "Approver", "Risk"]
+
+
+def test_console_a_shut_control_is_there_explained_and_sends_nothing(walked):
+    shut = walked["walk"]["shut"]
+    assert shut["save"] == {"off": "true", "why": walked["walk"]["sample"]["reason"], "tab": 0, "native": False}
+    assert shut["sent"] == 0
+
+
+def test_console_every_role_presses_everything_a_sample_shows_and_nothing_is_sent(walked):
+    s = walked["shut"]
+    assert set(s["roles"]) == {"ins-it", "ins-cco", "ins-counsel", "ins-audit", "ins-sec", "ins-owner", "ins-approver", "ins-risk"}
+    assert all(r["pages"] >= 20 and r["shut"] > 0 for r in s["roles"].values()), s["roles"]
+    assert s["sent"] == 0 and s["refused"] == [] and s["unexplained"] == [] and s["no_way"] == []
+
+
+def test_console_the_copy_opens_on_the_same_page_in_the_same_role(walked):
+    w = walked["walk"]
+    assert (w["copy"]["path"], w["copy"]["role"]) == (w["before"]["path"], w["before"]["role"])
+    assert w["copy"]["name"] == "Practice copy of Tidewater Mutual" and w["copy"]["tag"] == "Practice copy"
+    assert w["copy"]["says"].startswith("Practice copy.") and w["copy"]["shut"] == 0 and w["copy"]["form"]
+
+
+def test_console_w6_w3_and_w1_are_completed_by_one_person_playing_the_roles(walked):
+    w = walked["walk"]
+    assert w["w6"]["case"].startswith("EXC-") and w["w6"]["state"].startswith("Risk accepted") and w["w6"]["retest"]
+    assert w["w3"]["waiting"] == 12 and w["w3"]["left"].endswith("0") and w["w3"]["checked"] > 0
+    assert w["w1"] == {"proposer_may_approve": False, "stage": "In service", "approved_by": True}
+    assert w["sideways"] == []
+
+
+def test_console_start_again_asks_says_what_goes_and_leaves_the_sample_as_it_was(walked):
+    a = walked["walk"]["again"]
+    entries = re.search(r"removes (\d+) entries recorded in this copy since it was made", a["says"])
+    assert entries and "not the sample and not a workspace of your own" in a["says"] and a["kept"]
+    assert a["after"] == f"Started again. {entries.group(1)} entries removed."
+    assert a["rows"] == ROWS and walked["walk"]["sample_after"] == ROWS
+    assert "This practice copy is no longer here" in a["gone"]
+
+
+def test_console_a_workspace_of_one_s_own_has_neither_the_bar_nor_the_roles(walked):
+    o = walked["own"]
+    assert o["bar"] == [False] * 8
+    assert o["named"]["bar"] is False and o["named"]["playing"] is False and "Approver" not in (o["named"]["who"] or "")
