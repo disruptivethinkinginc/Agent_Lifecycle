@@ -16,12 +16,12 @@
 // drawn shut, with the reason. Everything typed is shown as text, and nothing here reaches a network or is kept.
 
 export const WRITES = [
-  /^\/v1\/applicability\/(decisions|second-checks)$/,
-  /^\/v1\/evidence-owed\/(assignments|answers|exceptions)$/,
+  /^\/v1\/applicability\/decisions$/, /^\/v1\/applicability\/second-checks$/,
+  /^\/v1\/evidence-owed\/assignments$/, /^\/v1\/evidence-owed\/answers$/, /^\/v1\/evidence-owed\/exceptions$/,
   /^\/v1\/exceptions\/exc_[0-9a-f]{20}\/answers$/,
   /^\/v1\/incidents\/inc_[0-9a-f]{20}\/notice-plan$/,
   /^\/v1\/offboardings\/off_[0-9a-f]{20}\/outcomes$/,
-  /^\/v1\/workbench\/items\/(reassignment|snooze|comments)$/,
+  /^\/v1\/workbench\/items\/reassignment$/, /^\/v1\/workbench\/items\/snooze$/, /^\/v1\/workbench\/items\/comments$/,
 ];
 
 let K = null;
@@ -216,7 +216,7 @@ async function panel(kind, id, node) {
         if (there.tagName === "DETAILS" && n === 0) there.open = true;
         control = there;
       } else if (there) {
-        control = h("button", { type: "button", class: n ? null : "primary" }, GO[s.control] || "Go to the form");
+        control = h("button", { type: "button", class: n ? null : "primary" }, GO[s.control] || (s.control.startsWith("hold-notices-") ? "Go to the notices" : "Go to the form"));
         control.addEventListener("click", () => openTo(there));
       }
     }
@@ -335,6 +335,8 @@ async function assess(space) {
     const ticked = () => { const rows = boxes.filter(([b]) => b.checked).map(([, r]) => r); if (!rows.length) throw new Error("Tick at least one row."); return rows; };
     const after = (id, words) => (made) => { said = { id, text: words(made) }; K.render(); };
     const form = !shown.length || view === "reviewed" ? null : view === "decided" ? checkForm(ticked, after) : decideForm(ticked, after, { page, people, live, counsel });
+    // Somebody whose decision it is not sees the form shut, with the reason, and no button that would be refused.
+    if (form && !may) for (const row of form.querySelectorAll(".row")) row.remove();
     const why = may ? null : sample ? READ_ONLY : `This is recorded by ${role}.`;
     K.fill(card, h("h2", {}, "Assess systems against a rule set"), told,
       h("div", { class: "segs", role: "group", "aria-label": "Which decisions to show" }, chips),
@@ -413,7 +415,7 @@ async function evidenceOwed(space) {
           { label: "Tick", cell: (r) => r.box }, { label: "Evidence", cell: (r) => about(r.o) },
           { label: "Who owes it", cell: (r) => r.who }, { label: "Due", cell: (r) => r.due },
         ], rows),
-        h("div", { class: "row" }, recorder("owe-save", "Record who owes each", true, () => {
+        !may ? null : h("div", { class: "row" }, recorder("owe-save", "Record who owes each", true, () => {
           const items = rows.filter((r) => r.box.checked);
           if (!items.length) throw new Error("Tick at least one row.");
           if (items.some((r) => !r.who.value || !r.due.value)) throw new Error("Choose a person and a date for every ticked row.");

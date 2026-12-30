@@ -998,8 +998,10 @@ def test_dg03c_console_a_clock_runs_from_a_fact_loosens_only_on_review_and_a_pre
     assert (first["state"], first["due"]) == ("Running", "Wed 30 Dec 2026, 09:30 ET")
     assert first["utc"] == "Wed 30 Dec 2026, 14:30 UTC" and first["awaiting"] is True and seen["method"] is True
     assert seen["compliance_confirms"] is False and seen["counsel_records"] is False
-    # One row for the incident, with its notice folded in. The time is said once, in the alerts strip.
-    assert len(seen["attention"]) == 1 and "Legal deadline, in the alert above" in seen["attention"][0]
+    # Two asks of one incident: naming the sender is this officer's, and the check is counsel's. The time is said once,
+    # in the alerts strip.
+    assert len(seen["attention"]) == 2 and all("Legal deadline, in the alert above" in row for row in seen["attention"])
+    assert "Name sender" in seen["attention"][0] and "Counsel" in seen["attention"][1]
     assert "Wed 30 Dec 2026, 09:30 ET" in seen["attention_alert"]          # another zone than the page, so it is named
     assert seen["confirmed"]["awaiting"] is False
     # A later trigger would loosen the deadline. The earlier one governs until counsel has reviewed the change.

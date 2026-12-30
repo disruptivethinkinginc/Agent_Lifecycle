@@ -30,7 +30,12 @@ from . import casework_items, casework_next
 from .compliance import OVERSIGHT, TESTING, owed_at
 
 NAME = "casework"
-GRANTS: dict[str, frozenset[str]] = {}
+# What anybody at work here may record because a record names them: an answer they were asked for, a notice they were
+# named to send, a note on a row of their own workbench. The service checks that the record does name them. A sample's
+# people hold no permission that records, and this is one.
+GRANTS: dict[str, frozenset[str]] = {role: frozenset({"desk.record"}) for role in (
+    "technician", "security", "compliance", "legal", "auditor", "owner", "risk", "reviewer", "records", "privacy",
+    "steward", "viewer")}
 SETTINGS: tuple[Setting, ...] = ()
 READ_ONLY = "This sample is read-only. Create a workspace of your own to do this."
 OUTCOMES = {"transfer": "Transfer to a new owner", "turn_off": "Turn it off", "confirm_first": "Confirm first"}
@@ -407,7 +412,7 @@ _ASSET = Param("asset_id", "The system, for evidence of testing. Left out for ev
 
 OPERATIONS: tuple[Operation, ...] = (
     Operation(
-        name="applicability_decide", path="/v1/applicability/decisions", permission="applicability.decide", method="POST",
+        name="applicability_assess", path="/v1/applicability/decisions", permission="applicability.decide", method="POST",
         feature="compliance", title="Assess several systems against a rule set",
         description="Record one decision, applies, does_not_apply or unknown (sent to counsel), for each system in the "
                     "list, with its basis. All are recorded or none. Applies also records who is asked for each kind of "
@@ -435,7 +440,7 @@ OPERATIONS: tuple[Operation, ...] = (
         call=_call("evidence_assign"),
         params=(Param("items", "Evidence: [{kind, asset_id?, owner_id, due}].", type="list", required=True, maximum=100),)),
     Operation(
-        name="evidence_answer", path="/v1/evidence-owed/answers", permission="inventory.read", method="POST", own_only=True,
+        name="evidence_answer", path="/v1/evidence-owed/answers", permission="desk.record", method="POST",
         feature="compliance", title="Answer for evidence you were asked for",
         description="The person asked says where the evidence is kept, or that it cannot be supplied and why. Recorded "
                     "under their name as entered, not verified. A compliance officer may write down what they said, and "
@@ -457,7 +462,7 @@ OPERATIONS: tuple[Operation, ...] = (
                 Param("interim_protection", "What protects the business meanwhile.", required=True, max_length=300),
                 Param("due", "When it is due (YYYY-MM-DD).", required=True, max_length=10))),
     Operation(
-        name="exception_answer", path="/v1/exceptions/{exception_id}/answers", permission="inventory.read", method="POST", own_only=True,
+        name="exception_answer", path="/v1/exceptions/{exception_id}/answers", permission="desk.record", method="POST",
         feature="compliance", title="Answer for an exception case you were given",
         description="The person the case was given to says where the evidence is kept, or that it cannot be supplied. "
                     "Recorded as entered, not verified. It closes nothing: a case closes when the evidence is on record.",

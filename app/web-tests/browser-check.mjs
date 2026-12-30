@@ -1379,7 +1379,7 @@ async function dg03c() {
   out.own_review = await js('document.querySelectorAll(\'#applicability button[id^="agree-"]\').length');
   // The auditor, a second person, agrees with the first.
   await d.fresh("#/obligations?as=auditor", 'document.querySelector(\'#applicability button[id^="agree-"]\')', "obligations as the auditor");
-  out.auditor_buttons = await d.texts("#main button");
+  out.auditor_buttons = await d.texts("#applicability button");
   await js('(window.__before = document.querySelector("#main > *"), document.querySelector(\'#applicability button[id^="agree-"]\').click(), true)');
   await until(`document.querySelector("#main > *") !== window.__before && ${cell("#applicability", "UW-07", ".apply-state")} === "Reviewed"`, "the reviewed decision");
   await d.scan();

@@ -188,7 +188,7 @@ class _Case:
                       why="Until one is placed, this matter stops nothing from being handed off for disposal.")
         if untold:
             self.step("tell", f"Tell {_names([b.custodian for _, b in untold])}, and record that you did", counsel, can=can,
-                      control=at(untold), why="Until a custodian is told, nothing asks them to keep what the hold covers. "
+                      control=at(untold), place="jump", why="Until a custodian is told, nothing asks them to keep what the hold covers. "
                                               "DeputyGuard sends nothing.")
         if waiting:
             self.step("confirm", f"Bring in what each custodian's own system reports: {_names([b.source for _, b in waiting])}",
@@ -196,7 +196,7 @@ class _Case:
                       why="A custodian's word is entered by a person and is not a confirmation.")
         if released:
             self.step("release_told", f"Tell {_names([b.custodian for _, b in released])} that the hold is released", counsel,
-                      can=can, control=at(released), why="DeputyGuard sends nothing: copy each notice and send it.")
+                      can=can, control=at(released), place="jump", why="DeputyGuard sends nothing: copy each notice and send it.")
         if not self.steps:
             self.done = ("Every custodian's own system reports that it is held. Nothing is due until the hold is released."
                          if any(hold.bindings for hold in live) else
