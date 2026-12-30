@@ -1115,7 +1115,10 @@ function filterBox(container) {
 // The one table of systems: counted conditions, the view kept in the address, columns to choose, headers that
 // sort and rows that can be ticked. It is drawn by the inventory package, which is handed the pieces kept here.
 function assetsTab() {
-  return extInventory.systemsTab({ miniRail: extRecord.miniRail, download: inventoryDownload(), groupForm });
+  return extInventory.systemsTab({ miniRail: extRecord.miniRail, download: inventoryDownload(), groupForm,
+    savePlan: (error) => h("div", { class: "save-view-plan", id: "save-view-plan" },
+      h("p", { class: "muted small" }, "Conditions, filters and the address of a view are on every plan. Saving a view of your own is not on this one. ", error.message),
+      extSetup.comparePlans("compare-plans-groups")) });
 }
 
 async function applicationsTab() {
@@ -1372,7 +1375,7 @@ async function viewInventory(tab) {
   const current = TABS.some(([key]) => key === asked) ? asked : "systems";
   const tabs = { systems: assetsTab, map: mapTab, applications: applicationsTab, people: ownersTab, contracts: contractsTab, aiuse: aiUseTab, changes: changesTab,
     coverage: extInventory.coverageTab };
-  const body = h("div", {}, tabs[current] ? await tabs[current]() : null);
+  const body = extInventory.cueTables(h("div", {}, tabs[current] ? await tabs[current]() : null));
   return h("div", { class: "inv-page" },
     head("Inventory", "What is here, who answers for it and what it can do."),
     h("div", { class: "tabs", role: "navigation", "aria-label": "Inventory views" },

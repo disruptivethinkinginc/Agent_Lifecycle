@@ -342,7 +342,7 @@ def test_ppl4_a_person_who_has_left_is_given_nothing_and_a_sample_changes_nothin
     someone = read(ten, "/v1/inventory/people", TECH)["people"][0]["id"]
     assert send(ten, f"/v1/people/records/{someone}/access", {"sign_in": "owner", "role": "owner"}, TECH).status_code \
         in (403, 404)
-    assert read(ten, f"/v1/people/records/{someone}", TECH)["can"] == {"give_access": False, "attest": False}
+    assert read(ten, f"/v1/people/records/{someone}", TECH)["can"] == {"give_access": False, "tie": False, "attest": False}
 
 
 # -- PPL-5: people are offboarded, systems are retired ----------------------------------------------------------------

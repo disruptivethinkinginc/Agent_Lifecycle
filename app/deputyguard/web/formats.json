@@ -67,8 +67,8 @@
         {"name": "purpose", "label": "Purpose", "required": false, "synonyms": ["purpose", "description", "what it does"]},
         {"name": "status", "label": "Status", "required": false, "synonyms": ["status", "lifecycle", "state"], "values": {"proposed": ["proposed", "planned"], "active": ["active", "live", "in use"], "retiring": ["retiring"], "retired": ["retired", "off"], "removed": ["removed", "withdrawn"]}},
         {"name": "risk", "label": "Risk", "required": false, "synonyms": ["risk", "risk class", "risk level"], "values": {"low": ["low"], "medium": ["medium", "med"], "high": ["high"]}},
-        {"name": "line_of_business", "label": "Line of business", "required": false, "synonyms": ["line of business", "business line", "lob", "business unit"]},
-        {"name": "team", "label": "Team", "required": false, "synonyms": ["team", "department", "dept"]}
+        {"name": "line_of_business", "label": "Line of business", "required": false, "synonyms": ["line of business", "business line", "lob"]},
+        {"name": "team", "label": "Owning team", "required": false, "synonyms": ["owning team", "system team", "responsible team", "team responsible"]}
       ]
     },
     {

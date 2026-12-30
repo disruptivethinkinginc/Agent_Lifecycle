@@ -817,16 +817,20 @@ def clean(seen: dict) -> bool:
 
 
 def test_console_the_inventory_opens_on_everything_with_counts_that_reconcile(console):
+    # The next build's inventory package made Everything and "Automations and agents" one table, Systems, with one
+    # count, conditions as chips and the counting said once on Coverage. What this test pinned is read there now.
     s = console["sample"]
     assert clean(s), (s["dead_controls"], s["console_errors"])
     e = s["everything"]
-    assert e["tabs"][0] == "Everything" and e["rows"] == 5 + 8          # five systems and eight AI apps, one list
-    assert e["systems"].startswith("5 systems are in this workspace")
-    assert "11 sources are expected" in e["sources"] and "Endpoint task inventory" in e["sources"]
-    assert "8 apps are not systems" in e["explained"] and "14 rows" in e["explained"]
-    assert {"What it is for", "Owner", "Runs as", "Can reach", "AI", "Reviewed", "On your list"} <= set(e["columns"])
-    assert e["reviewed"] is True and e["pick_boxes"] == 0               # a sample is offered nothing to tick
-    assert re.fullmatch(r"\d+ of 13 shown", e["outside"]) and e["apps"] == "8 of 13 shown"
+    assert e["tabs"][0] == "Systems" and e["rows"] == 5 + 8             # five systems and eight AI apps, one list
+    assert e["count"] == "13 rows: 5 systems and 8 AI apps" and e["population"].startswith("5 systems")
+    assert "of 11 expected sources connected" in e["coverage"]
+    assert any(line.startswith("13 inventory rows: 5 systems and 8 AI apps") for line in e["beside"])
+    assert any("An app is not a system" in line for line in e["beside"])
+    assert {"Name", "Type", "Stage", "Risk tier", "Owner", "Approval", "Next review", "Open items"} <= set(e["columns"])
+    assert {"What it is for", "Runs as", "Can reach", "AI", "Registered"} <= set(e["offered"])
+    assert e["measures"] is True and e["write_controls"] == 0           # a sample ticks rows to export them, no more
+    assert re.fullmatch(r"\d+ of 13 rows shown", e["outside"]) and e["apps"] == "8 of 13 rows shown"
     # G-057: the download says what its rows are and as of when.
     assert e["download"].startswith("Downloaded 14 rows as of ") and "5 systems and 9 applications" in e["download"]
     assert "14 rows" in s["reports"] and "As of" in s["reports"]
@@ -853,7 +857,9 @@ def test_console_settings_come_in_sections_with_one_count_and_how_data_arrived(c
     assert st["tabs"] == ["Sources", "Connections", "AI-use signals", "Plan", "Data rules", "Imports"]
     assert st["shown"] == ["sources"] and st["rules_shown"] == ["rules"]
     # G-038: the same sentence about sources on Settings, Inventory and Today.
-    assert st["count"] == console["sample"]["everything"]["sources"] == console["sample"]["today"]["sources"]
+    # Inventory states coverage in the one sentence the next build gives every screen; its count is the same count.
+    assert st["count"] == console["sample"]["today"]["sources"] and "11 sources are expected" in st["count"]
+    assert "of 11 expected sources connected" in console["sample"]["everything"]["coverage"]
     assert "The three add to 13, which is not the 5 systems" in console["sample"]["today"]["counts"]      # G-037
     assert all("sample workspace" in text for text in st["arrived"][:3]) and st["raw_codes"] is False
     assert any("Not connected" in text for text in st["states"])
@@ -875,8 +881,9 @@ def test_console_plans_are_compared_by_features_and_limits_and_carry_no_price(co
     assert g["lists"] == 8 and "Microsoft 365 admin centre" in g["roster"] and "not checked" in g["roster"]
     assert g["ask"] and g["sample"] and g["copy"]
     groups = console["sample"]["groups"]
-    assert "worked out again" in groups["says"] and groups["heads"][:2] == ["Built-in groups", "Your groups"]
-    assert groups["opened_empty"] == 0                                    # an empty group is one line, not a row
+    # Groups are conditions now: the old address lands on the table, and an empty one is folded away, not a row.
+    assert groups["lands"].startswith("#/inventory/systems") and groups["chips"] >= 20
+    assert groups["empty_shown"] == 0 and groups["empty_folded"] >= 1
 
 
 def test_console_lists_with_no_staff_numbers_or_keys_go_in_and_what_was_left_out_stays_said(console):
@@ -928,8 +935,9 @@ def test_console_files_only_signal_rules_and_the_one_file_page(console):
     assert "A simulation" in r["connections"]["schedules"] and r["connections"]["buttons"] == 0
     assert "names 30 computers and the Free plan covers 25" in o["one_file"]["over_limit"]
     assert o["one_file"]["samples_folder"] is False and o["one_file"]["guide"] is True
-    assert o["groups_gate"] == {"compare": True, "controls": 0}
-    assert {"POST /v1/typed/tools", "POST /v1/typed/people", "POST /v1/typed/people/{id}/leaving", "POST /v1/products/owners",
+    assert o["groups_gate"]["compare"] is True and o["groups_gate"]["controls"] == 0     # a saved view is the paid part
+    assert o["groups_gate"]["chips"] >= 20                                              # conditions are on every plan
+    assert {"POST /v1/typed/tools", "POST /v1/people/records", "POST /v1/typed/people/{id}/leaving", "POST /v1/products/owners",
             "POST /v1/assets/{id}/ai-decision", "POST /v1/assets/{id}/marks"} <= set(o["writes"])
 
 

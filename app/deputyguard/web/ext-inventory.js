@@ -124,10 +124,12 @@ async function withLifecycle(rows) {
 
 // --- the Systems tab -------------------------------------------------------------------------------------------
 
-export async function systemsTab({ miniRail = null, download = null, groupForm = null } = {}) {
+export async function systemsTab({ miniRail = null, download = null, groupForm = null, savePlan = null } = {}) {
   const { h, get, state, count, link } = K;
   let page = await get("/v1/inventory/systems");
-  const groups = await quiet(get("/v1/groups"));
+  // Conditions and filters are on every plan. A saved view is not: where the plan leaves it out, that is said once.
+  let notOnPlan = null;
+  const groups = await quiet(get("/v1/groups").catch((error) => { if (error.code !== "plan_required") throw error; notOnPlan = error; return null; }));
   await withLifecycle(page.rows);
   const cols = columns(miniRail);
   const labels = new Map(page.columns.all.map((c) => [c.key, c.label]));
@@ -401,7 +403,7 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
       return h("li", { class: "row" }, h("span", {}, K.named(g.name), ` · ${count(g.count, "row")}`), button, status);
     })) : null;
     views = h("details", { class: "save-view", id: "save-view" }, h("summary", {}, "Save a view"), removal, groupForm(groups));
-  }
+  } else if (notOnPlan && savePlan && !sample) views = savePlan(notOnPlan);
 
   return [
     chips,
@@ -528,7 +530,7 @@ export async function personRecord(id) {
     ], rows) : h("p", { class: "muted small" }, emptyText));
 
   let give = null;
-  if (page.can.give_access) {
+  if (page.can.tie) {
     const role = h("select", { id: "give-role" }, page.roles.map((r) => h("option", { value: r.role, selected: r.role === "owner" }, r.title)));
     const signIn = h("select", { id: "give-sign-in" }, h("option", { value: "" }, "Choose a local sign-in"), page.sign_ins.map((s) => h("option", { value: s.key }, s.name ? `${s.label} · ${s.name}` : s.label)));
     const status = h("span", { class: "muted small", role: "status", id: "give-status" });
@@ -546,11 +548,12 @@ export async function personRecord(id) {
       try { const made = await K.send(`/v1/people/records/${p.id}/access`, { sign_in: member.value }); K.state.personAccess = made.says; K.render(); } catch (error) { tieStatus.textContent = `Not recorded: ${error.message}`; }
     });
     give = h("div", { class: "card", id: "give-access" },
-      h("h3", {}, `Give ${p.name} a role here`),
+      h("h3", {}, page.can.give_access ? `Give ${p.name} a role here` : `Say which sign-in is ${p.name}'s`),
       h("p", { class: "muted small" }, `${page.sign_in_says} Nothing is sent to them.`),
-      page.sign_ins.length ? h("div", { class: "row" }, K.field("give-role", "Role", role), K.field("give-sign-in", "Their local sign-in", signIn), go, status)
-        : h("p", { class: "muted small" }, "Every local sign-in of this build already holds a role here."),
-      page.members.length ? h("div", { class: "row" }, K.field("tie-member", "Or somebody who is already a member", member), tie, tieStatus) : null);
+      !page.can.give_access ? h("p", { class: "muted small", id: "no-new-role" }, "They are leaving, so no new role is given to them. A sign-in they already hold can still be tied to them.")
+        : page.sign_ins.length ? h("div", { class: "row" }, K.field("give-role", "Role", role), K.field("give-sign-in", "Their local sign-in", signIn), go, status)
+          : h("p", { class: "muted small" }, "Every local sign-in of this build already holds a role here."),
+      page.members.length ? h("div", { class: "row" }, K.field("tie-member", page.can.give_access ? "Or somebody who is already a member" : "A member of this workspace", member), tie, tieStatus) : null);
   }
 
   let attest = null;
@@ -592,6 +595,20 @@ export async function personRecord(id) {
         h("ul", { class: "plain-list", id: "attestations" }, page.attestations.map((a) => h("li", {}, h("a", { href: link(`/asset/${a.asset.id}`) }, named(a.asset.name)),
           ` · next review ${dayWords(a.next_review)} · ${a.by_says} `, h("span", { class: "muted small" }, K.when(a.at)))))] : null),
   };
+}
+
+// --- every table in Inventory says when it scrolls (UI-3) --------------------------------------------------------
+
+// A table wider than the room it has gets one line under it that says so. Its first column stays in view (the
+// stylesheet does that), so a row can still be read by its name.
+export function cueTables(node) {
+  for (const wrap of node.querySelectorAll(".table-wrap:not(.inv-wrap)")) {
+    const cue = K.h("p", { class: "muted small scroll-cue", hidden: true }, "More columns than fit: scroll the table sideways. The first column stays in view.");
+    wrap.after(cue);
+    wrap.classList.add("cued");
+    new ResizeObserver(() => { cue.hidden = !(wrap.scrollWidth > wrap.clientWidth + 1); }).observe(wrap);
+  }
+  return node;
 }
 
 // --- the map fits, and can be made larger (UI-4) ---------------------------------------------------------------

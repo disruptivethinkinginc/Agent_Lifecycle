@@ -177,7 +177,8 @@ export async function aiOrNot() {
       { label: "System", cell: (r) => h("a", { href: link(`/asset/${r.id}`) }, named(r.name)) },
       { label: "Type", cell: (r) => r.kind_says },
       { label: "What sources show", cell: (r) => [tag(r.sign.says, SIGN_TONE[r.sign.code] || "plain"), r.sign.current || r.sign.code === "no_sign" || r.sign.code === "listed_ai" ? null : h("div", { class: "muted small" }, "Last known: its source is out of date")] },
-      { label: "A person's answer", cell: answer },
+      // Where nobody has answered for any system, the line above says so once and the column is left out.
+      ...(page.rows.some((r) => r.decision) ? [{ label: "A person's answer", cell: answer }] : []),
       { label: "Owner", cell: (r) => (r.owner ? named(r.owner) : tag("Nobody named", "medium")) },
     ], page.rows, "No system is in this workspace yet.")),
     form);

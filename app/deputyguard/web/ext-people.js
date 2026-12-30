@@ -37,20 +37,20 @@ export function install(kit) {
       page.can_manage ? h("td", { "data-label": "Change" }, m.you ? h("span", { class: "muted small" }, "Another IT operator removes you")
         : kit.risky(`remove-${m.key}`, "Remove", `This will record that ${title(m)} (${m.title}) no longer works here. What they recorded stays, with their name as it was. Nothing is sent to them.`,
           kit.recorder(`confirm-remove-${m.key}`, `Remove ${title(m)}`, false, () => ({}), `/v1/people/${m.key}/removal`))) : null));
-    const who = h("select", { id: "add-who" }, h("option", { value: "" }, "Choose a stand-in"),
+    const who = h("select", { id: "add-who" }, h("option", { value: "" }, "Choose a local sign-in"),
       page.candidates.map((c) => h("option", { value: c.key }, c.name ? `${c.name} · ${c.label}` : c.label)));
     const role = h("select", { id: "add-role" }, h("option", { value: "" }, "Choose a role"),
       page.roles.map((r) => h("option", { value: r.role }, `${r.title}${r.takes_place ? " · takes a place" : ""}${r.fits ? "" : " · does not fit the plan"}`)));
-    const says = h("p", { id: "add-says", class: "muted", role: "status" }, "Choose a stand-in and a role.");
+    const says = h("p", { id: "add-says", class: "muted", role: "status" }, "Choose a local sign-in and a role.");
     const add = h("div", { class: "row", id: "add-go", hidden: true }, kit.recorder("person-add", "Add this person", true, () => ({ sign_in: who.value, role: role.value }), "/v1/people"));
     const choose = () => {
       const chosen = page.roles.find((r) => r.role === role.value);
       const person = page.candidates.find((c) => c.key === who.value);
       add.hidden = !(chosen && person && chosen.fits);
       says.className = chosen && !chosen.fits ? "warning" : "muted";
-      says.textContent = !chosen || !person ? (chosen ? `${chosen.does}${chosen.fits ? "" : ` ${chosen.why_not}`}` : "Choose a stand-in and a role.")
+      says.textContent = !chosen || !person ? (chosen ? `${chosen.does}${chosen.fits ? "" : ` ${chosen.why_not}`}` : "Choose a local sign-in and a role.")
         : !chosen.fits ? `Not possible on this plan. ${chosen.why_not} A business owner, a board reader or a reviewer can read here without taking a place.`
-          : `This will record: ${person.name || person.label} works here as ${chosen.title}. ${chosen.does} Nothing is sent to them: tell them yourself that their stand-in is "${person.label}".`;
+          : `This will record: ${person.name || person.label} works here as ${chosen.title}. ${chosen.does} Nothing is sent to them: tell them yourself that their sign-in is "${person.label}".`;
     };
     who.addEventListener("change", choose);
     role.addEventListener("change", choose);

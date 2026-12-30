@@ -768,8 +768,11 @@ class Service:
                 "by_says": (f"{event.payload.get('name') or person.display_name}, under their own sign-in. Not verified."
                             if own else f"Recorded by {stored.by_says} on their behalf. Not verified.")})
         state = an.person_state(person)
-        can_give = (ctx.allows("members.manage") and not view.tenant.synthetic and row["access"] is None
-                    and state in ("active", "on_leave"))
+        # A sign-in is tied to anybody still on the staff list, a leaver included: what they answer until they go
+        # is then recorded as their own. A role is given only to somebody who is staying.
+        can_tie = (ctx.allows("members.manage") and not view.tenant.synthetic and row["access"] is None
+                   and state in ("active", "on_leave", "leaving"))
+        can_give = can_tie and state != "leaving"
         return Page(
             workspace={"id": view.tenant.id, "label": view.tenant.label, "synthetic": view.tenant.synthetic},
             person=row, yours=yours, access=row["access"],
@@ -779,8 +782,8 @@ class Service:
             sign_ins=self._free_sign_ins(ctx, view) if can_give else [], roles=self._role_choices(),
             members=[{"key": key, "label": (self.store.account_by_key(key).label if self.store.account_by_key(key) else key),
                       "title": ROLE_TITLES.get(role, role)}
-                     for key, role in self.store.members(view.tenant.id).items() if key not in links] if can_give else [],
-            can={"give_access": can_give, "attest": yours and ctx.allows("ownership.answer") and bool(held["business"])},
+                     for key, role in self.store.members(view.tenant.id).items() if key not in links] if can_tie else [],
+            can={"give_access": can_give, "tie": can_tie, "attest": yours and ctx.allows("ownership.answer") and bool(held["business"])},
             access_says=(row["access"]["says"] if row["access"] else
                          "No sign-in is tied to this person. A sample's invented people hold none: in a workspace of "
                          "your own, the IT operator gives a person a role from this page." if view.tenant.synthetic else
@@ -830,8 +833,11 @@ class Service:
         """Say that a sign-in is this person's, and with a role, give them that role. A recorded answer."""
         view, an = self._own(ctx, "members.manage")
         person = self._person(view, person_id)
-        if an.person_state(person) not in ("active", "on_leave"):
-            raise InvalidRequest("That person has left or is leaving, so no role is given to them.")
+        state = an.person_state(person)
+        if state not in ("active", "on_leave", "leaving"):
+            raise InvalidRequest("That person is not on the current staff list, so no sign-in is tied to them.")
+        if role is not None and state == "leaving":
+            raise InvalidRequest("That person is leaving, so no role is given to them.")
         self._check_access(view.tenant, sign_in, role)
         status, access, says = self._give(ctx, view.tenant, person, sign_in, role)
         return Page(status=status, person={"id": person.id, "name": person.display_name}, access=access, says=says)

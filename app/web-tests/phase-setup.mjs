@@ -45,18 +45,24 @@ export function phases(t) {
       out.today = { coverage: await one("#coverage-headline"), no_source: await one("#no-source-for"), not_included: await has("#not-included"),
         sources: await one("#today-source-count"), counts: await one("#today-counts") };
 
-      await d.fresh("#/inventory?as=acct-tech", 'document.getElementById("everything-table")', "Inventory, everything");
-      out.everything = { tabs: await d.texts(".tabs a"), systems: await one("#systems-count"), sources: await one("#source-count"), explained: await one("#counts-explained"),
-        rows: await t.js('document.querySelectorAll("#everything-table tbody tr").length'), columns: await d.texts("#everything-table thead th"),
-        types: await d.texts("#type-filter option"), reviewed: await has("#reviewed-bar svg"), pick_boxes: await t.js('document.querySelectorAll("#everything-table input").length') };
-      await change("only-filter", "outside");
-      out.everything.outside = await one("#everything-shown");
-      await change("only-filter", "all");
+      // The one table of systems and AI apps, with one count, a chip to narrow it and a list of types.
+      await d.fresh("#/inventory?as=acct-tech", 'document.querySelector("#systems-table table")', "Inventory, the systems table");
+      const shown = () => one("#inv-count");
+      out.everything = { tabs: await d.texts(".tabs a"), count: await shown(), coverage: await one("#coverage-says"),
+        rows: await t.js('document.querySelectorAll("#systems-table tr[data-row]").length'), columns: await d.texts("#systems-table thead th[data-col]"),
+        offered: await t.js('Array.from(document.querySelectorAll("#column-picker label")).map((e) => e.textContent.trim())'),
+        types: await d.texts("#type-filter option"), write_controls: await t.js('document.querySelectorAll("#bulk-bar details.bulk-action").length') };
+      await t.js(`(document.querySelector('#conditions button[data-condition="outside"]').click(), true)`);
+      out.everything.outside = await shown();
+      await t.js(`(document.querySelector('#conditions button[data-condition="outside"]').click(), true)`);
       await change("type-filter", "ai_app");
-      out.everything.apps = await one("#everything-shown");
+      out.everything.apps = await shown();
       await d.press("inventory-download");
       await t.until('document.getElementById("inventory-download-status").textContent.startsWith("Downloaded")', "the download to be confirmed");
       out.everything.download = await one("#inventory-download-status");
+      // What is counted, said once: the systems, what sits beside them, and the three measures over them.
+      await d.fresh("#/inventory/coverage?as=acct-tech", 'document.getElementById("population-says")', "Inventory, coverage");
+      Object.assign(out.everything, { population: await one("#population-says"), beside: await d.texts("#population-beside li"), measures: await has("#measure-bars svg") });
 
       await d.fresh("#/inventory/aiuse?as=ins-cco", 'document.getElementById("ai-every-system")', "AI or not");
       out.ai = { says: await one("#ai-says"), people: await one("#ai-people-say"), rows: await t.js('document.querySelectorAll("#ai-every-system tbody tr").length'),
@@ -101,9 +107,13 @@ export function phases(t) {
       await d.fresh("#/add?as=acct-tech", 'document.getElementById("guide-roster")', "the guides");
       out.guides = { lists: await t.js('document.querySelectorAll("[id^=guide-]").length'), roster: await one("#guide-roster"), ask: await one("#ask-roster"),
         sample: await has("#sample-roster"), copy: await has("#copy-ask-roster") };
-      await d.fresh("#/groups?as=premium-tech", 'document.getElementById("groups-says")', "Groups");
-      out.groups = { says: await one("#groups-says"), empty: await one("#empty-groups summary"), heads: await d.texts("#main h2"),
-        opened_empty: await t.js('Array.from(document.querySelectorAll("#main details[data-group] .hint")).filter((e) => e.textContent.startsWith("0 members")).length') };
+      // Groups became conditions: the old address lands on the table, and a condition with nothing in it is folded away.
+      await t.js('(location.hash = "#/groups?as=premium-tech", true)');
+      await t.until('location.hash.startsWith("#/inventory/systems") && document.getElementById("conditions")', "the systems table, from the old Groups address");
+      await d.scan();
+      out.groups = { lands: await t.js("location.hash"), chips: await t.js('document.querySelectorAll("#conditions button.chip[data-condition]").length'),
+        empty_shown: await t.js(`document.querySelectorAll('#conditions > button.chip[data-count="0"]').length`),
+        empty_folded: await t.js(`document.querySelectorAll('#conditions-none button.chip[data-count="0"]').length`) };
       return d.finish();
     },
 
@@ -146,17 +156,18 @@ export function phases(t) {
         imports_sent: t.requests.slice(sent).filter((r) => r.method === "POST" && r.url.endsWith("/v1/imports")).length };
 
       // One person named as the owner of an AI app and of a system, from the same list.
-      await d.fresh("#/inventory?as=operator", 'document.getElementById("bulk-owner-go")', "Inventory, everything");
-      out.inventory = { systems: await one("#systems-count"), rows: await d.texts("#everything-table tbody tr td:nth-child(2)") };
+      await d.fresh("#/inventory?as=operator", 'document.getElementById("bulk-owner-go")', "Inventory, the systems table");
+      out.inventory = { systems: await one("#inv-count"), rows: await d.texts("#systems-table tr[data-row] th.name") };
       // What was left out is a standing record: it is still said when Today is opened again.
       await d.fresh("#/today?as=operator", 'document.getElementById("today-headline") && document.getElementById("not-included")', "Today again");
       out.found.still_said = await one("#not-included");
       await d.fresh("#/inventory?as=operator", 'document.getElementById("bulk-owner-go")', "Inventory again");
-      await t.js(`(() => { const boxes = Array.from(document.querySelectorAll('#everything-table input[data-pick^="prd_"]')); boxes[0].click(); return true; })()`);
+      await t.js(`(() => { const boxes = Array.from(document.querySelectorAll('#systems-table input[data-pick^="prd_"]')); boxes[0].click(); return true; })()`);
       out.inventory.owner = await pickFirst("bulk-owner");
-      await d.record("bulk-owner-go", 'document.getElementById("everything-table")', "the list with the owner named");
+      await d.press("bulk-owner-go");
+      await t.until('document.getElementById("bulk-status").textContent.includes("is named for")', "the owner named for the ticked row");
       await change("type-filter", "ai_app");
-      out.inventory.app_owners = await d.texts("#everything-table tbody tr td:nth-child(6)");
+      out.inventory.app_owners = await d.texts('#systems-table tr[data-row] td[data-label="Owner"]');
       await d.fresh("#/inventory/applications?as=operator", 'document.getElementById("app-owner-card")', "applications");
       out.inventory.application_columns = await d.texts("#main thead th");
       out.inventory.unusual = { flagged: await t.js('document.querySelectorAll("#main .unusual-name").length'),
@@ -184,9 +195,12 @@ export function phases(t) {
       await d.set("typed-tool-name", "Meeting notes bot");
       await d.record("typed-tool-add", 'document.getElementById("typed-result").textContent.includes("Meeting notes bot")', "the typed tool");
       out.typed = { tool: await one("#typed-result") };
-      await d.set("typed-person-name", "Sam Okafor");
-      await d.record("typed-person-add", 'document.getElementById("typed-result").textContent.includes("Sam Okafor")', "the typed person");
-      out.typed.person = await one("#typed-result");
+      // One person is added in one place: the form points at People in Inventory, which looks for the name first.
+      await d.fresh(await t.js(`document.querySelector("#typed-person a").getAttribute("href")`), 'document.getElementById("person-add-go")', "People, with the add form open");
+      await d.set("person-name", "Sam Okafor");
+      await d.record("person-add-go", 'document.getElementById("person-result")', "the person added");
+      out.typed.person = await one("#person-result");
+      await d.fresh("#/add?as=operator", 'document.getElementById("typed-leaver")', "the typed forms again");
       await t.js(`(() => { const s = document.getElementById("typed-leaver"); s.value = Array.from(s.options).find((o) => o.textContent === "Bo Lind").value; return true; })()`);
       await d.set("typed-last-day", "2027-01-15");
       await d.record("typed-leaving-add", 'document.getElementById("typed-result").textContent.includes("last day")', "the typed leaving date");
@@ -213,8 +227,10 @@ export function phases(t) {
       await t.until('document.getElementById("import-file")', "the file previewed");
       out.one_file = { over_limit: await one("#over-limit"), samples_folder: (await d.shown()).includes("samples folder"), guide: await has("#guide-device_software"),
         note: await one("#one-file-note") };
-      await d.fresh("#/groups?as=operator", 'document.getElementById("plan-gate")', "the groups notice on Free");
-      out.groups_gate = { compare: await has("#compare-plans-groups"), controls: await t.js('document.querySelectorAll("#main button, #main input, #main select").length') };
+      // On Free the conditions are still there. What the plan leaves out is a saved view, said in words with nothing to press.
+      await d.fresh("#/inventory/systems?as=operator", 'document.getElementById("save-view-plan")', "the saved-view notice on Free");
+      out.groups_gate = { compare: await has("#compare-plans-groups"), controls: await t.js('document.querySelectorAll("#save-view-plan button, #save-view-plan input, #save-view-plan select").length'),
+        chips: await t.js('document.querySelectorAll("#conditions button.chip[data-condition]").length') };
       return d.finish();
     },
 
