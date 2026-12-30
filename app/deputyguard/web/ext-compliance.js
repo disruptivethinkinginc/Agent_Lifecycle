@@ -206,9 +206,9 @@ export async function viewReports(x) {
     x.planned([
       ["Sending the digest", "the digest is a preview on this page. Nothing is emailed or posted."],
       ["A brief drawn every quarter", "the one-page brief under Brief is the document to hand to management. It is drawn when someone opens it. Nothing draws it on a schedule and nothing is sent."],
-      ["Open obligations and change history", "Today and What changed are on screen only."],
+      ["Open obligations and change history", "The workbench and What changed are on screen only."],
       ["Departure record", "the departure preview records nothing, so there is nothing to export."],
-      ["Retirement Evidence Record as a file", "what is on record is shown on each retirement case, under Requests. No file of it is produced here."],
+      ["Retirement Evidence Record as a file", "what is on record is shown on each retirement case, under Cases. No file of it is produced here."],
       ["A disposal certificate as a file", "whether one could be issued, and why not, is shown on each disposal case. Nothing here deletes anything or certifies that anything is gone."],
     ]));
 }
@@ -297,7 +297,7 @@ function samplesCard(id, revs) {
         ` · ${METHOD[r.method] || r.method} · ${resultWords(r.result)} · frozen ${kit.when(r.frozen_at)}`)))] : null,
     revs.can.rely && others.length ? h("details", { class: "evidence no-print", id: "rely-form" },
       h("summary", {}, "Mark the sample this review relies on"),
-      h("p", { class: "muted small" }, "The review's headline, this page and its row on Reports follow this mark and nothing else. Nobody marks a sample they drew themselves. Every earlier mark is kept."),
+      h("p", { class: "muted small" }, "The review's headline, this page and its row under Assurance follow this mark and nothing else. Nobody marks a sample they drew themselves. Every earlier mark is kept."),
       kit.field("rely-sample", "Which sample", which), kit.field("rely-reason", "Why this one", why),
       kit.risky("rely-ask", "Mark as relied on", "Every figure this review reports will come from the sample you chose, for everyone who reads it. The other samples stay as they are.",
         kit.recorder("rely-confirm", "Yes, rely on this sample", false, () => ({ sample_id: which.value, reason: why.value }), `/v1/exams/${id}/relied-sample`))) : null,

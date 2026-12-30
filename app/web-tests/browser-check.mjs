@@ -158,6 +158,9 @@ const PER_KIND = { asset: 8, owners: 4, product: 3, evidence: 3, quarantine: 2, 
   decision: 2, matter: 2, sample: 2, exception: 2, report: 2, requests: 4 };
 // The people package's screens exist once per workspace and are linked from every sample's Settings and Today.
 Object.assign(PER_KIND, { people: 2, log: 2, pilot: 2, leaving: 2, trend: 2, brief: 3 });
+// A section's pages exist once per workspace too, and every page of a section links to all of its tabs. Twice the
+// number of tabs takes each tab at least once.
+Object.assign(PER_KIND, { cases: 18, obligations: 6, assurance: 10, reports: 10, settings: 14, workbench: 4 });
 
 async function crawl(from = CRAWL_FROM, perKind = PER_KIND) {
   const report = { visited: 0, kinds: {}, unavailable: [], untitled: [], dead_controls: [], buttons: [] };
@@ -627,7 +630,7 @@ async function run() {
   keyboard.next_action_text = (await js(rect("#next-action"))).text;
   keyboard.workspace_label = await js('document.getElementById("workspace-name").textContent.trim()');
   await key("Escape", "Escape", 27);
-  await until('location.hash.startsWith("#/today") && !document.getElementById("blocker")', "the return to Today");
+  await until('location.hash.startsWith("#/workbench") && !document.getElementById("blocker")', "the return to the workbench");
   keyboard.closed_with_escape = true;
   await until(`document.querySelector(${JSON.stringify(DEPARTURE)})`, "Today after closing");
   await sleep(100);
@@ -1063,10 +1066,10 @@ async function dg01c() {
     await until(`document.querySelector("#main > *") !== window.__before && (${ready})`, what);
   };
 
-  // The compliance officer: Reports, the examination, then one decision that cannot be reconstructed.
+  // The compliance officer: Assurance, the examination, then one decision that cannot be reconstructed.
   const read = [];
-  await send("Page.navigate", { url: `${base}/#/reports?as=ins-cco` });
-  await until('document.querySelector(\'#compliance a[href*="/exam/"]\')', "the compliance workspace on Reports");
+  await send("Page.navigate", { url: `${base}/#/assurance?as=ins-cco` });
+  await until('document.querySelector(\'#compliance a[href*="/exam/"]\')', "the compliance workspace under Assurance");
   out.workspace_label = await js('document.getElementById("workspace-name").textContent.trim()');
   read.push(await shown());
   await follow('#compliance a[href*="/exam/"]', 'document.getElementById("population-count") && document.getElementById("sample-count")', "the review");
@@ -1103,17 +1106,19 @@ async function dg01c() {
   await fresh("#/matters?as=ins-it", 'document.querySelector("#main h1")', "the matter list as IT");
   out.it_matters = await js(textOf("#main h1"));
 
-  // Counsel: the same Reports screen leads to the matter, with its title.
-  await fresh("#/reports?as=ins-counsel", 'document.getElementById("matters-link")', "Reports as counsel");
-  await follow("#matters-link", 'document.querySelector("#main .matter")', "the matter list as counsel");
+  // Counsel: Cases leads to the matter, with its title. Holds and matters is one of the types counsel may choose.
+  await fresh("#/cases?as=ins-counsel", 'document.querySelector(\'#case-type option[value="holds"]\')', "Cases as counsel");
+  await fresh("#/cases/holds?as=ins-counsel", 'document.querySelector("#main .matter")', "the matter list as counsel");
   out.counsel_sees_title = (await shown()).includes(MATTER_TITLE);
   // The auditor reads the examination and is offered no matter.
-  await fresh("#/reports?as=ins-audit", 'document.querySelector(\'#compliance a[href*="/exam/"]\')', "Reports as the auditor");
-  out.audit_matters_link = await js('Boolean(document.getElementById("matters-link"))');
+  await fresh("#/assurance?as=ins-audit", 'document.querySelector(\'#compliance a[href*="/exam/"]\')', "Assurance as the auditor");
+  await fresh("#/cases?as=ins-audit", 'document.getElementById("case-type")', "Cases as the auditor");
+  out.audit_matters_link = await js(`Boolean(document.querySelector('#case-type option[value="holds"], #main a[href*="/matters"], #main a[href*="/cases/holds"]'))`);
 
   // Every link these screens offer leads somewhere, and nothing on them can be pressed to change anything.
   const walked = await crawl(["#/today?as=ins-cco", "#/inventory/assets?as=ins-cco", "#/reports?as=ins-cco", "#/sources?as=ins-cco",
-    "#/today?as=ins-it", "#/reports?as=ins-it", "#/reports?as=ins-counsel", "#/reports?as=ins-audit"],
+    "#/today?as=ins-it", "#/reports?as=ins-it", "#/reports?as=ins-counsel", "#/reports?as=ins-audit",
+    "#/assurance?as=ins-cco", "#/assurance?as=ins-audit", "#/cases?as=ins-counsel"],
   { asset: 5, owners: 2, product: 2, evidence: 4, decision: 4, exam: 4, inventory: 8, retirement: 2, quarantine: 2, matter: 2,
     sample: 2, exception: 2 });
   Object.assign(out, { visited: walked.visited, left_unvisited: walked.left_unvisited, unavailable: walked.unavailable,
@@ -1194,8 +1199,8 @@ async function dg02c() {
   const api = (path, who) => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
 
   // Counsel: a matter, then a hold on one asset with two custodians.
-  await send("Page.navigate", { url: `${base}/#/reports?as=counsel` });
-  await until('document.getElementById("matters-link")', "Reports as counsel");
+  await send("Page.navigate", { url: `${base}/#/cases?as=counsel` });
+  await until('document.querySelector(\'#case-type option[value="holds"]\')', "Cases as counsel, with holds and matters among its types");
   await d.fresh("#/matters?as=counsel", 'document.getElementById("matter-open")', "the matter list with its form");
   await d.set("matter-title", PRACTICE_TITLE);
   await d.record("matter-open", 'location.hash.includes("/matter/mtr_") && document.getElementById("hold-place")', "the new matter");
@@ -1239,7 +1244,7 @@ async function dg02c() {
   out.it_matter_page = await js(textOf("#main h1"));
 
   // The second workspace: a compliance officer opens an examination and an auditor freezes its sample.
-  await d.fresh("#/reports?as=compliance", 'document.getElementById("exam-open")', "Reports as the compliance officer");
+  await d.fresh("#/assurance?as=compliance", 'document.getElementById("exam-open")', "Assurance as the compliance officer");
   await d.set("exam-ref", "EX-21");
   await d.set("exam-title", "Underwriting review, practice run");
   await d.set("exam-from", "2026-01-01");
@@ -1329,8 +1334,8 @@ async function dg03c() {
   const due = cell("#incident-clocks", NOTICE, ".legal-due");
 
   // The compliance officer records the profile. No requirement follows from it.
-  await send("Page.navigate", { url: `${base}/#/reports?as=compliance` });
-  await until('document.getElementById("obligations-link")', "Reports with the way to obligations");
+  await send("Page.navigate", { url: `${base}/#/workbench?as=compliance` });
+  await until('document.querySelector(\'#nav a[href^="#/obligations"]\') && document.getElementById("today-headline")', "the workbench with the way to obligations");
   await d.fresh("#/obligations?as=compliance", 'document.getElementById("profile-save")', "obligations with the profile form");
   out.before = { requirements: (await d.texts("#requirements tbody tr")).length, empty: await one("#requirements .empty"),
     compliance_activates: await js('Boolean(document.getElementById("pack-activate"))') };
@@ -1445,8 +1450,8 @@ async function dg03c() {
   out.no_percentage = read.every((text) => !/%|percent|compliance score|pass rate|fully compliant/i.test(text));
 
   // IT reads no incident and no deadline.
-  await d.fresh("#/reports?as=operator-2", 'document.querySelector("#main h1")', "Reports as IT");
-  out.it_deadlines_link = await js('Boolean(document.getElementById("deadlines-link"))');
+  await d.fresh("#/obligations/rules?as=operator-2", 'document.getElementById("section-tabs")', "Obligations as IT");
+  out.it_deadlines_link = await js(`Boolean(document.querySelector('#main a[href*="/deadlines"]'))`);
   await d.fresh(`#/incident/${incident}?as=operator-2`, 'document.querySelector("#main h1")', "the incident as IT");
   out.it_incident = await one("#main h1");
   await d.fresh("#/deadlines?as=operator-2", 'document.querySelector("#main h1")', "deadlines as IT");

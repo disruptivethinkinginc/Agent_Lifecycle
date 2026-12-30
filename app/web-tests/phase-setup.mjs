@@ -81,7 +81,7 @@ export function phases(t) {
         arrived: await d.texts("#sources-account tbody tr td:nth-child(3)"), states: await d.texts("#sources-account tbody tr td:nth-child(2)"),
         raw_codes: /declared_incomplete|watermark_lag|rows_quarantined/.test(await one("#settings-sources")),
         flagged: await t.js('document.querySelectorAll("#settings-sources .unusual-name").length') };
-      await d.record("settings-tab-rules", 'document.getElementById("file-only") && location.hash.startsWith("#/sources/rules")', "Data rules, from its tab");
+      await d.record("settings-tab-rules", 'document.getElementById("file-only") && location.hash.startsWith("#/settings/rules")', "Data rules, from its tab");
       out.settings.rules_shown = await t.js('Array.from(document.querySelectorAll(".settings-section")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-section"))');
       out.settings.rules = { file_only: await one("#file-only-says"), fields: await one("#fields-taken"), signals: await one("#signal-rules-says"),
         controls: await t.js('document.querySelectorAll("#settings-rules button, #settings-rules input").length') };

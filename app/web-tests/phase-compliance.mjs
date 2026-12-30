@@ -141,7 +141,7 @@ export function phases(t) {
       const d = t.driver(out);
       await t.send("Page.navigate", { url: `${t.base}/#/today?as=compliance` });
       await t.until('document.getElementById("today-headline")', "Today as the compliance officer");
-      await d.fresh("#/reports?as=compliance", 'document.getElementById("exam-open")', "Reports as the compliance officer");
+      await d.fresh("#/assurance?as=compliance", 'document.getElementById("exam-open")', "Assurance as the compliance officer");
       await d.set("exam-ref", "EX-31");
       await d.set("exam-title", "Underwriting review, second run");
       await d.set("exam-from", "2026-01-01");

@@ -833,7 +833,7 @@ def test_browser_a_route_is_named_belongs_to_one_workspace_and_a_shared_destinat
     assert "security-duty@company.test" in own and "Tested and accepted" in own
     assert any(row.startswith("Compliance") and "None. The workspace's routes are used." in row for row in v["audience_rows"])
     assert any(row.startswith("Counsel") and "Never handed to a route." in row for row in v["audience_rows"])
-    for word in ("Security on call's own", "Primary route", "Backup route", "Today, in DeputyGuard", "Counsel", "never handed to a route"):
+    for word in ("Security on call's own", "Primary route", "Backup route", "Workbench, in DeputyGuard", "Counsel", "never handed to a route"):
         assert word in v["picture"], word
     assert v["picture"].count("Counsel") == 1
     assert "The table shows the same" in v["picture_label"]

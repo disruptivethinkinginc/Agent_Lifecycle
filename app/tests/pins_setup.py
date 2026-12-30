@@ -17,4 +17,4 @@ ROUTES: dict[str, tuple[str, ...]] = {
 # Buttons a read-only sample sign-in is offered: each reads, copies, downloads or rearranges the screen.
 BUTTONS: set[str] = {"Download a sample file", "Copy the request",
                      # the parts of Settings
-                     "Sources", "Connections", "AI-use signals", "Plan", "Data rules", "Imports"}
+                     "Sources", "Connections", "AI-use signals", "Imports"}

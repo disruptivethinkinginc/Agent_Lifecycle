@@ -283,7 +283,7 @@ OBSERVED = {"attempt", "blocked", "interaction", "tool_attempt", "tool_completed
 
 class NotEnrolled(CaseRefused):
     def __init__(self, code: str = "not_enrolled", message: str | None = None) -> None:
-        super().__init__(code, message or "No connector is connected for this. Connect one under Sources first.")
+        super().__init__(code, message or "No connector is connected for this. Connect one under Settings, Sources and imports first.")
 
 
 TASKS = {

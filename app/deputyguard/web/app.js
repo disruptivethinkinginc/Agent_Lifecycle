@@ -509,7 +509,7 @@ async function viewBrief() {
   printIt.addEventListener("click", () => print());
   // The same page with staff given by role. A reader who may see names chooses; one who may not is not offered them.
   const swap = reads ? h("button", { type: "button", id: "board-copy" }, page.board_copy ? "Full copy, with names" : "Board copy, without staff names") : null;
-  if (swap) swap.addEventListener("click", () => { location.hash = link("/brief", page.board_copy ? {} : { copy: "board" }); });
+  if (swap) swap.addEventListener("click", () => { location.hash = link(page.board_copy ? "/reports/brief" : "/reports/board"); });
   const dueWords = (d) => `${localWords(d.legal_due_local, true)}${d.zone ? `, ${d.zone.replace(/_/g, " ")} time` : ""}`;
   const left = (hours) => (hours < 0 ? `overdue by ${-hours} h` : hours < 72 ? `in ${hours} h` : `in ${Math.floor(hours / 24)} days`);
   return h("div", {},
@@ -569,7 +569,7 @@ async function viewBrief() {
       h("h2", {}, "What this does not show"),
       h("ul", { class: "brief-list small", id: "brief-limits" }, page.limits.map((line) => h("li", {}, line)), added("limit").map((item) => h("li", {}, item.text)))),
     h("p", { class: "no-print" }, role === "board" ? h("a", { class: "next quiet", href: link("/trend") }, "Compare with earlier periods")
-      : [h("a", { class: "next quiet", href: link("/today") }, "Back to Today"), " ", h("a", { class: "next quiet", href: link("/trend") }, "Compare with earlier periods")]));
+      : [h("a", { class: "next quiet", href: link("/today") }, "Back to the workbench"), " ", h("a", { class: "next quiet", href: link("/trend") }, "Compare with earlier periods")]));
 }
 
 // --- Today: built for whoever is looking --------------------------------------------------------
@@ -2205,7 +2205,7 @@ async function viewRequests(tab) {
   return h("div", {},
     head("Requests", "What waits on you comes first. Then what was asked for, what a reviewer allowed and what a source lists as in place. The three are kept apart."),
     page.plan_note ? requestGate(page.plan_note) : null,
-    h("div", { class: "tabs", role: "navigation", "aria-label": "Lists under Requests", id: "request-tabs" },
+    h("div", { class: "tabs", role: "navigation", "aria-label": "Lists of requests", id: "request-tabs" },
       REQUEST_LISTS.map(([key, label]) => h("a", { href: link(key === "waiting" ? "/requests" : `/requests/${key}`), "aria-current": key === current ? "page" : null },
         key in counts ? `${label} (${counts[key]})` : label))),
     page.can_propose ? h("p", {}, h("a", { class: "next", id: "new-request", href: link("/requests/new") }, "Draft a request")) : null,
@@ -2253,7 +2253,7 @@ async function viewRequestNew() {
     return h("div", {}, head("Draft a request", null, crumbs),
       space.plan.includes.approvals
         ? h("p", { class: "empty" }, "This sign-in cannot draft an access request.")
-        : requestGate("Access requests and approvals are part of the Professional plan. Requests already recorded stay readable, and new access is shown on Today on every plan."));
+        : requestGate("Access requests and approvals are part of the Professional plan. Requests already recorded stay readable, and new access is shown on the Workbench on every plan."));
   }
   const [assets, owners] = await Promise.all([get("/v1/agents", { limit: 200 }), get("/v1/owners")]);
   const registered = assets.agents.filter((a) => a.key && a.lifecycle === "registered");
@@ -3989,7 +3989,7 @@ async function viewMatter(id) {
   state.matterNote = null;
   const incidents = m.can.link ? await get("/v1/incidents").then((page) => page.incidents.filter((i) => !m.incidents.some((x) => x.id === i.id))).catch(() => []) : [];
   const incident = choice("matter-incident", incidents.map((i) => [i.id, `${i.number} · ${i.title}`]));
-  const ask = `Counsel asks that an incident be opened so that what happened is recorded with its times and any deadlines can be worked out. Please open one under Deadlines and tell counsel its number (${m.number} is counsel's own reference and is not for the incident record).`;
+  const ask = `Counsel asks that an incident be opened so that what happened is recorded with its times and any deadlines can be worked out. Please open one under Obligations, Deadlines and tell counsel its number (${m.number} is counsel's own reference and is not for the incident record).`;
   const asked = await kit.slot("outbox", { id: `matter-incident:${m.id}`, to: "Compliance officer or security lead", about: "Please open an incident", text: ask, restricted: "matters.read" });
   return h("div", {},
     head(m.title, `${m.number}. Counsel's eyes only. DeputyGuard preserves nothing itself and cannot stop deletion in another system: a hold stops disposal in this workspace and records what each custodian's system reported.`,
@@ -4135,7 +4135,7 @@ function routePicture(routes) {
     { title: "A notice for", nodes: routes.audience_routes.map((a) => ({ id: `a-${a.audience}`, label: a.words,
       sub: a.audience === "legal" ? "never handed to a route" : a.holders ? `${a.holders} here now` : "nobody holds it now", tone: a.holders ? null : "unknown" })) },
     ...(tried.length ? [{ title: "Is tried on (simulated)", nodes: tried }] : []),
-    { title: "And is always kept", nodes: [{ id: "today", label: "Today, in DeputyGuard", sub: "whatever a route does" }] }] });
+    { title: "And is always kept", nodes: [{ id: "today", label: "Workbench, in DeputyGuard", sub: "whatever a route does" }] }] });
 }
 
 async function viewNotifications() {
@@ -4174,7 +4174,7 @@ async function viewNotifications() {
     h("div", { class: "card", id: "routes" },
       h("h3", {}, "Routes"),
       h("p", { class: "verdict plain", id: "routes-belong" }, routes.belongs_to),
-      h("p", { class: "muted" }, "A destination is an identifier a provider issued, never a display name: a channel can be renamed or reused. Everything that needs someone is also kept on Today, on every plan, whatever happens to a route."),
+      h("p", { class: "muted" }, "A destination is an identifier a provider issued, never a display name: a channel can be renamed or reused. Everything that needs someone is also kept on the Workbench, on every plan, whatever happens to a route."),
       h("p", { class: "muted small" }, routes.lookup_says),
       routes.plan_note ? h("p", { class: "muted", id: "routes-plan" }, routes.plan_note) : null,
       primary.node, fallback.node,
@@ -4204,7 +4204,7 @@ async function viewNotifications() {
         { label: "Destination", cell: ([, route]) => [`${cap(route.service)} · ${route.team_name ? `${route.team_name} · ${route.channel_name}` : "team and channel not named"}`, h("div", { class: "mono small" }, `${route.workspace_ref} · ${route.conversation_ref}`)] },
         { label: "State", cell: ([, route]) => [h("span", { class: `tag ${ROUTE_TONE[route.mark] || "medium"}` }, route.mark), route.clash ? [" ", tag("Used by two workspaces", "high")] : null] },
         { label: "Last notice handed to it", cell: ([, route]) => (route.last_delivery ? `${cap(route.last_delivery.state)}, ${when(route.last_delivery.at)}` : "None yet") },
-      ], listed, "No route is set. Every notice is kept on Today, in DeputyGuard.")),
+      ], listed, "No route is set. Every notice is kept on the Workbench, in DeputyGuard.")),
     all && all.workspaces.length > 1 || (all && (all.clashes || all.elsewhere)) ? h("div", { class: "card", id: "all-routes" },
       h("h3", {}, "Every route of the workspaces you administer"),
       h("p", { class: all.clashes || all.elsewhere ? "verdict high" : "muted", id: "all-routes-says" }, all.says),
@@ -5015,7 +5015,7 @@ async function viewSources(section) {
         ["Imports and reads that start by themselves", "every import is one you start, and a read schedule only says when a read is due: a person asks for what is due."],
         ["A sign-in for owners", "an owner's answer is recorded by a workspace member on their behalf, and the record names that member."],
         ["Granting access", "an approved request grants nothing. Only a source's own listing shows what is in place."],
-        ["Notifications outside this build", "routes are simulated: nothing is emailed or posted anywhere. What needs someone is on Today."],
+        ["Notifications outside this build", "routes are simulated: nothing is emailed or posted anywhere. What needs someone is on the Workbench."],
         ["Live connections", "every source is a file you import or a scripted fixture on this computer. No named customer system is connected, and none can be from here."]]),
     ],
     rules: rules ? [h("h2", {}, "Data rules"), rules] : null,
@@ -5152,7 +5152,7 @@ function importResult(r) {
     r.coverage ? h("p", {}, r.coverage.statement) : null,
     h("p", { class: "muted" }, r.note),
     rejected ? h("p", {}, `${count(rejected, "row")} rejected by the server. Field names only are kept; the values are not stored.`) : null,
-    h("p", {}, h("a", { class: "next", href: link("/today") }, "Open Today")));
+    h("p", {}, h("a", { class: "next", href: link("/today") }, "Open the workbench")));
 }
 
 // Above a plan limit nothing is stored until the operator names what to keep. Nothing is preselected
@@ -5673,7 +5673,7 @@ function memberLink(m) {
 
 // A group's rule in the words a person would use for it.
 const GROUP_SUBJECT = { asset: ["system", "systems"], application: ["application", "applications"] };
-const GROUP_FIELD = { type: "type", approval: "approval", lifecycle: "place in its life", risk: "risk", owner: "owner", finding: "open item on Today", ai: "AI features", installed: "installed on a computer" };
+const GROUP_FIELD = { type: "type", approval: "approval", lifecycle: "place in its life", risk: "risk", owner: "owner", finding: "open item on the Workbench", ai: "AI features", installed: "installed on a computer" };
 const GROUP_VALUE = { not_on_roster: "no longer on the staff list", not_matched: "not matched to the staff list", name_only: "a name only", unassigned: "nobody named", roster_unavailable: "no staff list to check",
   on_leave: "on leave", departed: "has left", owner_missing: "owner missing", unreviewed_ai: "AI nobody has reviewed", material_access_change: "access that changed", exit_incomplete: "exit plan incomplete",
   retired_activity_returned: "ran after it was retired", unclassified: "not classified", unreviewed: "not reviewed", none: "none" };
@@ -5722,7 +5722,7 @@ async function viewGroups() {
   } catch (error) {
     if (error.code !== "plan_required") throw error;
     return h("div", {}, head("Groups", lede), planGate("Groups", error, "plan-gate"), extSetup.comparePlans("compare-plans-groups"),
-      h("p", {}, h("a", { class: "next quiet", href: link("/today") }, "Open Today")));
+      h("p", {}, h("a", { class: "next quiet", href: link("/today") }, "Open the workbench")));
   }
   const remove = (g) => {
     const status = h("span", { class: "muted small", role: "status" });
@@ -5863,7 +5863,7 @@ function viewNotAdded() {
   return h("div", {},
     head("Not added to a workspace yet", "This stand-in works in someone else's workspace, once it has been added there."),
     h("div", { class: "card", id: "not-added" },
-      h("p", {}, `Ask the IT operator of the workspace to add this stand-in on its People screen, as ${ROLE_WORDS[role] || role}. In the list there it is called "${(PRINCIPALS.find((p) => p.key === state.principal) || {}).says || state.principal}".`),
+      h("p", {}, `Ask the IT operator of the workspace to add this stand-in under Settings, Access, as ${ROLE_WORDS[role] || role}. In the list there it is called "${(PRINCIPALS.find((p) => p.key === state.principal) || {}).says || state.principal}".`),
       h("p", { class: "muted small" }, ROLE_DOES[role] || ""),
       h("p", { class: "muted small" }, "Nothing is sent when a person is added: no invitation, no email and no password exist in this build. A stand-in is a local record of who is meant to work where, and whoever adds you tells you themselves.")));
 }

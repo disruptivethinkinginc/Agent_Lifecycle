@@ -221,7 +221,7 @@ export function install(kit) {
     h("p", { class: "muted" }, "One page that says what is not covered, what waits for a decision and who decides it, with a copy that leaves staff names out."),
     h("div", { class: "row" }, h("a", { class: "next", id: "open-brief", href: kit.link("/brief") }, "Open the one-page brief"),
       h("a", { class: "next quiet", id: "open-trend", href: kit.link("/trend") }, "Compare with earlier periods")),
-    h("p", { class: "muted small" }, "The brief has a switch for the board copy. A board or committee reader added on People opens straight onto that copy and sees nothing else.")) : null));
+    h("p", { class: "muted small" }, "The brief has a switch for the board copy. A board or committee reader added under Settings, Access opens straight onto that copy and sees nothing else.")) : null));
 
   // Settings: the people of the workspace, its log, the pilot's paperwork and the way out.
   kit.extend("sources.end", ({ space }) => h("section", { class: "card", id: "people-links" },

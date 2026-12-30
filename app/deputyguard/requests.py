@@ -285,10 +285,10 @@ class Requests:
             text = ("Nobody has been asked yet. " + (
                 f"When you send it for review, it goes to {who}." if reviewers else
                 "When you send it for review it waits for a reviewer, and nobody in this workspace holds that role "
-                "yet: add one under People."))
+                "yet: add one under Settings, Access."))
         elif state == "in_review":
             text = (f"Waiting on {who}." if reviewers else
-                    "Waiting for a reviewer, and nobody in this workspace holds that role: add one under People.")
+                    "Waiting for a reviewer, and nobody in this workspace holds that role: add one under Settings, Access.")
         elif state == "approved":
             text = "Approved. The administrator of the granting system is asked next, by a person: nothing was sent."
         else:

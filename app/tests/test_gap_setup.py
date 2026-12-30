@@ -456,7 +456,7 @@ def test_g039_the_digest_says_how_it_fits_with_today_and_what_changed(w):
     resolved = only(digest["resolved"])
     assert resolved["because"].startswith("Open a week ago and not open now.")
     assert resolved["console"] == f"/#/product/{resolved['subject']['id']}"
-    assert "How this fits with Today and What changed" in digest["text"] and first in digest["text"]
+    assert "How this fits with the Workbench and What changed" in digest["text"] and first in digest["text"]
     changes = read(w, "/v1/changes")
     assert "What people recorded here" in changes["says"]
     assert "the weekly digest counts 1 finding resolved this week" in changes["says"]
