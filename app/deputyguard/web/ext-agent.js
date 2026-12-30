@@ -152,8 +152,20 @@ function withAt(href) {
   return K.link(path, Object.fromEntries(new URLSearchParams(query)));
 }
 
+// Where the lifecycle package is present, its first step for this reader is the step of the record: it holds the form.
+// A sample offers none of those forms, so there the step stays the one worked out from what is on record.
+async function lifecycleStep(id) {
+  if (!K.has("lifecycleForms")) return null;
+  const said = await K.get(`/v1/assets/${id}/lifecycle`).catch(() => null);
+  const step = said && !said.synthetic && Array.isArray(said.steps) ? said.steps.find((s) => s.mine) : null;
+  if (!step || !(step.at || step.href)) return null;
+  const away = !step.at || step.key === "not_allowed";
+  return { key: `lifecycle_${step.key}`, kind: "do", label: step.action, why: /[.?!]$/.test(step.ask) ? step.ask : `${step.ask}.`, can: true, refused: null, at: away ? null : step.at, href: away ? step.href : null };
+}
+
 export async function header(page, { title, unusual, hold }) {
   const { h } = K;
+  page.next_step = await lifecycleStep(page.asset.id) || page.next_step;
   const [top, given] = await Promise.all([facts(page), K.slot("nextStep", { kind: "asset", id: page.asset.id })]);
   // Where the record of approvals has moved on, the claim no longer stands against it.
   const conflicts = page.conflicts.filter((c) => c.key !== "approval" || top.approval.state === "claimed" || top.approval.state === "out_of_date");
@@ -310,7 +322,7 @@ export function before(id) {
   const cards = [];
   for (let el = pressed && pressed.parentElement; el && el !== main && main.contains(el); el = el.parentElement) if (el.id) cards.push({ id: el.id, top: el.getBoundingClientRect().top });
   pressed = null;
-  return { says: (SAID.find(([pattern]) => pattern.test(wrote.path)) || [null, "Recorded."])[1], arrived: false, cards, y: scrollY,
+  return { says: wrote.says || (SAID.find(([pattern]) => pattern.test(wrote.path)) || [null, "Recorded."])[1], arrived: false, cards, y: scrollY,
     open: Array.from(main.querySelectorAll("details[open][id]")).map((d) => d.id) };
 }
 

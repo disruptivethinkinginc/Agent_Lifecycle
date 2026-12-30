@@ -313,7 +313,9 @@ STAND_INS = """
 kit.provide("stage", () => ({ stage: "in_use", label: "In use (stand-in)", since: "2026-03-01T00:00:00Z", stages: [] }));
 kit.provide("tier", () => ({ tier: "high", reason: "Prices renewals", basis: "3 answers" }));
 kit.provide("approvalRecord", () => ({ state: "approved", approver: "Helen Brandt", at: "2026-11-20", version: "r2", expiry: "2027-11-20", kept_in: "Committee minutes" }));
-kit.provide("nextStep", (about) => h("a", { class: "next", id: "stand-in-step", href: link("/cases") }, `Stand-in step for one ${about.kind}`));
+kit.provide("lifecycleBar", () => h("div", { class: "card", id: "lifecycle" }, "Eight stages (stand-in)"));
+kit.provide("lifecycleForms", () => [h("details", { class: "card section", id: "lc-tier" }, h("summary", {}, "Set the tier"), h("button", { type: "button", id: "lc-tier-go" }, "Record these answers"))]);
+kit.provide("nextStep", (about) => state.principal === "ins-it" ? null : h("a", { class: "next", id: "stand-in-step", href: link("/cases") }, `Stand-in step for one ${about.kind}`));
 """
 
 
@@ -322,6 +324,13 @@ def with_stand_ins(app):
     marker = "for (const module of PACKAGES) module.install(kit);"
 
     async def wrapped(scope, receive, send_):
+        if scope["type"] == "http" and re.fullmatch(r"/v1/assets/agt_[0-9a-f]{20}/lifecycle", scope["path"]):
+            said = {"synthetic": False, "steps": [
+                {"key": "approve", "mine": False, "ask": "Approve it", "action": "Decide", "at": "lc-approve"},
+                {"key": "tier", "mine": True, "ask": "Answer five questions", "action": "Answer the questions", "at": "lc-tier"}]}
+            await send_({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"application/json")]})
+            await send_({"type": "http.response.body", "body": json.dumps(said).encode("utf-8")})
+            return
         if scope["type"] != "http" or scope["path"] != "/ui/app.js":
             await app(scope, receive, send_)
             return
@@ -452,6 +461,11 @@ def test_console_the_header_reads_the_slots_of_the_other_packages_once_they_are_
     assert s["facts"]["approval"]["note"] == "Fri 20 Nov 2026, Helen Brandt, version r2, until Sat 20 Nov 2027"
     assert not any("pproval" in line for line in s["conflicts"])
     assert s["steps"] == 1 and "Stand-in step for one asset" in s["step"]
+    # The lifecycle package's bar and forms are in the overview, its first step for this reader is the record's, and
+    # an address that names one of its forms opens the tab and the form.
+    assert s["lifecycle"] == {"bar": "Eight stages (stand-in)", "bars": 1, "pane": "overview", "step": "Answer the questions"}
+    assert s["addressed"] == {"shown": ["overview"], "open": True, "seen": True}
+    assert s["pressed"] == {"shown": ["overview"], "open": True, "seen": True}
 
 
 def test_console_agt8_adding_an_agent_ends_on_its_record_and_a_hostile_name_is_text(console):

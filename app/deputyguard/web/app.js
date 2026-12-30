@@ -162,7 +162,7 @@ function send(path, body) {
   delete state.settings[cacheKey()];
   // A page drawn again after one of its own actions says what was recorded: which action, and on which page.
   const page = pathOf(location.hash);
-  return call(path, { body }).then((made) => { state.wrote = { path, page }; return made; });
+  return call(path, { body }).then((made) => { state.wrote = { path, page, says: made && typeof made.message === "string" ? made.message : null }; return made; });
 }
 
 // Store the zone for a workspace that was just made and is not yet the one in view.
@@ -1461,8 +1461,10 @@ function standing(card) {
   return [v.stage_says, v.disagrees ? "medium" : v.stage === "found" ? "plain" : "ok", `the one verdict for this system (${v.line})`];
 }
 
-function lifecycleRail(card) {
-  return extRecord.rail(card.verdict);
+// The stages, and under them the forms that move a system on, are the lifecycle package's where it is present.
+async function lifecycleRail(card) {
+  const [bar, forms] = await Promise.all([kit.slot("lifecycleBar", card.asset.id, card.verdict), kit.slot("lifecycleForms", card.asset.id)]);
+  return [bar || extRecord.rail(card.verdict), forms];
 }
 
 function assetMap(card) {
@@ -1570,6 +1572,7 @@ async function viewAsset(id) {
   }
   const panes = [];
   const pane = (key, ...children) => { const el = h("section", { class: "record-pane", id: `pane-${key}`, role: "tabpanel", "aria-labelledby": `part-${key}`, "data-pane": key }, children); panes.push([key, el]); return el; };
+  const lifecycle = await lifecycleRail(card);
   const { bar, show } = extAgent.tabs(id, RECORD_PARTS, panes);
   const nextSteps = [
     mayDraft ? h("p", {}, h("a", { class: "next quiet", id: "draft-for-asset", href: link("/requests/new", { asset: card.asset.id }) }, "Draft an access request for this system")) : null,
@@ -1609,7 +1612,7 @@ async function viewAsset(id) {
 
     h("h2", {}, "Where it stands"),
     extRecord.verdictLine(card.verdict),
-    lifecycleRail(card),
+    lifecycle,
 
     h("h2", {}, "If it is switched off"),
     extRecord.stopsCard(card),

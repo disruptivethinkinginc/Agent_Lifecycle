@@ -117,6 +117,21 @@ export function phases(t) {
       out.conflicts = await d.texts("#conflicts > li > span > strong");
       out.step = await one("#next-step");
       out.steps = await t.js('document.querySelectorAll("#next-step").length');
+      // The way the workbench opens a record: a tab, and the form to land on in it.
+      const id = await systemId("ins-cco", TOOL);
+      const form = async () => ({ shown: await shown(), open: await t.js('document.getElementById("lc-tier").open'),
+        seen: await t.js('(() => { const r = document.getElementById("lc-tier").getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.top < innerHeight; })()') });
+      await d.press("part-history");
+      await d.fresh(`#/asset/${id}?as=ins-it&at=lc-tier&part=overview`, READY, "the record at one of the lifecycle forms");
+      await t.sleep(250);
+      out.addressed = await form();
+      out.lifecycle = { bar: await one("#lifecycle"), bars: await t.js('document.querySelectorAll("#lifecycle").length'),
+        pane: await t.js('document.getElementById("lc-tier").closest(".record-pane").dataset.pane'), step: await one("#next-step-go") };
+      await t.js('(document.getElementById("lc-tier").open = false, scrollTo(0, 0), true)');
+      await d.press("part-history");
+      await press("#next-step-go");
+      await t.sleep(200);
+      out.pressed = await form();
       return d.finish();
     },
 
