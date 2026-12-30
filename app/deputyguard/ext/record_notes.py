@@ -13,7 +13,7 @@ from datetime import date, timedelta
 from pydantic import BaseModel
 
 from ..domain import iso, normalize_name, parse_timestamp
-from ..errors import Forbidden, InvalidRequest, NotFound
+from ..errors import CaseRefused, Forbidden, InvalidRequest, NotFound
 from ..known import Brought, Known, Provenance, known
 from ..workspace import AssetName, HistoryEntry
 from .base import Recorded
@@ -22,7 +22,7 @@ ANY_ID = re.compile(r"^[a-z]{2,4}_[0-9a-f]{20}$")
 MAX_NAMES = 60
 LOOK_BACK_DAYS = 3660                # an approval or a version change dated further back than this is refused
 KIND_SAYS = {"system": "A system's own answer, read over a scripted connection in this build",
-             "file": "An uploaded file"}
+             "file": "An uploaded file", "person": "Entered by a person, not verified"}
 FINGERPRINT_OF = ("A fingerprint of what was kept from this extract: the rows as they were stored here, with the "
                   "extract's time and whether it was complete. It is not a fingerprint of the original file, which "
                   "is not kept.")
@@ -284,6 +284,14 @@ class Notes:
         made = [ApprovalEntry(approver=e.payload["approver"], at=e.payload["approved_on"],
                               version=e.payload.get("version"), kept_in=e.payload.get("kept_in"),
                               recorded=self._recorded(view, e)) for e in entries]
+        # An approver's own decision here (package "lifecycle") is the same kind of entry, and the newer one leads.
+        lifecycle = self.ws.ext("lifecycle")
+        decided = lifecycle.standing_approval(view, agent)
+        if decided is not None:
+            made.append(ApprovalEntry(approver=lifecycle._who(view, decided), at=iso(decided.at)[:10],
+                                      version=decided.payload["version"], kept_in=decided.payload["kept_in"],
+                                      recorded=self._recorded(view, decided)))
+            entries = [*entries, decided]
         latest, event = (made[-1], entries[-1]) if made else (None, None)
         register = agent.approval or "not stated"
         in_place = self._versions_in_place(view, agent)
@@ -307,7 +315,8 @@ class Notes:
             says = (f"Approved by {latest.approver} on {latest.at}"
                     + (f", version {latest.version}. " if latest.version else ", with no version recorded. ")
                     + (f"Kept in: {latest.kept_in}. " if latest.kept_in else "Where it is kept was not recorded. ")
-                    + f"Entered by {latest.recorded.by_says}, not verified.")
+                    + ("Decided under their own sign-in." if event is decided else
+                       f"Entered by {latest.recorded.by_says}, not verified."))
         elif register in ("approved", "restricted"):
             says = (f"The systems list lists it as {register}, with no approver, date, version or place where the "
                     "approval is kept on record here.")
@@ -319,7 +328,8 @@ class Notes:
             version=latest.version if latest else None, kept_in=latest.kept_in if latest else None,
             known=self._entered(view, event) if event else None, recorded=latest.recorded if latest else None,
             in_place=InPlace(versions=in_place, matches=matches, says=compared), earlier=list(reversed(made[:-1])),
-            says=says, can_record=self._may_enter(ctx, view, an, agent), note=ENTERED)
+            says=says, can_record=self._may_enter(ctx, view, an, agent) and not lifecycle.proposed_here(view, agent),
+            note=ENTERED)
 
     def approval_get(self, ctx, asset_id: str) -> ApprovalView:
         view, an = self.ws._open(ctx)
@@ -330,6 +340,9 @@ class Notes:
         """Enter who approved a system, when, which version and where the approval is kept. A person's word."""
         view, an, agent = self._annotate(ctx, asset_id)
         ws = self.ws
+        if ws.ext("lifecycle").proposed_here(view, agent):
+            raise CaseRefused("decision_needed", "This system was proposed here. Its approver decides under their own "
+                                                 "sign-in, on this record.")
         payload = {"approver": ws.typed_text(approver, "approver", 120),
                    "approved_on": self._past_date(approved_on, "approved_on")}
         for name, value, limit in (("version", version, 40), ("kept_in", kept_in, 300)):

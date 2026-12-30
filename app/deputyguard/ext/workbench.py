@@ -50,6 +50,9 @@ NOTICE_ASK = {"deadline": "incident_notice", "short_clock": "incident_notice", "
               # The everyday notices: each is about a row that is already there.
               "review_due": "review_due", "request_waiting": "case", "access_changed": "case", "quarantine_review": "case",
               "source_stale": "refresh"}
+STEP_KIND = {"accept": "Ownership", "owner": "Ownership", "tier": "Proposed", "evidence": "Proposed", "more": "Proposed",
+             "deputy": "Ownership", "approve": "Approval", "golive": "Approved", "review": "Review due",
+             "not_allowed": "Not allowed"}
 GAP_ASK = {"vendor_revision": "Chase the vendor score revision", "notice_reference": "Chase the notice reference",
            "input_record": "Chase the input record", "model_version": "Chase the model version",
            "reviewer_record": "Chase the reviewer's record"}
@@ -76,7 +79,7 @@ MODULES = {
     "viewer": ("sources", "unowned"),
 }
 # Quick actions: (label, where it is done today, the permission the action itself needs or None for a read).
-# Only actions that work today are listed. Those whose flow comes with the lifecycle work are named in the README.
+# Only actions that work today are listed. A step of the lifecycle is a row of the queue, on the system it is about.
 QUICK = {
     "compliance": (("Open an examination", "/reports/reviews", "compliance.manage"),
                    ("Record an incident", "/deadlines", "incidents.manage"),
@@ -84,14 +87,14 @@ QUICK = {
     "legal": (("Place a hold", "/matters", "matters.manage"),
               ("Switch on a rule set", "/obligations", "obligations.approve"),
               ("Check a deadline calculation", "/deadlines", "clocks.review")),
-    "technician": (("Add a system", "/add", "inventory.import"), ("Import a list", "/preview", "inventory.import"),
+    "technician": (("Propose an agent", "/propose", "agents.propose"), ("Import a list", "/add", "inventory.import"),
                    ("Name an owner", "/inventory/assets", "ownership.assign"),
                    ("Start a retirement", "/inventory/contracts", "retirement.manage")),
     "security": (("Take a system out of service", "/inventory/assets", "quarantine.manage"),
                  ("Record an incident", "/deadlines", "incidents.manage"),
                  ("Add a rule about one operation", "/rules", "operation_rules.manage")),
-    "owner": (("Answer what is asked of me", "/mine", "ownership.answer"), ("Open my systems", "/mine", None),
-              ("Read the one-page brief", "/brief", None)),
+    "owner": (("Answer what is asked of me", "/mine", "ownership.answer"), ("Propose an agent", "/propose", "agents.propose"),
+              ("Open my systems", "/mine", None), ("Read the one-page brief", "/brief", None)),
     "risk": (("Read the exception cases", "/reports/reviews", None), ("Read the evidence of testing", "/assurance", None),
              ("Read the one-page brief", "/brief", None)),
     "reviewer": (("Decide a request", "/requests", "requests.decide"), ("Read the inventory", "/inventory", None),
@@ -294,6 +297,7 @@ class _Gather:
         self.alerts: list[dict] = []
         self._cache: dict[str, Any] = {}
         self.clocks_alerted: set[str] = set()
+        self.attested: set[str] = set()     # systems whose owner signs in and has a review waiting
 
     # -- reading, once each --
 
@@ -338,6 +342,7 @@ class _Gather:
         self.exceptions()
         self.applicability()
         self.own_systems()
+        self.lifecycle()
         self.setup()
         self.restrictions()
         self.notices()
@@ -375,6 +380,7 @@ class _Gather:
             return
         summary = page["summary"]
         held = self.held_assets()
+        found = self.s.ws.ext("lifecycle").waiting_items(self.ctx)
 
         def finding(f: dict, key: str, actor: dict | None = None, mine: bool | None = None, weight: int = 5) -> None:
             subject = f["subject"]
@@ -384,6 +390,10 @@ class _Gather:
             elif actor is None:
                 actor = self.role_actor(decider.get("role") or "technician")
             link = next((_path(a.get("console")) for a in f.get("next_actions", []) if _path(a.get("console"))), None)
+            item = found.pop(subject.get("id"), None) if f["rule"] == "unreviewed_ai" else None
+            if item is not None:                    # something found: its one step is an outcome (LIF-5)
+                self.found_item(item, "unreviewed_ai" if key == "decide" else key, f)
+                return
             label = next((a.get("label") for a in f.get("next_actions", []) if _path(a.get("console"))), "Open")
             self.add(kind="Decision" if key == "decide" else "Found at the first import" if key == "baseline" else
                      "Waiting on acceptance" if key == "acceptance" else "Waiting on a review",
@@ -406,11 +416,16 @@ class _Gather:
         for f in page["awaiting_review"]:
             finding(f, "review", actor=self.role_actor("reviewer"))
 
+        for item in found.values():                 # found with no finding of its own, such as a key a list never gave
+            self.found_item(item, "unreviewed_ai", None)
+
         for t in page.get("source_tasks") or []:
             self.add(kind="Source", key="sources", obj={"type": "source", "id": t["title"], "label": t["title"]},
                      ask_key="read", ask=t["title"], why="A read did not finish. What it read before is kept with its own "
                      "date, and nothing is treated as gone.", actor=self.role_actor("technician"), since=t.get("since"),
                      href="/sources", action="Open sources")
+        # Where the owner signs in, the review is theirs: IT sees that it waits on them (LIF-6).
+        attested = self.attested = {s["asset"]["id"] for s in self.steps() if s["key"] == "review" and s["role"] is None}
         for d in page.get("reviews_due") or []:
             asset = d["asset"]
             self.add(kind="Review due", key="due", obj={"type": "asset", "id": asset.get("id") or d["console"], "label": asset.get("name") or "A system"},
@@ -418,7 +433,8 @@ class _Gather:
                      why="Ask the accountable owner whether it is still needed, then keep it with a new date or plan its "
                          "retirement. Nothing is changed, paused or released when a date passes.",
                      actor=self.role_actor("technician"), due=d["next_review"], since=d["next_review"],
-                     href=_path(d["console"]), action="Open the record", held=asset.get("id") in held)
+                     href=_path(d["console"]), action="Open the record", held=asset.get("id") in held,
+                     mine=False if asset.get("id") in attested else None)
 
         # A new or empty workspace has one next step, not one row per source that has sent nothing (WB-12).
         waiting = page.get("waiting_for_evidence") or []
@@ -682,6 +698,41 @@ class _Gather:
                      actor=self.role_actor("legal"), since=row.get("decided_at") or row.get("at"), href="/obligations",
                      action="Answer", weight=7)
 
+    # -- the lifecycle: what is proposed, waits for approval, goes live or is due for review (inventory.read) --
+
+    def found_item(self, item: dict, ask_key: str, f: dict | None) -> None:
+        self.add(kind="Found by a source", key="triage", obj={"type": item["type"], "id": item["id"], "label": item["name"]},
+                 ask_key=ask_key, ask=f"Decide what {item['name']} is", weight=9,
+                 why=f"{item['source'] or 'A source'} found it: {item['says']}. Add it to the list, or say it is not AI, "
+                     "a duplicate or not allowed.",
+                 actor=self.role_actor("technician"), consequence=f["consequence"] if f else "medium",
+                 since=item["since"], href=_path(item["console"]), action="Triage it",
+                 query={"at": "lc-triage", **({"part": "overview"} if item["type"] == "asset" else {})},
+                 finding=f["id"] if f else None)
+
+    def steps(self) -> list[dict]:
+        if "steps" not in self._cache:
+            self._cache["steps"] = self.s.ws.ext("lifecycle").queue(self.ctx)
+        return self._cache["steps"]
+
+    def lifecycle(self) -> None:
+        if not self.ctx.allows("inventory.read"):
+            return
+        for step in self.steps():
+            if step["key"] == "triage":
+                continue                            # drawn above, with the finding it settles
+            person, own = step["person"], step["person"] is not None and step["role"] is None
+            actor = self._person("You" if own and person["member"] == self.ctx.principal else person["name"], None) if own \
+                else self.role_actor(step["role"])
+            mine = person["member"] == self.ctx.principal if own else None
+            # One row per system and ask: an acceptance and a review fold into the row other parts draw for the same thing.
+            ask_key = {"accept": "acceptance", "review": "review_due", "owner": "owner_missing"}.get(step["key"], step["key"])
+            self.add(kind=STEP_KIND[step["key"]], key="lifecycle",
+                     obj={"type": "asset", "id": step["asset"]["id"], "label": step["asset"]["name"]}, ask_key=ask_key,
+                     ask=step["ask"], why=step["why"], actor=actor, mine=mine, due=step["due"], due_basis="set" if step["due"] else None,
+                     consequence=step["consequence"], since=step["since"], href=step["href"], action=step["action"],
+                     query={"at": step["at"], "part": "overview"} if step["at"] else None, weight=9)
+
     # -- what is asked of the person signed in (inventory.read) --
 
     def own_systems(self) -> None:
@@ -794,7 +845,9 @@ class _Gather:
             actor = ({"key": None, "role": self.role, "person": False, "says": f"{ROLE_TITLES.get(self.role, 'This role')}, to read"}
                      if self.read_only else self.role_actor(self.role))
             self.add(kind=n.get("kind_words") or "Notice", key="role", obj=obj, ask_key=ask_key, ask=ask,
-                     why=rest or "A notice routed to your role.", actor=actor, mine=True, due=n.get("deadline"),
+                     why=rest or "A notice routed to your role.", actor=actor,
+                     # A review that waits on its owner is not IT's to do because IT was told of it.
+                     mine=not (ask_key == "review_due" and obj["id"] in self.attested), due=n.get("deadline"),
                      legal=bool(n.get("deadline")) and n["event"] in ("deadline", "short_clock"),
                      consequence="medium" if n["priority"] == "normal" else "high", href=path or "/today", action="Open",
                      weight=1, notice=state)

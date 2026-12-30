@@ -146,11 +146,24 @@ function disagreement(verdict) {
     h("p", {}, `The more cautious one governs. ${reason}`));
 }
 
-// Six stages, each with a mark and a word for its state. The same rail is drawn on a system and on its cases.
-export function rail(verdict, { id = "lifecycle", heading = null } = {}) {
+// What stands beside the stages, wherever they are drawn: records that disagree, what remains, and earlier cases.
+export function railNotes(verdict, id) {
   if (!K || !verdict) return null;
   const { h } = K;
   const earlier = verdict.cases.filter((c) => !c.current);
+  return [verdict.disagrees ? disagreement(verdict) : null,
+    verdict.remains.length ? h("details", { class: "remains", id: `${id}-remains`, open: verdict.remains.length < 4 },
+      h("summary", {}, `What remains (${verdict.remains.length})`),
+      h("ul", { class: "unknowns" }, verdict.remains.map((item) => h("li", {}, item)))) : null,
+    earlier.length ? h("p", { class: "muted small", id: `${id}-earlier` }, "Earlier cases: ",
+      earlier.map((c, i) => [i ? "; " : "", toConsole(c.console) ? h("a", { href: toConsole(c.console) }, c.number) : c.number, ` ${c.says}`]), ".") : null];
+}
+
+// Six stages of a case's record, each with a mark and a word for its state. A system's own record has the eight
+// stages of the lifecycle package.
+export function rail(verdict, { id = "lifecycle", heading = null } = {}) {
+  if (!K || !verdict) return null;
+  const { h } = K;
   return h("div", { class: "card rail-card", id },
     heading,
     h("ol", { class: "rail rail-six" }, verdict.rail.map((st) => {
@@ -161,21 +174,17 @@ export function rail(verdict, { id = "lifecycle", heading = null } = {}) {
         h("span", { class: "stage-word" }, st.mark || MARK[st.state] || ""),
         h("span", { class: "stage-says" }, href ? h("a", { href }, st.ref ? `${st.ref}: ${st.says}` : st.says) : st.says));
     })),
-    verdict.disagrees ? disagreement(verdict) : null,
-    verdict.remains.length ? h("details", { class: "remains", id: `${id}-remains`, open: verdict.remains.length < 4 },
-      h("summary", {}, `What remains (${verdict.remains.length})`),
-      h("ul", { class: "unknowns" }, verdict.remains.map((item) => h("li", {}, item)))) : null,
-    earlier.length ? h("p", { class: "muted small", id: `${id}-earlier` }, "Earlier cases: ",
-      earlier.map((c, i) => [i ? "; " : "", toConsole(c.console) ? h("a", { href: toConsole(c.console) }, c.number) : c.number, ` ${c.says}`]), ".") : null);
+    railNotes(verdict, id));
 }
 
-// The same six stages in the width of a table cell: one mark per stage, and the states in words for a reader.
-export function miniRail(states, line) {
+// A row of stages in the width of a table cell: one mark per stage, and the states in words for a reader. The words
+// are the service's own where it gives them (`said`), so a row never says something else than the record.
+export function miniRail(states, line, names = STAGES, said = null) {
   if (!K) return null;
   const { h } = K;
   return h("span", { class: "mini-rail", title: line || null },
     states.map((state) => h("span", { class: `mini-seg ${state in MARK ? state : "none"}`, "aria-hidden": "true" })),
-    h("span", { class: "sr-only" }, ` ${states.map((state, i) => `${STAGES[i]}: ${MARK[state] || "not known"}`).join(", ")}.`));
+    h("span", { class: "sr-only" }, ` ${states.map((state, i) => `${names[i]}: ${(said && said[i]) || MARK[state] || "not known"}`).join(", ")}.`));
 }
 
 // --- what a person enters on a system's record -------------------------------------------------------
@@ -487,7 +496,7 @@ function askCard(ask, n) {
     ask.question ? h("p", { class: "asked-first" }, "You asked first: ", h("q", {}, ask.question.text), ask.question.at ? h("span", { class: "muted small" }, ` (${moment(ask.question.at)})`) : null) : null];
   if (ask.can_answer) {
     const note = textBox(`ask-note-${n}`, 300);
-    const review = ask.role === "owner" ? dateBox(`ask-review-${n}`) : null;
+    const review = ask.needs_review ? dateBox(`ask-review-${n}`) : null;
     const answer = (response) => () => ({ role: ask.role, response, ...filled([["note", note.value], ["next_review", response === "accept" && review ? review.value : ""]]) });
     parts.push(h("div", { class: "answer" },
       K.field(`ask-note-${n}`, "A note, a reason or your question (needed to decline or to ask)", note),

@@ -627,6 +627,8 @@ def test_what_a_person_enters_is_never_stored_as_evidence_and_the_log_keeps_who(
 SCALE_WORDS = {"Read from the system itself (a scripted connection in this build)", "From an uploaded file",
                "Entered by a person, not verified", "Asked, not confirmed", "Not confirmed", "Not known"}
 SIX = ["Found", "Owned", "Exit plan agreed", "Out of service (quarantine)", "Retired", "Disposed of"]
+# A system and an inventory row show the eight stages of its life; a case keeps the six of its own rail.
+EIGHT = ["Proposed", "Assessed", "Approved", "In service", "Under review", "Out of service", "Retired", "Disposed"]
 
 
 @pytest.fixture(scope="module")
@@ -678,10 +680,10 @@ def console():
         thread.join(timeout=10)
 
 
-def test_console_a_system_page_leads_with_the_one_verdict_and_six_stages(console):
+def test_console_a_system_page_leads_with_the_one_verdict_and_the_eight_stages(console):
     system = console["sample"]["system"]
     assert system["line"].startswith("Evidence disagrees · Found · From an uploaded file · ")
-    assert system["stages"] == SIX and len(system["words"]) == 6 and system["words"][4] == "Disputed"
+    assert system["stages"] == EIGHT and len(system["words"]) == 8
     # Both readings are named with their dates, and the page says which governs and why.
     assert len(system["readings"]) == 2 and system["readings"][0].startswith("Systems list: ")
     assert system["readings"][1].endswith("Governs") and "more cautious one governs" in system["disagrees"]
@@ -707,10 +709,10 @@ def test_console_statements_use_one_scale_and_evidence_is_named_not_coded(consol
     assert evidence["chip"] == "From an uploaded file" and evidence["reference"].startswith("Not shown to this sign-in.")
 
 
-def test_console_inventory_rows_and_cases_carry_the_same_rail(console):
+def test_console_inventory_rows_and_cases_each_carry_their_rail(console):
     inventory, case = console["sample"]["inventory"], console["local"]["case"]
-    assert inventory["rails"] == inventory["rows"] >= 5 and inventory["marks"] == 6 * inventory["rows"]
-    assert inventory["spoken"].startswith("Found: Recorded, Owned: ") and "Exit plan agreed" in inventory["key"]
+    assert inventory["rails"] == inventory["rows"] >= 5 and inventory["marks"] == 8 * inventory["rows"]
+    assert inventory["spoken"].startswith("Proposed: Not recorded, Assessed: Not recorded, ") and "Under review" in inventory["key"]
     assert case["stages"] == SIX and case["words"][3] == "In progress"
     assert case["line"] == case["line_on_system"]                                  # one verdict, wherever it is shown
     assert case["line"].startswith("Going out of service (quarantine) · Asked, not confirmed · ")

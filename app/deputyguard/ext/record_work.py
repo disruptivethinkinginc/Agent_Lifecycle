@@ -82,6 +82,7 @@ class Ask(BaseModel):
     asked_by: str                    # who proposed them, in words
     question: dict | None            # what they asked before answering, if they did
     can_answer: bool
+    needs_review: bool               # accepting needs a date: a proposed system gets one from its tier at go-live
     console: str
 
 
@@ -383,7 +384,8 @@ class Work:
                 text=(f"Will you be accountable for {name}?" if slot == "business"
                       else f"Will you be the backup owner of {name}?"),
                 asked_at=held.assigned_at, asked_by=base.who(view.tenant.id, proposal.by), question=held.question,
-                can_answer=ctx.allows("ownership.answer"), console=f"/#/asset/{agent.id}"))
+                can_answer=ctx.allows("ownership.answer"),
+                needs_review=held.role == "owner" and agent.declared_lifecycle != "proposed", console=f"/#/asset/{agent.id}"))
         systems = []
         for agent in sorted(by_key.values(), key=lambda a: ((a.display_name or a.key).casefold(), a.id)):
             roles = an.roles_of(agent, person)
@@ -409,7 +411,9 @@ class Work:
         slot = OWNER_ROLE[role]
         said = self.ws.typed_text(note, "note", 300, required=response != "accept")
         review = None
-        if response == "accept" and slot == "business":
+        if next_review is None and self.ws._agent(view, asset_id).declared_lifecycle == "proposed":
+            pass                    # a proposed system gets its review date from its tier, when it goes live
+        elif response == "accept" and slot == "business":
             review = self.ws.future_date(next_review, "next_review")
         elif next_review is not None:
             raise InvalidRequest("next_review is recorded only when an accountable owner accepts.")

@@ -49,6 +49,7 @@ class Review:
     next_review: str
     at: datetime
     by: str
+    attested: bool = True            # False: the date was set from a tier at go-live, and nobody has reviewed it yet
 
 
 @dataclass
@@ -193,6 +194,8 @@ def build(store, tenant_id: str, now: datetime) -> Decisions:
         elif kind == "asset_kept":
             out.reviews[key] = Review(payload["next_review"], event.at, event.actor)
             out.kept[key] = event.at
+        elif kind == "asset_went_live":
+            out.reviews[key] = Review(payload["next_review"], event.at, event.actor, attested=False)
         elif kind == "contract_recorded":
             out.contracts[key] = {**payload, "at": iso(event.at), "by": event.actor}
             if payload.get("review_on"):

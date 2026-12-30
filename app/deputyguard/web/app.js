@@ -22,8 +22,9 @@ import * as extIndustry from "./ext-industry.js";
 import * as extWorkbench from "./ext-workbench.js";
 import * as extInventory from "./ext-inventory.js";
 import * as extNav from "./ext-nav.js";
+import * as extLifecycle from "./ext-lifecycle.js";
 
-const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extNav];
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extNav, extLifecycle];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -384,7 +385,7 @@ function about(context) {
 }
 
 const SOURCE = { fresh: "Current", stale: "Out of date", degraded: "Incomplete", never_collected: "Nothing received", not_connected: "Not connected" };
-const CONFIDENCE = { confirmed: "Listed by a source", potential: "Could do, not seen doing", unknown: "Unknown" };
+const CONFIDENCE = { confirmed: "Listed by a source", entered: "Entered by a person", potential: "Could do, not seen doing", unknown: "Unknown" };
 const CERTAINTY = { confirmed: "Confirmed by a source", declared: "Declared by the owner", observed: "Observed", potential: "Could do, not seen doing", unknown: "Unknown" };
 const ROSTER = {
   active: "Active", leaving: "Leaving", departed: "Left", on_leave: "On leave", not_on_roster: "No longer on the roster",
@@ -1257,8 +1258,8 @@ function proposalCard(card, space, role) {
     parts.push(h("p", {}, "Proposed: ", h("strong", {}, flaggedName(held.owner.name || "Someone no longer on the roster")),
       ` · recorded ${day(held.assigned_at)} by ${actor(held.assigned_by)} · `, tag(...(PROPOSAL[held.state] || [words(held.state), ""]))));
     if (held.recorded_at) {
-      parts.push(h("p", {}, `${held.state === "accepted" ? "Acceptance" : "Their answer"} recorded ${day(held.recorded_at)} by ${actor(held.recorded_by)}: `,
-        h("q", {}, held.said || ""), held.next_review ? ` Next review ${held.next_review}.` : ""));
+      parts.push(h("p", {}, `${held.state === "accepted" ? "Acceptance" : "Their answer"} recorded ${day(held.recorded_at)} by ${actor(held.recorded_by)}`,
+        held.said ? [": ", h("q", {}, held.said)] : ".", held.next_review ? ` Next review ${held.next_review}.` : ""));
     }
     if (held.question && held.state === "awaiting_acceptance") {
       parts.push(h("p", { class: "asked-first" }, "They asked first: ", h("q", {}, held.question.text || ""), " Answer them yourself: nothing is sent from here."));
@@ -1269,17 +1270,18 @@ function proposalCard(card, space, role) {
   }
   if (canAssign && held && held.state === "awaiting_acceptance" && space.operations.includes("owner_respond")) {
     const note = h("input", { type: "text", id: `${pre}-note`, maxlength: "300", autocomplete: "off" });
-    const review = owner ? h("input", { type: "date", id: `${pre}-review` }) : null;
+    // A proposed system gets its review date from its tier when it goes live, so none is asked for here.
+    const review = owner && card.identity.declared_lifecycle !== "proposed" ? h("input", { type: "date", id: `${pre}-review` }) : null;
     const answer = (response) => () => {
       const payload = { role, response, note: note.value };
-      if (owner && response === "accept" && review.value) payload.next_review = review.value;
+      if (review && response === "accept" && review.value) payload.next_review = review.value;
       return payload;
     };
     parts.push(h("div", { class: "answer" },
       h("h4", {}, "Record their answer"),
       h("p", { class: "muted small" }, "You record it on their behalf, and the record names you. Say how they told you. Never paste a password or a key."),
       field(`${pre}-note`, "How they confirmed it, for example by email on a date", note),
-      owner ? field(`${pre}-review`, "Date of the next review, within a year (needed to accept)", review) : null,
+      review ? field(`${pre}-review`, "Date of the next review, within a year (needed to accept)", review) : null,
       h("div", { class: "row" }, recorder(`${pre}-accept`, "Record acceptance", true, answer("accept"), `${path}/response`)),
       // A refusal recorded for someone else asks twice, like releasing a hold.
       risky(`${pre}-decline`, "Record that they declined",
@@ -1452,8 +1454,9 @@ function standing(card) {
   return [v.stage_says, v.disagrees ? "medium" : v.stage === "found" ? "plain" : "ok", `the one verdict for this system (${v.line})`];
 }
 
-function lifecycleRail(card) {
-  return extRecord.rail(card.verdict);
+// The eight stages and the forms that move a system on are the lifecycle package's.
+async function lifecycleRail(card) {
+  return [await kit.slot("lifecycleBar", card.asset.id, card.verdict), await kit.slot("lifecycleForms", card.asset.id)];
 }
 
 function assetMap(card) {
@@ -1548,6 +1551,7 @@ async function viewAsset(id) {
   const departure = card.context.next_actions.find((x) => x.action === "preview_departure");
   const departureLink = departure ? fromConsole(departure.console) : null;
   const firm = (x) => extRecord.chip(x.known) || CERTAINTY[x.certainty] || words(x.certainty);
+  const lifecycle = await lifecycleRail(card);
 
   // One part at a time, so that the page answers one question. Nothing is removed: "Everything" shows every part.
   const asked = state.query.get("part");
@@ -1608,7 +1612,7 @@ async function viewAsset(id) {
       ownerTask ? ownershipCards(card, space) : null] : null,
 
     h("h2", {}, "Where it stands"),
-    lifecycleRail(card),
+    lifecycle,
 
     h("h2", {}, "If it is switched off"),
     extRecord.stopsCard(card),

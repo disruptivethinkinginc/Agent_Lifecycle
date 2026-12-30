@@ -13,7 +13,7 @@ from __future__ import annotations
 from pydantic import BaseModel
 
 from ..domain import parse_timestamp
-from ..known import (MARK, STAGE_ORDER, STAGES, SYSTEM_CONNECTORS, CaseLine, Disagreement, Known, RailStage, Reading,
+from ..known import (MARK, STAGE_ORDER, STAGES, CaseLine, Disagreement, Known, RailStage, Reading, arrived,
                      SystemName, Verdict, VerdictRow, known)
 
 from ..workspace import Context
@@ -66,8 +66,8 @@ class Verdicts:
 
     @staticmethod
     def kind_of(view, scope_key: str) -> str:
-        """A source read over a connection is a system's own answer; anything else arrived as a file."""
-        return "system" if view.scope_cfg[scope_key].connector.startswith(SYSTEM_CONNECTORS) else "file"
+        """A source read over a connection is a system's own answer, a typed entry a person's word, the rest a file."""
+        return arrived(view.scope_cfg[scope_key].connector)
 
     def who_brought(self, view, scope_key: str, run_id: str):
         """Who brought one import in, as words and as the stored entry. Nothing is invented where none was kept."""

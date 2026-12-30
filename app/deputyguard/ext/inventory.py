@@ -25,9 +25,9 @@ from .. import accounts, entitlements, preservation
 from ..authz import ROLE_PERMISSIONS, ROLE_TITLES, AuthContext, permissions_for
 from ..domain import iso, normalize_name
 from ..errors import Conflict, Forbidden, InvalidRequest, NotFound
-from ..known import STAGES
 from ..opkit import Operation, Param, Setting  # noqa: F401  (what a package declares with)
 from ..service import valid_id
+from .lifecycle_scheme import STAGES
 from .setup import coverage_says
 
 NAME = "inventory"
@@ -331,17 +331,6 @@ class Service:
                 asked.pop(event.subject, None)
         return asked
 
-    def _approval_cell(self, ctx, view, an, agent) -> dict:
-        held = self.ws.ext("record")._approval(ctx, view, an, agent)
-        cell = {"approver": held.approver, "at": held.at, "version": held.version, "detail": held.says}
-        if held.state == "on_record":
-            if held.in_place.matches == "no":
-                return {"state": "out_of_date", "says": "Approval out of date", **cell}
-            return {"state": "approved", "says": "Approved", **cell}
-        if held.register_says in ("approved", "restricted"):
-            return {"state": "claimed", "says": "Approval claimed, no record", **cell}
-        return {"state": "none", "says": "No approval on record", **cell}
-
     @staticmethod
     def _app_approval(approval: str) -> dict:
         cell = {"approver": None, "at": None, "version": None, "detail": None}
@@ -371,8 +360,10 @@ class Service:
         held = self.ws._review(an, agent.key)
         cell = {"date": None, "says": NOT_RECORDED, "basis": None, "overdue": False, "asked": None, "in_date": False}
         if held is not None:
-            cell.update(date=held.next_review, says=held.next_review, basis="A recorded review",
-                        overdue=held.overdue, in_date=not held.overdue)
+            cell.update(date=held.next_review, says=held.next_review,
+                        basis="A recorded review" if an.decisions.reviews[agent.key].attested else "Set from its tier at go-live",
+                        overdue=held.overdue,
+                        in_date=not held.overdue and an.decisions.reviews[agent.key].attested)
         elif agent.review_due:
             cell.update(date=agent.review_due, says=agent.review_due, basis="From the systems list",
                         overdue=agent.review_due < an.today)
@@ -386,7 +377,7 @@ class Service:
         view, an = self.ws._open(ctx)
         tenant = view.tenant
         everything = self.ws.ext("setup").everything(ctx)
-        record = self.ws.ext("record")
+        lifecycle = self.ws.ext("lifecycle")
         agents = {a.id: a for a in view.agents()}
         findings = self.ws.findings(an)
         open_rules: dict[str, list[str]] = {}
@@ -461,23 +452,21 @@ class Service:
             gone = GONE.get(business.roster_status) if business.name else None
             listed = agent.lifecycle == "registered"
             retired = agent.declared_lifecycle in RETIRED
-            try:
-                verdict = record.verdict_of(view, an, agent)
-                stage = {"stage": verdict.stage, "says": verdict.stage_says, "rail": [s.state for s in verdict.rail],
-                         "line": verdict.line, "disagrees": verdict.disagrees is not None}
-            except Exception:                                   # noqa: BLE001  (a stage that cannot be worked out is said so)
-                stage = {"stage": None, "says": NOT_RECORDED, "rail": None, "line": None, "disagrees": False}
+            # Stage, tier and approval are the lifecycle's. A list's risk class stands in where no tier was set, and
+            # its basis says that it is the list's.
+            cells = lifecycle.cells(ctx, view, an, agent)
+            stage, approval = cells["stage"], cells["approval"]
             if not listed:
-                stage = {**stage, "stage": "found", "says": "Found, not registered"}
-            tier = agent.risk_class if agent.risk_class in TIERS else None
-            approval = self._approval_cell(ctx, view, an, agent)
+                stage = {**stage, "stage": "found", "says": f"Found: {cells['outcome'][0].lower()}{cells['outcome'][1:]}"
+                         if cells["outcome"] else "Found, not registered"}
+            tier = cells["tier"]["tier"] if cells["tier"] else agent.risk_class if agent.risk_class in TIERS else None
             review = self._review_cell(an, agent, asked, tenant.id)
             line, team = self._place_of(view, an, agent, placed, lines)
             row.update(
                 registered={"is": listed, "says": ("Registered" + (f" ({agent.declared_lifecycle})" if listed and agent.declared_lifecycle not in (None, "active") else ""))
                             if listed else "Found, not registered"},
                 stage=stage,
-                tier={"tier": tier, "says": TIERS.get(tier, NOT_RECORDED),
+                tier=cells["tier"] or {"tier": tier, "says": TIERS.get(tier, NOT_RECORDED),
                       "basis": "Risk class on the systems list" if tier else None, "reason": None},
                 owner={"name": business.name, "state": business.roster_status, "person_id": business.person_id,
                        "technical": slots["technical"].name, "deputy": slots["backup"].name,
@@ -529,7 +518,8 @@ class Service:
             "measures": self._measures(ctx, view, rows, may_rules, live, everything.sources),
             "groupings": [{"key": key, "label": label} for key, label in GROUPINGS],
             "can": self._can(ctx, view, live), "people": everything.people, "rule_sets": packs,
-            "stages": [done for _, done, _ in STAGES], "download": everything.download,
+            "stages": [label for _, label in STAGES], "stage_keys": ["found", *(key for key, _ in STAGES)],
+            "download": everything.download,
         }
 
     def _measures(self, ctx: AuthContext, view, rows: list, may_rules: bool, live: bool, sources: dict) -> dict:
@@ -742,10 +732,7 @@ class Service:
 
     def _system_line(self, view, an, agent, asked: dict) -> dict:
         review = self._review_cell(an, agent, asked, view.tenant.id)
-        try:
-            stage = self.ws.ext("record").verdict_of(view, an, agent).stage_says
-        except Exception:                                       # noqa: BLE001
-            stage = NOT_RECORDED
+        stage = self.ws.ext("lifecycle").standing(view.ctx, view, an, agent)["label"]
         return {"id": agent.id, "name": agent.display_name or agent.key or "No name recorded", "stage": stage,
                 "lifecycle": agent.declared_lifecycle, "next_review": review, "console": f"/#/asset/{agent.id}"}
 
@@ -904,6 +891,7 @@ class Service:
         owner = an.accountable(agent) if agent.lifecycle == "registered" and agent.key else None
         if person is None or owner is None or owner.person_id != person.id:
             raise Forbidden()           # an owner attests for a system they are accountable for, and for no other
+        self.ws.ext("lifecycle").within_tier(view, agent, when)
         self.store.append_event(view.tenant.id, "asset_kept", subject=agent.key, actor=ctx.principal,
                                 at=self.inv.clock(),
                                 payload={"next_review": when, "own": True, "name": person.display_name})

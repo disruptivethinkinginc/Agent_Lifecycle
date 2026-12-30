@@ -17,6 +17,7 @@ from pydantic import BaseModel
 
 from .analysis import SENSITIVE, USAGE_LABELS, Analysis, CapabilityView, classify_signals
 from .domain import make_id, parse_timestamp, sha256
+from .known import arrived
 from .projection import Agent, Product
 
 __all__ = ["Finding", "NextAction", "Subject", "USAGE_LABELS", "classify_signals", "evaluate", "material",
@@ -24,7 +25,7 @@ __all__ = ["Finding", "NextAction", "Subject", "USAGE_LABELS", "classify_signals
 
 LEAVING_WINDOW_DAYS = 30
 CONSEQUENCE = {"high": 0, "medium": 1, "low": 2}
-CONFIDENCE = {"confirmed": 0, "potential": 1, "unknown": 2}
+CONFIDENCE = {"confirmed": 0, "entered": 0, "potential": 1, "unknown": 2}
 INSTALLED_NOT_USED = "Installed is not the same as used. No usage evidence is connected for this product."
 COUNT_ONLY = "The source reports a count of devices only. Which devices, and whose, is not known."
 
@@ -155,6 +156,10 @@ class _Rules:
             last_confirmed: str | None = None, due: str | None = None, supporting: int | None = None,
             unknowns=(), revision: str | None = None) -> None:
         evidence = self.v.evidence_ids(dict.fromkeys(evidence))
+        # What a person typed in is said to be that, and never a source's listing (LIF-8).
+        if confidence == "confirmed" and evidence and all(
+                arrived(self.v.scope_cfg[self.p.evidence[e].scope_key].connector) == "person" for e in evidence):
+            confidence = "entered"
         # Unless a rule says otherwise, a finding dates from its oldest and newest supporting record.
         dated = sorted((parse_timestamp(self.p.evidence[e].occurred_at), self.p.evidence[e].occurred_at)
                        for e in evidence)

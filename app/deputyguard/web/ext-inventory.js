@@ -54,7 +54,7 @@ function reachWords(r) {
     r.reach.sensitive ? `${r.reach.sensitive} sensitive` : null].filter(Boolean).join(", ");
 }
 
-function columns(miniRail) {
+function columns(miniRail, stages) {
   const { h, tag, named, link } = K;
   const said = (value) => (LAST.has(value) ? h("span", { class: "muted" }, value) : named(value));
   const last = (value) => (LAST.has(value) ? "\uffff" : String(value).toLowerCase());
@@ -65,7 +65,7 @@ function columns(miniRail) {
         r.scope ? [" ", h("span", { title: r.scope.detail }, tag(r.scope.says, r.scope.state === "no_source" ? "unknown" : "medium"))] : null] },
     type: { text: (r) => r.kind_says },
     stage: { text: (r) => r.stage.says, sort: (r) => `${String(r.stage.order).padStart(2, "0")}${r.stage.says}`,
-      cell: (r) => [r.stage.rail && miniRail ? miniRail(r.stage.rail, r.stage.line) : null, h("div", {}, r.stage.says)] },
+      cell: (r) => [r.stage.rail && miniRail ? miniRail(r.stage.rail, r.stage.line, stages, r.stage.marks) : null, h("div", {}, r.stage.says)] },
     tier: { text: (r) => r.tier.says, sort: (r) => (r.tier.tier in TIER_ORDER ? TIER_ORDER[r.tier.tier] : 9),
       cell: (r) => (r.tier.tier ? h("span", { class: `tier ${TIER_TONE[r.tier.tier] || "plain"}`, title: [r.tier.basis, r.tier.reason].filter(Boolean).join(". ") || null }, r.tier.says)
         : h("span", { class: "muted" }, r.tier.says)) },
@@ -100,23 +100,13 @@ function columns(miniRail) {
   };
 }
 
-// Stage, tier and approval come from the lifecycle package once it is merged. Until then, and wherever it has
-// nothing for a system, the row keeps what the record holds today.
-async function withLifecycle(rows) {
-  const order = new Map();
-  for (const r of rows) if (!order.has(r.stage.says)) order.set(r.stage.says, order.size);
-  for (const r of rows) r.stage.order = order.get(r.stage.says);
-  const wanted = ["stage", "tier", "approvalRecord"].filter((name) => K.has(name));
-  if (!wanted.length) return;
-  await Promise.all(rows.filter((r) => r.row === "system").map(async (r) => {
-    const [stage, tier, approval] = await Promise.all(["stage", "tier", "approvalRecord"].map((name) => (K.has(name) ? K.slot(name, r.id) : null)));
-    if (stage && stage.label) {
-      const at = Array.isArray(stage.stages) ? stage.stages.findIndex((s) => s.key === stage.stage) : -1;
-      r.stage = { stage: stage.stage, says: stage.label, since: stage.since || null, rail: null, line: null, order: at < 0 ? 99 : at };
-    }
-    if (tier && tier.tier) r.tier = { tier: tier.tier, says: K.cap(K.words(tier.tier)), basis: tier.basis || null, reason: tier.reason || null };
-    if (approval && approval.state in APPROVAL_SAYS) r.approval = { ...r.approval, ...approval, says: APPROVAL_SAYS[approval.state] };
-  }));
+// Stage, tier and approval of every row come from the lifecycle package, in the same answer as the table itself.
+// The stage column sorts in the order of the stages.
+function withStages(page) {
+  for (const r of page.rows) {
+    const at = page.stage_keys.indexOf(r.stage.stage);
+    r.stage.order = at < 0 ? 99 : at;
+  }
 }
 
 // --- the Systems tab -------------------------------------------------------------------------------------------
@@ -127,8 +117,8 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
   // Conditions and filters are on every plan. A saved view is not: where the plan leaves it out, that is said once.
   let notOnPlan = null;
   const groups = await quiet(get("/v1/groups").catch((error) => { if (error.code !== "plan_required") throw error; notOnPlan = error; return null; }));
-  await withLifecycle(page.rows);
-  const cols = columns(miniRail);
+  withStages(page);
+  const cols = columns(miniRail, page.stages);
   const labels = new Map(page.columns.all.map((c) => [c.key, c.label]));
   const saved = groups ? groups.groups.filter((g) => g.kind === "saved") : [];
   const sample = page.workspace.synthetic;
@@ -236,7 +226,7 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
       K.download(`${lines.join("\n")}\n`, "text/csv", "deputyguard-systems.csv");
       status.textContent = `Downloaded ${count(rows().length, "row")} as of ${K.when(page.as_of)}, with every column. Dates in the file are written as YYYY-MM-DD.`;
     });
-    const after = async (says) => { page = { ...await get("/v1/inventory/systems") }; await withLifecycle(page.rows); status.textContent = K.worded(says); draw(); drawChips(); };
+    const after = async (says) => { page = { ...await get("/v1/inventory/systems") }; withStages(page); status.textContent = K.worded(says); draw(); drawChips(); };
     const action = (id, label, ...form) => h("details", { class: "bulk-action", id }, h("summary", {}, label), h("div", { class: "row" }, form));
     const forms = [];
     const reasons = [];
@@ -408,7 +398,7 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
     body, cue, bulk,
     h("p", { class: "muted small", id: "coverage-line" }, h("span", { id: "coverage-says" }, page.measures.coverage.says), ". ",
       h("a", { href: link("/inventory/coverage") }, "How this is counted"), download ? [" · ", download] : null),
-    page.rows.some((r) => r.stage.rail) ? h("p", { class: "muted small", id: "rail-key" }, `The six marks in the Stage column are a system's stages, in order: ${page.stages.join(", ")}. A filled mark is recorded, a half mark is under way, a ring is open, a diamond is disputed.`) : null,
+    page.rows.some((r) => r.stage.rail) ? h("p", { class: "muted small", id: "rail-key" }, `The marks in the Stage column are a system's stages, in order: ${page.stages.join(", ")}. A filled mark is recorded, a half mark is under way, a ring is open, a diamond is disputed.`) : null,
     views,
   ];
 }

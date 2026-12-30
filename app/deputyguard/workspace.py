@@ -1046,7 +1046,7 @@ class WorkspaceService:
     def findings(self, an: Analysis) -> list[Finding]:
         """The five rules, with what members recorded noted on them. A proposal never closes an item:
         acceptance does. Asking for a removal or a review never closes one either: evidence or a reviewer does."""
-        return self.ext("record").decided(an, self._noted(an))
+        return self.ext("lifecycle").triaged(an, self.ext("record").decided(an, self._noted(an)))
 
     def _noted(self, an: Analysis) -> list[Finding]:
         findings, assigned = evaluate(an), self._assignments(an)
@@ -1612,7 +1612,9 @@ class WorkspaceService:
         slot = OWNER_ROLE[role]
         said = self.typed_text(note, "note", 300)
         review = None
-        if response == "accept" and slot == "business":
+        if next_review is None and self._agent(view, asset_id).declared_lifecycle == "proposed":
+            pass                    # a proposed system gets its review date from its tier, when it goes live
+        elif response == "accept" and slot == "business":
             review = self.future_date(next_review, "next_review")
         elif next_review is not None:
             raise InvalidRequest("next_review is recorded only when an accountable owner accepts.")
@@ -1635,6 +1637,7 @@ class WorkspaceService:
         owner = an.accountable(agent)
         if owner is None:
             raise OwnerRequired()
+        self.ext("lifecycle").within_tier(view, agent, review)
         self.inv.store.append_event(view.tenant.id, "asset_kept", subject=agent.key, actor=ctx.principal,
                                     at=self.inv.clock(), payload={"next_review": review})
         after = self.analysis(self.inv.view(ctx))
