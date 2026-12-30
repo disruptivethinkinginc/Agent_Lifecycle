@@ -7,6 +7,7 @@ before anything is counted, and nothing here reaches another system.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 
 import pytest
@@ -300,3 +301,186 @@ def test_a_hostile_name_is_kept_as_text(w):  # noqa: F811
     hostile = '<img src=x onerror="window.__ran=1">'
     ok(register(w, [asset("A-9", hostile)]))
     assert read(w, f"/v1/assets/{asset_id(w, 'A-9')}/header")["asset"]["name"] == hostile
+
+
+# -- the console ----------------------------------------------------------------------------------------------------
+
+TABS = ["Overview", "Linked", "Connections", "Activity", "Exit plan", "Records and retention", "Decisions", "Evidence",
+        "History", "Everything"]
+
+# What the lifecycle and casework packages will offer once they are merged, in the shape of the slot contract.
+STAND_INS = """
+kit.provide("stage", () => ({ stage: "in_use", label: "In use (stand-in)", since: "2026-03-01T00:00:00Z", stages: [] }));
+kit.provide("tier", () => ({ tier: "high", reason: "Prices renewals", basis: "3 answers" }));
+kit.provide("approvalRecord", () => ({ state: "approved", approver: "Helen Brandt", at: "2026-11-20", version: "r2", expiry: "2027-11-20", kept_in: "Committee minutes" }));
+kit.provide("nextStep", (about) => h("a", { class: "next", id: "stand-in-step", href: link("/cases") }, `Stand-in step for one ${about.kind}`));
+"""
+
+
+def with_stand_ins(app):
+    """The same app, with the slots of the packages that are not merged yet filled inside the console module."""
+    marker = "for (const module of PACKAGES) module.install(kit);"
+
+    async def wrapped(scope, receive, send_):
+        if scope["type"] != "http" or scope["path"] != "/ui/app.js":
+            await app(scope, receive, send_)
+            return
+        source = (APP / "deputyguard" / "web" / "app.js").read_text(encoding="utf-8")
+        assert source.count(marker) == 1
+        body = source.replace(marker, marker + STAND_INS).encode("utf-8")
+        await send_({"type": "http.response.start", "status": 200, "headers": [(b"content-type", b"text/javascript"),
+                                                                               (b"cache-control", b"no-store")]})
+        await send_({"type": "http.response.body", "body": body})
+
+    return wrapped
+
+
+@pytest.fixture(scope="module")
+def console():
+    """The record of a system driven in headless Chrome on loopback, in a 1100 by 700 window."""
+    import threading
+    import time
+
+    import uvicorn
+
+    from deputyguard.rest import create_app
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world = seeded_world()
+    accounts.seed_operators(world.store)
+    app = create_app(world.store, world.service)
+    running = []
+    for served in (app, with_stand_ins(app)):
+        port = free_port()
+        server = uvicorn.Server(uvicorn.Config(served, host="127.0.0.1", port=port, log_level="warning",
+                                               lifespan="on" if served is app else "off"))
+        thread = threading.Thread(target=server.run, daemon=True)
+        thread.start()
+        deadline = time.time() + 15
+        while not server.started and time.time() < deadline:
+            time.sleep(0.05)
+        running.append((port, server, thread))
+
+    def phase(name: str, port: int) -> dict:
+        run = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME,
+                              f"agent:{name}"], capture_output=True, text=True, timeout=400)
+        assert run.returncode == 0, run.stderr[-3000:] or run.stdout[-3000:]
+        return json.loads(run.stdout)
+
+    try:
+        yield {"sample": phase("sample", running[0][0]), "slots": phase("slots", running[1][0]),
+               "local": phase("local", running[0][0])}
+    finally:
+        for _, server, thread in running:
+            server.should_exit = True
+            thread.join(timeout=10)
+
+
+def clean(seen: dict) -> bool:
+    return seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
+
+
+@pytest.mark.parametrize("who", SAMPLE_ROLES)
+def test_console_agt1_the_header_answers_the_first_questions_without_a_tab_or_a_scroll(console, who):
+    assert clean(console["sample"]), (console["sample"]["dead_controls"], console["sample"]["console_errors"])
+    r = console["sample"]["roles"][who]
+    facts = r["facts"]
+    assert r["title"] == PRICING and "UW-07" in r["id_line"] and "Agent" in r["id_line"]
+    assert set(facts) == {"stage", "tier", "accountable", "technical", "approval", "rules", "review", "items"}
+    assert all(fact["says"] for fact in facts.values())
+    assert facts["approval"]["says"] == "Approval claimed, no record"
+    assert facts["tier"]["says"] == "Not set" and facts["tier"]["note"] == "Risk class high says Model registry (API)"
+    assert facts["accountable"]["says"] == "Dana Okafor" and facts["technical"]["says"] == "Rafael Mbeki"
+    assert facts["rules"]["says"] == ("1 rule set applies" if who in (CCO, COUNSEL, AUDIT) else "Not shown to this role")
+    assert r["scroll"] == 0 and r["facts_seen"] and r["step_seen"], r["facts_bottom"]
+    assert r["sideways"] is False
+
+
+@pytest.mark.parametrize("who", SAMPLE_ROLES)
+def test_console_agt2_agt3_conflicts_and_one_next_step_that_lands_on_its_control(console, who):
+    r = console["sample"]["roles"][who]
+    assert len(r["conflicts"]) >= 1 and any("pproval" in line for line in r["conflicts"])
+    assert r["steps"] == 1 and r["step"] and not re.search(r"destr|dispos", r["step"], re.I)
+    assert r["landed"]["there"] is True, r["landed"]
+
+
+@pytest.mark.parametrize("who", SAMPLE_ROLES)
+def test_console_agt4_tabs_hold_the_page_and_nothing_is_drawn_below_them(console, who):
+    r = console["sample"]["roles"][who]
+    assert r["tabs"] == TABS and r["tab_rows"] == 1 and r["shown"] == ["overview"]
+    assert r["below"] == []
+
+
+def test_console_agt4_the_two_new_tabs_hold_their_blocks_and_an_address_opens_the_tab_of_its_control(console):
+    s = console["sample"]
+    assert s["everything"] == ["overview", "linked", "connections", "activity", "exit", "records", "decisions", "evidence",
+                               "history"]
+    assert "etention" in s["records"] and len(s["decisions"]) > 40
+    assert s["at"] == {"shown": ["evidence"], "seen": True}
+    assert s["arrow"] == {"shown": ["linked"], "focus": "part-linked"}
+
+
+def test_console_agt5_one_line_of_provenance_and_a_panel_the_keyboard_opens_and_closes(console):
+    pop = console["sample"]["popover"]
+    assert pop["opened"] == 1 and pop["focus_inside"] is True and pop["expanded"] == "true" and pop["inside_window"] is True
+    assert "Model registry (API) says risk class high" in pop["says"]
+    assert pop["after_escape"] == 0 and pop["focus_back"] is True
+    assert pop["after_scroll"] == 0 and pop["reopened"] == 1 and pop["after_outside"] == 0
+    short = console["sample"]["short"]
+    assert short["height"] <= 620 and short["statements"] >= 4
+    assert short["with_provenance"] == short["chips"] == short["statements"] and short["records"] >= 3
+
+
+def test_console_agt7_the_linked_panel_shows_each_role_what_it_may_open_and_no_more(console):
+    roles = console["sample"]["roles"]
+    for who in (CCO, COUNSEL, AUDIT):
+        assert any("EX-17" in label for label in roles[who]["linked"]["examinations"]), who
+        assert any("UWD-0981" in label for label in roles[who]["linked"]["decisions"]), who
+    assert set(roles[IT]["linked"]) == {"requests", "holds"}
+    assert set(roles[SEC]["linked"]) == {"incidents", "deadlines", "requests", "holds"}
+    for who in (IT, SEC):
+        assert MATTER not in roles[who]["page"] and "EX-17" not in roles[who]["linked_words"], who
+
+
+def test_console_the_header_reads_the_slots_of_the_other_packages_once_they_are_there(console):
+    s = console["slots"]
+    assert clean(s), (s["dead_controls"], s["console_errors"])
+    assert s["facts"]["stage"]["says"] == "In use (stand-in)" and s["facts"]["tier"]["says"] == "High"
+    assert "Risk class high" in s["facts"]["tier"]["note"]                     # the claim stays named beside the tier
+    assert s["facts"]["approval"]["says"] == "Approved"
+    assert s["facts"]["approval"]["note"] == "Fri 20 Nov 2026, Helen Brandt, version r2, until Sat 20 Nov 2027"
+    assert not any("pproval" in line for line in s["conflicts"])
+    assert s["steps"] == 1 and "Stand-in step for one asset" in s["step"]
+
+
+def test_console_agt8_adding_an_agent_ends_on_its_record_and_a_hostile_name_is_text(console):
+    local = console["local"]
+    assert clean(local), (local["dead_controls"], local["console_errors"])
+    added = local["added"]
+    assert added["hash"].startswith("#/asset/") and added["title"].startswith('<img src=x onerror="window.__ran=1"> bot')
+    assert "bot" in added["said"] and added["said_role"] == "status" and added["waiting"] is False
+    assert added["images"] == 0 and added["ran"] == 0 and local["ran"] == 0
+    assert added["next"] == added["step"] == "Assign an owner"
+
+
+def test_console_lif7_an_owner_is_assigned_in_a_workspace_with_no_roster(console):
+    owner = console["local"]["owner"]
+    assert owner["shown"] == ["overview"] and owner["forms"] == 1 and owner["named_the_same"] == 0
+    assert owner["dead_end"] is False and owner["propose_before"] is False
+    assert owner["chosen"] == "Dana <b>Whitfield</b>" and owner["bold"] == 0 and owner["says"]
+    match = console["local"]["match"]
+    assert match["forms"] == 1 and "Dana" in match["asked"] and match["listed"] == 1
+
+
+def test_console_agt8_an_action_is_confirmed_in_place_with_the_next_step(console):
+    done = console["local"]["proposed"]
+    assert done["said"] == "The proposal is recorded." and done["said_seen"] is True
+    assert abs(done["after"]["top"] - done["before"]["top"]) <= 4 and done["before"]["y"] > 0 and done["after"]["y"] > 0
+    assert done["fact"]["says"] == "Nobody" and done["fact"]["note"].startswith("Proposed: Dana <b>Whitfield</b>")
+    assert done["next"] == done["step"] != "Assign an owner" and done["lands_on"] == "owner-note"
+    accepted = console["local"]["accepted"]
+    assert accepted["said"] == "Their answer is recorded." and accepted["closed"] is True
+    assert accepted["facts"]["accountable"]["says"].startswith("Dana <b>Whitfield</b>")
+    assert accepted["facts"]["review"]["says"] == "Wed 30 Jun 2027"
+    assert console["local"]["opened_again"] is False

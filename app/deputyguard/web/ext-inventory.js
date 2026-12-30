@@ -446,7 +446,9 @@ export async function coverageTab() {
 
 // --- the People lens (INV-7) and the one add flow (PPL-3) --------------------------------------------------------
 
-function addPerson(page) {
+// Used on the People page, and beside a list of people wherever an owner is chosen: there "done" takes the person who
+// was added or found and the page is not drawn again.
+export function addPerson(page, { done: finished = null, summary = "Add a person", open = null } = {}) {
   const { h } = K;
   const name = h("input", { type: "text", id: "person-name", maxlength: "120", autocomplete: "off" });
   const team = h("input", { type: "text", id: "person-team", maxlength: "80", autocomplete: "off" });
@@ -458,7 +460,7 @@ function addPerson(page) {
   const status = h("p", { class: "muted", role: "status", id: "person-status" });
   const asked = h("div", { id: "person-match" });
   const body = (extra) => ({ name: name.value.trim(), ...(team.value.trim() ? { team: team.value.trim() } : {}), ...(role.value ? { role: role.value, sign_in: signIn.value } : {}), ...extra });
-  const done = (made) => { K.state.personAdded = made.says; K.render(); };
+  const done = finished || ((made) => { K.state.personAdded = made.says; K.render(); });
   const sendIt = async (extra) => {
     status.textContent = "Recording.";
     try {
@@ -479,7 +481,7 @@ function addPerson(page) {
     if (role.value && !signIn.value) { status.textContent = "Choose which local sign-in is theirs, or leave the role out. Nothing was recorded."; return; }
     sendIt({});
   });
-  return h("details", { class: "card section", id: "add-person", open: K.state.query.get("add") === "1" }, h("summary", {}, "Add a person"),
+  return h("details", { class: "card section", id: "add-person", open: open === null ? K.state.query.get("add") === "1" : open }, h("summary", {}, summary),
     h("p", { class: "muted small" }, "For somebody who is on no staff list yet. If somebody like them is already here you are asked whether it is the same person before anything is added."),
     h("div", { class: "form-grid" }, K.field("person-name", "Their name", name), K.field("person-team", "Team (optional)", team),
       page.can_give ? K.field("person-role", "A role in this workspace (optional)", role) : null),

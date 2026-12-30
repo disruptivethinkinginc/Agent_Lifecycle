@@ -4,6 +4,7 @@
 //
 // A package reads with kit.get and writes with kit.send, which opens only for a path listed in WRITES below.
 // It reaches no network itself, keeps nothing in the browser and renders every imported string as text.
+import { addHere } from "./ext-agent.js";
 
 // The paths this package's own records are written through. Each is a record of this workspace and nothing else.
 export const WRITES = [
@@ -148,15 +149,17 @@ export function comparePlans(id = "compare-plans") {
 
 export async function typedForms() {
   const { h, field } = K;
-  const owners = await quiet(K.get("/v1/owners"));
+  const [owners, space] = await Promise.all([quiet(K.get("/v1/owners")), quiet(K.workspace())]);
+  const adds = Boolean(space && space.operations.includes("person_record_add"));
   const people = owners ? owners.owners.filter((p) => p.roster_status === "active" || p.roster_status === "on_leave" || p.roster_status === "leaving") : [];
   const result = h("p", { class: "muted small", id: "typed-result", role: "status" });
-  const record = (id, label, build, path) => {
+  const record = (id, label, build, path, done) => {
     const button = h("button", { type: "button", id }, label);
     button.addEventListener("click", async () => {
       result.textContent = "Recording.";
       try {
         const made = await K.send(typeof path === "function" ? path() : path, build());
+        if (done && made.asset && K.ID.test(made.asset.id || "")) { done(made); return; }
         K.state.typed = made.says;
         K.render();
       } catch (error) {
@@ -180,7 +183,10 @@ export async function typedForms() {
     h("details", { id: "typed-tool" }, h("summary", {}, "Add a tool, an automation or an agent"),
       h("div", { class: "row" }, field("typed-tool-name", "What it is called", toolName), field("typed-tool-type", "It is", toolType)),
       h("div", { class: "row" }, field("typed-tool-purpose", "What it is for (optional)", toolFor), field("typed-tool-owner", "Who answers for it", toolOwner)),
-      h("div", { class: "row" }, record("typed-tool-add", "Add to your list", () => clean({ name: toolName.value.trim(), type: toolType.value, purpose: toolFor.value.trim(), owner_id: toolOwner.value }), "/v1/typed/tools"))),
+      h("div", { class: "row" }, record("typed-tool-add", "Add to your list", () => clean({ name: toolName.value.trim(), type: toolType.value, purpose: toolFor.value.trim(), owner_id: toolOwner.value }), "/v1/typed/tools",
+        // Adding one system ends on its record, which says that it worked and what comes next.
+        (made) => { K.state.arrived = { id: made.asset.id, says: made.says }; location.hash = K.link(`/asset/${made.asset.id}`); }),
+      adds ? addHere(toolOwner, { id: "tool-owner", then: "Add the system to keep it." }) : null)),
     h("p", { id: "typed-person" }, "To add one person: ", h("a", { href: K.link("/inventory/people", { add: "1" }) }, "People in Inventory"),
       ". It looks for somebody of the same name first."),
     people.length ? h("details", { id: "typed-leaving" }, h("summary", {}, "Record that somebody is leaving"),

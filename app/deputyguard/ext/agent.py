@@ -153,9 +153,12 @@ class Service:
         field = {"business": "business_owner", "technical": "technical_owner", "backup": "deputy"}[slot.role]
         cell = {"says": slot.name or "Nobody", "name": slot.name, "person_id": slot.person_id,
                 "state": slot.roster_status, "end_date": slot.end_date, "basis": slot.basis,
-                "note": GONE.get(slot.roster_status) if slot.name else None, "known": None, "evidence": []}
+                "note": GONE.get(slot.roster_status) if slot.name else None, "proposed": None,
+                "known": None, "evidence": []}
+        taken = None if slot.role == "technical" else self.ws._assignments(an, slot.role).get(agent.key)  # noqa: SLF001
+        if taken is not None and taken.state == "awaiting_acceptance":
+            cell["proposed"] = taken.owner.name                  # asked, and not yet their answer
         if slot.basis == "accepted":
-            taken = self.ws._assignments(an, slot.role).get(agent.key)                          # noqa: SLF001
             if taken is not None and taken.recorded_at:
                 cell["known"] = known("person", by=self.ws.ext("base").who(view.tenant.id, taken.recorded_by),
                                       at=taken.recorded_at).model_dump()
