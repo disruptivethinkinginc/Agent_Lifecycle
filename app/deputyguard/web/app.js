@@ -2058,7 +2058,8 @@ async function viewOwner(id) {
   const p = page.person;
   const lead = page.headline;
   const who = p.worker_type === "contractor" ? "Contractor. " : "";
-  const lede = p.roster_status === "leaving" ? `${who}Leaves on ${p.end_date}.` : `${who}${cap(ROSTER[p.roster_status] || words(p.roster_status))}${p.end_date ? ` (${p.end_date})` : ""}.`;
+  // The dates are in the facts below, in the one form dates take on a screen.
+  const lede = `${who}${p.roster_status === "leaving" ? "Leaving" : cap(ROSTER[p.roster_status] || words(p.roster_status))}.`;
   return h("div", {},
     head(p.display_name, lede, h("a", { href: link("/inventory/people") }, "People")),
     h("div", { class: "toolbar" },

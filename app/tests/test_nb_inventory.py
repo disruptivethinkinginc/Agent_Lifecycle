@@ -65,6 +65,9 @@ def test_inv1_the_five_groups_and_the_seven_show_options_are_all_counted_conditi
     assert held["unreviewed_ai"]["count"] == 1 and "unreviewed_ai" in row(page, "Claude desktop app")["conditions"]
     assert "exit_incomplete" in row(page, "Quote Assistant")["conditions"]
     assert held["not_assessed"]["count"] == 13
+    # A system inside a line that was stated as having no source says so on its own row.
+    assert row(page, "Claims Triage Draft")["scope"]["state"] == "no_source"
+    assert row(page, "Quote Assistant")["scope"] is None
 
 
 def test_inv1_conditions_are_on_every_plan(w):  # noqa: F811
@@ -504,7 +507,7 @@ def test_console_inv6_inv8_headers_sort_rows_group_and_ticked_rows_are_exported(
     assert s["group"]["none_listed"] is False
     b = s["bulk"]
     assert b["ticked"] == 10 and b["export"].startswith("Downloaded 10 rows")
-    assert "read-only" in b["refused"] and b["write_controls"] == 0
+    assert "read-only" in b["refused"] and b["write_controls"] == 0 and b["left_out_said"] == 1
     assert s["picker"]["after_adding"] == 10 and "Line of business" in s["picker"]["columns"]
     assert s["picker"]["scroll_cue_or_fits"] is True and s["picker"]["first_column_fixed"] is True
 

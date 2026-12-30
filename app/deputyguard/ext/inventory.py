@@ -401,6 +401,11 @@ class Service:
         holds = preservation.in_force(self.store, tenant.id, view.now)
         placed, lines, asked = self._placed(view), self._lines(view), self._asked(view)
         contracts = an.decisions.contracts if an.decisions is not None else {}
+        # A system inside a part of the workspace that a person stated as left out says so beside its name.
+        try:
+            left_out = self.ws.ext("industry").boundary_get(ctx).assets
+        except (Forbidden, NotFound):
+            left_out = {}
 
         rows = []
         for r in everything.rows:
@@ -423,7 +428,13 @@ class Service:
             row = {"id": r["id"], "row": r["row"], "name": r["name"], "kind": r["kind"], "kind_says": r["kind_says"],
                    "purpose": r["purpose"], "runs_as": r["runs_as"], "shared_account": r["shared_account"],
                    "reach": r["reach"], "ai": {"code": r["ai"]["code"], "says": r["ai"]["says"]}, "marks": r["marks"],
-                   "lifecycle": r["lifecycle"], "open_items": len(open_rules.get(r["id"], ())), "hold": None}
+                   "lifecycle": r["lifecycle"], "open_items": len(open_rules.get(r["id"], ())), "hold": None,
+                   "scope": None}
+            if r["id"] in left_out:
+                mine = left_out[r["id"]]
+                row["scope"] = {"state": mine["state"], "part": mine["part"], "detail": mine["says"],
+                                "says": ("Not assessed: no source connected" if mine["state"] == "no_source"
+                                         else "Not assessed, by choice")}
             if agent is None:
                 owner = r["owner"]
                 gone = GONE.get(owner["state"]) if owner["name"] else None

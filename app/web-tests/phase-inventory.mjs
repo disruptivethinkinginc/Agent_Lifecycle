@@ -109,6 +109,8 @@ export function phases(t) {
       out.bulk.export = await one("#bulk-status");
       out.bulk.refused = await one("#bulk-refused");
       out.bulk.write_controls = await count("#bulk-bar details.bulk-action");
+      // A system inside a part of the workspace that was left out still says so after the table is drawn again.
+      out.bulk.left_out_said = (await d.texts("#systems-table th.name .tag")).filter((text) => text.startsWith("Not assessed")).length;
       await d.scan();
 
       // INV-4, UI-3: a column is added. The table then fits or says it scrolls, and the name stays in view.

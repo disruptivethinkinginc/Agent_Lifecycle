@@ -65,7 +65,8 @@ function columns(miniRail) {
   return {
     name: { text: (r) => r.name, sort: (r) => r.name.toLowerCase(),
       cell: (r) => [h("a", { href: link(r.row === "app" ? `/product/${r.id}` : `/asset/${r.id}`) }, named(r.name)),
-        r.marks.map((m) => [" ", tag(MARK_WORDS[m] || K.words(m), "plain")]), r.hold ? [" ", tag("On hold", "hold")] : null] },
+        r.marks.map((m) => [" ", tag(MARK_WORDS[m] || K.words(m), "plain")]), r.hold ? [" ", tag("On hold", "hold")] : null,
+        r.scope ? [" ", h("span", { title: r.scope.detail }, tag(r.scope.says, r.scope.state === "no_source" ? "unknown" : "medium"))] : null] },
     type: { text: (r) => r.kind_says },
     stage: { text: (r) => r.stage.says, sort: (r) => `${String(r.stage.order).padStart(2, "0")}${r.stage.says}`,
       cell: (r) => [r.stage.rail && miniRail ? miniRail(r.stage.rail, r.stage.line) : null, h("div", {}, r.stage.says)] },
