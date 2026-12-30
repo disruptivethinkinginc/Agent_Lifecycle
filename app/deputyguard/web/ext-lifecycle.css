@@ -1,0 +1,62 @@
+/* DeputyGuard console: package "lifecycle". The eight-stage bar, the forms of a record, the intake and the one step
+   for something a source found. The tokens are the product's own. */
+
+/* Eight stages fit a 1100 pixel window: each has its mark, its state and the date it was reached. */
+.lc-now { margin: 0 0 12px; }
+.lc-label { font-size: 1.1rem; }
+.rail.rail-eight { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+.rail-eight .stage { padding-right: 6px; }
+.rail-eight .stage-name { font-size: 0.82rem; line-height: 1.2; }
+.rail-eight .stage-word { font-size: 0.66rem; letter-spacing: 0.02em; line-height: 1.25; }
+.rail-eight .stage-says { font-size: 0.74rem; line-height: 1.25; }
+.rail-eight .stage-name { font-weight: 600; }
+.rail-eight .stage.current .stage-name { font-weight: 800; color: var(--action); }
+.lc-facts { margin: 14px 0 0; display: grid; gap: 6px; }
+.lc-facts > div { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 10px; }
+.lc-facts dt { font-weight: 650; font-size: 0.87rem; }
+.lc-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.lc-next { margin: 12px 0; }
+.lc-next h3 { margin: 0 0 6px; }
+.lc-next li { padding: 6px 0; }
+.lc-next li.mine { border-left: 4px solid var(--safety); padding-left: 10px; }
+.lc-form > summary { cursor: pointer; }
+.lc-status { margin: 6px 0 0; min-height: 1.4em; color: var(--ink-700); font-size: 0.9rem; }
+.lc-status:empty { min-height: 0; margin: 0; }
+.lc-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+.lc-two { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 20px; }
+.lc-form .field, .lc-propose .field { max-width: none; }
+.lc-other { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.lc-checks { display: grid; gap: 8px; margin: 10px 0; }
+.lc-check, .lc-choice { display: flex; gap: 8px; align-items: center; min-height: 24px; }
+.lc-evidence-list > li { padding: 10px 0; border-top: 1px solid var(--line); }
+.lc-attach { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; align-items: end; }
+.lc-attach .field { margin: 0; }
+.lc-attach .lc-status { grid-column: 1 / -1; }
+.lc-evidence-list p { margin: 4px 0; }
+
+.card#lc-triage, .card#lc-outcome, #lc-done { margin: 12px 0; }
+.lc-choices { border: 0; margin: 10px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.lc-choice { border: 1px solid var(--control); border-radius: var(--radius-control); padding: 6px 12px; cursor: pointer; font-weight: 600; }
+.lc-choice:has(input:checked) { border-color: var(--action); background: var(--action-bg); }
+
+.lc-propose { margin-top: 14px; display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 16px; align-items: start; }
+.lc-propose h2 { margin: 0 0 10px; font-size: 1.05rem; }
+.lc-propose .field + h2, .lc-propose .lc-grid + h2 { margin-top: 18px; }
+.lc-side { position: sticky; top: 64px; }
+.lc-tier-says h4 { margin: 12px 0 4px; font-size: 0.9rem; }
+.lc-tier-says p { margin: 4px 0; }
+.lc-required { margin: 0; padding-left: 18px; }
+.lc-propose .card { margin: 0; }
+.lc-propose-link { float: right; min-height: 28px; padding: 3px 12px; font-size: 0.87rem; }
+.inv-page > .lc-propose-link + h1 ~ .tabs { clear: right; }
+
+@media (max-width: 860px) {
+  .rail.rail-eight { grid-template-columns: repeat(4, minmax(0, 1fr)); row-gap: 14px; }
+  .lc-propose, .lc-two, .lc-grid { grid-template-columns: minmax(0, 1fr); }
+  .lc-side { position: static; }
+}
+@media (max-width: 480px) {
+  .rail.rail-eight { grid-template-columns: 1fr; row-gap: 0; }
+  .lc-facts > div { grid-template-columns: 1fr; gap: 0; }
+}
