@@ -156,6 +156,7 @@ class Offboarding(BaseModel):
     can_change: bool
     people: list[OwnerChoice]
     console: str
+    systems: list[dict] = []         # one outcome for each system: transfer, turn off or confirm first (casework)
 
 
 class OffboardingRow(BaseModel):
@@ -437,7 +438,7 @@ class Work:
 
     def _off_events(self, view) -> dict[str, list]:
         found: dict[str, list] = {}
-        for kind in ("offboarding_opened", "offboarding_task", "offboarding_closed"):
+        for kind in ("offboarding_opened", "offboarding_task", "offboarding_outcome", "offboarding_closed"):
             for event in self.inv.store.events(view.tenant.id, kind):
                 if event.at <= view.now:
                     found.setdefault(event.subject, []).append(event)
@@ -472,6 +473,8 @@ class Work:
             if event.kind == "offboarding_closed":
                 closed = Done(**base.recorded(tenant, event).model_dump(), note=event.payload.get("note"))
                 continue
+            if event.kind == "offboarding_outcome":
+                continue                 # read with the systems below
             entry, payload = state.setdefault(event.payload["task"], {}), event.payload
             if "person_ref" in payload:
                 entry["person_ref"] = payload["person_ref"]
@@ -515,6 +518,7 @@ class Work:
         lines += ["", f"Prepared in DeputyGuard on {iso(view.now)[:10]}. Nothing here was sent to anyone or changed in "
                       "any other system."]
         may = ctx.allows("ownership.assign") and closed is None
+        systems = self.ws.ext("casework").off_systems(view, an, events, by_key, person, name)
         return Offboarding(
             context=self.ws._context(view, f"/#/offboarding/{off_id}"), id=off_id,
             state="closed" if closed else "open",
@@ -524,7 +528,7 @@ class Work:
             last_day=held["last_day"], opened=base.recorded(tenant, opened), closed=closed, tasks=tasks,
             progress={"done": done, "total": len(tasks)}, picture=Picture(centre=name, branches=branches),
             message="\n".join(lines), note=OFF_NOTE, can_change=may,
-            people=self.ws._choices(view, an) if may else [], console=f"/#/offboarding/{off_id}")
+            people=self.ws._choices(view, an) if may else [], console=f"/#/offboarding/{off_id}", systems=systems)
 
     def _one(self, view, offboarding_id) -> list:
         events = self._off_events(view).get(offboarding_id) if isinstance(offboarding_id, str) \
@@ -635,6 +639,10 @@ class Work:
             raise CaseRefused("offboarding_closed", "This offboarding record is already closed.")
         if current.progress["done"] < current.progress["total"]:
             raise CaseRefused("tasks_open", "Tasks are still open. Tick each one, or say why it is done, before closing.")
+        waiting = [s["asset"]["name"] for s in current.systems if not s["settled"]]
+        if waiting:
+            raise CaseRefused("outcomes_open", f"Each system needs its outcome before this closes. Still open: "
+                                               f"{', '.join(waiting[:4])}.")
         said = self.ws.typed_text(note, "note", 300, required=False)
         self.inv.store.append_event(view.tenant.id, "offboarding_closed", subject=offboarding_id, actor=ctx.principal,
                                     at=self.inv.clock(), payload={"note": said} if said else {})

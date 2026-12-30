@@ -174,8 +174,10 @@ class PersonName(BaseModel):
 class ExceptionView(BaseModel):
     id: str
     number: str
-    exam: ExamRef
-    decision: dict                   # {id, ref}
+    exam: ExamRef | None             # None for a case about evidence of testing or oversight: it has no sampled decision
+    decision: dict | None            # {id, ref}
+    evidence: dict | None = None     # {kind, asset_id, asset_name} where the case is about a piece of evidence
+    about: dict                      # {text, href, label}: what the case is about, in words, and where it is read
     gap: str
     gap_says: str
     state: str                       # open | risk_accepted | closed
@@ -202,6 +204,9 @@ class ExceptionView(BaseModel):
     retest_due: str | None = None
     retests: list[dict] = []         # {at, recorded_at, by, by_says, result, note}
     reopened: dict | None = None     # the failed retest that reopened it, if one did
+    refused: dict | None = None      # {by, by_says, at, note} while the risk owner's refusal stands
+    answer: dict | None = None       # {response, note, by_says, at, says}: what the person it was given to said
+    decider: dict = {}               # {role, says, named}: who decides on the risk here
 
 
 class ExceptionsPage(BaseModel):
@@ -289,13 +294,22 @@ def exceptions(store, tenant_id: str, today: date) -> dict[str, dict]:
             cases[event.subject] = {**event.payload, "id": event.subject, "at": event.at, "by": event.actor,
                                     "by_name": event.actor_name, "recorded_at": event.recorded_at,
                                     "accepted": None, "closed": None, "criteria": None, "retest_due": None,
-                                    "retests": [], "reopened": None, "closers": set(), "events": [event]}
+                                    "refused": None, "answer": None,
+                                    "retests": [], "reopened": None, "closers": set(), "deciders": set(),
+                                    "events": [event]}
         elif event.kind in EXCEPTION_STEPS and event.subject in cases:
             case = cases[event.subject]
             case["events"].append(event)
             if event.kind == "exception_decided":
-                case["accepted"] = {"until": event.payload["until"], "by": event.actor, "by_name": event.actor_name,
-                                    "note": event.payload["note"]}
+                said = {"by": event.actor, "by_name": event.actor_name, "at": event.at, "note": event.payload["note"]}
+                if event.payload["outcome"] == "risk_refused":      # a refusal ends an acceptance that stood
+                    case["accepted"], case["refused"] = None, said
+                else:
+                    case["accepted"], case["refused"] = {**said, "until": event.payload["until"]}, None
+                    case["retest_due"] = event.payload.get("retest_due") or case["retest_due"]
+                case["deciders"].add(event.actor)
+            elif event.kind == "exception_answered":
+                case["answer"] = {**event.payload, "by": event.actor, "by_name": event.actor_name, "at": event.at}
             elif event.kind == "exception_closed":
                 case["closed"] = {"by": event.actor, "by_name": event.actor_name, "at": event.at,
                                   "note": event.payload["note"]}
@@ -308,6 +322,8 @@ def exceptions(store, tenant_id: str, today: date) -> dict[str, dict]:
                           "by_name": event.actor_name, "result": event.payload["result"], "note": event.payload["note"]}
                 case["retests"].append(retest)
                 if retest["result"] == "failed":            # the closure stays in the history; it no longer stands
+                    if case["closed"] is None:              # nor does an acceptance whose protection was not there
+                        case["accepted"] = None
                     case["closed"], case["reopened"] = None, retest
     for case in cases.values():
         accepted = case["accepted"]
@@ -321,7 +337,28 @@ def by_gap(store, tenant_id: str, today: date) -> dict[tuple[str, str], dict]:
     return {(c["decision_id"], c["gap"]): c for c in exceptions(store, tenant_id, today).values()}
 
 
-EXCEPTION_STEPS = ("exception_decided", "exception_closed", "exception_criteria", "exception_retested")
+EXCEPTION_STEPS = ("exception_decided", "exception_closed", "exception_criteria", "exception_retested",
+                   "exception_answered")
+
+
+def gap_words(case: dict) -> str:
+    """What a case is about being missing. Read by the case, its notices and the reports."""
+    evidence = case.get("evidence")
+    if evidence:
+        said = evidence["kind_says"][0].lower() + evidence["kind_says"][1:]
+        return f"{said} is not on record" + (f" for {evidence['asset_name']}" if evidence["asset_name"] else "")
+    return GAP_WORDS[case["gap"]]
+
+
+def about(case: dict, exam=None) -> dict:
+    evidence = case.get("evidence")
+    if not evidence:
+        return {"text": f"{exam.ref}, decision {case['decision_ref']}" if exam else f"decision {case['decision_ref']}",
+                "href": f"/decision/{case['decision_id']}", "label": "Open the decision's trace"}
+    if evidence["asset_id"]:
+        return {"text": f"Evidence of testing for {evidence['asset_name']}", "href": f"/asset/{evidence['asset_id']}",
+                "label": f"Open {evidence['asset_name']}"}
+    return {"text": "Evidence of oversight of the organisation", "href": "/assurance/evidence", "label": "Open the evidence list"}
 
 
 class Examinations:
@@ -681,11 +718,17 @@ class Examinations:
     # -- exception cases --
 
     def _case(self, ctx: AuthContext, view: View, an, case: dict, replayed: bool = False) -> ExceptionView:
-        exam, _ = self._exam(view, case["exam_id"])
-        tenant_id = view.tenant.id
-        entry = next((e for e in self.reads._decisions(view).values() if e["id"] == case["decision_id"]), None)
-        missing = [l.link for l in self.reads._chain(view, entry["record"]) if l.state == "missing"] if entry else None
-        on_record = missing is not None and case["gap"] not in missing
+        tenant_id, evidence = view.tenant.id, case.get("evidence")
+        if evidence:
+            exam = None
+            if not self.ws.ext("compliance").room_allows(ctx, view.now, None):
+                raise NotFound()                     # an audit room is for one examination, and this case is of none
+            on_record = self.ws.ext("compliance").on_record(tenant_id, evidence["kind"], evidence["asset_id"])
+        else:
+            exam, _ = self._exam(view, case["exam_id"])
+            entry = next((e for e in self.reads._decisions(view).values() if e["id"] == case["decision_id"]), None)
+            missing = [l.link for l in self.reads._chain(view, entry["record"]) if l.state == "missing"] if entry else None
+            on_record = missing is not None and case["gap"] not in missing
         today = view.now.date()
         state, accepted, closed, reopened = case["state"], case["accepted"], case["closed"], case["reopened"]
         own = not view.tenant.synthetic
@@ -700,22 +743,33 @@ class Examinations:
                 return ("Retested: passed. " if event.payload["result"] == "passed"
                         else "Retested: failed. The case is open again and the earlier closure stays here. ") \
                     + event.payload["note"]
+            if event.kind == "exception_answered":
+                return (f"Reference attached: {event.payload['note']}" if event.payload["response"] == "supplied"
+                        else f"Said that it cannot be supplied: {event.payload['note']}")
+            if event.kind == "exception_decided" and event.payload["outcome"] == "risk_refused":
+                return f"Risk refused. The gap has to be closed: {event.payload['note']}"
             if event.kind == "exception_criteria":
                 return "What has to be true for it to stay closed was recorded: " + event.payload["criteria"]
             return {"exception_opened": "Case opened", "exception_decided": "Risk accepted until a date",
                     "exception_closed": "Closed: the evidence is on record"}[event.kind]
 
         says = {"open": ("Open again. A retest after the fix failed, so the earlier closure no longer stands. "
-                         "The gap is treated as a gap." if reopened else "Open. The gap is still a gap."),
+                         "The gap is treated as a gap." if reopened else
+                         "Open. The risk owner refused to accept the risk, so the gap has to be closed."
+                         if case["refused"] else "Open. The gap is still a gap."),
                 "risk_accepted": "The risk is accepted until a date. That is a decision: it supplies no evidence, "
                                  "and the gap is still counted as a gap.",
                 "closed": ("Closed. What was missing is on record, and an independent retest passed." if passed else
                            "Closed. What was missing is on record. No independent retest has been recorded.")}[state]
-        involved = {case["by"], *case["closers"], *([accepted["by"]] if accepted else [])}
+        involved = {case["by"], *case["closers"], *case["deciders"]}
+        named = self.ws.ext("people")._holders(tenant_id, "risk")
+        # The risk owner decides. Where nobody holds that role here, the compliance officer records who decided.
+        decides = ctx.allows("risk.accept") and ctx.principal != case["by"] or manage and not named
+        answer = case["answer"]
         return ExceptionView(
             id=case["id"], number=case["number"], exam=exam,
-            decision={"id": case["decision_id"], "ref": case["decision_ref"]}, gap=case["gap"],
-            gap_says=GAP_WORDS[case["gap"]], state=state,
+            decision=None if evidence else {"id": case["decision_id"], "ref": case["decision_ref"]}, gap=case["gap"],
+            evidence=evidence, about=about(case, exam), gap_says=gap_words(case), state=state,
             owner=self._person(view, an, case["owner_ref"], case["owner_name"]),
             interim_protection=case["interim_protection"], due=case["due"],
             overdue=state == "open" and today > date.fromisoformat(case["due"]),
@@ -725,17 +779,29 @@ class Examinations:
             history=[{"at": iso(e.at), "by": e.actor, "text": words(e),
                       "by_says": self._who(tenant_id, e.actor, e.actor_name),
                       "recorded_at": iso(e.recorded_at) if e.recorded_at else None} for e in case["events"]],
-            can={"accept_risk": manage, "close": manage and on_record,
+            can={"accept_risk": own and state != "closed" and decides, "close": manage and on_record,
                  "set_criteria": own and ctx.allows("compliance.manage"),
-                 "retest": own and state == "closed" and ctx.allows("audit.retest")
-                           and ctx.principal not in involved},
+                 "retest": own and state in ("closed", "risk_accepted") and ctx.allows("audit.retest")
+                           and ctx.principal not in involved,
+                 "answer": manage and state == "open" and not on_record},
             says=says, opened_by_says=self._who(tenant_id, case["by"], case.get("by_name")),
             recorded_at=iso(case["recorded_at"]) if case.get("recorded_at") else None,
             accepted_by_says=self._who(tenant_id, accepted["by"], accepted.get("by_name")) if accepted else None,
             closed={"by": closed["by"], "by_says": self._who(tenant_id, closed["by"], closed.get("by_name")),
                     "at": iso(closed["at"]), "note": closed["note"]} if closed else None,
             criteria=case["criteria"], retest_due=case["retest_due"], retests=retests,
-            reopened=retests[-1] if reopened and retests else None)
+            reopened=retests[-1] if reopened and retests else None,
+            refused=None if not case["refused"] or state != "open" else {
+                "by": case["refused"]["by"], "at": iso(case["refused"]["at"]), "note": case["refused"]["note"],
+                "by_says": self._who(tenant_id, case["refused"]["by"], case["refused"].get("by_name"))},
+            answer=None if not answer else {
+                "response": answer["response"], "note": answer["note"], "at": iso(answer["at"]),
+                "by_says": self._who(tenant_id, answer["by"], answer.get("by_name")),
+                "says": f"Entered by {self._who(tenant_id, answer['by'], answer.get('by_name'))}"
+                        f"{' for ' + answer['on_behalf_of'] if answer.get('on_behalf_of') else ''}, not verified"},
+            decider={"role": "risk" if named else "compliance", "named": bool(named),
+                     "says": " or ".join(h.says for h in named[:3]) if named else
+                             "Compliance officer, because nobody holds the risk owner role here"})
 
     def exceptions_list(self, ctx: AuthContext) -> ExceptionsPage:
         view, an = self.ws._open(ctx, "compliance.read")
@@ -744,7 +810,7 @@ class Examinations:
         return ExceptionsPage(
             workspace=self.ws._workspace(view),
             cases=[self._case(ctx, view, an, c) for c in sorted(cases.values(), key=lambda c: c["at"], reverse=True)
-                   if rooms.room_allows(ctx, view.now, c["exam_id"])],
+                   if rooms.room_allows(ctx, view.now, c.get("exam_id"))],
             says="One case per gap. An accepted risk is a decision until a date, never a passed test.")
 
     def _load(self, ctx: AuthContext, permission: str, exception_id) -> tuple[View, object, dict]:
@@ -790,18 +856,35 @@ class Examinations:
         return self.exception_get(ctx, case_id)
 
     def exception_accept(self, ctx: AuthContext, exception_id: str, expected_revision: int, outcome: str,
-                         until: str | None = None, note: str | None = None) -> ExceptionView:
-        """Accept the risk until a date. The only decision there is: nothing here marks a gap as passed."""
-        view, an, case = self._load(ctx, "compliance.manage", exception_id)
-        if outcome != "risk_accepted":
-            raise InvalidRequest("outcome must be risk_accepted. A gap closes only when the evidence is on record.")
+                         until: str | None = None, note: str | None = None,
+                         retest_due: str | None = None) -> ExceptionView:
+        """Accept the risk until a date, or refuse it. Nothing here marks a gap as passed."""
+        self.inv.require(ctx, "risk.accept" if ctx.allows("risk.accept") else "compliance.manage")
+        view, an, case = self._load(ctx, "compliance.read", exception_id)
+        if outcome not in ("risk_accepted", "risk_refused"):
+            raise InvalidRequest("outcome must be risk_accepted or risk_refused. A gap closes only when the evidence "
+                                 "is on record.")
+        if not ctx.allows("risk.accept") and self.ws.ext("people")._holders(view.tenant.id, "risk"):
+            raise CaseRefused("risk_owner_decides", "The risk owner of this workspace accepts or refuses the risk. "
+                                                    "The person who opened the case does not.")
+        if ctx.allows("risk.accept") and ctx.principal == case["by"]:
+            raise SelfApproval("The person who opened a case does not decide on its risk. Someone else has to.")
         if expected_revision != len(case["events"]):
             raise StaleRevision()
         if case["state"] == "closed":
             raise CaseRefused("closed", "This case is closed.")
+        accepted = outcome == "risk_accepted"
+        if not accepted and (until or retest_due):
+            raise InvalidRequest("A refusal has no end date and no retest date.")
+        ends = self.ws.future_date(until, "until") if accepted else None
+        retest = self.ws.future_date(retest_due, "retest_due") if retest_due else None
+        if retest and retest > ends:
+            raise InvalidRequest("The retest is due on or before the day the acceptance ends.")
         self.store.append_event(view.tenant.id, "exception_decided", subject=case["id"], actor=ctx.principal,
                                 at=self.inv.clock(), payload={
-                                    "outcome": outcome, "until": self.ws.future_date(until, "until"),
+                                    "outcome": outcome, "until": ends,
+                                    # With no date given, the retest is due on the day the acceptance ends.
+                                    "retest_due": (retest or case["retest_due"] or ends) if accepted else None,
                                     "note": self.ws.typed_text(note, "note", 300)})
         self.ws.notify.dispatch(view.tenant.id)
         return self.exception_get(ctx, exception_id)
@@ -834,18 +917,18 @@ class Examinations:
 
     def exception_retest(self, ctx: AuthContext, exception_id: str, expected_revision: int, result: str,
                          note: str) -> ExceptionView:
-        """Record an independent retest of a closed case. A failed one reopens it and keeps the old closure."""
+        """Record an independent retest of a closed case, or of what an accepted risk stands on. A failed one reopens
+        the case and keeps what was recorded before."""
         view, an, case = self._load(ctx, "audit.retest", exception_id)
         if result not in RETESTS:
             raise InvalidRequest(f"result must be one of: {', '.join(RETESTS)}.")
         what = self.ws.typed_text(note, "note", 300)
         if expected_revision != len(case["events"]):
             raise StaleRevision()
-        if case["state"] != "closed":
-            raise CaseRefused("not_closed", "A retest is of a fix. This case is not closed, so there is no fix to "
-                                            "retest yet.")
-        accepted = case["accepted"]
-        if ctx.principal in {case["by"], *case["closers"], *([accepted["by"]] if accepted else [])}:
+        if case["state"] == "open":
+            raise CaseRefused("not_closed", "A retest is of a fix, or of what protects the business while a risk is "
+                                            "accepted. This case is open, so there is nothing to retest yet.")
+        if ctx.principal in {case["by"], *case["closers"], *case["deciders"]}:
             raise SelfApproval("The person who opened, decided or closed a case does not sign its independent "
                                "retest. Someone else has to.")
         self.store.append_event(view.tenant.id, "exception_retested", subject=case["id"], actor=ctx.principal,

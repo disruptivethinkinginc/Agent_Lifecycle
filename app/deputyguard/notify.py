@@ -680,8 +680,10 @@ class Notify:
             if case["state"] != "open":
                 continue
             due = date.fromisoformat(case["due"])
-            what = f"{case['number']}: {examinations.GAP_WORDS[case['gap']]} for decision {case['decision_ref']}"
-            neutral = f"{case['number']} · Evidence is missing for a sampled decision. Open the case in DeputyGuard."
+            what = f"{case['number']}: {examinations.gap_words(case)}" + (
+                "" if case.get("evidence") else f" for decision {case['decision_ref']}")
+            neutral = (f"{case['number']} · Evidence is missing{'' if case.get('evidence') else ' for a sampled decision'}. "
+                       "Open the case in DeputyGuard.")
             common = {"assignee": case["owner_name"], "deadline": case["due"], "needs": "compliance.read"}
             add("missing_evidence", "compliance", case["id"], 1, 0,
                 f"{what}. Asked of {case['owner_name']}, due {case['due']}.", case["at"], "normal",
