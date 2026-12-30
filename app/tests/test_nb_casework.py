@@ -871,6 +871,7 @@ def test_w8_in_the_browser_a_retirement_is_approved_and_signed_by_somebody_else(
         last = run("w8", pages=[{"path": page, "who": OP, "control": "sign"},
                                 {"path": page, "who": REV, "control": "sign", "press": "sign-off", "fill": {"sign-note": "Read against each reading"}}])["pages"]
     asked, approved, handed = first
+    assert all(seen["opens_with_it"] for seen in first + last)                         # above everything else the page says
     assert asked["steps"][0]["key"] == "approve" and not asked["steps"][0]["mine"] and not asked["in_panel"]
     assert asked["steps"][0]["who"].startswith("Waits on")
     assert approved["steps"][0]["mine"] and approved["in_panel"] and approved["after"][0]["key"] == "hand_off"
@@ -892,6 +893,7 @@ def test_w8_in_the_browser_a_disposal_waits_for_proof_and_a_hold_stops_it(p):  #
         out_of_service = opened(p, "after-hold")
         held = run("w8", pages=[{"path": page, "who": OP}, {"path": f"/matter/{matter['id']}", "who": "counsel"},
                                 {"path": f"/quarantine/{out_of_service}", "who": OP}])["pages"]
+    assert all(seen["opens_with_it"] for seen in first + held)
     assert not first[0]["steps"][0]["mine"] and not first[0]["in_panel"] and first[1]["in_panel"]
     assert first[1]["after"][0]["key"] == "hand_off" and first[2]["steps"][0]["mine"]
     assert [s["key"] for s in held[0]["steps"]][0] == "hold" and not held[0]["steps"][0]["control"]

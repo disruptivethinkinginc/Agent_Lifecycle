@@ -34,6 +34,7 @@
 #assign-owed td select, #assign-owed td input[type="date"] { width: 100%; min-width: 140px; max-width: none; }
 #assess-form .cw-field > * + .row, #assign-owed .cw-field > * + * { margin-top: 12px; }
 .cw-asked .card + .card { margin-top: 12px; }
+.cw-asked > p.muted { margin: 10px 0 0; }
 
 .wb-item { flex: 0 1 auto; font-size: 0.87rem; }
 .wb-item > summary { color: var(--ink-700); cursor: pointer; }

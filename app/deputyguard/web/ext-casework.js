@@ -579,7 +579,7 @@ function pickAndGo(card, [title, label, to, says], pairs) {
 
 export function install(kit) {
   K = kit;
-  for (const kind of Object.keys(PATHS)) kit.extend(`${kind}.top`, ({ id, node }) => panel(kind, id, node));
+  for (const kind of Object.keys(PATHS)) kit.extend(`${kind}.top`, ({ id, node }) => panel(kind, id, node), true);
   kit.extend("offboarding.top", ({ id }) => offSystems(id));
   kit.extend("obligations.top", ({ space }) => assess(space));
   kit.extend("assurance.top", ({ space }) => evidenceOwed(space));

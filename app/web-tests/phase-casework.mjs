@@ -262,7 +262,7 @@ export function phases(t) {
       out.pages = [];
       for (const page of given.pages) {
         await fresh(`#${page.path}?as=${page.who}`, NEXT, `${page.path} as ${page.who}`);
-        const seen = { who: page.who, steps: await steps(), done: await one("#next-step .ns-done"),
+        const seen = { who: page.who, opens_with_it: await t.js('(() => { const r = document.getElementById("next-step").getBoundingClientRect(); return r.top + scrollY < 400; })()'), steps: await steps(), done: await one("#next-step .ns-done"),
           in_panel: page.control ? await has(`#next-step #${page.control}`) : null, tasks: await count('#main button[id^="task-"]') };
         if (page.press) {
           for (const [id, value] of Object.entries(page.fill || {})) await d.set(id, value);

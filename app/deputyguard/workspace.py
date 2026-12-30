@@ -880,7 +880,8 @@ class WorkspaceService:
                 key=ctx.principal, label=config.label if config else (account.label if account else None),
                 permissions=sorted(ctx.permissions),
                 environments=["*"] if ctx.all_environments else sorted(ctx.environments)),
-            operations=[op.name for op in OPERATIONS if op.allowed(ctx) and self.inv.plan_allows(ctx, op.feature)],
+            operations=[op.name for op in OPERATIONS if op.allowed(ctx) and self.inv.plan_allows(ctx, op.feature)
+                        and not (op.own_only and tenant.synthetic)],
             imports=Imports(allowed=may_import, sources=sources),
             plan=self._plan(view), as_of=iso(self.inv.clock()))
 

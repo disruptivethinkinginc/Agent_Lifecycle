@@ -6178,7 +6178,8 @@ const kit = {
   // The sidebar is fixed, so nothing a package puts in these two is drawn. They stay so that adding to them is harmless.
   routes: ROUTES, shortcuts: {}, nav: [], tabs: TABS,
   named: flaggedName,
-  extend(place, build) { (blocksAt[place] = blocksAt[place] || []).push(build); },
+  // "first" is for the one block a page opens with: the next step of a case.
+  extend(place, build, first = false) { blocksAt[place] = first ? [build, ...(blocksAt[place] || [])] : [...(blocksAt[place] || []), build]; },
   // Plain items one package hands another under a name: rows for Today's queue, words for the glossary.
   contribute(name, build) { (offered[name] = offered[name] || []).push(build); },
   async collect(name, context) {
