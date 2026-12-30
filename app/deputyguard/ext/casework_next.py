@@ -12,6 +12,7 @@ from ..authz import ROLE_TITLES, AuthContext
 from ..domain import iso
 from ..errors import InvalidRequest
 from ..opkit import Operation, Param
+from .workbench import _date_words
 
 SAMPLE = "This sample is read-only. Create a workspace of your own to do this."
 OPEN_CLOCK = ("running", "precautionary", "overdue")
@@ -92,7 +93,7 @@ class _Case:
                           self.holders("technician"), can=self.ctx.allows("requests.propose"), control="three", place="jump",
                           why=r.actual.statement)
             else:
-                self.done = f"Nothing is due. The access is in place as approved, and the approval ends on {until}."
+                self.done = f"Nothing is due. The access is in place as approved, and the approval ends on {_date_words(until)}."
         else:
             self.done = {"changes_requested": "Sent back for changes. Draft it again with what the reviewer asked for.",
                          "rejected": "Refused. Nothing is due.", "withdrawn": "Withdrawn. Nothing is due.",
@@ -138,8 +139,8 @@ class _Case:
 
     def exception(self, case_id: str) -> dict:
         e = self.s.ws.examinations.exception_get(self.ctx, case_id)
-        officer, owner = self.holders("compliance"), (e.owner or {}).get("name")
-        given = self.person is not None and self.person.id == (e.owner or {}).get("id")
+        officer, owner = self.holders("compliance"), e.owner.name
+        given = self.person is not None and self.person.id == e.owner.id
         passed = bool(e.retests) and e.retests[-1]["result"] == "passed"
         if e.state == "open" and e.evidence_on_record:
             self.step("close", "Close the case: what was missing is on record now", officer, can=e.can["close"],
@@ -162,7 +163,7 @@ class _Case:
                       "Retest the fix", self.holders("auditor"), can=e.can["retest"], control="retest-form",
                       why="Recorded by someone who did not open, decide or close this case.", due=e.retest_due)
         if e.state == "risk_accepted":
-            self.done = f"The risk is accepted until {e.accepted_until}. On the day after, the case opens again by itself."
+            self.done = f"The risk is accepted until {_date_words(e.accepted_until)}. On the day after, the case opens again by itself."
         elif not self.steps:
             self.done = "Closed, and retested by somebody else. Nothing is due."
         return {"number": e.number}
@@ -242,7 +243,7 @@ class _Case:
             if not open_ and not release:
                 self.step("after", "Every check is confirmed. Draft a release, or plan its retirement", lead,
                           can="draft_release" in offers, control="release-form", due=due,
-                          why=f"The review is due on {due}." if due else "")
+                          why=f"The review is due on {_date_words(due)}." if due else "")
         else:
             self.done = "Released and confirmed. Nothing is due." if c.state == "released" else \
                 "Closed. What was put in place stays as it was, and nothing is due here."

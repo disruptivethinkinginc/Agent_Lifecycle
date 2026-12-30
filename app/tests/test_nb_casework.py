@@ -24,6 +24,20 @@ from deputyguard.domain import iso
 from deputyguard.rest import create_app
 
 from conftest import APP, CHROME, NODE, free_port, seeded_world
+from test_dg02 import OP, ok, person_id, read, roster, send
+from test_dg02 import w  # noqa: F401  (the fixture: seeded samples plus the local sign-ins)
+from test_dg03 import REV, err
+from test_dg04 import at, build, contain, opened
+from test_dg04 import q  # noqa: F401
+from test_dg05 import approve as retire_approve
+from test_dg05 import case as r_case
+from test_dg05 import draft as retire_draft
+from test_dg05 import settle, things, stamp, receipts
+from test_dg05 import task as retire_task
+from test_dg06 import (BACKUP, DAY, DESTROY, DETACH, clear, dcase, handed_off, pending_backup, proof, request, sign,
+                       take)
+from test_dg06 import p  # noqa: F401
+from test_dg06 import row as d_row
 
 ROLES = {"compliance": "compliance", "counsel": "legal", "auditor": "auditor", "risk": "risk", "owner": "owner",
          "security": "security", "reviewer": "reviewer", "records": "records"}
@@ -135,9 +149,14 @@ def test_w3_every_system_reaches_a_checked_decision_from_the_not_assessed_view(r
     d = ruled
     waiting = d.rows("not_assessed")
     assert len(waiting) == 17
-    task = d.row("compliance", ":assess", "needs")
-    assert "17 systems" in task["ask"] and task["action"]["label"] == "Assess"
-    assert task["action"]["href"] == "/obligations" and task["action"]["query"] == {"show": "not_assessed", "at": "assess-form"}
+    # The Assessment panel and the quick action both land on the form, with the rows that are not assessed.
+    to_form = ("/obligations", {"show": "not_assessed", "at": "assess-form"})
+    assert next((q["href"], q["query"]) for q in d.bench("compliance")["quick_actions"] if q["label"] == "Assess a system") == to_form
+
+    def not_assessed():
+        return next(m for m in d.bench("compliance")["modules"] if m["key"] == "assessment")["lines"][0]
+    line = not_assessed()
+    assert line["text"] == "17 not assessed" and (line["href"], line["query"]) == to_form
 
     # Applies names what is expected of each system: a person and a date for every piece of evidence.
     applied = d.decide(["UW-07", "UW-12"], "applies", evidence_due="2027-01-29")
@@ -154,7 +173,7 @@ def test_w3_every_system_reaches_a_checked_decision_from_the_not_assessed_view(r
     assert routed["recorded"] == 1 and routed["evidence_requests"] == 0
     rest = [r["asset"]["key"] for r in d.rows("not_assessed")]
     assert d.decide(rest, "does_not_apply")["recorded"] == 13
-    assert d.rows("not_assessed") == [] and d.row("compliance", ":assess") is None
+    assert d.rows("not_assessed") == [] and not_assessed()["text"] == "0 not assessed"
 
     # Counsel answers the routed question from Needs you, and nobody else settles it meanwhile.
     question = d.row("counsel", ":applicability", "needs")
@@ -403,3 +422,322 @@ def test_w5_the_account_and_the_plan_name_one_sender(incident):
     assert changed["next"]["sender"] == "Dana Okafor"
     again = d.post(f"/v1/incidents/{ident}/notice-plan", {"sender_id": d.person("Tomas Lindqvist")}, "compliance")
     assert again["account"]["sender"]["name"] == "Tomas Lindqvist" == again["next"]["sender"]
+
+
+# -- W7: an owner leaves ---------------------------------------------------------------------------------------------------
+
+def step(world, kind: str, ident: str, who: str = OP) -> dict:
+    return read(world, "/v1/cases/next-step", who, kind=kind, case_id=ident)
+
+
+def keys(world, kind: str, ident: str, who: str = OP) -> list[str]:
+    return [s["key"] for s in step(world, kind, ident, who)["steps"]]
+
+
+@pytest.fixture
+def leaving(q):  # noqa: F811
+    """Ana Ruiz is leaving and is accountable for both systems. Cy Okoro signs in as a business owner."""
+    contracted = {a["key"]: a["id"] for a in read(q, "/v1/agents", limit=50)["agents"]}
+    q.assets = contracted
+    accounts.grant(q.store, q.ws, "owner", "owner", actor="fixture", now=q.clock())
+    ok(send(q, f"/v1/owners/{q.cy}/sign-in", {"member": "owner"}))
+    q.off = ok(send(q, f"/v1/owners/{q.ana}/offboarding", {"last_day": "2027-01-15"}))
+    return q
+
+
+def test_w7_each_system_gets_one_outcome_the_new_owner_accepts_and_a_newer_staff_list_confirms_it(leaving):
+    w7 = leaving
+    path = f"/v1/offboardings/{w7.off['id']}/outcomes"
+    systems = w7.off["systems"]
+    assert systems and all(x["outcome"] is None for x in systems)
+    first = systems[0]["asset"]["id"]
+    due = step(w7, "offboarding", w7.off["id"])["steps"][0]
+    assert due["key"] == "outcomes" and due["mine"] and due["control"] == "off-outcomes" and due["due"] == "2027-01-15"
+    assert err(send(w7, path, {"asset_id": first, "outcome": "transfer", "new_owner_id": w7.cy}, REV)) == (403, "forbidden")
+    assert err(send(w7, path, {"asset_id": first, "outcome": "transfer", "new_owner_id": w7.ana})) == (400, "invalid_request")
+    assert err(send(w7, path, {"asset_id": first, "outcome": "transfer"}))[0] == 400
+    assert err(send(w7, path, {"asset_id": first, "outcome": "delete"})) == (400, "invalid_request")
+
+    # Confirm first keeps what has to be known. It settles nothing.
+    assert err(send(w7, path, {"asset_id": first, "outcome": "confirm_first"})) == (400, "invalid_request")
+    waits = ok(send(w7, path, {"asset_id": first, "outcome": "confirm_first", "note": "Does payroll still read it?"}))
+    assert waits["systems"][0]["settled"] is False and "Does payroll still read it?" in waits["systems"][0]["says"]
+    assert "confirm_first" in keys(w7, "offboarding", w7.off["id"])
+
+    # A transfer proposes the new owner. They accept from their own workbench: nobody accepts for them.
+    asked = ok(send(w7, path, {"asset_id": first, "outcome": "transfer", "new_owner_id": w7.cy}))["systems"][0]
+    assert asked["waits_on"] == "Cy Okoro" and asked["settled"] is False
+    assert any(s["key"] == "accept" and s["who"]["says"] == "Cy Okoro" and not s["can"] for s in step(w7, "offboarding", w7.off["id"])["steps"])
+    row = next(r for r in read(w7, "/v1/me/workbench", "owner")["rows"] if r["id"] == f"asset:{first}:acceptance")
+    assert row["tab"] == "needs" and row["action"]["href"] == "/mine" and row["action"]["query"]["at"].startswith("ask-")
+    ok(send(w7, f"/v1/assets/{first}/owner/answer", {"role": "owner", "response": "accept", "next_review": "2027-06-30"}, "owner"))
+    accepted = read(w7, f"/v1/offboardings/{w7.off['id']}")["systems"][0]
+    assert accepted["settled"] and not accepted["confirmed"] and "nothing confirms it yet" in accepted["says"]
+    assert "import" in keys(w7, "offboarding", w7.off["id"])
+
+    # Only a staff list brought in after the acceptance confirms it: the leaver leaving and the new owner still here.
+    at(w7, 180)
+    listed = [{"person_id": "P-1", "name": "Ana Ruiz", "status": "active", "end_date": "2027-01-15", "team": "Finance"},
+              {"person_id": "P-2", "name": "Bo Lind", "status": "active", "team": "Finance"},
+              {"person_id": "P-3", "name": "Cy Okoro", "status": "active", "team": "IT"}]
+    roster(w7, listed, at=stamp(w7))
+    confirmed = read(w7, f"/v1/offboardings/{w7.off['id']}")["systems"][0]
+    assert confirmed["confirmed"] and "Cy Okoro here and Ana Ruiz leaving" in confirmed["says"]
+    assert "import" not in keys(w7, "offboarding", w7.off["id"])
+
+
+def test_w7_the_record_closes_only_when_every_system_has_its_outcome(leaving):
+    w7 = leaving
+    base = f"/v1/offboardings/{w7.off['id']}"
+    for t in w7.off["tasks"]:
+        ok(send(w7, base + "/tasks", {"task": t["key"], "state": "done", "note": "Done by hand"}))
+    assert err(send(w7, base + "/closure", {})) == (409, "outcomes_open")            # a tick is a person's word, not an outcome
+    for x in w7.off["systems"]:
+        turned = ok(send(w7, base + "/outcomes", {"asset_id": x["asset"]["id"], "outcome": "turn_off"}))
+    row = turned["systems"][0]
+    assert row["settled"] is False and "nothing is switched off from here" in row["says"]
+    plan_step = next(s for s in step(w7, "offboarding", w7.off["id"])["steps"] if s["key"] == "turn_off")
+    assert plan_step["href"] == f"/retirement/new/{row['asset']['id']}" and plan_step["mine"]
+    assert err(send(w7, base + "/closure", {})) == (409, "outcomes_open")
+    for n, x in enumerate(w7.off["systems"]):
+        made = ok(retire_draft(w7, f"off{n}", asset_id=x["asset"]["id"], decision_owner_id=w7.cy))
+    after = read(w7, base)["systems"]
+    assert after[-1]["case"]["number"] == made["number"] and all(x["settled"] and not x["confirmed"] for x in after)
+    assert ok(send(w7, base + "/closure", {"note": "Handed over"}))["state"] == "closed"
+    assert step(w7, "offboarding", w7.off["id"])["steps"] == [] and "Closed" in step(w7, "offboarding", w7.off["id"])["done"]
+    assert err(send(w7, base + "/outcomes", {"asset_id": x["asset"]["id"], "outcome": "turn_off"})) == (409, "offboarding_closed")
+
+
+# -- W8: retire and dispose, from the record to the end --------------------------------------------------------------------
+
+def test_w8_a_retirement_is_followed_by_its_next_step_to_the_sign_off(q):  # noqa: F811
+    made = ok(retire_draft(q))
+    ident = made["id"]
+    ok(receipts(q, ident, things(stamp(q))))
+    mine, theirs = step(q, "retirement", ident), step(q, "retirement", ident, REV)
+    assert mine["steps"][0]["key"] == "approve" and mine["steps"][0]["mine"] is False and mine["steps"][0]["control"] is None
+    assert theirs["steps"][0]["mine"] and theirs["steps"][0]["control"] == "approve"
+    assert err(retire_approve(q, ident, OP))[0] == 403                                # the requester never approves it
+    ok(retire_approve(q, ident))
+    assert keys(q, "retirement", ident)[0] == "hand_off" and step(q, "retirement", ident)["steps"][0]["control"] == "checks"
+    first = r_case(q, ident)["checks"][0]["label"]
+    ok(retire_task(q, ident, first, "t1"))
+    assert "readings" in keys(q, "retirement", ident)                                 # asked is not done: its system has to report it
+    at(q, 120)
+    settle(q, ident)
+    signing = step(q, "retirement", ident, REV)["steps"][0]
+    assert signing["key"] == "sign" and signing["control"] == "sign" and signing["mine"]
+    ok(send(q, f"/v1/retirements/{ident}/closure", {"expected_revision": r_case(q, ident, REV)["revision"], "note": "Read against each reading"}, REV))
+    end = step(q, "retirement", ident, REV)
+    assert "sign" not in [s["key"] for s in end["steps"]] and end["done"]
+
+
+def test_w8_a_disposal_waits_for_the_reviewer_for_every_proof_and_for_a_second_person_to_sign(p):  # noqa: F811
+    made = ok(request(p))
+    ident = made["id"]
+    assert keys(p, "destruction", ident) == ["clear"]
+    assert step(p, "destruction", ident)["steps"][0]["mine"] is False
+    assert step(p, "destruction", ident, REV)["steps"][0]["control"] == "clear"
+    assert err(clear(p, ident, OP))[0] == 403                                          # nobody clears what they asked for
+    ok(clear(p, ident))
+    asked = step(p, "destruction", ident)["steps"][0]
+    assert asked["key"] == "hand_off" and f"{len(DESTROY) + len(DETACH)} to ask" in asked["ask"]
+    handed_off(p, ident)
+    assert keys(p, "destruction", ident)[0] == "receipts"
+    at(p, 180)
+    view = dcase(p, ident)
+    ok(take(p, ident, proof(view, view["as_of"], **{BACKUP: {"result": "recoverable", "until": "2027-01-16"}})))
+    wait = step(p, "destruction", ident)["steps"][0]
+    assert wait["key"] == "recheck" and wait["due"] == "2027-01-16" and "proves nothing" in wait["why"]
+    at(p, 20 * DAY)
+    view = dcase(p, ident)
+    ok(take(p, ident, [r for r in proof(view, view["as_of"]) if r["item"] in (d_row(view, BACKUP)["ref"], d_row(view, "Payroll runner")["ref"])]))
+    ok(clear(p, ident))
+    assert step(p, "destruction", ident, REV)["steps"][0]["control"] == "sign"
+    ok(sign(p, ident))
+    assert step(p, "destruction", ident)["steps"] == [] and "Nothing is due" in step(p, "destruction", ident)["done"]
+
+
+def test_w8_a_hold_blocks_disposal_and_leaves_the_out_of_service_steps_open(p):  # noqa: F811
+    ident = ok(request(p))["id"]
+    ok(clear(p, ident))
+    accounts.grant(p.store, p.ws, "counsel", "legal", actor="fixture", now=p.clock())
+    matter = ok(send(p, "/v1/matters", {"title": "Supplier dispute"}, "counsel"))
+    assert keys(p, "matter", matter["id"], "counsel") == ["place"]
+    ok(send(p, f"/v1/matters/{matter['id']}/scoped-holds", {"asset_ids": [p.a1], "items": ["memory"], "custodians": [
+        {"source": "Assistant memory", "custodian": "Records Lead"}]}, "counsel"))
+    told = step(p, "matter", matter["id"], "counsel")["steps"][0]
+    assert told["key"] == "tell" and told["control"].startswith("hold-notices-") and told["mine"]
+    waits = step(p, "destruction", ident)["steps"]
+    assert waits[0]["key"] == "hold" and "never handed off" in waits[0]["why"] and all(s["key"] not in ("hand_off", "sign") for s in waits)
+    assert "Supplier dispute" not in json.dumps(waits)                                 # a hold is never named to the operator
+    label = DESTROY[0]
+    from test_dg06 import task as dispose_task
+    assert err(dispose_task(p, ident, label, "held"))[0] == 409
+    # Stopping it is still open: a new out-of-service case on the same system reaches its first check.
+    case_id = opened(p, "after-hold")
+    out = keys(p, "quarantine", case_id)
+    assert "hand_off" in out or "readings" in out
+
+
+# -- QUE-6: a next step on every case page -----------------------------------------------------------------------------------
+
+def test_que6_an_out_of_service_case_names_its_next_step_from_the_draft_to_the_end(q):  # noqa: F811
+    from test_dg04 import confirm, draft
+    ident = ok(draft(q))["id"]
+    begin = step(q, "quarantine", ident)["steps"][0]
+    assert begin["key"] == "confirm" and begin["control"] == "confirm" and begin["mine"]
+    assert step(q, "quarantine", ident, REV)["steps"][0]["control"] is None            # for anyone else: who it waits on
+    assert step(q, "quarantine", ident, REV)["steps"][0]["who"]["says"].startswith("operator") or step(q, "quarantine", ident, REV)["steps"][0]["who"]["role"] == "technician"
+    ok(confirm(q, ident))
+    assert keys(q, "quarantine", ident)[0] == "hand_off"
+    at(q, 120)
+    contain(q, ident)
+    assert keys(q, "quarantine", ident) == ["after"]
+
+
+def test_que6_every_kind_of_case_answers_in_a_sample_and_offers_nothing_there(desk):
+    d = desk
+    found = {
+        "incident": (d.get("/v1/incidents", "ins-cco")["incidents"][0]["id"], "ins-cco"),
+        "exception": (d.get("/v1/exceptions", "ins-cco")["cases"][0]["id"], "ins-cco"),
+        "matter": (d.get("/v1/matters", "ins-counsel")["matters"][0]["id"], "ins-counsel")}
+    for kind, (ident, who) in found.items():
+        page = d.get("/v1/cases/next-step", who, kind=kind, case_id=ident)
+        assert page["read_only"] and (page["steps"] or page["done"]), kind
+        assert all(s["can"] is False and s["control"] is None for s in page["steps"]), kind
+        assert any(s["mine"] and "read-only" in s["why_not"] for s in page["steps"]), kind
+    sender = d.next("ins-cco", "incident", found["incident"][0])["steps"][0]
+    assert sender["key"] == "sender" and sender["legal"] and sender["due_local"]
+    # Read under the case's own permission: what a reader may not open is not there for them.
+    for who, kind in (("ins-it", "matter"), ("ins-cco", "matter"), ("ins-it", "incident")):
+        got = d.client.get("/v1/cases/next-step", params={"kind": kind, "case_id": found[kind][0]}, headers=auth(who))
+        assert got.status_code in (403, 404), (who, kind)
+    for who in ("compliance", "counsel"):                                               # another tenant's case
+        assert d.client.get("/v1/cases/next-step", params={"kind": "incident", "case_id": found["incident"][0]}, headers=auth(who)).status_code == 404
+    assert d.client.get("/v1/cases/next-step", params={"kind": "invoice", "case_id": "x"}, headers=auth("ins-cco")).status_code == 400
+
+
+def test_que6_a_request_names_who_decides_and_then_what_puts_it_in_place(q):  # noqa: F811
+    from test_dg03 import propose, submit
+    made = ok(propose(q))
+    first = step(q, "request", made["id"])["steps"][0]
+    assert first["key"] == "submit" and first["control"] == "submit"
+    ok(submit(q, made["id"]))
+    assert step(q, "request", made["id"])["steps"][0]["mine"] is False
+    decide = step(q, "request", made["id"], REV)["steps"][0]
+    assert decide["mine"] and decide["control"] == "decide"
+
+
+# -- QUE-5: reassign, snooze, comment --------------------------------------------------------------------------------------
+
+ITEM = "/v1/workbench/items"
+
+
+def test_que5_a_row_is_put_off_with_a_reason_and_a_date_and_its_history_says_so(gaps):
+    d = gaps
+    row = d.row("compliance", ":assign", "needs")
+    before = d.bench("compliance")["needs_you"]
+    assert row["item"]["can"] == {"comment": True, "reassign": True, "snooze": True, "wake": False}
+    body = {"item": row["id"], "until": "2027-01-08", "reason": "The vendor files arrive in the first week"}
+    assert d.refused(ITEM + "/snooze", {**body, "reason": None}, "compliance") == (400, "invalid_request")
+    assert d.refused(ITEM + "/snooze", {**body, "until": "2026-12-01"}, "compliance")[0] == 400
+    assert d.refused(ITEM + "/snooze", {**body, "until": "2027-12-01"}, "compliance") == (400, "invalid_request")
+    said = d.post(ITEM + "/snooze", body, "compliance")
+    assert said["history"][-1]["kind"] == "snoozed" and "first week" in said["history"][-1]["text"] and "Priya Nair" in said["history"][-1]["by_says"]
+    page = d.bench("compliance")
+    after = next(r for r in page["rows"] if r["id"] == row["id"])
+    assert page["needs_you"] == before - 1 == sum(r["tab"] == "needs" for r in page["rows"])
+    assert after["tab"] == "watching" and after["item"]["snoozed"]["until"] == "2027-01-08" and after["due"] == row["due"]
+    d.post(ITEM + "/snooze", {"item": row["id"]}, "compliance")                        # put back
+    assert d.bench("compliance")["needs_you"] == before
+    d.post(ITEM + "/snooze", body, "compliance")
+    d.later(days=12)
+    assert d.row("compliance", ":assign")["tab"] == "needs"                            # it comes back on its day by itself
+
+
+def test_que5_a_legal_deadline_a_hold_and_an_overdue_row_cannot_be_put_off(incident):
+    d, ident = incident
+    legal = d.row("compliance", ":incident_notice", "needs")
+    assert legal["item"]["can"]["snooze"] is False and "legal deadline" in legal["item"]["why_not_snooze"]
+    assert d.refused(ITEM + "/snooze", {"item": legal["id"], "until": "2026-12-29", "reason": "Later"}, "compliance") == (409, "cannot_snooze")
+    asset = d.system("UW-07")["id"]
+    matter = d.post("/v1/matters", {"title": "Complaint"}, "counsel")
+    d.post(f"/v1/matters/{matter['id']}/scoped-holds", {"asset_ids": [asset], "items": ["decision_records"], "custodians": [
+        {"source": "Claims archive", "custodian": "Records Lead"}]}, "counsel")
+    held = d.row("counsel", ":hold_custodians", "needs")
+    assert held["held"] and d.refused(ITEM + "/snooze", {"item": held["id"], "until": "2026-12-30", "reason": "Later"}, "counsel") == (409, "cannot_snooze")
+    # Overdue: a snooze taken before the due date never outlasts it.
+    item = next(o for o in owed(d))
+    assign(d, [item], "Imani Castellanos", due="2026-12-31")
+    d.is_person("owner", "Imani Castellanos")
+    row = d.row("owner", ":supply", "needs")
+    assert d.refused(ITEM + "/snooze", {"item": row["id"], "until": "2027-01-10", "reason": "Away"}, "owner") == (400, "invalid_request")
+    d.post(ITEM + "/snooze", {"item": row["id"], "until": "2026-12-31", "reason": "Away until then"}, "owner")
+    assert d.row("owner", ":supply")["tab"] == "watching"
+    d.later(days=5)
+    late = d.row("owner", ":supply")
+    assert late["tab"] == "needs" and late["item"]["can"]["snooze"] is False and late["due"] == "2026-12-31"
+    assert d.refused(ITEM + "/snooze", {"item": row["id"], "until": "2027-01-10", "reason": "Away"}, "owner")[0] == 409
+
+
+def test_que5_a_row_is_handed_to_somebody_who_already_has_it_and_to_nobody_else(gaps):
+    d = gaps
+    row = d.row("compliance", ":assign", "needs")
+    nobody = d.get("/v1/workbench/item", "compliance", item=row["id"])
+    assert nobody["people"] == [] and "second person" in nobody["nobody"]
+    accounts.grant(d.world.store, d.ws, "privacy", "compliance", actor="operator", now=d.world.clock())
+    d.post("/v1/account/name", {"name": "Noor Haddad"}, "privacy")
+    people = d.get("/v1/workbench/item", "compliance", item=row["id"])["people"]
+    assert [x["key"] for x in people] == ["privacy"]
+    body = {"item": row["id"], "to": "privacy", "reason": "On leave next week"}
+    for to in ("risk", "counsel", "operator", "nobody", "ins-cco"):                    # it never gives anyone a right they lack
+        assert d.refused(ITEM + "/reassignment", {**body, "to": to}, "compliance") == (400, "invalid_request")
+    assert d.refused(ITEM + "/reassignment", {**body, "reason": ""}, "compliance")[0] == 400
+    said = d.post(ITEM + "/reassignment", body, "compliance")
+    assert said["history"][-1]["kind"] == "assigned" and "Noor Haddad" in said["history"][-1]["text"]
+    mine, theirs = d.row("compliance", ":assign"), d.row("privacy", ":assign")
+    assert mine["tab"] == "others" and "Noor Haddad" in mine["actor"]["says"] and theirs["tab"] == "needs"
+    for who in ("compliance", "privacy"):
+        page = d.bench(who)
+        assert page["needs_you"] == sum(r["tab"] == "needs" for r in page["rows"]) == page["tabs"][0]["count"]
+    assert d.refused(ITEM + "/reassignment", {**body, "to": "compliance"}, "counsel")[0] == 404   # not on their workbench
+    # A comment is read by whoever has the same row, and by nobody else.
+    d.post(ITEM + "/comments", {"item": row["id"], "text": "The vendor files are in the shared folder"}, "privacy")
+    assert "shared folder" in json.dumps(d.get("/v1/workbench/item", "compliance", item=row["id"])["history"])
+    assert d.client.get("/v1/workbench/item", params={"item": row["id"]}, headers=auth("counsel")).status_code == 404
+    # Whoever took it leaves the role: it goes back to the role, never to nobody.
+    accounts.revoke(d.world.store, d.ws, "privacy", actor="operator", now=d.world.clock())
+    assert d.row("compliance", ":assign")["tab"] == "needs"
+
+
+def test_que5_a_sample_records_nothing_about_a_row(desk):
+    d = desk
+    row = d.bench("ins-cco")["rows"][0]
+    assert not any(row["item"]["can"].values())
+    for path, body in (("/snooze", {"until": "2027-01-04", "reason": "Later"}), ("/comments", {"text": "Hello"}),
+                       ("/reassignment", {"to": "ins-counsel", "reason": "Hello"})):
+        assert d.refused(ITEM + path, {"item": row["id"], **body}, "ins-cco")[0] in (403, 404)
+
+
+# -- QUE-4: every button lands on the control it names ---------------------------------------------------------------------
+
+READS = re.compile(r"^(Open|See|Read|Preview)\b")
+
+
+def test_que4_a_button_that_names_a_task_names_its_control_for_every_role(gaps):
+    d = gaps
+    everyone = [*NAMES, *(p.key for t in d.world.store._tenants.values() if t.synthetic for p in t.principals)]
+    walked = 0
+    for who in everyone:
+        page = d.bench(who)
+        for r in page["rows"]:
+            action, query = r["action"], r["action"]["query"] or {}
+            walked += 1
+            assert r["mine"] or READS.match(action["label"]), (who, r["ask"], action)   # somebody else's task is never on a button
+            assert READS.match(action["label"]) or "at" in query or "task" in query or action["href"] == "/add", (who, r["ask"], action)
+        for q_ in page["quick_actions"]:
+            assert q_["allowed"] or q_["why_not"], (who, q_)
+            opens = re.match(r"^(Open|See|Read|Add a system|Import|Answer what|Print|Compare)", q_["label"])
+            assert opens or not q_["allowed"] or "at" in (q_["query"] or {}), (who, q_)
+    assert walked > 40

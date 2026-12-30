@@ -182,7 +182,7 @@ def test_wb2_the_three_rows_of_the_compliance_officer_each_with_its_own_action(s
     assert chase["ask"].startswith("Chase ") and chase["action"]["label"] == "Remind" and chase["due"] == "2027-01-11"
     assert "Soren Halvorsen" in chase["why"]
     assign = by_object["Testing and oversight"]
-    assert assign["ask"] == "Assign 9 evidence requests" and assign["action"] == {"label": "Assign", "href": "/assurance", "query": None}
+    assert assign["ask"] == "Assign 9 evidence requests" and assign["action"] == {"label": "Assign", "href": "/assurance/evidence", "query": {"at": "assign-owed"}}
     assert assign["no_date"] is True
     # Ranked: the legal due time first (WB-3), and the rule is given once, for a tooltip.
     assert mine[0]["object"]["label"] == "INC-0001"
@@ -311,7 +311,7 @@ def test_wb10_each_role_has_three_or_four_quick_actions_and_none_is_a_dead_end(s
             # What a read-only sample cannot do is said, with the reason, and is not offered as a control.
             assert action["allowed"] or action["why_not"], (who, action)
     sample = {a["label"]: a for a in bench(client, "ins-cco")["quick_actions"]}
-    assert set(sample) == {"Open an examination", "Record an incident", "Ask for evidence"}
+    assert set(sample) == {"Assess a system", "Open an examination", "Record an incident", "Ask for evidence"}
     assert not any(a["allowed"] for a in sample.values()) and "read-only" in sample["Record an incident"]["why_not"]
     # In a workspace of one's own the same actions are offered to the person who may take them.
     world, mine, ws = local
@@ -545,7 +545,7 @@ def test_wb7_wb10_panels_and_quick_actions_are_drawn_as_the_service_gave_them(se
     # Two panels beside the rows and the others under them, as the service listed them.
     assert sorted(cco["modules"]) == sorted(["Deadlines", "Assessment", "Examinations and samples", "Exception cases"])
     assert cco["see_all"] == 4 and cco["assessment"] == "4 of 17 systems assessed against a rule set"
-    assert cco["quick"]["labels"] == ["Open an examination", "Record an incident", "Ask for evidence"]
+    assert cco["quick"]["labels"] == ["Assess a system", "Open an examination", "Record an incident", "Ask for evidence"]
     # A sample: each is named as text with the reason said once, and none is a control.
     assert cco["quick"]["links"] == 0 and len(cco["quick"]["reasons"]) == 1 and "read-only" in cco["quick"]["reasons"][0]
     own = seen["own"]["quick"]

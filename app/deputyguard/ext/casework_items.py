@@ -20,8 +20,10 @@ from ..authz import AuthContext, context_for_principal
 from ..domain import iso
 from ..errors import CaseRefused, Forbidden, InvalidRequest, NotFound
 from ..opkit import Operation, Param
+from .workbench import _date_words
 
 KINDS = ("item_assigned", "item_snoozed", "item_commented")
+BY_NAME = ("supply", "exception_answer", "acceptance")
 LONGEST = 90                            # days a row can be put off for
 
 
@@ -117,12 +119,14 @@ class Items:
             p = e.payload
             text = (f"Handed to {base.who(tenant.id, p['to'], p['to_name'])}: {p['reason']}" if e.kind == "item_assigned" else
                     f"Comment: {p['text']}" if e.kind == "item_commented" else
-                    f"Put off until {p['until']} on their own list: {p['reason']}" if p["until"] else
+                    f"Put off until {_date_words(p['until'])} on their own list: {p['reason']}" if p["until"] else
                     "Put back on their own list")
             history.append({"at": iso(e.at), "by_says": base.who(tenant.id, e.actor, e.actor_name), "kind": e.kind[5:], "text": text})
         others = self._others(ctx, tenant, row) if self._holds(row) and not tenant.synthetic else []
+        by_name = row["ask_key"] in BY_NAME
         return Answer(item=row["id"], ask=row["ask"], due=row["due"], history=history, people=others,
                       longest=LONGEST, nobody=None if others or not self._holds(row) else
+                      "It is asked of you by name. Whoever asked can ask somebody else." if by_name else
                       "Nobody else here has this to do. An IT operator adds a second person in the role under Members.",
                       says="Kept with this row. Nobody is notified, and what the row asks for is unchanged.")
 

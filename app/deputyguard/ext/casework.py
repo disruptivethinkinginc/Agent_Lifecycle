@@ -241,7 +241,7 @@ class Service(casework_next.Steps, casework_items.Items):
         """When a staff list was last brought in whole."""
         read = [view.states[cfg.key].last_success_at for cfg in view.tenant.scopes
                 if Capability.ROSTER in cfg.capabilities and view.states.get(cfg.key) and view.states[cfg.key].last_success_at]
-        latest = max(read, default=None)
+        latest = max((parse_timestamp(at) if isinstance(at, str) else at for at in read), default=None)
         return latest, iso(latest) if latest else None
 
     def off_systems(self, view, an, events: list, by_key: dict, leaver, name: str) -> list[dict]:
@@ -331,6 +331,8 @@ class Service(casework_next.Steps, casework_items.Items):
         said = self.ws.typed_text(note, "note", 300, required=outcome == "confirm_first")
         payload = {"asset_key": agent.key, "outcome": outcome, "note": said, "person_id": None, "new_owner": None, "slot": None}
         if outcome == "transfer":
+            if not new_owner_id:
+                raise InvalidRequest("Choose who is asked to take it over.")
             person = self.ws.person_on_roster(view, an, new_owner_id)
             if person.person_id == events[0].payload["person_ref"]:
                 raise InvalidRequest("Choose somebody other than the person who is leaving.")
