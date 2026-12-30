@@ -287,6 +287,8 @@ class Service:
             if fresh:
                 self.store.append_event(tenant_id, "device_labels", subject=scope_key, actor=ctx.principal, at=now,
                                         payload={"run_id": run_id, "labels": fresh})
+        if format_id == "asset_register":
+            self.ws.ext("inventory").placed_from_list(ctx, typed)
         left = list(left)
         if not left:
             return

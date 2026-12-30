@@ -75,6 +75,10 @@ class AssetRegisterRow(_Row):
     purpose: Cell | None = None
     status: Literal["proposed", "active", "retiring", "retired", "removed"] | None = None
     risk: Literal["low", "medium", "high"] | None = None
+    # Where the system sits, where the list says. Both are labels a person reads and groups by; neither changes
+    # what the row declares, so neither is part of the row's identity.
+    line_of_business: Cell | None = None
+    team: Cell | None = None
 
 
 class AccessGrantRow(_Row):
@@ -234,7 +238,9 @@ def to_observations(format_id: str, run_id: str, at: str, rows: list[_Row]) -> l
         for row in rows:
             # A register row is a declaration. A row that is absent from a later file retires nothing.
             out.append(_observation(
-                "agent_declared", _event(run_id, "r", row.model_dump(mode="json")), at, agent_key=row.asset_key,
+                "agent_declared",
+                _event(run_id, "r", row.model_dump(mode="json", exclude={"line_of_business", "team"})), at,
+                agent_key=row.asset_key,
                 display_name=row.name, purpose=row.purpose, asset_type=row.type or "automation",
                 business_owner=row.owner, business_owner_ref=row.owner_id, deputy=row.deputy,
                 deputy_ref=row.deputy_id, lifecycle=row.status or "active", risk_class=row.risk or "unclassified"))

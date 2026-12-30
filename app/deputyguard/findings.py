@@ -393,7 +393,7 @@ class _Rules:
                 first = open_checks[0]
                 self.add("exit_incomplete", self.asset(agent), agent.id, variant=first.obligation,
                          title=f"Retired {name} {titles[first.obligation]}",
-                         detail=" ".join(c.text for c in open_checks[:4]), next_step="Finish offboarding",
+                         detail=" ".join(c.text for c in open_checks[:4]), next_step="Finish retiring it",
                          consequence="high", confidence="confirmed",
                          evidence=[e for c in open_checks for e in c.evidence] + agent.evidence[:1],
                          actions=[open_asset(agent)], supporting=len(open_checks),

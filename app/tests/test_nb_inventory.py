@@ -111,7 +111,8 @@ def test_inv5_every_row_holds_the_default_columns_and_never_a_blank_or_a_guess(w
     assert pricing["owner"]["says"] == "Dana Okafor" and pricing["owner"]["technical"] == "Rafael Mbeki"
     assert "high_no_approval" in pricing["conditions"] and pricing["open_items"] >= 0
     app = row(page, "Claude desktop app")
-    assert app["row"] == "app" and app["stage"]["says"] == "Found, not registered" and app["tier"] is None
+    assert app["row"] == "app" and app["stage"]["says"] == "Found, not registered"
+    assert app["tier"]["tier"] is None and app["tier"]["says"] == "Not a system"
     assert row(page, "Loss-run Parser Script")["rules"]["says"] == "Not assessed"
 
 
@@ -149,7 +150,8 @@ def test_inv6_a_review_is_not_asked_where_nobody_answers_and_never_by_a_sample_o
     ok(register(ten, [asset("N-1", "Nobody's script")], W2))
     lone = asset_id(ten, "N-1")
     done = ok(send(ten, "/v1/inventory/reviews/ask", {"asset_ids": [lone, ten.ids[0]], "due": "2027-01-31"}))
-    assert done["asked"] == 0 and [r["reason"] for r in done["refused"]] == ["nobody answers for it"] * 2
+    assert done["asked"] == 1 and [(r["name"], r["reason"]) for r in done["refused"]] == [
+        ("Nobody's script", "nobody answers for it")]
     assert send(ten, "/v1/inventory/reviews/ask", {"asset_ids": ten.ids, "due": "soon"}).status_code == 400
     assert send(ten, "/v1/inventory/reviews/ask", {"asset_ids": [], "due": "2027-01-31"}).status_code == 400
     accounts.grant(ten.store, ten.ws, "reviewer", "reviewer", actor=OP, now=ten.clock())
@@ -221,7 +223,7 @@ def test_inv7_everyone_named_on_a_system_is_listed_with_systems_open_items_and_l
     named = {p["name"]: p for p in page["people"]}
 
     assert len(named) == 7 and all(p["systems"]["total"] > 0 for p in named.values())
-    assert named["Rafael Mbeki"]["systems"] == {"accountable": 0, "technical": 16, "deputy": 0, "total": 16}
+    assert named["Rafael Mbeki"]["systems"] == {"accountable": 0, "technical": 15, "deputy": 0, "total": 15}
     assert named["Imani Castellanos"]["systems"]["accountable"] == 5 and named["Imani Castellanos"]["team"] == "Underwriting"
     assert all(set(p) >= {"id", "staff_id", "status_says", "leaving", "open_items", "access"} for p in named.values())
     assert all(p["access"] is None for p in named.values())             # no owner is a member in this sample
@@ -327,8 +329,10 @@ def test_ppl4_an_owner_given_the_role_from_their_record_attests_under_their_own_
     assert attested["by_says"].startswith("Ana Ruiz") and attested["own"] is True and attested["next_review"] == "2027-06-30"
     assert row(systems(ten, OP), "Ten system 01")["next_review"]["date"] == "2027-06-30"
     # Only for a system they are accountable for, and only under a sign-in tied to a person.
-    assert ten.client.post(f"/v1/assets/{ten.ids[5]}/attestation", json={"next_review": "2027-06-30"},
-                           headers=auth("owner", ten.ws)).status_code == 403
+    ok(register(ten, [asset("N-1", "Nobody's script"), asset("C-1", "Cy's script", owner_id="P-3", owner="Cy Okoro")], W2))
+    for other in ("N-1", "C-1"):
+        assert ten.client.post(f"/v1/assets/{asset_id(ten, other)}/attestation", json={"next_review": "2027-06-30"},
+                               headers=auth("owner", ten.ws)).status_code == 403
     assert code(send(ten, f"/v1/assets/{ten.ids[0]}/attestation", {"next_review": "2027-06-30"})) == (403, "forbidden")
 
 
@@ -398,7 +402,9 @@ def test_inf3_the_coverage_sentence_is_one_sentence(w):  # noqa: F811
     assert (cover["figure"], cover["of"]) == (11, 12)
     other = systems(w, TECH)["measures"]["coverage"]
     assert other["says"] == "10 of 11 expected sources connected, 8 current"
-    assert systems(w, LAB)["measures"]["coverage"]["says"] == "No source is expected yet"
+    assert systems(w, LAB)["measures"]["coverage"]["says"] == "8 of 8 expected sources connected, none current"
+    create(w)
+    assert systems(w, OP)["measures"]["coverage"]["says"] == "No source is expected yet"
 
 
 # -- the console: surface and wiring ---------------------------------------------------------------------------------
