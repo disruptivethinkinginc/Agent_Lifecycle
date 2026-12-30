@@ -10,12 +10,17 @@ an explicit import, an owner and their answer, a keep decision, a saved group, a
 request and its review, a retirement contract, a person added to or removed from the workspace
 by its IT operator. None of them reaches another system, and none sends an invitation.
 
+A practice copy of a sample (``practice.py``) is reached through the same routes. The caller names the copy they
+made and the role they are playing in it; the service that answers is that copy's own.
+
 Each call to an operation leaves one line in the workspace log (``ext/people.py``): who asked,
 for which operation and how it ended. Never a body, a query value or a token.
 """
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -25,7 +30,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import accounts, brand
+from . import accounts, brand, practice
 from .authz import AuthContext, Identity, authenticate_token, identify_token
 from .csvio import MAX_BODY_BYTES
 from .ext import people
@@ -34,6 +39,8 @@ from .operations import OPERATIONS, Operation, admit, execute
 from .store import Store
 
 WORKSPACE_HEADER = "x-deputyguard-workspace"
+PLAYING_HEADER = "x-deputyguard-playing"        # the role played in a practice copy. Refused everywhere else.
+SHOW_HEADER = "x-deputyguard-show"              # "actions": a sample's page also shows what the role could do
 
 WEB_DIR = Path(__file__).parent / "web"
 
@@ -59,6 +66,56 @@ def caller(store: Store, request: Request) -> AuthContext:
     if ctx is None:
         raise Unauthenticated()
     return ctx
+
+
+@dataclass(frozen=True)
+class Door:
+    """Who is calling, which service answers, and how its answer names the workspace."""
+
+    ctx: AuthContext
+    service: object
+    named: Callable[[dict], dict]
+    sample: tuple | None = None         # a sample's own caller and service, when its page shows what a role could do
+
+
+def door(store: Store, service, request: Request) -> Door:
+    """Resolve the caller, then the workspace, then the service that holds it.
+
+    A practice copy is found by its identifier and the sign-in that made it, together. A played role is accepted
+    with a practice copy only: anywhere else, naming one is refused, so nobody can act as somebody else in a
+    workspace of their own.
+    """
+    wanted, playing = request.headers.get(WORKSPACE_HEADER) or None, request.headers.get(PLAYING_HEADER)
+    if wanted is not None and wanted.startswith(practice.PREFIX):
+        copy = practice.of(service).find(identity(store, request).key, wanted)
+        return Door(copy.seat(playing), copy.service, lambda body: practice.named(
+            body, copy, label=copy.label, ident=copy.id, synthetic=False, practice=True))
+    ctx = caller(store, request)
+    if playing is not None:
+        raise Forbidden("A role can be played in a practice copy only.")
+    if request.method == "GET" and request.headers.get(SHOW_HEADER) == "actions" and store.tenant(ctx.tenant_id).synthetic:
+        copy = practice.of(service).shown(ctx.tenant_id)
+        seat = next((s.key for s in copy.seats if s.stands_for == ctx.principal), None)
+        if seat is not None:
+            label = store.tenant(ctx.tenant_id).label
+            return Door(copy.seat(seat), copy.service, lambda body: practice.named(
+                body, copy, label=label, ident=ctx.tenant_id, synthetic=True, practice=False), (ctx, service))
+    return Door(ctx, service, lambda body: body)
+
+
+def _shown(operation: Operation, at: Door, arguments: dict) -> dict:
+    """A sample's page with what its role could do. The sample's own answer stands wherever it is about the sample."""
+    ctx, service = at.sample
+    own = {} if operation.name not in practice.OWN_ANSWERS and operation.name != "workspace_get" else \
+        execute(operation, service, ctx, arguments).model_dump(mode="json")
+    if operation.name in practice.OWN_ANSWERS:
+        return own
+    with people.logged(operation, service, ctx, arguments):
+        body = at.named(execute(operation, at.service, at.ctx, arguments).model_dump(mode="json"))
+    if operation.name != "workspace_get":
+        return body
+    return {**own, "operations": body["operations"], "imports": body["imports"],
+            "principal": {**own["principal"], "permissions": body["principal"]["permissions"]}}
 
 
 def identity(store: Store, request: Request) -> Identity:
@@ -136,21 +193,23 @@ def create_app(store: Store, service) -> FastAPI:
 
     def add(operation: Operation) -> None:
         def read(request: Request):
-            ctx = caller(store, request)
-            result = execute(operation, service, ctx, {**query_arguments(request), **request.path_params})
-            return JSONResponse(result.model_dump(mode="json"))
+            at = door(store, service, request)
+            arguments = {**query_arguments(request), **request.path_params}
+            if at.sample is not None:
+                return JSONResponse(_shown(operation, at, arguments))
+            return JSONResponse(at.named(execute(operation, at.service, at.ctx, arguments).model_dump(mode="json")))
 
         async def write(request: Request):
-            ctx = caller(store, request)
-            with people.logged(operation, service, ctx, request.path_params, refusals_only=True):
-                admit(operation, service, ctx)      # who and which plan, before the body is read
+            at = door(store, service, request)
+            with people.logged(operation, at.service, at.ctx, request.path_params, refusals_only=True):
+                admit(operation, at.service, at.ctx)      # who and which plan, before the body is read
             if query_arguments(request):
                 raise InvalidRequest("Unknown parameter.")
             body = await json_body(request)
             if not isinstance(body, dict) or set(body) & set(request.path_params):
                 raise InvalidRequest()
-            result = await run_in_threadpool(execute, operation, service, ctx, {**body, **request.path_params})
-            return JSONResponse(result.model_dump(mode="json"))
+            result = await run_in_threadpool(execute, operation, at.service, at.ctx, {**body, **request.path_params})
+            return JSONResponse(at.named(result.model_dump(mode="json")))
 
         in_path = [p for p in operation.params if p.in_path]
         extra: dict = {"parameters": [
@@ -232,15 +291,16 @@ def create_app(store: Store, service) -> FastAPI:
              response_class=Response,
              responses={200: {"content": {"text/csv": {}}, "description": "The inventory as CSV."}})
     def inventory_export(request: Request) -> Response:
-        ctx = caller(store, request)
+        at = door(store, service, request)
         if query_arguments(request):
             raise InvalidRequest("Unknown parameter.")
-        text = service.workspace.inventory_csv(ctx)
-        people.note(service, ctx, "inventory_export", "GET")
+        text = at.service.workspace.inventory_csv(at.ctx)
+        people.note(*(at.sample[::-1] if at.sample else (at.service, at.ctx)), "inventory_export", "GET")
         return Response(text, media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": 'attachment; filename="inventory.csv"'})
 
     _add_import_route(app, store, service)
+    _add_practice_routes(app, store, service)
 
     if (WEB_DIR / "index.html").exists():
         @app.get("/", include_in_schema=False)
@@ -287,7 +347,7 @@ def _account(store: Store, who: Identity) -> dict:
                      "This build keeps one workspace per sign-in.")}
 
 
-def _add_import_route(app: FastAPI, store: Store, service) -> None:
+def _add_import_route(app: FastAPI, store: Store, main) -> None:
     @app.post("/v1/imports", name="imports_create", summary="Import one file's rows",
               description="Appends typed rows from an explicitly imported file to a source of the caller's own "
                           "workspace. Needs the inventory.import permission, which no sample sign-in holds. Only "
@@ -309,7 +369,8 @@ def _add_import_route(app: FastAPI, store: Store, service) -> None:
                           "devices": {"type": "array", "items": {"type": "string"}},
                           "assets": {"type": "array", "items": {"type": "string"}}}}}}}}}})
     async def imports_create(request: Request) -> JSONResponse:
-        ctx = caller(store, request)
+        at = door(store, main, request)
+        ctx, service = at.ctx, at.service
         if not ctx.allows("inventory.import"):
             people.note(service, ctx, "imports_create", "POST", "forbidden")
             raise Forbidden()
@@ -322,7 +383,62 @@ def _add_import_route(app: FastAPI, store: Store, service) -> None:
             people.note(service, ctx, "imports_create", "POST", error.code)
             raise
         people.note(service, ctx, "imports_create", "POST")
-        return JSONResponse(result.model_dump(mode="json"))
+        return JSONResponse(at.named(result.model_dump(mode="json")))
+
+
+def _add_practice_routes(app: FastAPI, store: Store, service) -> None:
+    """A sign-in's own practice copies: list them, make one, start one again. No other sign-in's is ever named."""
+
+    async def fields(request: Request, allowed: set[str]) -> dict:
+        if query_arguments(request):
+            raise InvalidRequest("Unknown parameter.")
+        body = await json_body(request)
+        if not isinstance(body, dict) or not set(body) <= allowed:
+            raise InvalidRequest("Unknown field.")
+        return body
+
+    def schema(properties: dict, required: list[str]) -> dict:
+        return {"requestBody": {"required": bool(required), "content": {"application/json": {"schema": {
+            "type": "object", "additionalProperties": False, "required": required, "properties": properties}}}}}
+
+    @app.get("/v1/practice", name="practice_list", summary="List this sign-in's practice copies",
+             description="The practice copies of the samples this sign-in made, the roles each can be played in and how "
+                         "many entries have been recorded in it since.")
+    def practice_list(request: Request) -> JSONResponse:
+        who = identity(store, request)
+        if query_arguments(request):
+            raise InvalidRequest("Unknown parameter.")
+        return JSONResponse({"practice": [practice.says(c) for c in practice.of(service).copies(who.key)]})
+
+    @app.post("/v1/practice", name="practice_make", summary="Open a practice copy of a sample",
+              description="Make a disposable copy of a sample for this sign-in, or return the one it has. A sample "
+                          "sign-in copies its own sample. It counts against no plan and is gone when DeputyGuard stops.",
+              openapi_extra=schema({"sample": {"type": "string", "maxLength": 64}}, []))
+    async def practice_make(request: Request) -> JSONResponse:
+        who = identity(store, request)
+        body = await fields(request, {"sample"})
+        own = store.principal_by_key(who.key) if who.kind == "sample" else None
+        sample = body.get("sample", own[0].id if own else None)
+        if not isinstance(sample, str):
+            raise InvalidRequest("Say which sample to copy.")
+        tenant = store.tenant(sample)
+        if tenant is None or not tenant.synthetic or (own is not None and own[0].id != sample):
+            raise NotFound()
+        return JSONResponse(practice.says(await run_in_threadpool(practice.of(service).make, who.key, sample)))
+
+    @app.post("/v1/practice/{copy_id}/restart", name="practice_restart", summary="Start a practice copy again",
+              description="Put a fresh copy of the sample in the place of one of this sign-in's practice copies. What was "
+                          "recorded in that copy goes. The caller says how many entries they were told would go; if that is "
+                          "no longer the number, nothing happens. No other workspace can be named.",
+              openapi_extra=schema({"entries": {"type": "integer", "minimum": 0}}, ["entries"]))
+    async def practice_restart(copy_id: str, request: Request) -> JSONResponse:
+        who = identity(store, request)
+        body = await fields(request, {"entries"})
+        entries = body.get("entries")
+        if not isinstance(entries, int) or isinstance(entries, bool) or entries < 0:
+            raise InvalidRequest("Say how many entries you were told would go.")
+        fresh, gone = await run_in_threadpool(practice.of(service).restart, who.key, copy_id, entries)
+        return JSONResponse({**practice.says(fresh), "removed": gone})
 
 
 def main() -> None:
