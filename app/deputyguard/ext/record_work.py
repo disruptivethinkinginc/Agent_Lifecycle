@@ -323,7 +323,9 @@ class Work:
 
     def linked_person(self, view, an, principal: str):
         if view.tenant.synthetic:
-            return None                 # a sample sign-in stands for a role, never for a person on the staff list
+            # A sample sign-in stands for a role. It is a person on the staff list only where the fixture says which.
+            ref = next((p.staff for p in view.tenant.principals if p.key == principal), None)
+            return next((p for p in self.ws._visible_people(view) if ref is not None and p.person_id == ref), None)
         ref = self._links(view).get(principal)
         if ref is None or self.inv.store.members(view.tenant.id).get(principal) is None:
             return None

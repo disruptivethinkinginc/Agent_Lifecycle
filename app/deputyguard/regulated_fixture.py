@@ -22,6 +22,10 @@ The story the data tells:
 * Examination EX-17 sampled twelve decisions. Nine have every reference that was asked for, two lack the outside
   score's revision and one lacks a reference to the notice.
 * Counsel opened a matter and placed a hold on Quote Assistant's records. Only counsel can see the matter.
+* Claims Triage Draft is midway to an approval: proposed by its owner, tiered, checked against the rule set, with two
+  of three pieces of evidence attached. Its exit plan is missing, so nobody has approved it.
+* Two decisions wait for an approver: access for the referral assistant, and the retirement of the telematics
+  summarizer. Both were asked for by IT. Neither is decided.
 
 Supplied demo facts, not derived from anything: the roster, the plan, the examination and its sample, and the
 matter. Nothing here is a legal conclusion and no examination, hold or notice exists outside this file.
@@ -66,10 +70,16 @@ ROLES = (("it", "IT generalist (regulated sample, read only)", (), "Robin Tate (
          ("audit", "Internal auditor (regulated sample, read only)", ("compliance.read", "incidents.read"),
           "Noah Brandt (sample person)", "auditor"),
          ("sec", "Security lead (regulated sample, read only)", ("incidents.read",),
-          "Kofi Mensah (sample person)", "security"))
+          "Kofi Mensah (sample person)", "security"),
+         # The three who propose, approve and accept a risk. The business owner is on the staff list as O-02.
+         ("owner", "Business owner (regulated sample, read only)", (), "Imani Castellanos (sample person)", "owner"),
+         ("approver", "Approver (regulated sample, read only)", (), "Hana Whitlock (sample person)", "reviewer"),
+         ("risk", "Risk owner (regulated sample, read only)", ("compliance.read",), "Victor Adeyemi (sample person)", "risk"))
+STAFF = {"owner": "O-02"}
 # The seeded records were made by these fixture actors. Each is the same invented person as a sign-in above.
 ACTORS = (("fixture-it", "it"), ("fixture-compliance", "cco"), ("fixture-counsel", "counsel"),
-          ("fixture-auditor", "audit"))
+          ("fixture-auditor", "audit"), ("fixture-security", "sec"), ("fixture-owner", "owner"),
+          ("fixture-approver", "approver"), ("fixture-risk", "risk"))
 PACK = "insurer-example"
 INCIDENT_TITLE = "Vendor score feed: credential exposure (synthetic)"
 
@@ -80,8 +90,8 @@ def tenant(tenant_id: str = TENANT, *, prefix: str | None = None, label: str = L
     prefix = prefix or tenant_id
     return smb_fixture.workspace(
         tenant_id, label, edition=edition,
-        principals=[syn.principal(f"{prefix}-{key}", ["inventory.read", "evidence.read", *extra], label=who,
-                                  person=person, role=role)
+        principals=[{**syn.principal(f"{prefix}-{key}", ["inventory.read", "evidence.read", *extra], label=who,
+                                     person=person, role=role), "staff": STAFF.get(key)}
                     for key, who, extra, person, role in ROLES],
         people=[{"key": actor, "name": person, "role": role}
                 for actor, short in ACTORS for key, _, _, person, role in ROLES if key == short],
@@ -380,6 +390,41 @@ def add_decisions(store, tenant_id: str, rows: list[tuple[str, str, str]], at: d
     import_run(store, tenant_id, syn.run(f"dec-late-{rows[0][0]}", "decisions", stamp, made), received_at=at)
 
 
+def _proposal(store, tenant_id: str, ws, at, cco, auditor, system_id: str, clock) -> None:
+    """One system midway to an approval, in the same entries the service writes when people do it themselves.
+
+    Its owner proposed it, answered the tier questions and said where two pieces of evidence are kept. The compliance
+    officer decided on the rule set and the auditor checked that. The exit plan is missing and nobody has approved it.
+    """
+    from .ext import lifecycle_scheme as scheme
+
+    key, owner = "UW-17", "fixture-owner"
+    answers = {"affects_people": "informs", "data_class": "personal", "autonomy": "suggests", "sends_outside": "no",
+               "undo": "yes"}
+    worked = scheme.tier_of(answers)
+
+    def say(kind: str, payload: dict) -> None:
+        store.append_event(tenant_id, kind, subject=key, actor=owner, at=clock(), payload=payload)
+
+    at("2026-12-15T10:00:00Z")
+    say("asset_proposed", {
+        "name": "Claims Triage Draft", "purpose": "Sort new claims by severity for a claims handler",
+        "business_unit": "Claims", "vendor": "Harbor Labs", "model": "Harbor small 2", "version": "0.9",
+        "data_touched": "New claim notes and policy numbers", "decisions": "Informs which claims a handler reads first",
+        "go_live": "2027-01-25", "type": "agent", "owner_ref": "O-02", "from": None})
+    say("asset_tiered", {"answers": answers, "tier": worked["tier"], "reason": worked["reason"], "scheme": scheme.SCHEME["id"]})
+    at("2026-12-16T15:00:00Z")
+    made = ws.obligations.applicability_classify(cco, system_id, PACK, "does_not_apply", "other",
+                                                 "It sorts claims. The example pack covers underwriting and pricing")
+    at("2026-12-17T09:30:00Z")
+    ws.obligations.applicability_review(auditor, made.id, made.revision, "agree")
+    at("2026-12-18T11:00:00Z")
+    say("asset_evidence_added", {"item": "validation", "version": "0.9",
+                                 "reference": "Claims shared drive, triage test of 40 closed claims (synthetic)"})
+    say("asset_evidence_added", {"item": "monitoring", "version": "0.9",
+                                 "reference": "Claims shared drive, monitoring plan for claims triage (synthetic)"})
+
+
 def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
     """What the sample's people did before today, written through the same services a person would use.
 
@@ -402,7 +447,7 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
                            all_environments=True,
                            permissions=frozenset({"inventory.read", "evidence.read", "compliance.read", *held}))
 
-    it = actor("fixture-it", "routes.manage")
+    it = actor("fixture-it", "routes.manage", "requests.propose", "retirement.manage")
     counsel = actor("fixture-counsel", "matters.read", "matters.manage", "incidents.read", "obligations.approve",
                     "clocks.review", "applicability.decide")
     auditor = actor("fixture-auditor", "audit.sample", "applicability.review")
@@ -479,6 +524,7 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
                                 ("Notice templates in force during the period", "pbc-2"),
                                 ("Vendor score release notes, 2026", "pbc-3"))]
     asked = [ws.examinations.evidence_request_status(cco, item.id, item.revision, "requested") for item in asked]
+    _proposal(store, tenant_id, ws, at, cco, auditor, systems["UW-17"], lambda: moment[0])
     at("2026-12-21T15:00:00Z")
     first = ws.examinations.evidence_request_status(cco, asked[0].id, asked[0].revision, "received",
                                                     reference="DOC-7781 in the document system")
@@ -500,5 +546,14 @@ def _casework(store, tenant_id: str, exam_id: str, received: datetime) -> None:
     ws.ext("compliance").seed_sample(tenant_id, exam_id, compliance=cco, people=people, incident_id=opened.id)
     ws.reports.report_preview(cco, "ai_governance_appendix", people["Imani Castellanos"], exam_id=exam_id)
     ws.reports.report_preview(cco, "deadline_record", people["Dana Okafor"], incident_id=opened.id)
+    # Two things IT asked for and nobody has decided yet: one access request and one retirement.
+    asked = ws.requests.propose(
+        it, operation_key="sample-access-1", asset_id=systems["UW-13"], operations=["read"], resource=SUBMISSIONS["id"],
+        resource_name="Policy submissions", purpose="Read a submission before routing it to an underwriter",
+        data_sensitivity="confidential", expires_on="2027-06-30", verifier_id=people["Rafael Mbeki"],
+        exit_action="Remove the read grant from the referral account")
+    ws.requests.submit(it, asked.id, asked.revision)
+    ws.retirements.request(it, operation_key="sample-retirement-1", asset_id=systems["UW-10"],
+                           reason="The fleet programme moved to the insurer's telematics portal")
     moment[0] = received
     ws.notify.dispatch(tenant_id)
