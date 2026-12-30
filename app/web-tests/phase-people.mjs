@@ -98,7 +98,7 @@ export function phases(t) {
       await d.fresh("#/sources?as=acct-tech", 'document.getElementById("people-links")', "Settings");
       out.settings_links = await d.texts("#people-links a");
       await d.fresh("#/workspaces?as=acct-tech", 'document.getElementById("clients-board")', "the board of one sample");
-      out.board = { cards: await d.texts("#clients-board .space-card .space-name"), facts: await d.texts("#clients-board .space-facts .tag"), buttons: await t.js('document.querySelectorAll("#clients-board button").length') };
+      out.board = { cards: await d.texts("#clients-board .space-card .space-name"), facts: await d.texts("#clients-board .space-facts .tag"), buttons: await t.js('document.querySelectorAll("#clients-board button:not([aria-disabled])").length') };
 
       // In a picture, the arrow keys move between its boxes.
       await d.fresh("#/inventory/map?as=acct-tech", 'document.querySelector("#estate-map svg.graph")', "the connection map");

@@ -368,7 +368,7 @@ class Work:
         if person is None:
             note = ("A sample sign-in stands for a role, not for a person on the staff list, so nothing is addressed "
                     "to it. In a workspace of your own, an IT operator says which person a business owner's sign-in "
-                    "is." if view.tenant.synthetic else
+                    "is." if view.tenant.synthetic or view.tenant.practice_of else
                     "An IT operator has not said which person on the staff list this sign-in is, so nothing can be "
                     "addressed to it yet. They record that on the person's page, under Inventory, Owners.")
             return MySystems(context=context, person=None, asks=[], systems=[], note=note)

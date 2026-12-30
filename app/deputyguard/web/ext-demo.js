@@ -29,11 +29,11 @@ const at = (id) => document.getElementById(id);
 const READS = ["[data-reads]", ".seg", "[role=tab]", ".chip", ".sort-head", ".prov-more", ".sample-download",
   "#hello-got-it", "#role-help", "#board-copy", "#brief-copy", "#compare", "#close-preview", "#deadlines-show", "#inv-clear", "#clear-preview",
   "#bulk-export", "#new-case", "#new-case-go", "#recorded-close", "#usage-csv",
-  "[id^=print-]", "[id^=download-]", "[id$=-csv]", "[id^=sample-]:not(#sample-preview):not(#sample-freeze)", "[id^=log-]",
-  "[id^=remove-]", "[id^=forget-]", "[id^=settings-tab-]", ".zoom button"].join(",");
+  ".map-zoom button", "[id^=print-]", "[id^=download-]", "[id$=-csv]", "[id^=sample-]:not(#sample-preview):not(#sample-freeze)", "[id^=log-]",
+  "[id^=remove-]", "[id^=forget-]", "[id^=settings-tab-]"].join(",");
 const FIELDS = ["[data-reads]", "[type=search]", "[type=file]", "#map-filter", "#compare-source", "#type-filter", "#inv-group", "#case-type",
   "#new-case-kind", "#new-case-system", "#tick-all", "[id^=col-]", "[id^=kind-]", "[id^=column-]", "[id^=date-]", "#export-date",
-  ".inv-tick"].join(",");
+  "#systems-table [data-pick]"].join(",");
 const harmless = (el) => el.matches(el.tagName === "BUTTON" ? READS : FIELDS);
 
 function shut(root) {

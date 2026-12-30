@@ -508,7 +508,8 @@ def test_console_inv6_inv8_headers_sort_rows_group_and_ticked_rows_are_exported(
     assert s["group"]["none_listed"] is False
     b = s["bulk"]
     assert b["ticked"] == 10 and b["export"].startswith("Downloaded 10 rows")
-    assert "read-only" in b["refused"] and b["write_controls"] == 0 and b["left_out_said"] == 1
+    # DEMO-1: the forms of the bulk actions are drawn in a sample, every one of them shut; the reason is the page's own.
+    assert "read-only" in b["refused"] and b["write_forms"] >= 1 and b["write_controls"] == 0 and b["left_out_said"] == 1
     assert s["picker"]["after_adding"] == 10 and "Line of business" in s["picker"]["columns"]
     assert s["picker"]["scroll_cue_or_fits"] is True and s["picker"]["first_column_fixed"] is True
 

@@ -194,9 +194,10 @@ export function phases(t) {
 
     shut: async () => {
       const { out, d } = await begin("#/workbench?as=ins-cco", `document.querySelector("#queue") && ${settled}`, "the sample's workbench");
-      Object.assign(out, { pages: 0, pressed: 0, refused: [], live: [], fields: [], unexplained: [], roles: {}, no_way: [] });
+      Object.assign(out, { pages: 0, pressed: 0, refused: [], live: [], shut: [], fields: [], unexplained: [], roles: {}, no_way: [] });
       const start = posts();
       const keep = new Set();
+      const off = new Set();
       for (const who of ["ins-it", "ins-cco", "ins-counsel", "ins-audit", "ins-sec", "ins-owner", "ins-approver", "ins-risk"]) {
         const seen = new Set();
         const kinds = {};
@@ -222,7 +223,7 @@ export function phases(t) {
           }
           // Open whatever the page folds away, then press every control on it, first the shut ones and then the live ones.
           const found = await t.js(`(async () => {
-            const main = document.getElementById("main"), here = location.hash, wait = () => new Promise((r) => setTimeout(r, 30));
+            const main = document.getElementById("main"), here = location.hash, wait = (ms = 30) => new Promise((r) => setTimeout(r, ms));
             for (const part of main.querySelectorAll("details")) part.open = true;
             await wait();
             const label = (e) => (e.textContent || "").trim().replace(/\\s+/g, " ").replace(/ \\(\\d+\\)$/, "");
@@ -236,14 +237,16 @@ export function phases(t) {
             const labels = live.map(label);
             const fields = Array.from(main.querySelectorAll("input:not([aria-disabled]), select:not([aria-disabled]), textarea:not([aria-disabled])")).filter((e) => !e.matches(":disabled")).map((e) => e.id.replace(/\\d+/g, "#") || e.className || e.type);
             const print = window.print; window.print = () => {};
-            for (const e of live) { if (location.hash !== here || !e.isConnected || /Close|Start again/.test(label(e))) continue; e.click(); await wait(); }
+            for (const e of live) { if (location.hash !== here || !e.isConnected || /Close|Start again/.test(label(e))) continue; e.click(); await wait(0); }
+            await wait();
             window.print = print;
             const said = Array.from(main.querySelectorAll("[role=status], .error")).map(label).filter((s) => /read-only, so what would|Not recorded|Not removed|Not read|forbidden|not permitted/i.test(s));
-            return { off: off.length, unexplained, changed, live: labels, fields, said, way: Boolean(document.getElementById("demo-try")), reasons: document.querySelectorAll("#demo-reason").length };
+            return { off: off.length, names: off.map((e) => (e.tagName === "BUTTON" ? label(e) : "field " + (e.id || e.getAttribute("aria-label") || e.type)).replace(/[0-9a-f_]{12,}|\\d+/g, "#")), unexplained, changed, live: labels, fields, said, way: Boolean(document.getElementById("demo-try")), reasons: document.querySelectorAll("#demo-reason").length };
           })()`);
           out.pressed += found.off;
           totals.shut += found.off;
           for (const l of found.live) keep.add(l);
+          for (const l of found.names) off.add(l);
           for (const f of found.fields) if (!out.fields.includes(f)) out.fields.push(f);
           for (const x of [...found.unexplained, ...found.changed]) out.unexplained.push(`${hash}: ${x}`);
           for (const s of found.said) out.refused.push(`${hash}: ${s}`);
@@ -254,14 +257,15 @@ export function phases(t) {
         out.roles[who] = totals;
       }
       out.live = [...keep].sort();
+      out.shut = [...off].sort();
       out.sent = posts() - start;
       return d.finish();
     },
 
     own: async () => {
-      const { out, d } = await begin("#/workbench?as=operator", 'document.querySelector("#main h1")', "a workspace of one's own");
+      const { out, d } = await begin("#/workspaces?as=operator", 'document.querySelector("#main h1")', "a workspace of one's own");
       out.bar = [];
-      for (const path of ["/workbench", "/inventory/systems", "/cases", "/obligations", "/assurance/evidence", "/reports/brief", "/settings", "/workspaces"]) {
+      for (const path of ["/workbench", "/inventory/systems", "/cases", "/obligations", "/assurance/evidence", "/reports/brief", "/settings", "/requests"]) {
         await d.fresh(`#${path}?as=operator`, 'document.querySelector("#main h1")', path);
         out.bar.push(await t.js('!document.getElementById("demo-bar").hidden || Boolean(document.getElementById("demo-roles") || document.getElementById("demo-try"))'));
       }

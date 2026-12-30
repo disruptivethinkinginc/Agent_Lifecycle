@@ -594,7 +594,7 @@ async function dg04() {
   const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
   const mark = requests.length;
   await fresh(`#/quarantine/new/${invoice}`, 'document.getElementById("preview-panels")', "the preview for a sample sign-in");
-  out.sample = { panels: await texts("#preview-panels h3"), buttons: await texts("#main button"),
+  out.sample = { panels: await texts("#preview-panels h3"), buttons: await texts("#main button:not([aria-disabled])"),
     posts: requests.slice(mark).filter((r) => r.method !== "GET").length };
   await scan();
 
@@ -836,7 +836,7 @@ async function dg05() {
   const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
   const mark = requests.length;
   await fresh(`#/retirement/new/${invoice}`, 'document.getElementById("preview-panels")', "the retirement preview for a sample sign-in");
-  out.sample = { panels: (await texts("#preview-panels h3")).length, buttons: await texts("#main button"),
+  out.sample = { panels: (await texts("#preview-panels h3")).length, buttons: await texts("#main button:not([aria-disabled])"),
     posts: requests.slice(mark).filter((r) => r.method !== "GET").length };
   await scan();
 
@@ -888,7 +888,7 @@ async function dg06() {
   await until('(document.getElementById("case-state") || {}).textContent === "Draft"', "the draft case");
   const caseId = (await js("location.hash")).match(/dst_[0-9a-f]{20}/)[0];
   out.draft = await headline();
-  out.operator_buttons_on_draft = await texts("#main button");
+  out.operator_buttons_on_draft = await texts("#main button:not([aria-disabled])");
   await scan();
 
   // The reviewer clears the exact manifest. That is leave to begin, and the page says so.
@@ -954,7 +954,7 @@ async function dg06() {
   const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
   await fresh(`#/destruction/new/${invoice}`, 'document.getElementById("preview-panels")', "the disposal preview for a sample sign-in");
   out.sample_lists = await texts("#preview-panels h3");
-  out.sample_buttons = await texts("#main button");
+  out.sample_buttons = await texts("#main button:not([aria-disabled])");
   out.sample_blockers = await texts("#blockers li");
   await scan();
 
@@ -1044,7 +1044,7 @@ async function dg07() {
   // A sample sign-in reads the catalog and is offered nothing to press on it.
   await fresh("#/sources", 'document.getElementById("connector-cards")', "the catalog for a sample sign-in");
   out.sample_cards = await js('document.querySelectorAll("#connector-cards .connector").length');
-  out.sample_buttons = await texts("#connector-cards button, #collect-readings");
+  out.sample_buttons = await texts("#connector-cards button:not([aria-disabled]), #collect-readings:not([aria-disabled])");
   await scan();
 
   const inline = (r) => r.url.startsWith("data:") || r.url.startsWith("blob:");
@@ -1262,7 +1262,7 @@ async function dg02c() {
   out.sample_before = await js(textOf("#sample-count"));
 
   await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("sample-preview")', "the review as the auditor");
-  out.auditor_buttons = await d.texts("#main button");
+  out.auditor_buttons = await d.texts("#main button:not([aria-disabled])");
   await d.set("sample-method", "judgment");
   await d.set("sample-selected", SAMPLED.join(", "));
   await d.set("sample-rationale", "Twelve decisions chosen across outcomes and issuing systems.");
@@ -1319,7 +1319,7 @@ async function dg02c() {
 
   // The auditor reads all of it and is still offered one thing to press.
   await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("production-summary")', "the review as the auditor, afterwards");
-  out.auditor_buttons_after = await d.texts("#main button");
+  out.auditor_buttons_after = await d.texts("#main button:not([aria-disabled])");
   return d.finish();
 }
 

@@ -34,7 +34,7 @@ export function phases(t) {
       const incident = (await api("/v1/incidents", "clinic-privacy")).incidents[0].id;
       await d.fresh(`#/incident/${incident}?as=clinic-privacy`, 'document.getElementById("assessment")', "the clinic's incident with its risk assessment");
       out.clinic = { factors: await d.texts("#assessment-factors tbody tr td:first-child"), says: await one("#assessment > p"),
-        recorded: await one("#assessment .recorded-line"), form: await has("#assess-form"), note: await one("#kind-note-incident"),
+        recorded: await one("#assessment .recorded-line"), form: await has("#assess-form button:not([aria-disabled])"), note: await one("#kind-note-incident"),
         disclosures: (await d.texts("#assessment h3")).includes("Disclosures to account for") };
 
       const scope = await api("/v1/boundary", "util-sec");
@@ -50,7 +50,7 @@ export function phases(t) {
       out.insurer_line = { says: await one("#boundary"), tables: await js('document.querySelectorAll("#boundary table").length'), href: await js('document.querySelector("#boundary a").getAttribute("href")') };
       await d.fresh("#/inventory/coverage?as=ins-cco", 'document.getElementById("boundary")', "the insurer's Coverage page with its lines of business");
       out.insurer = { parts: await d.texts("#boundary table tbody tr td:first-child"), claims: (await d.texts("#boundary .boundary-says li")).find((s) => s.startsWith("Claims")) || null,
-        buttons: await d.texts("#boundary button") };
+        buttons: await d.texts("#boundary button:not([aria-disabled])") };
       return d.finish();
     },
 

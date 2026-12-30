@@ -1192,7 +1192,7 @@ function downloadedSays(text, says) {
 // The inventory as a file, with what its rows are and as of when said once it is made.
 function inventoryDownload(id = "inventory-download") {
   const status = h("span", { class: "muted small", role: "status", id: `${id}-status` });
-  const button = h("button", { type: "button", id, class: "quiet-button" }, "Download inventory (CSV)");
+  const button = h("button", { type: "button", id, class: "quiet-button", "data-reads": "" }, "Download inventory (CSV)");
   button.addEventListener("click", async () => {
     status.textContent = "Preparing the file.";
     try {
@@ -4557,7 +4557,7 @@ function planGate(title, error, id) {
 // The inventory as a file. Available on every plan.
 function inventoryCard() {
   const status = h("p", { class: "muted small", role: "status" });
-  const button = h("button", { type: "button", class: "primary" }, "Download inventory (CSV)");
+  const button = h("button", { type: "button", class: "primary", "data-reads": "" }, "Download inventory (CSV)");
   button.addEventListener("click", async () => {
     button.disabled = true;
     status.textContent = "Preparing.";

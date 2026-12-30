@@ -422,7 +422,12 @@ def test_console_every_role_presses_everything_a_sample_shows_and_nothing_is_sen
     s = walked["shut"]
     assert set(s["roles"]) == {"ins-it", "ins-cco", "ins-counsel", "ins-audit", "ins-sec", "ins-owner", "ins-approver", "ins-risk"}
     assert all(r["pages"] >= 20 and r["shut"] > 0 for r in s["roles"].values()), s["roles"]
+    assert all(r["left"] == 0 for r in s["roles"].values())                                # every page a link reaches was read
     assert s["sent"] == 0 and s["refused"] == [] and s["unexplained"] == [] and s["no_way"] == []
+    # Nothing that records is left on, and nothing that only reads is switched off.
+    records = r"(Add|Record|Save|Approve|Reject|Refuse|Release|Assign|Attach|Attest|Propose|Place|Connect|Dispute|Agree|Withdraw|Cancel|Mark as)\b"
+    assert [label for label in s["live"] if re.match(records, label)] == []
+    assert [label for label in s["shut"] if re.match(r"(Download|Copy|Print|Go to|Show|Close)\b", label)] == []
 
 
 def test_console_the_copy_opens_on_the_same_page_in_the_same_role(walked):
@@ -435,7 +440,7 @@ def test_console_the_copy_opens_on_the_same_page_in_the_same_role(walked):
 def test_console_w6_w3_and_w1_are_completed_by_one_person_playing_the_roles(walked):
     w = walked["walk"]
     assert w["w6"]["case"].startswith("EXC-") and w["w6"]["state"].startswith("Risk accepted") and w["w6"]["retest"]
-    assert w["w3"]["waiting"] == 12 and w["w3"]["left"].endswith("0") and w["w3"]["checked"] > 0
+    assert w["w3"]["waiting"] == 12 and w["w3"]["left"] == "Not assessed (0)" and w["w3"]["checked"] > 0
     assert w["w1"] == {"proposer_may_approve": False, "stage": "In service", "approved_by": True}
     assert w["sideways"] == []
 

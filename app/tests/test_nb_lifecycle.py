@@ -616,5 +616,6 @@ def test_console_a_hostile_name_is_text_and_a_sample_has_no_control_of_this_pack
     s = console["sample"]
     assert clean(s), (s["dead_controls"], s["console_errors"], s["requests_elsewhere"])
     assert s["hostile"] == {"as_text": True, "elements": 0}
+    # DEMO-1: the forms are drawn in a sample, and none of them holds a control that is on.
     assert s["controls"] == [] and "read-only" in s["propose_says"]
     assert s["bar"]["stages"] == [label for _, label in scheme.STAGES] and s["bar"]["overflow"] is False

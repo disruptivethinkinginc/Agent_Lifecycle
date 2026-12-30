@@ -17,7 +17,7 @@ export function phases(t) {
   const has = (selector) => js(`Boolean(document.querySelector(${JSON.stringify(selector)}))`);
   const count = (selector) => js(`document.querySelectorAll(${JSON.stringify(selector)}).length`);
   const text = (selector) => js(`(() => { const e = document.querySelector(${JSON.stringify(selector)}); return e ? e.textContent.trim().replace(/\\s+/g, " ") : null; })()`);
-  const controls = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(`${selector} button, ${selector} input, ${selector} select`)})).map((e) => e.id || e.textContent.trim())`);
+  const controls = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(["button", "input", "select"].map((kind) => `${selector} ${kind}:not([aria-disabled])`).join(", "))})).map((e) => e.id || e.textContent.trim())`);
 
   return {
     // G-136 with G-021, G-034, G-044, G-062, G-063, G-091, G-093 and G-110: the case page itself.
@@ -96,7 +96,7 @@ export function phases(t) {
       const full = await api(`/v1/quarantines/${opened.id}`);
       await d.fresh(`#/quarantine/report/${opened.id}?as=auditor`, 'document.getElementById("report-scope")', "the report for a reviewer");
       out.report = {
-        title: await text("#main h1"), sections: await d.texts("#main h2"), buttons: await d.texts("#main button"),
+        title: await text("#main h1"), sections: await d.texts("#main h2"), buttons: await d.texts("#main button:not([aria-disabled])"),
         evidence: await count('#main a[href*="/proofs/"]'), exposed: await d.texts("#report-exposed li"), limits: await count("#report-limits li"),
         bundle: await text("#bundle-says"), head: await text("#bundle-head dd"), about: await text("#report-about"),
       };
@@ -118,7 +118,7 @@ export function phases(t) {
         tabs: await d.texts("#case-type option"), current: await js('document.getElementById("case-type").selectedOptions[0].textContent.trim()'),
         shown: await js('Array.from(document.querySelectorAll(".tab-panel")).filter((p) => !p.hidden).map((p) => p.id)'),
         desk: await d.texts("#waiting-on-you h3"), kept: await has("#cases") && await has("#retirements") && await has("#destructions"),
-        number_on_page: (await d.shown()).includes(opened.number), buttons: await d.texts("#main button"),
+        number_on_page: (await d.shown()).includes(opened.number), buttons: await d.texts("#main button:not([aria-disabled])"),
       };
       await d.fresh("#/requests/service?as=operator", 'document.querySelector("#panel-service:not([hidden])")', "the out-of-service list");
       out.list = { shown: await js('Array.from(document.querySelectorAll(".tab-panel")).filter((p) => !p.hidden).map((p) => p.id)'),
@@ -126,7 +126,7 @@ export function phases(t) {
       out.review_on = full.review.on;
       // A sample sign-in reads the same screens and is offered nothing that records.
       await d.fresh("#/requests?as=acct-tech", 'document.getElementById("waiting-on-you")', "Requests for a sample sign-in");
-      out.sample = { buttons: await d.texts("#main button"), tabs: await d.texts("#case-type option") };
+      out.sample = { buttons: await d.texts("#main button:not([aria-disabled])"), tabs: await d.texts("#case-type option") };
       return d.finish();
     },
 
@@ -210,7 +210,7 @@ export function phases(t) {
       await d.record("set-rule", 'document.querySelector("#main table tbody tr")', "the rules after one was set");
       out.rule = { rules: await d.texts("#main table:first-of-type tbody tr td:first-child strong"), headings: await d.texts("#main h2"), tags: await d.texts("#main .tag") };
       await d.fresh("#/rules?as=acct-tech", 'document.querySelector("#main h1")', "the rules for a sample sign-in");
-      out.sample = { buttons: await d.texts("#main button"), controls: await controls("#main") };
+      out.sample = { buttons: await d.texts("#main button:not([aria-disabled])"), controls: await controls("#main") };
       return d.finish();
     },
   };

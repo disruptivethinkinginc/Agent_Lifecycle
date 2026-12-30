@@ -559,7 +559,7 @@ export function ownerBlocks(page, space, offboardings, members) {
       h("div", { class: "row" }, K.recorder("start-offboarding", "Start offboarding", true, () => filled([["last_day", last.value]]), `/v1/owners/${p.id}/offboarding`,
         (made) => { location.hash = K.link(`/offboarding/${made.id}`); })));
   } else {
-    record.push(h("p", { class: "muted", id: "offboarding-none" }, "No offboarding record is open for this person. An IT operator opens one in a workspace of your own: a sample is read-only."));
+    record.push(h("p", { class: "muted", id: "offboarding-none" }, "No offboarding record is open for this person. An IT operator opens one."));
   }
   if (closed.length) record.push(h("p", { class: "muted small" }, "Closed earlier: ", closed.map((o, i) => [i ? ", " : "", h("a", { href: K.link(`/offboarding/${o.id}`) }, `last day ${o.last_day}`)]), "."));
   parts.push(h("div", { class: "card", id: "offboarding-here" }, record));

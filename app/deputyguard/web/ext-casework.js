@@ -568,8 +568,9 @@ async function chooseOne() {
 function pickAndGo(card, [title, label, to, says], pairs) {
   const { h, field } = K;
   const which = choice("choose-which", [["", `Choose a ${label.toLowerCase()}`], ...pairs]);
+  which.setAttribute("data-reads", "");                  // it opens a page and records nothing
   const status = h("span", { class: "muted small", role: "status" });
-  const go = h("button", { type: "button", class: "primary", id: "choose-go" }, "Continue");
+  const go = h("button", { type: "button", class: "primary", id: "choose-go", "data-reads": "" }, "Continue");
   go.addEventListener("click", () => { if (which.value) location.hash = to(which.value); else status.textContent = `Choose a ${label.toLowerCase()} first.`; });
   return card(title, field("choose-which", label, which), h("p", { class: "muted small" }, says), h("div", { class: "row" }, go, status));
 }

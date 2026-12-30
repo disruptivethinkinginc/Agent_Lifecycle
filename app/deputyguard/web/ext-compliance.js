@@ -50,7 +50,7 @@ const sheet = (columns, rows) => `${[columns, ...rows].map((row) => row.map(cell
 // A button that makes a file in the page from what is on screen, and says how much it holds and as of when.
 function fileButton(id, label, build, type, name, asOf) {
   const status = h("span", { class: "muted small", role: "status" });
-  const button = h("button", { type: "button", id, class: "quiet-button", click: () => {
+  const button = h("button", { type: "button", id, class: "quiet-button", "data-reads": "", click: () => {
     const made = build();
     kit.download(made.text, type, name);
     status.textContent = `Downloaded ${made.says}${asOf ? `, as of ${kit.when(asOf)}` : ""}. A convenience copy: the record stays here.`;
@@ -923,7 +923,7 @@ async function assetDecisions(context) {
   ], page.decisions, "No decision reference matches.") : null,
   page.readable && page.matching > page.decisions.length ? h("p", { class: "muted small" }, `Showing ${page.decisions.length} of ${page.matching}. Type more of the reference to narrow it.`) : null);
   draw(first);
-  const box = text("decision-search", { maxlength: "64", placeholder: "Part of a decision reference" });
+  const box = text("decision-search", { maxlength: "64", placeholder: "Part of a decision reference", "data-reads": "" });
   let ticket = 0;
   box.addEventListener("input", async () => {
     const mine = ++ticket;

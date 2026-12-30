@@ -31,15 +31,16 @@ export function phases(t) {
       const out = { dead_controls: [] };
       const d = t.driver(out);
       await start("#/inventory/systems?as=ins-cco", 'document.querySelector("#systems-table tr[data-row]")', "the insurer sample");
-      const controls = () => t.js('Array.from(document.querySelectorAll(".lc-form, #lc-triage, #lc-next, #propose-link, #lc-accept, #lc-approve")).map((e) => e.id)');
+      const controls = () => t.js('Array.from(document.querySelectorAll(".lc-form, #lc-triage, #lc-next, #propose-link, #lc-accept, #lc-approve, #propose")).filter((e) => e.matches("#propose-link:not(a)") || e.querySelector("button:not([aria-disabled]):not([data-reads])")).map((e) => e.id)');
       out.controls = await controls();
       const href = await t.js(`Array.from(document.querySelectorAll("#systems-table tr[data-row] th.name a")).find((a) => a.textContent.includes("Renewal Pricing Assistant")).getAttribute("href")`);
       await d.fresh(href, BAR, "a sample system's bar");
       out.controls.push(...await controls());
       out.bar = { stages: await d.texts("#lifecycle .stage-name"), words: await d.texts("#lifecycle .stage-word"),
         overflow: await t.js('(() => { const r = document.querySelector("#lifecycle .rail"); return r.scrollWidth > r.clientWidth + 1 || document.documentElement.scrollWidth > innerWidth + 1; })()') };
-      await d.fresh("#/propose?as=ins-cco", 'document.getElementById("propose-why-not")', "the intake in a sample");
-      out.propose_says = await one("#propose-why-not");
+      await d.fresh("#/propose?as=ins-it", 'document.getElementById("lp-go")', "the intake in a sample");
+      out.controls.push(...await controls());
+      out.propose_says = await one("#demo-reason");
       // A name that is markup is drawn as text, on the list and on the record.
       await d.fresh("#/inventory/systems?as=operator", 'document.querySelector("#systems-table tr[data-row]")', "the operator's inventory");
       const hostile = await t.js(`Array.from(document.querySelectorAll("#systems-table th.name a")).find((a) => a.textContent.startsWith("<img")).getAttribute("href")`);
