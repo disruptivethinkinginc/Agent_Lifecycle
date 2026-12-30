@@ -1,0 +1,85 @@
+/* DeputyGuard console: styles of package "workbench". Tokens come from style.css. */
+
+/* --- the heading, the line that says who is looking, and the way back to the role's explainer --- */
+
+.wb-top { display: flex; align-items: baseline; gap: 2px 14px; flex-wrap: wrap; margin: 0 0 8px; }
+.wb-top h1 { margin: 0; }
+.wb-who { margin: 0; flex: 1 1 auto; color: var(--ink-700); }
+.wb-who .wb-name { color: var(--ink); font-weight: 650; }
+.wb-who strong { color: var(--ink); }
+.wb-help { font-size: 0.87rem; min-height: 30px; padding-top: 2px; padding-bottom: 2px; }
+
+/* --- one strip of alerts: a line each, opened in full when pointed at or focused --- */
+
+.wb-alerts { gap: 3px; margin: 0 0 10px; }
+.wb-alerts .strip-item { grid-template-columns: max-content minmax(0, 1fr) auto; padding: 3px 12px; font-size: 0.93rem; align-items: center; }
+.wb-alert-says { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wb-alerts .strip-item:hover .wb-alert-says, .wb-alerts .strip-item:focus-within .wb-alert-says { white-space: normal; }
+.wb-alert-act { display: inline-flex; gap: 6px; align-items: center; }
+.wb-alert-act button, .q-mark button { min-height: 28px; padding: 2px 10px; font-size: 0.87rem; }
+
+/* --- the work in the middle, the role's panels beside it --- */
+
+.wb-grid { display: grid; grid-template-columns: minmax(0, 1fr) 268px; grid-template-areas: "queue hello" "queue side"; grid-template-rows: auto 1fr; column-gap: 16px; align-items: start; }
+.wb-hello { grid-area: hello; min-width: 0; }
+.wb-main { grid-area: queue; min-width: 0; }
+.wb-side { grid-area: side; min-width: 0; }
+.wb-hello .hello { flex-direction: column; margin: 0 0 12px; padding: 12px 14px; font-size: 0.93rem; }
+.wb-side > * + * { margin-top: 12px; }
+
+.wb-queue-head { display: flex; justify-content: space-between; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin: 0 0 8px; }
+.wb-tip { position: relative; font-size: 0.87rem; color: var(--ink-700); border-bottom: 1px dotted var(--ink-500); cursor: help; }
+.wb-tip:hover::after, .wb-tip:focus::after { content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 6px); width: min(320px, 70vw); padding: 8px 10px; background: var(--ink); color: var(--surface); border-radius: var(--radius); font-size: 0.87rem; line-height: 1.4; box-shadow: var(--e3); z-index: 5; }
+
+/* A row: what is asked and of what, with its one action beside it. Under them, across the row: why, then who,
+   when and how long. */
+.wb-rows > li { padding: 8px 12px 8px 12px; gap: 2px 12px; align-items: center; }
+.wb-rows > li + li { margin-top: 6px; }
+.wb-row .q-body { display: contents; }
+.wb-row .q-head { grid-column: 1; grid-row: 1; min-width: 0; }
+.wb-row > .q-next { grid-column: 2; grid-row: 1; align-self: center; min-height: 32px; padding: 4px 12px; }
+.wb-row .q-title { margin-right: 6px; }
+.wb-row .q-kind { white-space: nowrap; }
+.wb-row .q-detail, .wb-row .q-who, .wb-row .plan-form { grid-column: 1 / -1; }
+.wb-row .q-detail { margin: 0; font-size: 0.9rem; max-width: none; }
+.wb-row .q-who { margin-top: 0; gap: 2px 12px; }
+.wb-row .q-actor.yours { color: var(--ink); font-weight: 650; }
+.wb-row .plan-form { margin-top: 4px; }
+.wb-queue #attention-says { margin: 8px 0 0; }
+.wb-queue .empty { padding: 12px 14px; }
+
+/* A panel: a figure where there is one, five lines at most, and the way to all of it. */
+.wb-module, .wb-quick { padding: 12px 14px; }
+.wb-module h3, .wb-quick h3 { margin: 0 0 6px; }
+.wb-bar-says { margin: 0 0 4px; font-weight: 650; }
+.wb-meter { display: block; width: 100%; height: 10px; margin: 0 0 6px; }
+.wb-lines li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 8px; padding: 4px 0; border-top: 1px solid var(--line); font-size: 0.93rem; }
+.wb-lines li:first-child { border-top: 0; }
+.wb-lines a { overflow-wrap: anywhere; }
+.wb-none { margin: 0; }
+.wb-see { margin: 6px 0 0; font-size: 0.87rem; }
+
+.wb-quick-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.wb-quick-list li { margin: 0; }
+.wb-quick-link { min-height: 32px; padding: 4px 12px; }
+.wb-quick-said { padding: 4px 10px; border: 1px dashed var(--line-strong); border-radius: var(--radius-control); color: var(--ink-700); font-size: 0.93rem; }
+.wb-quick-why { margin: 8px 0 0; }
+
+.wb-below { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 16px; align-items: start; }
+.wb-below .card + .card { margin-top: 0; }
+
+@media (max-width: 899px) {
+  .wb-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "hello" "queue" "side"; }
+  .wb-side { margin-top: 16px; }
+  .wb-below { grid-template-columns: minmax(0, 1fr); }
+  .wb-alert-says { white-space: normal; }
+  .wb-row .q-kind { white-space: normal; }
+}
+@media print {
+  .wb-alert-says { white-space: normal; }
+  .wb-help, .wb-quick, .wb-tip { display: none; }
+}
+
+/* --- creating a workspace: the kind of organisation is asked on the first step --- */
+
+.start-form select { min-height: 44px; font-size: 1rem; }

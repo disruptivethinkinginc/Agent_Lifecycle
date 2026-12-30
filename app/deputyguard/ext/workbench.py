@@ -19,7 +19,7 @@ Nothing is written, sent or changed by this module.
 from __future__ import annotations
 
 import re
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any
 
 from pydantic import BaseModel
@@ -153,6 +153,48 @@ def _stamp(value: str | None) -> float:
         return float("inf")
 
 
+WEEKDAYS = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
+MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+DATED = re.compile(r"^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?")
+
+
+def _date_words(value: str | None) -> str:
+    """"Mon 11 Jan 2027", and "Wed 30 Dec 2026, 09:30" where a time is given. The one way a date is written here.
+    A timestamp is worded as it stands: a local one in its own zone, and nothing is moved to another."""
+    found = DATED.match(value or "")
+    if not found:
+        return value or ""
+    year, month, day = int(found.group(1)), int(found.group(2)), int(found.group(3))
+    try:
+        weekday = WEEKDAYS[date(year, month, day).weekday()]
+    except ValueError:
+        return value or ""
+    clock = f", {found.group(4)}:{found.group(5)}" if found.group(4) else ""
+    return f"{weekday} {day} {MONTHS[month - 1]} {year}{clock}"
+
+
+BASIS = {"evidence": " (the date comes from a source)", "set": " (a member set the date)"}
+
+
+def _due_says(row: dict, clocks: dict, now) -> str:
+    """The one line a row says about its date. A legal deadline is stated once on the page, so a row whose deadline
+    stands in the alerts strip or in the Deadlines panel points there and does not repeat the time."""
+    if not row["due"]:
+        return "No date set"
+    if row["legal"]:
+        if row["due_shown_in"] == "alert":
+            return "Legal deadline, in the alert above"
+        if row["due_shown_in"] == "panel":
+            return "Legal deadline, in the Deadlines panel"
+        clock = clocks.get(row["deadline"])
+        if clock and clock.get("legal_due_local"):
+            zone = str(clock.get("zone") or "UTC").replace("_", " ")
+            return f"Legal deadline {_date_words(clock['legal_due_local'])}, {zone} time"
+        return f"Legal deadline {_date_words(row['due'])}{' UTC' if 'T' in row['due'] else ''}"
+    passed = ", passed" if _stamp(row["due"]) < now.timestamp() else ""
+    return f"Due {_date_words(row['due'][:10])}{passed}{BASIS.get(row.get('due_basis'), '')}"
+
+
 def _order(row: dict) -> tuple:
     legal = 0 if row["legal"] and row["due"] else 1
     return (legal, _stamp(row["due"]) if legal == 0 else 0, 0 if row["held"] else 1, RANK.get(row["consequence"], 1),
@@ -207,9 +249,11 @@ class Service:
         # Where each legal date is stated. The alert comes first; then the Deadlines panel; then the row itself.
         in_panel = {line["deadline"] for m in modules if m["key"] == "deadlines" for line in m["lines"]}
         in_alert = {a["deadline"] for a in alerts if a["kind"] == "legal_deadline"}
+        clocks = {c["id"]: c for c in getattr(seen, "running", [])}
         for row in rows:
             row["due_shown_in"] = ("alert" if row["deadline"] in in_alert else "panel" if row["deadline"] in in_panel
                                    else "row")
+            row["due_says"] = _due_says(row, clocks, now)
         counts = {tab: sum(1 for row in rows if row["tab"] == tab) for tab in ("needs", "others", "watching")}
         first = next((row for row in rows if row["id"] == "workspace:first-list:first_list"), None)
         return Workbench(
@@ -813,7 +857,7 @@ class _Gather:
         if self.read("exceptions_list") is None:
             return None
         cases = getattr(self, "exception_cases", [])
-        lines = [(f"{c['number']} · {c['state'].replace('_', ' ')}", f"due {c['due']}" if c.get("due") else "no date set",
+        lines = [(f"{c['number']} · {c['state'].replace('_', ' ')}", f"due {_date_words(c['due'])}" if c.get("due") else "no date set",
                   f"/exception/{c['id']}", {"deadline": None, "due_utc": c.get("due"), "due_local": None, "zone": None})
                  for c in sorted(cases, key=lambda c: (c["state"] != "open", c.get("due") or "9999"))]
         return "Exception cases", lines, "No exception case is open.", ("See all exception cases", "/reports/reviews")
@@ -822,7 +866,7 @@ class _Gather:
         if self.read("exceptions_list") is None:
             return None
         cases = [c for c in getattr(self, "exception_cases", []) if c.get("accepted_until")]
-        lines = [(f"{c['number']} · accepted until {c['accepted_until']}", c.get("accepted_by_says") or None, f"/exception/{c['id']}")
+        lines = [(f"{c['number']} · accepted until {_date_words(c['accepted_until'])}", c.get("accepted_by_says") or None, f"/exception/{c['id']}")
                  for c in sorted(cases, key=lambda c: c["accepted_until"])]
         return "Accepted risks by expiry date", lines, "No risk is accepted at present.", ("See all exception cases", "/reports/reviews")
 
@@ -894,7 +938,7 @@ class _Gather:
         if page is None:
             return None
         leaving = [o for o in page["owners"] if o.get("departing") or o.get("status") in ("leaving", "departed")]
-        lines = [(o["display_name"] or "Unnamed", f"{'left' if o.get('status') == 'departed' else 'leaves'} {o.get('end_date') or 'on a date not recorded'} · "
+        lines = [(o["display_name"] or "Unnamed", f"{'left' if o.get('status') == 'departed' else 'leaves'} {_date_words(o.get('end_date')) or 'on a date not recorded'} · "
                   f"{_plural(o.get('owned_assets') or 0, 'system')}", f"/owners/{o['id']}") for o in sorted(leaving, key=lambda o: o.get("end_date") or "9999")]
         return "People leaving", lines, "Nobody named on a system is recorded as leaving.", ("See everyone named on a system", "/inventory/owners")
 
@@ -935,7 +979,7 @@ class _Gather:
         if page is None:
             return None
         due = [s for s in page.get("systems", []) if s.get("next_review")]
-        lines = [((s.get("asset") or {}).get("name") or "A system", f"review by {s['next_review']}", _path(s.get("console")) or "/mine")
+        lines = [((s.get("asset") or {}).get("name") or "A system", f"review by {_date_words(s['next_review'])}", _path(s.get("console")) or "/mine")
                  for s in sorted(due, key=lambda s: s["next_review"])]
         return "Upcoming reviews", lines, "No review date is recorded on a system that names you.", ("Open my systems", "/mine")
 

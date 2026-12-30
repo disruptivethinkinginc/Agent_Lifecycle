@@ -118,19 +118,6 @@ export function install(kit) {
   }
   kit.provide("incidentFrom", incidentFrom);
 
-  // --- G-088: the next legal date, for every role -------------------------------------------------
-  // One neutral line on Today, the same for everyone: that a legal date exists, when, and who is named to see
-  // it done. Nothing about the incident it belongs to. Nothing is drawn while no date is running.
-  kit.extend("today.top", async () => {
-    const next = await kit.get("/v1/legal-dates/next");
-    if (!next.exists) return null;
-    const [left, tone] = kit.until(next.due_utc, next.as_of);
-    return h("div", { class: "strip", id: "legal-date-everyone", role: "region", "aria-label": "A legal date everyone should know of" },
-      h("div", { class: `strip-item ${next.overdue || tone === "high" ? "high" : "medium"}` },
-        kit.tag(next.overdue ? "Legal date passed" : "Legal date", next.overdue || tone === "high" ? "high" : "medium"),
-        h("span", {}, h("strong", {}, `${kit.localWords(next.due_local, true)}, ${String(next.zone || "UTC").replace(/_/g, " ")} time · ${left}. `), next.says)));
-  });
-
   // --- G-064: counsel's own way from a record to the matters that hold it -------------------------
   // Everyone else sees the one neutral sentence the record already carries. This block is asked for only by a
   // sign-in that may read matters, and the service refuses anyone else whether or not a hold exists.
@@ -156,16 +143,6 @@ export function install(kit) {
     { term: "Legal date", means: "A due time worked out from a fact a person recorded under a rule set a named approver switched on. An internal target, a document date and an exception date are not legal dates." },
     { term: "Exemption record", means: "Counsel's own record that a requirement is treated as exempt, with where the basis is kept. Not a legal conclusion, and it stops no clock." },
   ]);
-  // Today's queue: a hold whose custodians have not been told is counsel's to act on.
-  kit.contribute("queue", async () => {
-    const space = await kit.workspace();
-    if (!space.principal.permissions.includes("matters.read")) return [];
-    const page = await kit.get("/v1/matters");
-    return page.matters.flatMap((m) => m.holds.filter((x) => x.state === "in_force" && x.told.told < x.told.of).map((x) => ({
-      kind: "Hold", title: `${m.number}: ${x.told.of - x.told.told} of ${x.told.of} custodians have not been told of the hold`,
-      detail: "DeputyGuard sends nothing. Copy each notice, send it and record that you did.", who: null, mine: true, due: null, legal: false, held: true,
-      consequence: "Until a custodian is told, nothing asks them to keep what the hold covers.", since: x.placed_at, href: kit.link(`/matter/${m.id}`), action: "Open the matter" })));
-  });
   // The one-page brief: that a legal date exists and when, in the same neutral words everyone is given.
   kit.contribute("brief", async (context) => {
     const next = await kit.get("/v1/legal-dates/next");

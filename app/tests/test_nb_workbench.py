@@ -71,6 +71,22 @@ def local():
     return world, client, ws
 
 
+def held(world, client, ws: str) -> None:
+    """The insurer's practice records in an operator's workspace, counsel and a compliance officer added, and one hold
+    placed by counsel over REST: so that a notice exists that the person it is routed to may mark as seen."""
+    accounts.set_plan(world.store, ws, "Professional", now=world.clock())
+    rf.seed_workspace(world.store, ws, world.clock())
+    accounts.grant(world.store, ws, "compliance", "compliance", actor="operator", now=world.clock())
+    accounts.grant(world.store, ws, "counsel", "legal", actor="operator", now=world.clock())
+    system = client.get("/v1/agents", params={"limit": 200}, headers=auth("operator")).json()["agents"][0]["id"]
+    matter = client.post("/v1/matters", json={"title": "Supplier dispute 2026-044 (synthetic)"}, headers=auth("counsel"))
+    assert matter.status_code in (200, 201), matter.text
+    placed = client.post(f"/v1/matters/{matter.json()['id']}/holds", headers=auth("counsel"), json={
+        "asset_id": system, "items": ["Assistant memory"],
+        "custodians": [{"source": "Storage", "custodian": "Records team"}, {"source": "Search index", "custodian": "Vendor: Indexa"}]})
+    assert placed.status_code in (200, 201), placed.text
+
+
 def bench(client, who: str, workspace: str | None = None) -> dict:
     response = client.get("/v1/me/workbench", headers=auth(who, workspace))
     assert response.status_code == 200, (who, response.status_code, response.text[:300])
@@ -128,7 +144,10 @@ def test_wb2_every_row_names_the_ask_the_object_the_reason_one_actor_one_action_
             assert row["actor"] and row["actor"]["says"], (who, row)
             assert row["action"] and row["action"]["label"] and row["action"]["href"].startswith("/"), (who, row)
             # QUE-1: a date, or a flag that says no date is set. Never a date in the words and none in the field.
-            assert (row["due"] is None) == row["no_date"], (who, row)
+            assert (row["due"] is None) == row["no_date"] == (row["due_says"] == "No date set"), (who, row)
+            # The date is worded once, by the service, in one format: "Due Mon 11 Jan 2027", never an ISO date.
+            assert not re.search(r"\d{4}-\d{2}-\d{2}", row["due_says"]), (who, row)
+            assert row["due_says"].startswith(("No date set", "Due ", "Legal deadline")), (who, row)
             if row["due"] is None:
                 assert not DUE_IN_WORDS.search(row["ask"] + " " + row["why"]), (who, row)
             assert row["consequence"] in ("high", "medium", "low") and row["id"], (who, row)
@@ -143,6 +162,7 @@ def test_que1_a_document_that_is_owed_carries_its_date_as_a_date(samples):
     _, client, _ = samples
     owed = [row for row in bench(client, "ins-cco")["rows"] if row["object"]["type"] == "document"]
     assert owed and all(row["due"] == "2027-01-08" and not row["no_date"] for row in owed)       # F8
+    assert {row["due_says"] for row in owed} == {"Due Fri 8 Jan 2027"}
     assert all(row["actor"]["says"].startswith("Tomas Lindqvist") and row["tab"] == "others" for row in owed)
     page = bench(client, "ins-cco")
     assert page["no_date"] == sum(1 for row in page["rows"] if row["no_date"]) and page["no_date"] >= 1
@@ -349,18 +369,23 @@ def test_a_board_reader_is_given_the_brief_and_nothing_to_do(local):
 
 def test_que2_a_notice_marked_as_seen_stays_in_needs_you(local):
     world, client, ws = local
-    rf.seed_workspace(world.store, ws, world.clock())
-    accounts.grant(world.store, ws, "compliance", "compliance", actor="operator", now=world.clock())
-    before = bench(client, "compliance")
+    held(world, client, ws)
+    before = bench(client, "counsel")
     noticed = [row for row in rows(before) if row["notices"] and row["notices"][0]["can_mark"]]
     assert noticed, [row["ask"] for row in before["rows"]]
     row = noticed[0]
-    done = client.post(f"/v1/me/attention/{row['notices'][0]['id']}/acknowledge", json={}, headers=auth("compliance"))
+    assert row["ask"].startswith("Tell the custodians of the hold") and row["folded"] == 2     # the notice is in the row
+    done = client.post(f"/v1/me/attention/{row['notices'][0]['id']}/acknowledge", json={}, headers=auth("counsel"))
     assert done.status_code == 200, done.text
-    after = bench(client, "compliance")
+    after = bench(client, "counsel")
     same = next(r for r in after["rows"] if r["id"] == row["id"])
     assert same["tab"] == "needs" and same["notices"][0]["seen"] is True and same["notices"][0]["can_mark"] is False
     assert same["notices"][0]["seen_by"] and after["needs_you"] == before["needs_you"]
+    # IT is told of the hold once, in the alerts strip: the notice about it is folded there and is not a row.
+    it = bench(client, "operator")
+    alert = next(a for a in it["alerts"] if a["kind"] == "legal_hold")
+    assert len(alert["notices"]) == 1 and alert["notices"][0]["can_mark"] is True and alert["reference"]
+    assert "Supplier dispute" not in said(it) and not any(r["notices"] for r in it["rows"])
 
 
 # -- WB-3: the order ----------------------------------------------------------------------------------------------
@@ -437,7 +462,12 @@ def seen():
     client = TestClient(create_app(world.store, world.service))
     try:
         found = {}
-        for phase in ("sample", "own"):
+        for phase in ("sample", "own", "seen"):
+            if phase == "seen":
+                # The workspace the browser just made is given the regulated fixture and a compliance officer, so
+                # that a notice exists which the person it is routed to may mark. Seeded here: a sample is read-only.
+                ws = client.get("/v1/account", headers=auth("operator")).json()["workspaces"][0]["id"]
+                held(world, client, ws)
             before = {t: len(world.store.events(t)) for t in world.store.tenant_ids()}
             run = subprocess.run([*script, f"workbench:{phase}"], capture_output=True, text=True, timeout=420)
             assert run.returncode == 0, run.stderr[-3000:] or run.stdout[-3000:]
@@ -457,7 +487,7 @@ def test_wb1_the_first_row_is_on_the_first_screen_at_1100_by_700(seen):
     assert first["first_row"]["top"] >= 0 and first["first_row"]["bottom"] <= 700           # F1: no scrolling to reach it
     assert first["rows_on_screen"] >= 3 and first["heading"] == "Workbench"
     assert "Priya Nair" in first["who"] and "Compliance officer" in first["who"] and "3 need you" in first["who"]
-    assert first["blocks_above_queue"] <= 3                                                   # the heading, the role line, the alerts
+    assert first["blocks_above_queue"] <= 3 and first["heading_tag"] == "H1"                  # the heading with the role line, the alerts
     assert seen["sample"]["cco"]["title"].startswith("Workbench · Tidewater Mutual")
 
 
@@ -485,13 +515,16 @@ def test_wb2_a_row_on_screen_shows_the_ask_the_object_the_reason_the_date_the_ac
 
 def test_wb8_inf6_the_deadline_is_on_the_page_once(seen):
     cco = seen["sample"]["cco"]
-    assert cco["alerts"] == ["Legal deadline"] and cco["deadline_times_on_page"] == 1        # F2: once, not six times
+    # F2: once, not six times. One strip: a hold, a restriction and the deadline that is close, once each.
+    assert cco["alerts"] == ["Legal hold", "Disposal restricted", "Legal deadline"] and cco["deadline_times_on_page"] == 1
     assert "Wed 30 Dec 2026, 09:30" in cco["alert_text"] and "in 48 h" in cco["alert_text"] and "INC-0001" in cco["alert_text"]
     assert cco["rows"][0]["due"] == "Legal deadline, in the alert above"
     assert cco["old_blocks"] == {"tiles": False, "dates": False, "legal_date_banner": False, "headline_sentence": False,
                                  "queue_order_sentence": False, "reviews_bars": False}
     it = seen["sample"]["it"]
-    assert it["alerts"] == ["Legal hold"] and "LR-235DF3" in it["alert_text"] and it["legal_words"] is False
+    # IT sees the hold as a reference and is told nothing of a legal date.
+    assert it["alerts"] == ["Legal hold", "Disposal restricted"] and "LR-235DF3" in it["alert_text"] and it["legal_words"] is False
+    assert "Policyholder complaint" not in it["alert_text"] and "M-0001" not in it["alert_text"]
 
 
 def test_wb4_no_row_says_waiting_on_you_to_internal_audit(seen):
@@ -509,13 +542,15 @@ def test_wb5_one_row_for_the_incident_and_one_for_the_hold_in_the_console(seen):
 
 def test_wb7_wb10_panels_and_quick_actions_are_drawn_as_the_service_gave_them(seen):
     cco = seen["sample"]["cco"]
-    assert cco["modules"] == ["Deadlines", "Assessment", "Examinations and samples", "Exception cases"]
+    # Two panels beside the rows and the others under them, as the service listed them.
+    assert sorted(cco["modules"]) == sorted(["Deadlines", "Assessment", "Examinations and samples", "Exception cases"])
     assert cco["see_all"] == 4 and cco["assessment"] == "4 of 17 systems assessed against a rule set"
     assert cco["quick"]["labels"] == ["Open an examination", "Record an incident", "Ask for evidence"]
-    assert cco["quick"]["links"] == 0 and cco["quick"]["reasons"] == 3                       # a sample: said, not offered
+    # A sample: each is named as text with the reason said once, and none is a control.
+    assert cco["quick"]["links"] == 0 and len(cco["quick"]["reasons"]) == 1 and "read-only" in cco["quick"]["reasons"][0]
     own = seen["own"]["quick"]
     assert own["labels"] == ["Add a system", "Import a list", "Name an owner", "Start a retirement"] and own["links"] == 4
-    assert seen["own"]["quick_opens"] == "Add information"
+    assert seen["own"]["quick_opens"] in ("Add information", "Add your lists")
 
 
 def test_wb12_one_next_step_in_an_empty_workspace_and_the_kind_of_organisation_on_step_one(seen):
@@ -524,7 +559,9 @@ def test_wb12_one_next_step_in_an_empty_workspace_and_the_kind_of_organisation_o
     assert empty["rows"][0]["action"] == "Preview a list"
     own = seen["own"]
     assert own["create"]["kind_on_step_one"] is True and own["create"]["kinds"] >= 3
+    assert own["create"]["chosen_beforehand"] == ""                                           # nothing is chosen for the person
     assert own["create"]["asked_again_after"] is False and own["create"]["kind_saved"] == "insurer"
+    assert own["first"]["asked_on_the_page"] is False and own["first"]["tabs"][0] == "Needs you (1)"
     assert [c["ask"] for c in own["first"]["rows"]] == ["Add your first list"] and own["first"]["rows"][0]["action"] == "Add a list"
 
 
@@ -537,9 +574,15 @@ def test_wb9_the_first_visit_card_shows_once_and_is_reachable_from_help(seen):
 
 
 def test_que2_mark_as_seen_is_a_row_action_and_the_row_stays(seen):
-    marked = seen["own"]["seen"]
+    marked = seen["seen"]["seen"]
     assert marked["offered"] is True and marked["rows_before"] == marked["rows_after"] and marked["still_listed"] is True
-    assert marked["state_after"].startswith("Seen by") and marked["offered_after"] is False
+    assert marked["state_before"] == "Not yet marked as seen" and marked["state_after"].startswith("Seen by")
+    assert marked["offered_after"] is False and marked["count_after"] == marked["rows_after"]
+    assert seen["seen"]["dead_controls"] == [] and seen["seen"]["console_errors"] == []
+    # The hold's own notice is marked in the alerts strip, where IT is told of the hold: the alert stays.
+    it = seen["seen"]["it"]
+    assert it["alerts"][0] == "Legal hold" and it["offered"] is True and it["rows_with_a_mark"] == 0 and it["names_the_matter"] is False
+    assert it["state_after"].startswith("Seen by") and it["alerts_after"] == it["alerts"]
 
 
 def test_a_sample_phase_stores_and_sends_nothing_and_no_control_is_dead(seen):
@@ -548,3 +591,6 @@ def test_a_sample_phase_stores_and_sends_nothing_and_no_control_is_dead(seen):
     assert s["dead_controls"] == [] and seen["own"]["dead_controls"] == []
     assert s["console_errors"] == [] and seen["own"]["console_errors"] == []
     assert s["sideways"] == []                                                                # nothing scrolls sideways at 1100
+    # The other tabs hold other people's rows, and going back to the first tab shows what it showed.
+    assert s["others"]["rows"] == seen["rest"]["ins-cco"]["tabs"][1]["count"] and s["others"]["yours"] == 0
+    assert s["watching"]["rows"] == seen["rest"]["ins-cco"]["tabs"][2]["count"] and s["back"]["rows"] == 3

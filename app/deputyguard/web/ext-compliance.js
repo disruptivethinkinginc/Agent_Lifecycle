@@ -974,30 +974,6 @@ const GLOSSARY = [
   ["On record", "A reference to where a record is kept is held here. Partly on record and Not on record say how much of what was asked for has one."],
 ];
 
-async function queueItems(context) {
-  const role = context && context.role ? context.role : kit.role();
-  if (role !== "compliance" && role !== "auditor") return [];
-  const out = [];
-  if (role === "compliance") {
-    const page = await kit.get("/v1/assurance-evidence").catch(() => null);
-    const nobody = page ? page.owed.filter((o) => o.state === "not_on_record") : [];
-    if (nobody.length) out.push({ kind: "evidence", title: `${kit.count(nobody.length, "piece")} of evidence of testing or oversight with nobody asked`, detail: "Not on record, and no person or date is recorded for any of them.",
-      who: null, mine: true, due: null, href: link("/assurance"), action: "Record who owes each" });
-    for (const owed of page ? page.owed.filter((o) => o.state === "asked" && o.overdue) : []) {
-      out.push({ kind: "evidence", title: `${owed.kind_says}${owed.asset ? ` for ${owed.asset.name}` : ""} is overdue`, detail: `Asked of ${owed.who || "a person no longer on the roster"}, due ${owed.due}.`,
-        who: null, mine: true, due: owed.due, href: link("/assurance"), action: "Open the evidence list" });
-    }
-  }
-  if (role === "auditor") {
-    const cases = await kit.get("/v1/exceptions").catch(() => null);
-    for (const c of cases ? cases.cases.filter((e) => e.can && e.can.retest) : []) {
-      out.push({ kind: "retest", title: `Retest ${c.number}: ${c.gap_says}`, detail: c.criteria ? `To stay closed: ${c.criteria}` : "Closed, with nothing recorded about what keeps it closed.",
-        who: null, mine: true, due: c.retest_due || null, href: link(`/exception/${c.id}`), action: "Record the retest" });
-    }
-  }
-  return out;
-}
-
 async function briefItems() {
   const exams = await kit.get("/v1/exams").catch(() => null);
   if (!exams) return [];
@@ -1040,6 +1016,5 @@ function start(given) {
     for (const part of document.querySelectorAll('#main .doc details[data-opened="print"]')) { part.open = false; delete part.dataset.opened; }
   });
   kit.contribute("glossary", () => GLOSSARY.map(([term, means]) => ({ term, means })));
-  kit.contribute("queue", queueItems);
   kit.contribute("brief", briefItems);
 }

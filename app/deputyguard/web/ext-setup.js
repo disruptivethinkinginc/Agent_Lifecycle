@@ -537,17 +537,6 @@ export function install(kit) {
   kit.provide("inventoryCounts", async () => { const page = await summary(); return page ? page.counts : null; });
   kit.provide("comparePlans", (id) => comparePlans(id));
 
-  // Today's queue: AI apps nobody answers for (G-028).
-  kit.contribute("queue", async () => {
-    const page = await summary();
-    if (!page || !page.ai_apps_without_owner.length) return [];
-    const apps = page.ai_apps_without_owner;
-    return [{ kind: "owner_missing", title: `${kit.count(apps.length, "AI app")} with nobody named as owner`,
-      detail: `${kit.list(apps.slice(0, 4).map((a) => a.name))}${apps.length > 4 ? ` and ${apps.length - 4} more` : ""}. Name one person for several at once on the Inventory.`,
-      who: null, mine: page.can_assign, due: null, legal: false, held: false,
-      consequence: "Until somebody is named, nobody decides whether each app is approved.", since: null,
-      href: kit.link("/inventory/applications"), action: "Name an owner" }];
-  });
   // The one-page brief: coverage as a figure, and the limits a reader must know.
   kit.contribute("brief", async () => {
     const page = await summary();

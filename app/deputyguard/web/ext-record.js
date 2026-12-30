@@ -658,17 +658,6 @@ export function install(kit) {
     return drawn ? h("p", { class: "muted small", id: "rail-key" }, `The six marks under a name are its stages, in order: ${STAGES.join(", ")}. A filled mark is recorded, a half mark is under way, a ring is open, a diamond is disputed.`) : null;
   });
 
-  // Today's queue: the questions put to this person, and the exit-plan items given to them.
-  kit.contribute("queue", async () => {
-    const page = await kit.get("/v1/me/systems").catch(() => null);
-    if (!page || !page.person) return [];
-    const asks = page.asks.map((a) => ({ kind: "ownership", title: a.text, detail: `Asked by ${a.asked_by}. Your answer is recorded as your own.`, who: null, mine: true, due: null,
-      legal: false, held: false, consequence: "medium", since: a.asked_at, href: kit.link("/mine"), action: "Answer" }));
-    const work = page.systems.flatMap((s) => s.work.map((w) => ({ kind: "exit_plan_item", title: w.text, detail: `Given to you on ${systemName(s.asset)}.`, who: null, mine: true, due: w.due,
-      legal: false, held: false, consequence: w.overdue ? "high" : "medium", since: w.assigned ? w.assigned.at : null, href: toConsole(s.console), action: "Open the exit plan" })));
-    return [...asks, ...work];
-  });
-
   // The one-page brief, for a business owner: what is asked of them.
   kit.contribute("brief", async () => {
     const page = await kit.get("/v1/me/systems").catch(() => null);

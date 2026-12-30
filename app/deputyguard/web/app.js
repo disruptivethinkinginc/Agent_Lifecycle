@@ -19,8 +19,9 @@ import * as extCompliance from "./ext-compliance.js";
 import * as extLegal from "./ext-legal.js";
 import * as extPeople from "./ext-people.js";
 import * as extIndustry from "./ext-industry.js";
+import * as extWorkbench from "./ext-workbench.js";
 
-const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry];
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -354,6 +355,16 @@ function createForm(after) {
   const person = h("input", { type: "text", id: "your-name", maxlength: "80", autocomplete: "off", placeholder: "First and last name" });
   const status = h("p", { class: "muted small", role: "status" });
   const button = h("button", { type: "button", class: "primary", id: "create-workspace" }, "Create workspace");
+  // What kind of organisation this is: asked here, on the first step, and once. The kinds are the product's own
+  // list, read as the sample sign-in because no workspace exists yet. Nothing is chosen beforehand.
+  const kind = h("select", { id: "create-kind", "aria-describedby": "create-kind-help" }, h("option", { value: "" }, "Not chosen yet"));
+  const kindAbout = h("span", { id: "create-kind-about" });
+  const about = {};
+  kind.addEventListener("change", () => { kindAbout.textContent = about[kind.value] ? `${about[kind.value]} ` : ""; });
+  call("/v1/organisation", { who: DEFAULT_PRINCIPAL, space: null }).then((page) => {
+    for (const k of page.kinds) { about[k.kind] = k.about; kind.append(h("option", { value: k.kind }, k.label)); }
+  }).catch(() => null);
+  const saveIn = (space, body) => { const before = state.space; state.space = space; try { return send("/v1/settings", body); } finally { state.space = before; } };
   const create = async () => {
     status.textContent = "Creating.";
     try {
@@ -370,6 +381,7 @@ function createForm(after) {
       // Times are shown in the zone of the computer that made the workspace, until somebody chooses another.
       const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
       if (zone && made.workspace) await zoneSave(made.workspace.id, zone).catch(() => null);
+      if (kind.value && made.workspace) await saveIn(made.workspace.id, { org_kind: kind.value }).catch(() => null);
       state.adding = null;
       const target = link(after);
       if (location.hash === target) render(); else location.hash = target;
@@ -384,6 +396,8 @@ function createForm(after) {
     h("label", { for: "new-workspace-name" }, "Name your workspace"), input,
     h("label", { for: "your-name" }, "Your name"), person,
     h("p", { class: "muted small", id: "your-name-help" }, "Shown on what you record. Leave it empty and a record will say \"the IT operator role, no person recorded\"."),
+    h("label", { for: "create-kind" }, "What kind of organisation is this?"), kind,
+    h("p", { class: "muted small", id: "create-kind-help" }, kindAbout, "Asked once. It picks the words used here, the example rule set that is pointed at and the sample to look at. It switches nothing on, and you can change it in Settings."),
     viewing ? h("p", { class: "muted small", id: "create-as" }, "You are looking at a sample. Creating a workspace switches you to the IT operator stand-in of this computer: the sample is left as it is.") : null,
     button, status,
     h("p", { class: "terms" }, "The Free plan covers 25 computers, 5 automations or agents, 1 inventory list and 1 person, with no end date. No password and no card: this build has no real sign-in, and the workspace is kept in a file on this computer."));
@@ -430,12 +444,6 @@ async function viewWelcome() {
 
 // --- Today -------------------------------------------------------------------------------------
 
-const REQUEST_NOTE = {
-  in_place_without_approval: ["In place without approval", "high"], still_in_place_after_expiry: ["Still in place after its approval ran out", "high"],
-  broader_than_approved: ["More in place than was approved", "high"], invalidated: ["Invalidated by a change", "medium"],
-  in_review: ["Waiting for a reviewer", "medium"],
-};
-
 // The button says where it goes. What to do next is stated in words beside it, because this build
 // opens views and changes nothing.
 function findingItem(f) {
@@ -477,9 +485,6 @@ const NOTICE = {
   calculation_review: "Calculation to review", applicability_question: "Applicability question",
   applicability_dispute: "Disputed classification",
 };
-// A legal deadline is never tagged "Normal": it carries its own tag. An everyday notice carries no priority tag.
-const PRIORITY = { immediate: ["Immediate", "high"], high: ["High", "high"], legal_deadline: ["Legal deadline", "high"], normal: ["Routine", "plain"] };
-
 // --- One-page brief -------------------------------------------------------------------------------
 // What a person who will never open this console needs: one page, counted by the server from what this reader
 // may see, that says what it does not show. A reader who holds only the brief gets the copy without staff names.
@@ -561,24 +566,11 @@ async function viewBrief() {
       : [h("a", { class: "next quiet", href: link("/today") }, "Back to Today"), " ", h("a", { class: "next quiet", href: link("/trend") }, "Compare with earlier periods")]));
 }
 
-// --- Today: built for whoever is looking --------------------------------------------------------
-// One page, arranged by role. The arrangement decides what is shown first and grants nothing: every list
-// below is what this sign-in may read, as the server returned it.
+// --- Workbench: built for whoever is looking ----------------------------------------------------
+// The landing page of every role. The service works out, once, what this sign-in may read: the rows that need the
+// reader, the rows that wait on others, the alerts, the role's panels and its quick actions (GET /v1/me/workbench).
+// This page draws that answer, in ext-workbench.js, and adds nothing of its own to it.
 
-const MINE = {
-  technician: ["decide", "baseline", "requests", "quarantine", "sources", "destruction", "retirement", "due", "role", "evidence"],
-  reviewer: ["role", "review", "requests", "work"],
-  security: ["role", "quarantine", "work"],
-  compliance: ["role", "work"],
-  legal: ["role", "work"],
-  auditor: ["role"],
-  owner: ["role", "acceptance", "work"],
-  records: ["role", "work"],
-  privacy: ["role", "work"],
-  risk: ["role", "work"],
-  steward: ["role", "work"],
-  viewer: ["role"],
-};
 const HELLO = {
   technician: ["You run this workspace", ["You add lists, name owners and open and work cases.", "DeputyGuard records and checks. It changes nothing in any other system."]],
   reviewer: ["You are the reviewer here", ["You decide what someone else asked for, never your own request.", "You do not add lists or open cases."]],
@@ -633,49 +625,6 @@ function dueStrip(clocks, asOf, id) {
   }));
 }
 
-// What the people who assemble, advise on or audit the record have open, read from the records themselves,
-// so that an empty notice list is never mistaken for no work.
-async function roleWork(role, space) {
-  const can = (p) => space.principal.permissions.includes(p);
-  const out = { items: [], clocks: null, asOf: space.as_of, exams: [], matters: null };
-  if (can("incidents.read")) out.clocks = await get("/v1/deadlines").then((d) => { out.asOf = d.as_of; return d.clocks; }).catch(() => null);
-  for (const c of (out.clocks || []).filter((x) => x.status === "running")) {
-    const [left, tone] = until(c.legal_due_utc, out.asOf);
-    out.items.push({ kind: "Deadline", tone: tone || "plain", title: `${c.obligation.title}${c.incident ? ` · ${c.incident.number}` : ""}`,
-      detail: `To: ${c.recipient || "not recorded"}.${c.internal_target_local ? ` Internal target ${localWords(c.internal_target_local, true)}.` : ""}`,
-      due: `Legal due ${localWords(c.legal_due_local, true)}${c.zone ? `, ${c.zone.replace(/_/g, " ")} time` : ""}, ${left}`, who: c.owner && c.owner.name ? c.owner.name : null,
-      href: c.incident ? link(`/incident/${c.incident.id}`) : link("/deadlines"), sort: c.legal_due_utc, open: "Open" });
-  }
-  if (can("compliance.read") && role !== "legal") {
-    const exams = await get("/v1/exams").then((e) => e.exams.slice(0, 3)).catch(() => []);
-    for (const e of exams) {
-      const [gaps, req] = await Promise.all([get(`/v1/exams/${e.id}/gaps`).catch(() => null), get(`/v1/exams/${e.id}/requests`).catch(() => null)]);
-      out.exams.push({ e, gaps, req });
-      for (const d of gaps ? gaps.decisions.filter((x) => !x.supported && !x.exception) : []) {
-        out.items.push({ kind: "Evidence gap", tone: "medium", title: `${e.ref}: decision ${d.ref} is missing support and has no exception case`,
-          detail: `Missing: ${d.missing.map((m) => GAP[m] || words(m)).join("; ").toLowerCase()}.`, who: d.responsible || null, href: link(`/decision/${d.id}`), sort: "5", open: "Open the decision" });
-      }
-      for (const r of req ? req.items.filter((x) => x.status !== "produced") : []) {
-        out.items.push({ kind: "Document", tone: "medium", title: `${e.ref}: a requested document is outstanding`, detail: `${r.scope}. Due ${r.due}.`,
-          who: r.assignee && r.assignee.name ? r.assignee.name : null, href: link(`/exam/${e.id}`), sort: `${r.due}`, open: "Open the review" });
-      }
-    }
-  }
-  if (can("matters.read")) {
-    out.matters = await get("/v1/matters").then((m) => m.matters).catch(() => null);
-    for (const m of out.matters || []) for (const hold of m.holds.filter((x) => x.state === "in_force")) {
-      const open = hold.bindings.filter((b) => b.state !== "confirmed");
-      if (!open.length && hold.bindings.length) continue;
-      out.items.push({ kind: "Hold", tone: "hold", title: `${m.number}: hold on ${hold.asset ? hold.asset.name || hold.asset.key : "a system"}`,
-        detail: hold.bindings.length ? `${open.length} of ${count(hold.bindings.length, "custodian")} not confirmed by their own system: ${list(open.map((b) => b.custodian))}.` : "No custodian is named, so nothing can be confirmed.",
-        who: null, yours: true, href: link(`/matter/${m.id}`), sort: "1", open: "Open the matter" });
-    }
-  }
-  out.items.sort((a, b) => String(a.sort).localeCompare(String(b.sort)));
-  return out;
-}
-
-// What nobody should miss, whoever they are: the same lines for every role that can open this workspace.
 // Every asset that something stops from being handed off for disposal, with the reason as each role may read it.
 async function restrictions(agents) {
   const all = agents || (await get("/v1/agents", { limit: 200 }).catch(() => ({ agents: [] }))).agents;
@@ -683,54 +632,6 @@ async function restrictions(agents) {
     .then((c) => (c.blocked ? { a, c } : null)).catch(() => null)))).filter(Boolean);
 }
 const legalHold = (c) => c.reasons.some((r) => r.code === "preservation_required");
-
-async function everyoneStrip(clocks, asOf, held) {
-  const soon = (clocks || []).filter((c) => c.status === "running" && (Date.parse(c.legal_due_utc) - Date.parse(asOf)) < 7 * 86400000);
-  if (!held.length && !soon.length) return null;
-  return h("div", { class: "strip", id: "everyone", role: "region", "aria-label": "Everyone should know" },
-    h("h2", {}, "Everyone should know"),
-    held.map(({ a, c }) => h("div", { class: `strip-item ${legalHold(c) ? "hold" : "medium"}` },
-      legalHold(c) ? tag("Legal hold", "hold") : tag("Disposal restricted", "medium"),
-      h("span", {}, h("a", { href: link(`/asset/${a.id}`) }, a.display_name || a.key), `: ${c.reasons.map((r) => r.text).join(" ")} `,
-        c.reasons.filter((r) => r.reference).map((r) => h("span", { class: "mono small" }, `${r.reference} `)),
-        "Nothing of it may be handed off for disposal. Taking it out of service is not affected."))),
-    soon.map((c) => {
-      const [left, tone] = until(c.legal_due_utc, asOf);
-      return h("div", { class: `strip-item ${tone || "medium"}` }, tag("Legal due", tone === "high" ? "high" : "medium"),
-        h("span", {}, h("a", { href: c.incident ? link(`/incident/${c.incident.id}`) : link("/deadlines") }, c.obligation.title),
-          ` · ${localWords(c.legal_due_local)}${c.zone ? `, ${c.zone.replace(/_/g, " ")} time` : ""} · ${left} · ${c.owner && c.owner.name ? c.owner.name : "nobody named"}`));
-    }));
-}
-
-// The first thing said: a sentence built from what is open now.
-function headline(role, page, work, mine) {
-  const s = page.summary;
-  if (role === "auditor") {
-    const x = work.exams[0];
-    return x && x.gaps && x.gaps.sampled ? `Read-only. ${x.e.ref}: ${x.gaps.supported} of ${x.gaps.sampled} sampled decisions have their support on record.` : "Read-only. No review has a frozen sample yet.";
-  }
-  if (role === "legal") {
-    const holds = (work.matters || []).flatMap((m) => m.holds).filter((x) => x.state === "in_force");
-    const running = (work.clocks || []).filter((c) => c.status === "running");
-    return `${count(holds.length, "hold")} in force. ${count(running.length, "date")} running${running.length ? `: the next is ${localWords(running.slice().sort((a, b) => a.legal_due_utc.localeCompare(b.legal_due_utc))[0].legal_due_local)}` : ""}.`;
-  }
-  if (role === "compliance") {
-    const next = (work.clocks || []).filter((c) => c.status === "running").sort((a, b) => a.legal_due_utc.localeCompare(b.legal_due_utc))[0];
-    if (next) return `${next.obligation.title} is due ${localWords(next.legal_due_local)}, ${until(next.legal_due_utc, work.asOf)[0]}. ${next.owner && next.owner.name ? `${next.owner.name} is named for it.` : "Nobody is named for it."}`;
-    return mine ? `${count(mine, "thing")} ${mine === 1 ? "is" : "are"} waiting on you.` : "Nothing is waiting on you from what this workspace holds.";
-  }
-  if (role === "security") {
-    const open = page.quarantines;
-    return open.length ? `${count(open.length, "out-of-service case")} ${open.length === 1 ? "is" : "are"} open. ${open[0].title.replace(/^DG-\d+ · /, "")}.` : "No out-of-service case is open.";
-  }
-  if (role === "reviewer") return mine ? `${count(mine, "item")} ${mine === 1 ? "is" : "are"} waiting on you.` : "Nothing is waiting on your decision.";
-  // A role that reads or answers, and runs nothing: what waits on it, and never an invitation to import.
-  if (role !== "technician") return mine ? `${count(mine, "thing")} ${mine === 1 ? "is" : "are"} waiting on you.` : "Nothing is waiting on you from what this workspace holds.";
-  if (s.last_import_at === null && !page.needs_decision.length) return "Nothing is here yet. Add a list to see what you have.";
-  const top = page.needs_decision[0];
-  return page.needs_decision.length ? `${count(page.needs_decision.length, "thing")} ${page.needs_decision.length === 1 ? "needs" : "need"} a decision. First: ${top.title}.`
-    : "Nothing needs a decision from what the connected sources show.";
-}
 
 // Shown once after lists are added: what was found, counted from what, and what was left out.
 function foundPanel(found, page, space, products, agents) {
@@ -784,58 +685,6 @@ function firstPictures(page, products, agents) {
       h("p", { class: "muted small" }, h("a", { href: link("/inventory/map") }, "Open the connection map"), " to see what each can reach.")));
 }
 
-// One card for every kind of work. What it is, one line of detail, two chips at most, who it waits on, when it
-// is due and how long it has been open, and the next step as its one action.
-const QUEUE_KIND = { decide: "Decision", baseline: "First import", acceptance: "Waiting on acceptance", review: "Waiting on a review",
-  requests: "Access request", quarantine: "Out of service", sources: "Source", destruction: "Disposal", retirement: "Retirement",
-  due: "Review due", role: "Notice", evidence: "Evidence", more: "To do" };
-// What a card handed over by another part of the product is called. A kind not listed here is shown in plain words.
-const HANDED_KIND = { access_request: "Access request", access_draft: "Access request", release_plan: "Out of service", draft_case: "Out of service",
-  overdue_review: "Out of service", case_changed: "Out of service", evidence: "Evidence", retest: "Retest", setup: "Setting up", ownership: "Ownership",
-  exit_plan_item: "Exit plan", owner_missing: "Owner missing" };
-// Each kind's first card keeps the anchor its section had when Today was a stack of sections.
-const QUEUE_ANCHOR = { acceptance: "awaiting", review: "reviewing", requests: "request-notes", quarantine: "quarantine-cases", sources: "source-tasks-today",
-  destruction: "destruction-cases", retirement: "retirement-cases", due: "reviews-due", work: "role-work", named: "named-work" };
-// Whose move each kind is, when nobody is named on the item itself.
-const QUEUE_ROLE = { decide: "technician", baseline: "technician", review: "reviewer", sources: "technician", destruction: "technician",
-  retirement: "technician", due: "technician", evidence: "technician" };
-const CONSEQUENCE_RANK = { high: 0, medium: 1, low: 2 };
-
-function openFor(since, asOf) {
-  const days = Math.floor((Date.parse(asOf) - Date.parse(since)) / 86400000);
-  if (!since || Number.isNaN(days) || days < 0) return null;
-  return days === 0 ? "Opened today" : `Open for ${count(days, "day")}`;
-}
-
-// Legal due time first, then anything a hold touches, then consequence, then the nearer due date, then age.
-function queueOrder(a, b) {
-  const legal = (x) => (x.legal && x.due ? 0 : 1);
-  const stamp = (value) => (value && !Number.isNaN(Date.parse(value)) ? Date.parse(value) : Number.MAX_SAFE_INTEGER);
-  return (a.done - b.done) || legal(a) - legal(b) || (legal(a) === 0 ? stamp(a.due) - stamp(b.due) : 0)
-    || (a.held ? 0 : 1) - (b.held ? 0 : 1)
-    || (CONSEQUENCE_RANK[a.consequence] ?? 1) - (CONSEQUENCE_RANK[b.consequence] ?? 1)
-    || stamp(a.due) - stamp(b.due) || stamp(a.since) - stamp(b.since);
-}
-
-function queueCard(item, asOf, firstOfKey) {
-  const tone = item.tone || (item.held ? "hold" : item.consequence === "high" ? "high" : item.consequence === "low" ? "" : "medium");
-  const due = item.dueSays ? item.dueSays : item.due ? (item.legal ? `Legal due ${/T/.test(item.due) ? when(item.due) : item.due}${until(item.due, asOf)[0] ? `, ${until(item.due, asOf)[0]}` : ""}` : `Due ${/T/.test(item.due) ? when(item.due) : item.due}`) : "No date set";
-  const age = openFor(item.since, asOf);
-  const who = item.mine ? [tag("Waiting on you", "yours")]
-    : item.who && item.who.says ? [h("span", {}, `Waiting on: ${item.who.says}`)]
-      : [tag("Nobody named", "medium")];
-  return h("li", { class: `today-group q-card ${tone}`, "data-key": item.key, "data-mine": String(Boolean(item.mine)) },
-    h("div", { class: "q-body" },
-      h("div", { class: "q-kind", id: firstOfKey ? QUEUE_ANCHOR[item.key] || null : null }, item.kind),
-      h("div", { class: "q-title" }, item.href ? h("a", { href: item.href }, item.title) : item.title),
-      item.detail ? h("p", { class: "q-detail" }, item.detail) : null,
-      (item.chips || []).length ? h("div", { class: "row q-chips" }, item.chips.slice(0, 2)) : null,
-      h("div", { class: "q-who" }, who, h("span", { class: "q-due" }, due), age ? h("span", { class: "q-age" }, age) : null),
-      item.step ? h("p", { class: "q-step" }, h("strong", {}, "Next: "), item.step) : null,
-      item.extra || null),
-    item.href ? h("a", { class: `next ${item.mine ? "" : "quiet "}q-next`, href: item.href }, item.action || "Open") : null);
-}
-
 // Since you last looked, and the weekly check: tied to the person, kept on the server for a member of a workspace.
 function sinceCard(desk) {
   if (!desk) return null;
@@ -864,200 +713,73 @@ function tiles(page, id) {
 }
 
 // Said once to each person in each role they hold: who they are here and what they can do. "Got it" is kept on the
-// server for a member of a workspace; a sample keeps it while the page stays open. "Viewing as" shows it again.
-function helloCard(role, space, desk, mine) {
+// server for a member of a workspace; a sample keeps it while the page stays open. It does not come back after
+// that. The same words stay behind "What this role does here" on the workbench, which opens them with `force`.
+function helloCard(role, space, desk, mine, { force = false, done = null } = {}) {
   const [helloTitle, helloLines] = HELLO[role] || HELLO.viewer;
   const greetKey = `${state.principal}|${space.workspace.id}|${role}`;
   const greeted = !state.hello && (state.greeted[greetKey] || Boolean(desk && desk.greeted.includes(role)));
-  state.hello = false;
-  if (greeted) return null;
-  const got = h("button", { type: "button", id: "hello-got-it" }, "Got it");
+  if (!force) state.hello = false;
+  if (greeted && !force) return null;
+  const got = h("button", { type: "button", id: "hello-got-it" }, greeted ? "Close" : "Got it");
   got.addEventListener("click", () => {
+    const first = !state.greeted[greetKey] && !(desk && desk.greeted.includes(role));
     state.greeted[greetKey] = true;
     got.closest(".hello").remove();
-    if (desk && desk.can_mark) send("/v1/me/marks", { mark: "greeted" }).catch(() => null);
+    if (first && desk && desk.can_mark) send("/v1/me/marks", { mark: "greeted" }).catch(() => null);
+    if (done) done();
   });
   return h("div", { class: "hello no-print", id: "hello" },
     h("div", {}, h("strong", {}, helloTitle), " ", tag(ROLE_NAME[role] || cap(words(role)), "yours"),
       h("ul", {}, helloLines.map((line) => h("li", {}, line)),
         space.workspace.synthetic ? h("li", {}, "This is a read-only sample, so nothing can be recorded in it.") : null,
-        mine === null ? null : h("li", {}, role === "auditor" ? `${count(mine, "notice")} routed to audit to read.`
-          : mine ? `${count(mine, "thing")} ${mine === 1 ? "is" : "are"} waiting on you now.` : "Nothing is waiting on you now."))),
+        mine === null || mine === undefined ? null : h("li", {}, mine))),
     got);
 }
 
 async function viewToday() {
-  const [page, space, waiting, desk, folks] = await Promise.all([get("/v1/findings"), workspace(), get("/v1/me/attention"),
-    get("/v1/me/desk").catch(() => null), people()]);
+  const [bench, page, space, desk] = await Promise.all([extWorkbench.read(), get("/v1/findings"), workspace(), get("/v1/me/desk").catch(() => null)]);
   const s = page.summary;
-  const base = page.baseline_review;
-  const empty = !page.needs_decision.length && !base && s.last_import_at === null;
-  const role = state.lens || "technician";
+  // The role is the one the service resolved for this member of this workspace, and never a guess made here.
+  const role = bench.role;
   const technician = role === "technician";
-  const [work, products, agents] = await Promise.all([roleWork(role, space),
+  const [products, agents] = await Promise.all([
     technician ? get("/v1/products").then((x) => x.products).catch(() => []) : [],
     technician ? get("/v1/agents", { limit: 200 }).then((x) => x.agents).catch(() => []) : []]);
-  const held = await restrictions(technician ? agents : null);
-  const strip = await everyoneStrip(work.clocks, work.asOf, held);
-  const heldAssets = new Set(held.filter(({ c }) => legalHold(c)).map(({ a }) => a.id));
   const found = state.found && state.found.space === space.workspace.id ? state.found : null;
   state.found = null;
-  const asOf = space.as_of;
+  document.title = `Workbench · ${space.workspace.label} · ${PRODUCT}`;
 
-  // Who a kind of work waits on: the people who hold that role here, by name where one was given.
-  const holders = (wanted) => folks.list.filter((p) => p.role === wanted);
-  const roleWho = (wanted) => {
-    const found_ = holders(wanted);
-    if (!found_.length) return null;
-    return { key: found_[0].key, says: found_.length === 1 ? found_[0].says : `${found_[0].says} and ${count(found_.length - 1, "other")}` };
-  };
-  const waitsOn = (wanted) => roleWho(wanted) || { key: null, says: `the ${ROLE_WORDS[wanted] || wanted} role, which nobody holds here` };
-  const mineKeys = new Set(MINE[role] || MINE.viewer);
-  const items = [];
-  const add = (key, item) => items.push({ key, kind: QUEUE_KIND[key] || item.kind, done: 0, ...item,
-    mine: item.mine === undefined ? mineKeys.has(key) : item.mine,
-    who: item.who === undefined ? waitsOn(QUEUE_ROLE[key] || "technician") : item.who });
-  const action = (f) => f.next_actions.find((a) => fromConsole(a.console));
-  const me = folks.get(state.principal);
-  const finding = (key, f, extra = {}) => {
-    const next = action(f);
-    // Who decides and by when, where a member set either: a person somebody chose is named on the card, and the
-    // date says whether a member set it or a source gave it. Otherwise the card waits on the role that decides.
-    const chosen = f.decider && f.decider.named && f.decider.role === null ? f.decider : null;
-    const planned = chosen ? { who: { key: null, says: chosen.says }, mine: Boolean(me && me.name && me.name === chosen.says) } : {};
-    const dueSays = f.due && f.due_says && f.due_says !== "No date set"
-      ? `${f.due_says}${f.due_basis === "evidence" ? " (the date comes from a source)" : f.due_basis === "set" ? " (a member set the date)" : ""}` : null;
-    const rests = f.unknowns.length || f.evidence.length ? h("details", { class: "q-more" }, h("summary", {}, `What this rests on (${count(f.supporting_records, "supporting record")})`),
-      f.unknowns.length ? h("ul", { class: "unknowns" }, f.unknowns.map((u) => h("li", {}, u))) : null, evidence(f.evidence)) : null;
-    const plan = space.operations.includes("decision_plan") && ID.test(f.id) ? extRecord.planForm(f) : null;
-    add(key, { title: f.title, detail: f.detail, consequence: f.consequence, due: f.due, dueSays, since: f.first_seen, step: f.next_step,
-      held: f.subject.type === "asset" && heldAssets.has(f.subject.id),
-      // A card that leads to a system's record says which task it led there for, so that the record puts it first.
-      href: !next ? null : /^\/asset\//.test(CONSOLE_PATH.exec(next.console)[1]) && ID.test(f.id) ? link(CONSOLE_PATH.exec(next.console)[1], { task: f.id }) : fromConsole(next.console),
-      action: next ? f.action || next.label : null,                // the next step, not where the button leads
-      chips: [tag(`${cap(f.consequence)} consequence`, f.consequence === "low" ? "" : f.consequence),
-        f.status === "cannot_recheck" ? tag("Cannot recheck: source out of date", "medium")
-          : f.status === "awaiting_acceptance" ? tag("Owner proposed, not yet accepted", "medium")
-            : f.status === "awaiting_removal" ? tag("Removal asked for, not yet shown by a source", "medium")
-              : f.status === "referred" ? tag("Referred for review, not yet decided", "medium")
-                : tag(CONFIDENCE[f.confidence] || words(f.confidence), "plain")],
-      extra: [f.consequence_says ? h("p", { class: "muted small q-why" }, f.consequence_says) : null, rests, plan],
-      ...extra, ...planned });
-  };
-  for (const f of page.needs_decision) finding("decide", f);
-  if (base) {
-    add("baseline", { title: base.title, detail: "These were already here at the first import, so they are not reported as changes. Unreviewed does not mean prohibited.",
-      consequence: "low", step: base.next_step, extra: h("details", { class: "q-more" }, h("summary", {}, `Show all ${base.findings.length}`), h("ul", { class: "queue plain" }, base.findings.map(findingItem))) });
-  }
-  for (const f of page.awaiting_acceptance) finding("acceptance", f, { who: { key: null, says: "the proposed owner, whose answer is recorded on the system's record" }, mine: mineKeys.has("acceptance") });
-  for (const f of page.awaiting_review) finding("review", f);
-  // What other parts of the product hand to the queue. Read first: where one of them names the reader's own next
-  // step on a case or a request, that card stands for it, and the general note about the same screen is not
-  // drawn a second time.
-  const handed = (await kit.collect("queue", { space, role, asOf })).filter((item) => item && item.title);
-  const handedTo = new Set(handed.filter((item) => item.mine && item.href).map((item) => item.href));
-  const note = (key, n, map, label, whoRole) => {
-    if (handedTo.has(fromConsole(n.console))) return;
-    const [words_, kind] = pair(map, n.state);
-    add(key, { title: n.title, detail: n.detail, step: n.next_step, consequence: kind === "high" ? "high" : kind === "ok" ? "low" : "medium",
-      held: Boolean(n.asset && heldAssets.has(n.asset.id)), href: fromConsole(n.console), action: label, chips: [tag(words_, kind)], who: waitsOn(whoRole),
-      mine: n.state === "in_review" ? role === "reviewer" : mineKeys.has(key) });
-  };
-  for (const n of page.access_requests) note("requests", n, REQUEST_NOTE, "Open the request", n.state === "in_review" ? "reviewer" : "technician");
-  for (const n of page.quarantines) note("quarantine", n, CASE_NOTE, "Open the case", holders("security").length ? "security" : "technician");
-  for (const t of page.source_tasks || []) add("sources", { title: t.title, step: t.next_step, since: t.since, consequence: "medium", href: link("/sources"), action: "Open sources",
-    chips: [tag("A read did not finish", "medium")], detail: "What it read before is kept with its own date, and nothing is treated as gone." });
-  for (const n of page.destructions) note("destruction", n, DESTROY_DECISION, "Open the case", "technician");
-  for (const n of page.retirements) note("retirement", n, RETIRE_NOTE, "Open the case", "technician");
-  for (const d of page.reviews_due) add("due", { title: `${d.asset.name || "A system"}: its review date has passed`, due: d.next_review, since: d.next_review, consequence: "medium",
-    detail: `That date was recorded on ${day(d.recorded_at)} by ${d.recorded_by}. Nothing is changed, paused or released when a date passes.`,
-    step: "Ask the accountable owner whether it is still needed, then record a keep decision with a new date or plan its retirement.",
-    href: fromConsole(d.console), action: "Open the record", held: Boolean(d.asset.id && heldAssets.has(d.asset.id)) });
-  for (const item of waiting.items) {
-    add("role", { title: item.text, kind: `Notice · ${item.kind_words || NOTICE[item.event] || cap(words(item.event))}`, due: item.deadline, legal: Boolean(item.deadline) && /clock|deadline/.test(item.event),
-      consequence: item.priority === "normal" ? "medium" : "high", tone: item.acknowledged ? "" : item.priority === "normal" ? "medium" : "high", done: item.acknowledged ? 1 : 0,
-      mine: true, who: null, href: toScreen(item.destination), action: "Open",
-      // A routine notice carries no priority tag, and a notice is "seen", which is all that marking it does.
-      chips: [item.priority === "normal" ? null : h("span", { class: `tag ${pair(PRIORITY, item.priority)[1]} attention-priority` }, item.priority_words || pair(PRIORITY, item.priority)[0]),
-        h("span", { class: `tag ${item.acknowledged ? "ok" : "medium"} attention-state` }, item.state_words ? `${item.state_words}${item.seen_at ? `, ${when(item.seen_at)}` : ""}` : item.acknowledged ? "Seen" : "Not yet marked as seen"),
-        item.channel_state ? h("span", { class: "muted small" }, cap(item.channel_state)) : null],
-      extra: item.can_acknowledge && !item.acknowledged ? h("div", { class: "row" }, recorder(`ack-${item.id}`, "Mark as seen", false, () => ({}), `/v1/me/attention/${item.id}/acknowledge`)) : null });
-  }
-  for (const item of work.items) {
-    const yours = item.yours || !item.who;
-    add(yours ? "work" : "named", { kind: item.kind, title: item.title, detail: item.detail, tone: item.tone === "plain" ? "" : item.tone, legal: item.kind === "Deadline",
-      due: item.kind === "Deadline" ? item.sort : null, dueSays: item.due || null, held: item.kind === "Hold", consequence: item.tone === "high" ? "high" : "medium",
-      mine: Boolean(item.yours) || (!item.who && mineKeys.has("work")), who: item.who ? { key: null, says: item.who } : null, href: item.href, action: item.open });
-  }
-  for (const w of page.waiting_for_evidence) add("evidence", { title: w.boundary, detail: w.detail, step: w.next_step, since: w.last_success_at, consequence: "medium",
-    who: { key: null, says: w.owner }, href: link("/sources"), action: "See sources", chips: [tag(SOURCE[w.status] || words(w.status), "medium")] });
-  for (const item of handed) add("more", { ...item, kind: HANDED_KIND[item.kind] || cap(words(String(item.kind || "To do"))), mine: Boolean(item.mine), who: item.who || null });
-  items.sort(queueOrder);
+  // The role's explainer: on the first visit only, and behind this button afterwards.
+  const holder = h("div", { class: "wb-hello", id: "hello-holder" });
+  const help = h("button", { type: "button", class: "quiet-button wb-help no-print", id: "role-help", "aria-controls": "hello-holder" }, "What this role does here");
+  const explain = (card) => { holder.replaceChildren(...(card ? [card] : [])); help.setAttribute("aria-expanded", String(Boolean(card))); };
+  explain(helloCard(role, space, desk, null, { done: () => explain(null) }));
+  help.addEventListener("click", () => explain(holder.firstChild ? null : helloCard(role, space, desk, null, { force: true, done: () => explain(null) })));
 
-  const seenKeys = new Set();
-  const cards = items.map((item) => { const first = !seenKeys.has(item.key); seenKeys.add(item.key); return { item, el: queueCard(item, asOf, first) }; });
-  // Said in words where a list is empty, so that an empty list is never read as "no work".
-  const noteLine = (key, mine, text, extra) => ({ item: { key, mine }, note: true, el: h("li", { class: "today-group q-note", "data-key": key, "data-mine": String(mine) }, h("p", { class: "empty" }, text), extra || null) });
-  const notes = [];
-  if (!page.needs_decision.length) {
-    notes.push(noteLine("decide", mineKeys.has("decide"), empty
-      ? (space.imports.allowed ? "Nothing has been imported into this workspace yet, so there is nothing to decide. Import a file to start."
-        : "Nothing has been received for this sample workspace, so there is nothing to decide. It is read-only; the other sample workspace shows this page with evidence.")
-      : "Nothing needs a decision from current evidence. That is a statement about connected sources only.",
-    empty && space.imports.allowed ? h("p", {}, h("a", { class: "next big", id: "add-first", href: link("/add") }, "Add your lists")) : null));
-  }
-  if (!waiting.items.length) notes.push(noteLine("role", true, work.items.length ? `No notice has been routed to your role. ${count(work.items.length, "open item")} found in the records ${work.items.length === 1 ? "is" : "are"} in this queue.` : "No notice has been routed to your role."));
-  if (!page.waiting_for_evidence.length) notes.push(noteLine("evidence", mineKeys.has("evidence"), page.context.sources.length ? "Every connected source is current." : "No source is connected yet, so there is nothing to wait for."));
-  const all = [...cards, ...notes];
-  const mine = cards.filter((c) => c.item.mine && !c.item.done).length;
-  const others = cards.filter((c) => !c.item.mine).length;
-  const nothingMine = h("p", { class: "empty", id: "nothing-mine" }, role === "auditor" ? "Audit reads. Nothing is assigned to it. The other tab shows what the people who run this workspace have open."
-    : "Nothing is waiting on you from what this workspace holds. The other tab shows what is waiting on other people.");
-  const tabs = [["mine", `${role === "auditor" ? "For you to read" : "Waiting on you"} (${mine})`], ["others", `Waiting on others (${others})`], ["all", `Everything (${cards.length})`]].map(([key, label]) => {
-    const button = h("button", { type: "button", class: "seg", id: `queue-${key}` }, label);
-    button.addEventListener("click", () => { state.queue = key; show(); });
-    return [key, button];
-  });
-  const show = () => {
-    const which = state.queue;
-    for (const c of all) c.el.hidden = !(which === "all" || (which === "mine") === Boolean(c.item.mine));
-    nothingMine.hidden = !(which === "mine" && !cards.some((c) => c.item.mine));
-    for (const [key, button] of tabs) button.setAttribute("aria-pressed", String(key === which));
-  };
-  show();
-
-  const hello = helloCard(role, space, desk, mine);
+  // Who decides a finding and by when can be set from its row, where this workspace's plan keeps that record.
+  const plan = (row) => (row.finding && ID.test(row.finding) && space.operations.includes("decision_plan") ? extRecord.planForm({ id: row.finding }) : null);
+  const [beside, below] = [bench.modules.slice(0, 2), bench.modules.slice(2)];
   const audit = role === "auditor" ? h("div", { class: "card", id: "can-cannot" }, h("div", { class: "can-cannot" },
-    h("div", {}, h("h3", {}, "You can"), h("ul", {}, h("li", {}, "Read every review, sample, decision trace and the evidence behind it"), h("li", {}, space.principal.permissions.includes("audit.sample") ? "Freeze a sample of your own. Every sample is kept beside the others, and a review's result changes only when a compliance officer marks another sample as the one relied on. A working sample is private to you." : "Read frozen samples"),
+    h("div", {}, h("h3", {}, "You can"), h("ul", {}, h("li", {}, "Read every examination, sample, decision trace and the evidence behind it"), h("li", {}, space.principal.permissions.includes("audit.sample") ? "Freeze a sample of your own. Every sample is kept beside the others, and an examination's result changes only when a compliance officer marks another sample as the one relied on. A working sample is private to you." : "Read frozen samples"),
       space.principal.permissions.includes("audit.retest") ? h("li", {}, "Record the retest of a closed exception case you had no part in") : null,
       h("li", {}, "Read the dates that are running and the incidents behind them"), h("li", {}, "Read the workspace log: who asked for what, and what was refused"))),
     h("div", {}, h("h3", {}, "You cannot"), h("ul", {}, h("li", {}, "Edit, decide, import or assign anything"), h("li", {}, "See matter titles: those are counsel's"))))) : null;
   const sources = page.context.sources;
   const fresh = sources.filter((src) => src.status === "fresh").length;
 
-  return h("div", {},
-    hello,
+  return h("div", { class: "workbench" },
     found ? foundPanel(found, page, space, products, agents) : null,
-    head("Today", `${page.context.workspace.label}. Last import: ${when(s.last_import_at)}.`),
-    h("p", { class: "display", id: "today-headline" }, headline(role, page, work, mine)),
-    tiles(desk, "today-tiles"),
-    strip,
+    h("div", { class: "wb-top" }, h("h1", { id: "today-headline" }, "Workbench"), extWorkbench.whoLine(bench), help),
+    extWorkbench.alerts(bench),
+    h("div", { class: "wb-grid" }, holder,
+      h("div", { class: "wb-main" }, extWorkbench.queue(bench, plan), below.length ? h("div", { class: "wb-below" }, extWorkbench.panels(below)) : null),
+      h("aside", { class: "wb-side", "aria-label": `For the ${ROLE_WORDS[role] || "reader"}` }, extWorkbench.panels(beside), extWorkbench.quick(bench))),
     audit,
-    (role === "compliance" || role === "legal") && work.clocks ? [h("h2", {}, "Dates that are running"), dueStrip(work.clocks, work.asOf, "today-dates"),
-      h("p", { class: "muted small" }, `Counted from ${when(work.asOf)}. An example interpretation of each rule, not legal advice.`)] : null,
-    work.exams.length ? [h("h2", {}, "Reviews"), work.exams.map(({ e, gaps }) => h("div", { class: "card", id: `review-${e.id}` },
-      h("h3", {}, h("a", { href: link(`/exam/${e.id}`) }, `${e.ref} · ${e.title}`)),
-      gaps && gaps.sampled ? [h("div", { class: "graph-scroll plain" }, bars({ label: `${e.ref}: sampled decisions and their support`, rows: [
-        { label: "Sampled decisions", value: gaps.sampled, of: gaps.sampled, note: `${gaps.sampled} · ${cap(e.method)}, ${gaps.snapshot}` },
-        { label: "Support on record", value: gaps.supported, of: gaps.sampled, tone: "ok", note: `${gaps.supported} of ${gaps.sampled}` },
-        { label: "Support incomplete", value: gaps.incomplete, of: gaps.sampled, tone: gaps.incomplete ? "warn" : "ok", note: `${gaps.incomplete} of ${gaps.sampled}` }] })),
-        h("p", { class: "muted small" }, `Scope: ${gaps.scope}. Counts only: no rate, score or conclusion is given.`)]
-        : h("p", { class: "muted" }, "No sample is frozen for this review yet.")))] : null,
-    h("div", { class: "row", id: "queue-switch" }, h("h2", {}, "Your queue"), h("div", { class: "segs", role: "group", "aria-label": "Which work to show" }, tabs.map(([, button]) => button))),
-    h("p", { class: "muted small", id: "queue-order" }, "One list, in this order: a legal due time, then anything a hold touches, then consequence, then the nearer date, then the oldest."),
-    nothingMine,
-    h("ol", { class: "queue ranked", id: "queue" }, all.map((c) => c.el)),
-    h("p", { class: "muted small", id: "attention-says" }, waiting.says),
+    // What follows is about the workspace and not about the reader's work. Other parts of the product add their
+    // own lines under this heading, so that nothing stands between the reader and the rows above.
+    h("h2", { id: "workbench-more" }, "This workspace"),
+    h("p", { class: "lede" }, `${page.context.workspace.label}. Last import: ${when(s.last_import_at)}.`),
     sinceCard(desk),
     technician && (products.length || agents.length) ? [h("h2", {}, "What is here"), firstPictures(page, products, agents)] : null,
     h("h2", {}, "What we can and cannot see"),
@@ -1079,12 +801,6 @@ async function viewToday() {
           sources.some((src) => /device/i.test(src.label)) ? ` This workspace's is: ${sources.filter((src) => /device/i.test(src.label)).map((src) => src.label).join(", ")}.` : " This workspace has none yet.",
           sources.some((src) => /application/i.test(src.label)) ? " An application summary with counts only is kept beside it and is not counted against that." : "") : null,
       h("p", { class: "muted small" }, "Personal and unmanaged devices are not covered by any source here. Their size is not known. ", h("a", { href: link("/sources") }, "See every source"))),
-
-    h("h2", {}, "More"),
-    h("div", { class: "row" },
-      h("a", { class: "next quiet", href: link("/inventory/changes") }, "See what changed"),
-      h("a", { class: "next quiet", href: link("/brief") }, "Open the one-page brief"),
-      h("a", { class: "next quiet", href: link("/reports") }, "Export the inventory")),
     about(page.context));
 }
 

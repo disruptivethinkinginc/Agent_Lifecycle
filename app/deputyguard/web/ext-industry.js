@@ -299,9 +299,4 @@ export function install(kit) {
     const page = await kit.get("/v1/boundary").catch(() => null);
     return page ? page.parts.filter((p) => p.state !== "in_scope").map((p) => ({ part: "limit", text: `${p.label}: ${p.state_words.toLowerCase()}. It is not counted as clear.` })) : [];
   });
-  kit.contribute("queue", async () => {
-    const page = await kit.get("/v1/organisation").catch(() => null);
-    return page && page.asked ? [{ kind: "setup", title: "Say what kind of organisation this is", detail: "Asked once. It picks the words, the example rule set pointed at and the sample to look at.",
-      who: null, mine: true, due: null, legal: false, held: false, consequence: "low", since: null, href: kit.link("/today"), action: "Answer on Today" }] : [];
-  });
 }

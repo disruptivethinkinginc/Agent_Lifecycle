@@ -227,11 +227,6 @@ export function install(kit) {
         { label: "Due", cell: (x) => x.due_on || "No date" },
       ], desk.handoffs, "No check is with a named person."));
   });
-  kit.contribute("queue", async () => {
-    const desk = await read("/v1/cases/desk");
-    return desk ? desk.waiting.map((w) => ({ kind: w.kind, title: w.title, detail: w.detail, who: null, mine: true, due: null, legal: false,
-      held: false, consequence: null, since: w.since || null, href: screen(w.href), action: w.action })) : [];
-  });
   kit.contribute("glossary", () => [
     { term: "Out of service (quarantine)", means: "A system that people have stopped from running without removing it. Each check is read from its own system, and nothing is deleted." },
     { term: "Hand-off", means: "A change asked of the person who administers the system it belongs to. DeputyGuard sends nothing: it records who was asked and when." },
