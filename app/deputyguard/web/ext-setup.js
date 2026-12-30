@@ -53,9 +53,9 @@ export async function aiOrNot() {
     const status = h("span", { class: "muted small", role: "status", id: "ai-status" });
     const go = h("button", { type: "button", id: "ai-record" }, "Record the answer");
     go.addEventListener("click", async () => {
-      if (!why.value.trim()) { status.textContent = "Give the reason. Nothing was recorded."; return; }
+      if (!why.value.trim()) { K.missing(status, "Give the reason. Nothing was recorded.", why); return; }
       status.textContent = "Recording.";
-      try { await K.send(`/v1/assets/${which.value}/ai-decision`, { answer: what.value, reason: why.value.trim() }); K.render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+      try { await K.send(`/v1/assets/${which.value}/ai-decision`, { answer: what.value, reason: why.value.trim() }); K.render(); } catch (error) { K.refused(status, error, "Not recorded"); }
     });
     form = h("div", { class: "card", id: "ai-decide" }, h("h3", {}, "Record an answer"), h("p", { class: "muted small" }, page.note),
       h("div", { class: "row" }, K.field("ai-system", "System", which), K.field("ai-answer", "Is it AI?", what), K.field("ai-reason", "Because", why), go, status));
@@ -163,7 +163,7 @@ export async function typedForms() {
         K.state.typed = made.says;
         K.render();
       } catch (error) {
-        result.textContent = `Not recorded: ${error.message}`;
+        K.refused(result, error, "Not recorded");
       }
     });
     return button;
@@ -279,12 +279,12 @@ export async function schedules() {
   const save = h("button", { type: "button", id: "schedule-save" }, "Save the schedule");
   save.addEventListener("click", async () => {
     status.textContent = "Recording.";
-    try { await K.send(`/v1/connectors/${pick.value}/schedule`, { every_hours: Number(hours.value) }); K.render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+    try { await K.send(`/v1/connectors/${pick.value}/schedule`, { every_hours: Number(hours.value) }); K.render(); } catch (error) { K.refused(status, error, "Not recorded"); }
   });
   const run = h("button", { type: "button", id: "schedule-run" }, "Read what is due now");
   run.addEventListener("click", async () => {
     status.textContent = "Reading.";
-    try { const made = await K.send("/v1/schedules/run", {}); K.state.scheduleSaid = made.says; K.render(); } catch (error) { status.textContent = `Not read: ${error.message}`; }
+    try { const made = await K.send("/v1/schedules/run", {}); K.state.scheduleSaid = made.says; K.render(); } catch (error) { K.refused(status, error, "Not read"); }
   });
   if (K.state.scheduleSaid) { status.textContent = K.worded(K.state.scheduleSaid); K.state.scheduleSaid = null; }
   return [
@@ -387,7 +387,7 @@ async function marksBlock(context) {
       const button = h("button", { type: "button", id }, label);
       button.addEventListener("click", async () => {
         status.textContent = "Recording.";
-        try { await K.send(`/v1/assets/${context.id}/marks`, { mark: which.value, on, ...(why.value.trim() ? { reason: why.value.trim() } : {}) }); K.render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+        try { await K.send(`/v1/assets/${context.id}/marks`, { mark: which.value, on, ...(why.value.trim() ? { reason: why.value.trim() } : {}) }); K.render(); } catch (error) { K.refused(status, error, "Not recorded"); }
       });
       return button;
     };

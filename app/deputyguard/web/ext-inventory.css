@@ -61,15 +61,8 @@ table.inv .tier.high::before { content: "! "; font-weight: 800; }
 table.inv .approval.ok { color: var(--success); font-weight: 650; }
 table.inv .approval.medium { color: var(--safety-ink); }
 table.inv .small { font-size: 0.72rem; }
-.scroll-cue { margin: 4px 0 0; }
-.scroll-cue::before { content: "\2192  "; }
 #coverage-line { margin: 8px 0 0; }
 #coverage-line button { min-height: 28px; padding: 2px 10px; }
-
-/* Any other table in Inventory: when it is wider than its room, its first column stays in view. */
-@media (min-width: 721px) {
-  .table-wrap.cued th:first-child, .table-wrap.cued td:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
-}
 
 /* What can be done to the rows that are ticked. */
 .bulk-bar { position: sticky; bottom: 0; z-index: 4; margin-top: 8px; background: var(--surface); border: 1px solid var(--action); border-radius: var(--radius); padding: 10px 12px; box-shadow: var(--e2); }

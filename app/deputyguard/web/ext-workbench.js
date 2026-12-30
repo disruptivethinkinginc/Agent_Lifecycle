@@ -114,7 +114,7 @@ function markSeen(notices) {
       for (const n of notices) await K.send(`/v1/me/attention/${n.id}/acknowledge`, {});
       K.render();
     } catch (error) {
-      status.textContent = `Not recorded: ${error.message}`;
+      K.refused(status, error, "Not recorded");
     }
   });
   return [button, status];

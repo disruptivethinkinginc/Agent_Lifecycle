@@ -144,7 +144,7 @@ export function install(kit) {
         const result = await kit.send("/v1/pilot/scores", { rows });
         status.textContent = "Scored. The counts are recorded; the rows are not kept.";
         kit.fill(out, scoreCard(result, "score-result"));
-      } catch (error) { status.textContent = `Not scored: ${error.message}`; }
+      } catch (error) { kit.refused(status, error, "Not scored"); }
     });
     return h("div", { id: "pilot-page" },
       kit.head("Pilot workbook", "For someone evaluating DeputyGuard: what to write down first, how the result is scored, and what a dry run is here."),
@@ -177,7 +177,7 @@ export function install(kit) {
         const doc = await kit.get("/v1/leaving/export");
         kit.download(JSON.stringify(doc, null, 2), "application/json", "deputyguard-export.json");
         status.textContent = `Downloaded ${kit.count(doc.events.length, "entry", "entries")}. Records held by ${kit.list(doc.not_included)} are not in it.`;
-      } catch (error) { status.textContent = `Not exported: ${error.message}`; }
+      } catch (error) { kit.refused(status, error, "Not exported"); }
     });
     return h("div", { id: "leaving-page" },
       kit.head("Leaving DeputyGuard", page.says),

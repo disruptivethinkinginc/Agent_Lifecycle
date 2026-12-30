@@ -113,7 +113,7 @@ async function open(path, sample, button) {
   } catch (error) {
     button.disabled = false;
     said.classList.remove("sr-only");
-    said.textContent = `Not opened: ${error.message}`;
+    K.refused(said, error, "Not opened");
   }
 }
 
@@ -144,7 +144,7 @@ function again(id, box) {
       location.hash = address(home, {}, { as: state.principal, ws: fresh.id, by: state.maker });
     } catch (error) {
       await ask().catch(() => null);
-      said.textContent = `Nothing was removed: ${error.message}`;
+      K.refused(said, error, "Nothing was removed");
     }
   });
   fill(box, text, h("span", { class: "row" }, yes, keep, said));

@@ -241,7 +241,8 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
       const go = h("button", { type: "button", id: "bulk-owner-go" }, "Name as owner of the ticked rows");
       go.addEventListener("click", async () => {
         const chosen = rows().filter((r) => r.row === "app" || r.registered.is);
-        if (!who.value || !chosen.length) { status.textContent = "Tick at least one registered system or app and choose a person. Nothing was recorded."; return; }
+        if (!chosen.length) { status.textContent = "Tick at least one registered system or app. Nothing was recorded."; return; }
+        if (!who.value) { K.missing(status, "Choose a person. Nothing was recorded.", who); return; }
         status.textContent = "Recording.";
         try {
           const apps = chosen.filter((r) => r.row === "app").map((r) => r.id);
@@ -249,7 +250,7 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
           for (const r of chosen.filter((x) => x.row === "system")) await K.send(`/v1/assets/${r.id}/owner`, { owner_id: who.value });
           const left = rows().length - chosen.length;
           await after(`${who.options[who.selectedIndex].textContent} is named for ${count(chosen.length, "row")}. For a system the person is proposed and still has to accept. Nothing was sent.${left ? ` ${count(left, "row")} found by a source and not registered ${left === 1 ? "was" : "were"} left out.` : ""}`);
-        } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+        } catch (error) { K.refused(status, error, "Not recorded"); }
       });
       forms.push(action("bulk-owner-card", "Name an owner", [page.people.length ? null : h("p", { class: "muted small" }, "Nobody is on a staff list here yet."),
         K.field("bulk-owner", "Owner", who), go, addHere(who, { id: "bulk-owner", then: "Tick the rows and name them to record it." })]));
@@ -259,9 +260,10 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
       const due = h("input", { type: "date", id: "bulk-review-due" });
       const go = h("button", { type: "button", id: "bulk-review-go" }, "Ask the owners for a review");
       go.addEventListener("click", async () => {
-        if (!due.value || !systems().length) { status.textContent = "Tick at least one system and give the date the review is due. Nothing was recorded."; return; }
+        if (!systems().length) { status.textContent = "Tick at least one system. Nothing was recorded."; return; }
+        if (!due.value) { K.missing(status, "Give the date the review is due. Nothing was recorded.", due); return; }
         status.textContent = "Recording.";
-        try { const done = await K.send("/v1/inventory/reviews/ask", { asset_ids: systems().map((r) => r.id), due: due.value }); await after(done.says); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+        try { const done = await K.send("/v1/inventory/reviews/ask", { asset_ids: systems().map((r) => r.id), due: due.value }); await after(done.says); } catch (error) { K.refused(status, error, "Not recorded"); }
       });
       forms.push(action("bulk-review", "Ask for a review", K.field("bulk-review-due", "Review due by", due), go));
     } else reasons.push(can.ask_review.why);
@@ -276,7 +278,8 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
       const basis = h("input", { type: "text", id: "bulk-rules-basis", maxlength: "300" });
       const go = h("button", { type: "button", id: "bulk-rules-go" }, "Record the decision for the ticked systems");
       go.addEventListener("click", async () => {
-        if (!basis.value.trim() || !systems().length) { status.textContent = "Tick at least one system and give the basis in one line. Nothing was recorded."; return; }
+        if (!systems().length) { status.textContent = "Tick at least one system. Nothing was recorded."; return; }
+        if (!basis.value.trim()) { K.missing(status, "Give the basis in one line. Nothing was recorded.", basis); return; }
         status.textContent = "Recording.";
         let made = 0;
         const failed = [];
@@ -294,12 +297,13 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
       const team = h("input", { type: "text", id: "bulk-team", maxlength: "80" });
       const go = h("button", { type: "button", id: "bulk-place-go" }, "Record for the ticked systems");
       go.addEventListener("click", async () => {
-        if ((!line.value.trim() && !team.value.trim()) || !systems().length) { status.textContent = "Tick at least one system and give a line of business, a team or both. Nothing was recorded."; return; }
+        if (!systems().length) { status.textContent = "Tick at least one system. Nothing was recorded."; return; }
+        if (!line.value.trim() && !team.value.trim()) { K.mark(line, "Give a line of business, a team or both."); status.textContent = "Nothing was recorded. See the field marked above."; return; }
         status.textContent = "Recording.";
         try {
           const done = await K.send("/v1/inventory/placement", { asset_ids: systems().map((r) => r.id), ...(line.value.trim() ? { line_of_business: line.value.trim() } : {}), ...(team.value.trim() ? { team: team.value.trim() } : {}) });
           await after(done.says);
-        } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+        } catch (error) { K.refused(status, error, "Not recorded"); }
       });
       forms.push(action("bulk-place", "Set line of business or team", K.field("bulk-line", "Line of business", line), K.field("bulk-team", "Team", team), go));
     } else reasons.push(can.place.why);
@@ -495,13 +499,13 @@ export function addPerson(page, { done: finished = null, summary = "Add a person
         yes.addEventListener("click", () => sendIt({ same_as: m.id }));
         return h("div", { class: "match-ask" }, h("p", { class: "match-question" }, m.says), yes);
       }), (() => { const no = h("button", { type: "button", id: "person-new" }, "No, somebody new"); no.addEventListener("click", () => sendIt({ same_as: "new" })); return h("div", { class: "row" }, no); })());
-    } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+    } catch (error) { K.refused(status, error, "Not recorded"); }
   };
   const go = h("button", { type: "button", id: "person-add-go", class: "primary" }, "Add");
   go.addEventListener("click", () => {
     K.fill(asked);
-    if (!name.value.trim()) { status.textContent = "Give their name. Nothing was recorded."; return; }
-    if (role.value && !signIn.value) { status.textContent = "Choose which local sign-in is theirs, or leave the role out. Nothing was recorded."; return; }
+    if (!name.value.trim()) { K.missing(status, "Give their name. Nothing was recorded.", name); return; }
+    if (role.value && !signIn.value) { K.mark(signIn, "Choose which local sign-in is theirs, or leave the role out."); status.textContent = "Nothing was recorded. See the field marked above."; return; }
     sendIt({});
   });
   return h("details", { class: "card section", id: "add-person", open: open === null ? K.state.query.get("add") === "1" : open }, h("summary", {}, summary),
@@ -558,16 +562,16 @@ export async function personRecord(id) {
     const status = h("span", { class: "muted small", role: "status", id: "give-status" });
     const go = h("button", { type: "button", id: "give-go" }, "Give this role");
     go.addEventListener("click", async () => {
-      if (!signIn.value) { status.textContent = "Choose which local sign-in is theirs. Nothing was recorded."; return; }
+      if (!signIn.value) { K.missing(status, "Choose which local sign-in is theirs. Nothing was recorded.", signIn); return; }
       status.textContent = "Recording.";
-      try { const made = await K.send(`/v1/people/records/${p.id}/access`, { sign_in: signIn.value, role: role.value }); K.state.personAccess = made.says; K.render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+      try { const made = await K.send(`/v1/people/records/${p.id}/access`, { sign_in: signIn.value, role: role.value }); K.state.personAccess = made.says; K.render(); } catch (error) { K.refused(status, error, "Not recorded"); }
     });
     const member = h("select", { id: "tie-member" }, h("option", { value: "" }, "Choose a member"), page.members.map((m) => h("option", { value: m.key }, `${m.label} · ${m.title}`)));
     const tieStatus = h("span", { class: "muted small", role: "status", id: "tie-status" });
     const tie = h("button", { type: "button", id: "tie-go" }, "This member is this person");
     tie.addEventListener("click", async () => {
       if (!member.value) { tieStatus.textContent = "Choose the member. Nothing was recorded."; return; }
-      try { const made = await K.send(`/v1/people/records/${p.id}/access`, { sign_in: member.value }); K.state.personAccess = made.says; K.render(); } catch (error) { tieStatus.textContent = `Not recorded: ${error.message}`; }
+      try { const made = await K.send(`/v1/people/records/${p.id}/access`, { sign_in: member.value }); K.state.personAccess = made.says; K.render(); } catch (error) { K.refused(tieStatus, error, "Not recorded"); }
     });
     give = h("div", { class: "card", id: "give-access" },
       h("h3", {}, page.can.give_access ? `Give ${p.name} a role here` : `Say which sign-in is ${p.name}'s`),
@@ -588,8 +592,8 @@ export async function personRecord(id) {
         const status = h("span", { class: "muted small", role: "status", id: `attest-status-${i}` });
         const go = h("button", { type: "button", id: `attest-go-${i}` }, "Record my review");
         go.addEventListener("click", async () => {
-          if (!next.value) { status.textContent = "Give the date of the next review. Nothing was recorded."; return; }
-          try { const made = await K.send(`/v1/assets/${s.id}/attestation`, { next_review: next.value }); K.state.personAccess = made.says; K.render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+          if (!next.value) { K.missing(status, "Give the date of the next review. Nothing was recorded.", next); return; }
+          try { const made = await K.send(`/v1/assets/${s.id}/attestation`, { next_review: next.value }); K.state.personAccess = made.says; K.render(); } catch (error) { K.refused(status, error, "Not recorded"); }
         });
         return h("div", { class: "row" }, h("strong", {}, named(s.name)), K.field(`attest-date-${i}`, "Next review", next), go, status);
       }));
@@ -617,20 +621,6 @@ export async function personRecord(id) {
         h("ul", { class: "plain-list", id: "attestations" }, page.attestations.map((a) => h("li", {}, h("a", { href: link(`/asset/${a.asset.id}`) }, named(a.asset.name)),
           ` · next review ${dayWords(a.next_review)} · ${a.by_says} `, h("span", { class: "muted small" }, K.when(a.at)))))] : null),
   };
-}
-
-// --- every table in Inventory says when it scrolls (UI-3) --------------------------------------------------------
-
-// A table wider than the room it has gets one line under it that says so. Its first column stays in view (the
-// stylesheet does that), so a row can still be read by its name.
-export function cueTables(node) {
-  for (const wrap of node.querySelectorAll(".table-wrap:not(.inv-wrap)")) {
-    const cue = K.h("p", { class: "muted small scroll-cue", hidden: true }, "More columns than fit: scroll the table sideways. The first column stays in view.");
-    wrap.after(cue);
-    wrap.classList.add("cued");
-    new ResizeObserver(() => { cue.hidden = !(wrap.scrollWidth > wrap.clientWidth + 1); }).observe(wrap);
-  }
-  return node;
 }
 
 // --- the map fits, and can be made larger (UI-4) ---------------------------------------------------------------

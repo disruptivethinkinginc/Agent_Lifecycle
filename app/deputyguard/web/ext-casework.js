@@ -138,7 +138,7 @@ function receiptForm(id, clocks, after) {
     try {
       await K.send(`/v1/deadlines/${which.value}/receipt`, { done_at: done.value, reference: where.value });
       if (after) after(); else K.render();
-    } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+    } catch (error) { K.refused(status, error, "Not recorded"); }
   });
   return h("div", { class: "cw-form", id },
     clocks.length > 1 ? field(`${slug}-clock`, "Which notice", which) : h("p", {}, h("strong", {}, clocks[0].title), clocks[0].to ? `, to ${clocks[0].to}` : ""),
@@ -557,9 +557,9 @@ async function chooseOne() {
   const status = h("span", { class: "muted small", role: "status" });
   const go = h("button", { type: "button", class: "primary", id: "choose-go" }, "Ask them to own it");
   go.addEventListener("click", async () => {
-    if (!which.value || !who.value) { status.textContent = "Choose a system and a person. Nothing was recorded."; return; }
+    if (!which.value || !who.value) { K.missing(status, "Choose a system and a person. Nothing was recorded.", which, who); return; }
     status.textContent = "Recording.";
-    try { await K.send(`/v1/assets/${which.value}/owner`, { owner_id: who.value, role: "owner" }); location.hash = K.link(`/asset/${which.value}`); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+    try { await K.send(`/v1/assets/${which.value}/owner`, { owner_id: who.value, role: "owner" }); location.hash = K.link(`/asset/${which.value}`); } catch (error) { K.refused(status, error, "Not recorded"); }
   });
   return card("Name an owner", h("div", { class: "cw-grid" }, field("choose-system", "System", which), field("choose-person", "Who is asked", who)),
     h("p", { class: "muted small" }, "They accept or decline from their own workbench. Nothing is sent."), h("div", { class: "row" }, go, status));

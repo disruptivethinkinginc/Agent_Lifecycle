@@ -27,8 +27,9 @@ import * as extLifecycle from "./ext-lifecycle.js";
 import * as extAgent from "./ext-agent.js";
 import * as extFind from "./ext-find.js";
 import * as extDemo from "./ext-demo.js";
+import * as extCopy from "./ext-copy.js";
 
-const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extCasework, extNav, extLifecycle, extAgent, extFind, extDemo];
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extCasework, extNav, extLifecycle, extAgent, extFind, extDemo, extCopy];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -185,7 +186,8 @@ function send(path, body) {
   delete state.settings[cacheKey()];
   // A page drawn again after one of its own actions says what was recorded: which action, and on which page.
   const page = pathOf(location.hash);
-  return call(path, { body }).then((made) => { state.wrote = { path, page, says: made && typeof made.message === "string" ? made.message : null }; return made; });
+  return call(path, { body }).then((made) => { state.wrote = { path, page, says: made && typeof made.message === "string" ? made.message : null }; return made; },
+    (error) => { error.sent = body; throw error; });         // a refusal is said beside the field it is about
 }
 
 // Store the zone for a workspace that was just made and is not yet the one in view.
@@ -363,7 +365,7 @@ function recorder(id, label, primary, build, path, done) {
       const made = await send(path, build());
       if (done) done(made); else render();
     } catch (error) {
-      status.textContent = `Not recorded: ${error.message}`;
+      extCopy.refused(status, error, "Not recorded");
     }
   });
   return [button, status];
@@ -388,7 +390,9 @@ function table(columns, rows, emptyText) {
 
 function head(title, lede, crumbs) {
   document.title = `${title} · ${PRODUCT}`;
-  return [crumbs ? h("p", { class: "crumbs" }, crumbs) : null, h("h1", {}, title), lede ? h("p", { class: "lede" }, lede) : null];
+  // One sentence opens a page. What the same text goes on to say is a rule or a limit: it goes to "About this data".
+  const [first, rest] = extCopy.opening(lede);
+  return [crumbs ? h("p", { class: "crumbs" }, crumbs) : null, h("h1", {}, title), first ? h("p", { class: "lede" }, first) : null, rest ? extCopy.limit(rest) : null];
 }
 
 function asOf(context) {
@@ -399,12 +403,12 @@ function asOf(context) {
 }
 
 function about(context) {
-  return h("details", { class: "card section" },
-    h("summary", {}, "About this answer", h("span", { class: "hint" }, `${context.workspace.label} · ${asOf(context)}`)),
+  asOf(context);
+  return h("div", { class: "about-answer", id: "about-answer", "data-about": "" },
     context.unknowns.length
-      ? [h("h4", {}, "What this does not show"), h("ul", { class: "unknowns" }, context.unknowns.map((u) => h("li", {}, u)))]
-      : h("p", { class: "muted" }, "Every connected source is current and no boundary is unconnected."),
-    h("h4", {}, "Sources"),
+      ? [h("h3", {}, "What this does not show"), h("ul", { class: "unknowns" }, context.unknowns.map((u) => h("li", {}, u)))]
+      : h("p", {}, "Every connected source is current and no boundary is unconnected."),
+    h("h3", {}, "Sources"),
     table([
       { label: "Source", cell: (s) => s.label },
       { label: "Status", cell: (s) => tag(SOURCE[s.status] || words(s.status), s.status === "fresh" ? "ok" : "medium") },
@@ -466,7 +470,7 @@ function createForm(after) {
       const target = link(after);
       if (location.hash === target) render(); else location.hash = target;
     } catch (error) {
-      status.textContent = `Not created: ${error.message}`;
+      extCopy.refused(status, error, "Not created");
     }
   };
   button.addEventListener("click", create);
@@ -926,9 +930,10 @@ async function applicationsTab() {
     const status = h("span", { class: "muted small", role: "status", id: "app-owner-status" });
     const go = h("button", { type: "button", id: "app-owner-go" }, "Name as owner of the ticked applications");
     go.addEventListener("click", async () => {
-      if (!who.value || !picked.size) { status.textContent = "Tick at least one application and choose a person. Nothing was recorded."; return; }
+      if (!picked.size) { status.textContent = "Tick at least one application. Nothing was recorded."; return; }
+      if (!who.value) { extCopy.missing(status, "Choose a person. Nothing was recorded.", who); return; }
       status.textContent = "Recording.";
-      try { await send("/v1/products/owners", { products: [...picked], owner_id: who.value }); render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+      try { await send("/v1/products/owners", { products: [...picked], owner_id: who.value }); render(); } catch (error) { extCopy.refused(status, error, "Not recorded"); }
     });
     assign = h("div", { class: "card", id: "app-owner-card" }, h("h3", {}, "Name an owner for applications"),
       h("p", { class: "muted small" }, page.people.length
@@ -1173,7 +1178,7 @@ async function viewInventory(tab) {
   const current = TABS.some(([key]) => key === asked) ? asked : "systems";
   const tabs = { systems: assetsTab, map: mapTab, applications: applicationsTab, people: ownersTab, contracts: contractsTab, aiuse: aiUseTab, changes: changesTab,
     coverage: extInventory.coverageTab };
-  const body = extInventory.cueTables(h("div", {}, tabs[current] ? await tabs[current]() : null));
+  const body = h("div", {}, tabs[current] ? await tabs[current]() : null);
   return h("div", { class: "inv-page" },
     head("Inventory", "What is here, who answers for it and what it can do."),
     h("div", { class: "tabs", role: "navigation", "aria-label": "Inventory views" },
@@ -1203,7 +1208,7 @@ function inventoryDownload(id = "inventory-download") {
       download(text, "text/csv", "deputyguard-inventory.csv");
       status.textContent = downloadedSays(text, says);
     } catch (error) {
-      status.textContent = `Not downloaded: ${error.message}`;
+      extCopy.refused(status, error, "Not downloaded");
     }
   });
   return [button, status];
@@ -2267,7 +2272,7 @@ async function viewQuarantineNew(id) {
         const made = await send(one ? `/v1/assets/${page.asset.id}/deployment-cases` : "/v1/quarantines", payload);
         location.hash = link(`/quarantine/${made.id}`);
       } catch (error) {
-        saved.textContent = `Not recorded: ${error.message}`;
+        extCopy.refused(saved, error, "Not recorded");
       }
     });
     const build = () => {
@@ -2393,7 +2398,7 @@ function readingsCard(c, base, kind = READINGS) {
           + (refused.length ? ` Not taken: ${list(refused)}.` : "") };
         render();
       } catch (error) {
-        status.textContent = `Not imported: ${error.message}`;
+        extCopy.refused(status, error, "Not imported");
       }
     });
     output.replaceChildren(
@@ -2498,7 +2503,7 @@ async function viewQuarantine(id) {
         await send(`${base}/tasks`, { control: k.ref, operation_key: key, state: what.value });
         render();
       } catch (error) {
-        status.textContent = error.code === "reconcile_first" ? error.message : `Not recorded: ${error.message}`;
+        if (error.code === "reconcile_first") status.textContent = error.message; else extCopy.refused(status, error);
       }
     });
     return h("div", { class: "row" }, what, button, status);
@@ -2983,7 +2988,7 @@ async function viewDestruction(id) {
         await send(`${base}/tasks`, { item: m.ref, operation_key: key });
         render();
       } catch (error) {
-        status.textContent = `Not recorded: ${error.message}`;
+        extCopy.refused(status, error, "Not recorded");
       }
     });
     return h("div", { class: "row" }, button, status);
@@ -3225,7 +3230,7 @@ async function viewRetirement(id) {
         await send(`${base}/tasks`, { control: k.ref, operation_key: key, state: what.value });
         render();
       } catch (error) {
-        status.textContent = error.code === "reconcile_first" ? error.message : `Not recorded: ${error.message}`;
+        if (error.code === "reconcile_first") status.textContent = error.message; else extCopy.refused(status, error);
       }
     });
     return h("div", { class: "row" }, what, button, status);
@@ -3618,7 +3623,7 @@ function holdReadings(m, hold, base) {
         state.matterNote = { id: m.id, text: `${count(made.counted, "report")} from ${file.name} counted.` + (refused.length ? ` Not counted: ${refused.join(" ")}` : "") };
         render();
       } catch (error) {
-        status.textContent = `Not imported: ${error.message}`;
+        extCopy.refused(status, error, "Not imported");
       }
     });
     output.replaceChildren(
@@ -4569,7 +4574,7 @@ function inventoryCard() {
       download(text, "text/csv", "inventory.csv");
       status.textContent = downloadedSays(text, says);
     } catch (error) {
-      status.textContent = `Could not export: ${error.message}`;
+      extCopy.refused(status, error, "Could not export");
     }
     button.disabled = false;
   });
@@ -4620,7 +4625,7 @@ function connectorCard(k) {
         await send(path, body);
         render();
       } catch (error) {
-        status.textContent = `Not done: ${error.message}`;
+        extCopy.refused(status, error, "Not done");
       }
     });
     return button;
@@ -4670,7 +4675,7 @@ function collectCard(c, base, noun) {
         + (made.not_connected.length ? ` Not connected: ${list(made.not_connected.map((n) => n.title))}.` : "") };
       render();
     } catch (error) {
-      status.textContent = `Not collected: ${error.message}`;
+      extCopy.refused(status, error, "Not collected");
     }
   });
   return h("div", { class: "card", id: "collect-card" },
@@ -5502,7 +5507,7 @@ async function viewChoose(asked) {
     const button = h("button", { type: "button", id: `weekly-${w.id}` }, "Weekly check done");
     button.addEventListener("click", async () => {
       status.textContent = "Recording.";
-      try { await markIn(w.id, "weekly_check"); render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+      try { await markIn(w.id, "weekly_check"); render(); } catch (error) { extCopy.refused(status, error, "Not recorded"); }
     });
     return [button, status];
   };
@@ -5977,6 +5982,8 @@ async function render() {
   // The header does not print, so a printed page says once, at its top, which zone its times are in.
   if (space && node.prepend) node.prepend(h("p", { class: "print-only small", id: "print-zone" }, `Times are ${zoneShort(zoneOf())}. As of ${when(answer ? answer.generated_at : space.as_of)}.`));
   main.replaceChildren(node);
+  extCopy.gather(main);
+  extCopy.fit(main);
   extFind.shown(space);
 
   let returned = null;
@@ -6282,7 +6289,7 @@ function start() {
       }
     }
   };
-  new MutationObserver(labelTables).observe(main, { childList: true, subtree: true });
+  new MutationObserver(() => { labelTables(); extCopy.fit(main); extCopy.gather(main); }).observe(main, { childList: true, subtree: true });
   // The server says which stand-ins this build has. One this page does not already describe is added to the
   // list as the server describes it, so that a new sample can be opened without a change here.
   call("/v1/stand-ins", { signed: false }).then((page) => {

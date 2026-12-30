@@ -254,7 +254,7 @@ function freezeCard(id, may) {
       box.hidden = false;
     } catch (error) {
       clear();
-      status.textContent = `Not previewed: ${error.message}`;
+      kit.refused(status, error, "Not previewed");
     }
   });
   return h("details", { class: "evidence no-print", id: "freeze" },

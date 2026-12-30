@@ -67,7 +67,7 @@ export function install(kit) {
           if (instant(at.value)) sent.at = instant(at.value);
           if (note.value.trim()) sent.note = note.value.trim();
           if (restricted && !message.steps.length) sent.restricted_to = restricted;
-          try { draw(await kit.send("/v1/outbox", sent)); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+          try { draw(await kit.send("/v1/outbox", sent)); } catch (error) { kit.refused(status, error, "Not recorded"); }
         });
         controls.push(h("div", { class: "row outbox-record" },
           kit.field(`outbox-step-${name}`, "What happened", which), kit.field(`outbox-how-${name}`, "How", how),
@@ -108,7 +108,7 @@ export function install(kit) {
         const made = await kit.send("/v1/incident-reports", { title: title.value, what_happened: what.value.trim(), from_kind: kind, from_case_id: caseId,
           ...(assetId ? { asset_ids: [assetId] } : {}) });
         location.hash = kit.link(`/incident/${made.id}`);
-      } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+      } catch (error) { kit.refused(status, error, "Not recorded"); }
     });
     return h("details", { class: "evidence incident-from", id: `incident-from-${name}` },
       h("summary", {}, "Record an incident from this case"),
