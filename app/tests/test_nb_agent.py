@@ -1,0 +1,302 @@
+"""Next build, package ``agent``: one system's record, from its header to what is linked to it.
+
+AGT-1 to AGT-5, AGT-7, AGT-8 and LIF-7 of the owner's review, with findings F30, F31, F33, F34, F37, F38, F40, F41
+and F44. Everything is synthetic and local. A source's word is shown as that source's claim, a restriction applies
+before anything is counted, and nothing here reaches another system.
+"""
+from __future__ import annotations
+
+import json
+import subprocess
+
+import pytest
+
+from deputyguard import accounts, regulated_fixture as rf
+
+from conftest import APP, CHROME, NODE, free_port, only, seeded_world
+from test_dg02 import OP, W1, W2, asset, asset_id, auth, create, imp, ok, person_id, read, register, roster, send, status
+from test_dg02 import w  # noqa: F401  (the fixture: seeded samples plus the local sign-ins)
+from test_dg02c import exam, frozen
+from test_dg03c import fact, ready, record
+
+IT, CCO, COUNSEL, AUDIT, SEC = "ins-it", "ins-cco", "ins-counsel", "ins-audit", "ins-sec"
+SAMPLE_ROLES = (IT, CCO, COUNSEL, AUDIT, SEC)
+PRICING, QUOTE = "Renewal Pricing Assistant", "Quote Assistant"
+MATTER = "Policyholder complaint"
+
+
+def system(world, name: str, who: str = CCO, **kw) -> str:
+    return only(r["id"] for r in read(world, "/v1/inventory/systems", who, **kw)["rows"] if r["name"] == name)
+
+
+def header(world, name: str = PRICING, who: str = CCO, **kw) -> dict:
+    return read(world, f"/v1/assets/{system(world, name, who, **kw)}/header", who, **kw)
+
+
+def linked(world, name: str = PRICING, who: str = CCO, **kw) -> dict:
+    return read(world, f"/v1/assets/{system(world, name, who, **kw)}/linked", who, **kw)
+
+
+def group(page: dict, key: str) -> dict:
+    return only(g for g in page["groups"] if g["key"] == key)
+
+
+@pytest.fixture
+def own(w):  # noqa: F811
+    """A workspace of one's own, on a paid plan, with nobody on a staff list and one system typed in."""
+    w.ws = create(w)
+    accounts.set_plan(w.store, w.ws, "Professional", now=w.clock())
+    w.made = ok(send(w, "/v1/typed/tools", {"name": "Reply drafter", "type": "agent", "purpose": "Drafts replies"}))
+    w.id = w.made["asset"]["id"]
+    return w
+
+
+@pytest.fixture
+def practice(w):  # noqa: F811
+    """The regulated sample's own records in a writable workspace, with a member in each role that reads them."""
+    w.ws = create(w, name="Tidewater practice")
+    accounts.set_plan(w.store, w.ws, "Premium", now=w.clock())
+    rf.seed_workspace(w.store, w.ws, w.clock())
+    for key in ("compliance", "counsel", "auditor", "security"):
+        accounts.grant(w.store, w.ws, key, {"counsel": "legal"}.get(key, key), actor=OP, now=w.clock())
+    w.exam = ok(exam(w))["id"]
+    ok(frozen(w, w.exam, method="judgment", size=None, seed=None, selected=[row[0] for row in rf.SAMPLED],
+              rationale="The examiner's twelve"))
+    hold(w, "First quiet matter")
+    return w
+
+
+def hold(world, title: str, name: str = QUOTE) -> None:
+    matter = ok(send(world, "/v1/matters", {"title": title}, "counsel"))["id"]
+    ok(send(world, f"/v1/matters/{matter}/holds", {"asset_id": system(world, name, OP), "items": ["Drafts"],
+                                                   "custodians": [{"source": "Mail", "custodian": "Records"}]}, "counsel"))
+
+
+# -- AGT-1: the facts of the header ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("who", SAMPLE_ROLES)
+def test_agt1_every_sample_role_reads_the_facts_of_the_pricing_assistant_at_the_top(w, who):  # noqa: F811
+    page = header(w, who=who)
+    facts = page["facts"]
+
+    assert (page["asset"]["name"], page["asset"]["key"], page["asset"]["type_says"]) == (PRICING, "UW-07", "Agent")
+    assert facts["accountable"]["says"] == "Dana Okafor" and facts["technical"]["says"] == "Rafael Mbeki"
+    assert facts["accountable"]["person_id"].startswith("per_")
+    assert facts["approval"]["state"] == "claimed" and facts["approval"]["says"] == "Approval claimed, no record"
+    assert facts["next_review"]["says"] == "Not recorded" and facts["open_items"]["count"] == 0
+    assert facts["stage"]["says"]
+    for name, fact in facts.items():
+        assert fact is None or fact["says"] not in (None, ""), name
+
+
+@pytest.mark.parametrize("who", SAMPLE_ROLES)
+def test_f30_a_risk_class_is_the_claim_of_the_source_that_states_it_and_never_a_tier(w, who):  # noqa: F811
+    tier = header(w, who=who)["facts"]["tier"]
+    assert tier["says"] == "Not set" and tier["tier"] is None
+    assert tier["claim"]["value"] == "high" and tier["claim"]["source"] == "Model registry (API)"
+    assert tier["claim"]["at"].startswith("2026-02-02")
+    assert tier["claim"]["says"] == "Model registry (API) says risk class high"
+
+
+def test_agt1_no_answer_about_risk_is_not_set_and_never_low(own):
+    tier = read(own, f"/v1/assets/{own.id}/header")["facts"]["tier"]
+    assert tier["says"] == "Not set" and tier["claim"] is None
+
+
+def test_f38_rule_sets_are_shown_to_the_roles_that_read_them_and_withheld_by_name_from_the_others(w):  # noqa: F811
+    for who in (CCO, COUNSEL, AUDIT):
+        rules = header(w, who=who)["facts"]["rules"]
+        assert rules["says"] == "1 rule set applies" and "underwriting and pricing" in only(rules["sets"])["title"]
+    for who in (IT, SEC):
+        page = header(w, who=who)
+        assert page["facts"]["rules"] is None
+        # The same for a system no rule set reaches: what is withheld does not say whether there is anything.
+        assert header(w, "Loss-run Parser Script", who)["facts"]["rules"] is None
+        assert "rule set" not in json.dumps(page["next_step"]).lower()
+
+
+def test_agt1_an_approval_on_record_is_approved_with_its_date_and_another_version_puts_it_out_of_date(own):
+    path = f"/v1/assets/{own.id}"
+    assert read(own, f"{path}/header")["facts"]["approval"]["state"] == "none"
+    ok(send(own, f"{path}/approval", {"approver": "Cy Okoro", "approved_on": "2026-12-01", "version": "v1"}))
+    approval = read(own, f"{path}/header")["facts"]["approval"]
+    assert (approval["state"], approval["says"], approval["at"], approval["approver"]) \
+        == ("approved", "Approved", "2026-12-01", "Cy Okoro")
+    assert approval["known"]["basis"] == "person"                          # an entry is a person's word
+
+
+# -- AGT-2: conflicts -------------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("who", SAMPLE_ROLES)
+def test_agt2_a_claimed_approval_with_no_record_is_a_conflict_at_the_top(w, who):  # noqa: F811
+    conflict = only(c for c in header(w, who=who)["conflicts"] if c["key"] == "approval")
+    assert conflict["says"] == "Approval claimed, no record"
+    assert [r["source"] for r in conflict["readings"]] == ["Model registry (API)", "Approval records here"]
+    assert "approved" in conflict["readings"][0]["says"] and conflict["readings"][0]["at"].startswith("2026-02-02")
+
+
+def test_agt2_records_that_disagree_about_the_stage_are_a_conflict(w):  # noqa: F811
+    conflict = only(c for c in header(w, "Expense Bot", "acct-tech")["conflicts"] if c["key"] == "stage")
+    assert conflict["says"] == "Evidence disagrees" and len(conflict["readings"]) == 2 and conflict["governs"]
+
+
+def test_agt2_two_sources_that_state_a_different_risk_are_both_named_and_the_higher_one_is_shown(w):  # noqa: F811
+    w.ws = create(w)
+    accounts.set_plan(w.store, w.ws, "Premium", now=w.clock())
+    rows = [asset("A-1", "Invoice matcher", risk="low", status="active")]
+    ok(register(w, rows))
+    registry = next(s for s in read(w, "/v1/workspace")["imports"]["sources"] if s["format"] == "model_registry")
+    ok(imp(w, [asset("A-1", "Invoice matcher", risk="high")], W2, registry["source"], "model_registry"))
+    page = read(w, f"/v1/assets/{asset_id(w, 'A-1')}/header")
+    conflict = only(c for c in page["conflicts"] if c["key"] == "risk")
+    assert {r["says"] for r in conflict["readings"]} == {"risk class low", "risk class high"}
+    assert page["facts"]["tier"]["claim"]["value"] == "high" and page["facts"]["tier"]["says"] == "Not set"
+
+
+def test_agt2_a_named_owner_who_has_left_is_a_conflict(w):  # noqa: F811
+    page = header(w, "Payroll helper", "acct-tech")
+    assert any(c["key"] == "owner" for c in page["conflicts"]) or page["facts"]["accountable"]["state"] != "departed"
+
+
+def test_agt2_nothing_is_invented_where_nothing_disagrees(own):
+    assert read(own, f"/v1/assets/{own.id}/header")["conflicts"] == []
+
+
+# -- AGT-3: one next step ----------------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("who", [*SAMPLE_ROLES, "acct-tech", "premium-tech", "util-sec"])
+def test_agt3_each_role_has_one_next_step_with_a_place_and_it_is_never_disposal(w, who):  # noqa: F811
+    for row in read(w, "/v1/inventory/systems", who)["rows"]:
+        if row["row"] != "system":
+            continue
+        step = read(w, f"/v1/assets/{row['id']}/header", who)["next_step"]
+        assert step["label"] and step["why"], row["name"]
+        assert bool(step["href"]) != bool(step["at"]), row["name"]          # another screen, or a control on this one
+        assert not any(word in step["label"].lower() for word in ("destroy", "dispos", "delet")), step
+        if step["kind"] == "do":
+            assert step["can"] is False and "read-only" in step["refused"]   # a sample says why, and draws no button
+
+
+def test_agt3_the_step_fits_the_role(w):  # noqa: F811
+    step = {who: header(w, who=who)["next_step"] for who in SAMPLE_ROLES}
+    assert (step[IT]["label"], step[IT]["at"]) == ("Record the approval", "approval")
+    assert step[CCO]["label"].startswith("Assign the evidence gap on UWD-") and step[CCO]["href"].startswith("/exam/exm_")
+    assert step[AUDIT]["at"] == "linked" and step[SEC]["at"] == "connections-top"
+
+
+def test_agt3_a_role_is_never_offered_a_step_it_may_not_take(practice):
+    steps = {who: header(practice, who=who)["next_step"] for who in (OP, "compliance", "counsel", "auditor", "security")}
+    assert steps[OP]["key"] == "approval" and steps[OP]["can"] is True and steps[OP]["at"] == "approval-form"
+    assert steps["compliance"]["key"] == "gap" and steps["compliance"]["can"] is True
+    assert all(steps[who]["key"] not in ("approval", "owner", "exit_plan") for who in ("compliance", "counsel", "auditor", "security"))
+
+
+def test_agt3_the_operators_steps_follow_the_record(own):
+    path = f"/v1/assets/{own.id}"
+    first = read(own, f"{path}/header")["next_step"]
+    assert (first["key"], first["label"], first["at"]) == ("owner", "Assign an owner", "assignment")
+    person = ok(send(own, "/v1/people/records", {"name": "Dee Marsh"}))["person"]["id"]
+    ok(send(own, f"{path}/owner", {"owner_id": person, "role": "owner"}))
+    second = read(own, f"{path}/header")["next_step"]
+    assert (second["key"], second["at"]) == ("answer", "owner-note") and "Dee Marsh" in second["why"]
+    ok(send(own, f"{path}/owner/response", {"role": "owner", "response": "accept", "note": "By phone",
+                                            "next_review": "2027-06-30"}))
+    third = read(own, f"{path}/header")
+    assert third["next_step"]["key"] not in ("owner", "answer")
+    assert third["facts"]["accountable"]["says"] == "Dee Marsh" and third["facts"]["next_review"]["date"] == "2027-06-30"
+
+
+# -- AGT-7: what is linked ---------------------------------------------------------------------------------------------
+
+def test_agt7_the_pricing_assistant_links_to_the_examination_and_the_decisions_in_its_sample(w):  # noqa: F811
+    page = linked(w)
+    exam = only(group(page, "examinations")["items"])
+    assert exam["label"].startswith("EX-17") and exam["href"].startswith("/exam/exm_")
+    refs = {i["label"]: i for i in group(page, "decisions")["items"]}
+    assert {"UWD-0981", "UWD-0990"} <= set(refs) and refs["UWD-0981"]["href"].startswith("/decision/dcn_")
+    assert refs["UWD-0981"]["state"] == "missing" and "revision" in refs["UWD-0981"]["says"]
+    assert "UWD-0412" not in refs                                    # another system's decision
+    assert "underwriting and pricing" in only(group(page, "rules")["items"])["label"]
+    deadline = group(page, "deadlines")["items"]
+    assert deadline and all("rule set" in d["says"] for d in deadline)
+    assert group(page, "incidents")["items"] == []                   # INC-0001 names no system
+
+
+@pytest.mark.parametrize("who, held", [
+    (IT, {"requests", "holds"}),
+    (CCO, {"rules", "examinations", "decisions", "exceptions", "incidents", "deadlines", "requests", "holds"}),
+    (COUNSEL, {"rules", "examinations", "decisions", "exceptions", "incidents", "deadlines", "requests", "holds"}),
+    (AUDIT, {"rules", "examinations", "decisions", "exceptions", "incidents", "deadlines", "requests", "holds"}),
+    (SEC, {"incidents", "deadlines", "requests", "holds"})])
+def test_agt7_a_kind_a_role_may_not_open_is_absent_for_every_system_whether_or_not_it_holds_anything(w, who, held):  # noqa: F811
+    for name in (PRICING, QUOTE, "Loss-run Parser Script"):
+        page = linked(w, name, who)
+        assert {g["key"] for g in page["groups"]} == held, name
+        assert "total" not in page and "hidden" not in json.dumps(page) and "withheld" not in json.dumps(page)
+    if who == IT:
+        assert "EX-17" not in json.dumps(linked(w, who=who)) and "UWD-" not in json.dumps(linked(w, who=who))
+
+
+@pytest.mark.parametrize("who", [IT, CCO, AUDIT, SEC])
+def test_agt7_a_hold_is_a_reference_and_no_role_but_counsel_learns_of_a_matter(w, who):  # noqa: F811
+    page, top = linked(w, QUOTE, who), header(w, QUOTE, who)
+    hold = only(group(page, "holds")["items"])
+    assert hold["label"].startswith("LR-") and hold["href"] is None and "Contact Legal" in hold["says"]
+    for said in (json.dumps(page), json.dumps(top)):
+        assert MATTER not in said and "M-0001" not in said and "matter" not in said.lower() and "mtr_" not in said
+
+
+def test_agt7_counsel_reads_the_matter_by_its_title(w):  # noqa: F811
+    hold = only(group(linked(w, QUOTE, COUNSEL), "holds")["items"])
+    assert MATTER in hold["label"] and hold["href"].startswith("/matter/mtr_")
+
+
+def test_agt7_a_second_matter_on_the_same_system_changes_nothing_for_anybody_else(practice):
+    before = {who: json.dumps(group(linked(practice, QUOTE, who), "holds")) for who in (OP, "compliance", "auditor")}
+    hold(practice, "Second quiet matter")
+    after = {who: json.dumps(group(linked(practice, QUOTE, who), "holds")) for who in before}
+    assert before == after and all("quiet" not in text for text in after.values())
+    assert len(group(linked(practice, QUOTE, "counsel"), "holds")["items"]) == 2
+
+
+def test_agt7_an_incident_that_names_the_system_is_linked_with_its_deadlines(practice):
+    pricing = system(practice, PRICING, OP)
+    assert group(linked(practice, who="compliance"), "incidents")["items"] == []
+    ready(practice, "insurer", "insurer-example")
+    made = ok(send(practice, "/v1/incidents", {"pack": "insurer-example", "title": "Vendor key exposed"}, "compliance"))
+    ok(record(practice, made, "Determined", facts=[fact("determined", "2026-12-27T09:30:00-05:00")]))
+    incident = made["id"]
+    ok(send(practice, f"/v1/incidents/{incident}/account", {"what_happened": "A vendor key was exposed",
+                                                            "asset_ids": [pricing]}, "compliance"))
+    page = linked(practice, who="compliance")
+    assert only(group(page, "incidents")["items"])["href"] == f"/incident/{incident}"
+    assert any("Notice of a cybersecurity incident" in d["label"] and d["due"]
+               for d in group(page, "deadlines")["items"])
+    assert "incidents" not in {g["key"] for g in linked(practice, who=OP)["groups"]}
+
+
+def test_agt7_another_workspace_and_a_made_up_system_are_not_found(w):  # noqa: F811
+    theirs = system(w, PRICING)
+    for part in ("header", "linked"):
+        assert status(w, f"/v1/assets/{theirs}/{part}", "acct-tech")[0] == 404
+        assert status(w, f"/v1/assets/agt_{'0' * 20}/{part}", CCO)[0] == 404
+        assert w.client.get(f"/v1/assets/{theirs}/{part}").status_code == 401
+
+
+# -- AGT-5: provenance is kept ---------------------------------------------------------------------------------------
+
+def test_agt5_every_fact_of_the_header_says_its_source_its_date_and_how_firmly_it_is_known(w):  # noqa: F811
+    facts = header(w)["facts"]
+    for name in ("stage", "accountable", "technical", "approval"):
+        known = facts[name]["known"]
+        assert known["source"] == "Model registry (API)" and known["at"] and known["basis"] == "system", name
+        assert facts[name]["evidence"], name
+
+
+# -- a hostile name ----------------------------------------------------------------------------------------------------
+
+def test_a_hostile_name_is_kept_as_text(w):  # noqa: F811
+    create(w)
+    hostile = '<img src=x onerror="window.__ran=1">'
+    ok(register(w, [asset("A-9", hostile)]))
+    assert read(w, f"/v1/assets/{asset_id(w, 'A-9')}/header")["asset"]["name"] == hostile
