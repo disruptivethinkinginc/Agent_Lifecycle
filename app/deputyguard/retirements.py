@@ -1195,7 +1195,7 @@ class Retirements:
         if decision == "cancelled":
             headline = "Cancelled · nothing was handed off"
         elif decision == "closed":
-            headline = f"Closed · retired and signed off by {run.signed['by']}"
+            headline = f"Closed · retired and signed off by {self.ws.ext('base').who(view.tenant.id, run.signed['by'])}"
         elif facts.collateral:
             headline = f"Stopped · {facts.collateral[0]['name']} was affected by a change"
         elif decision == "reopened":

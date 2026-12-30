@@ -25,13 +25,12 @@ export function install(kit) {
     const title = (m) => m.name || "No name given";
     const rows = page.members.map((m) => h("tr", {},
       h("td", { "data-label": "Person" }, h("strong", {}, title(m)), m.you ? [" ", kit.tag("You", "yours")] : null,
-        h("div", { class: "muted small", "data-sign-in": true }, page.demo ? `Stand-in: ${m.key}` : `Signs in as ${m.sign_in || "a local sign-in"}`),
+        h("div", { class: "muted small", "data-sign-in": true }, page.demo ? "A sample sign-in" : `Signs in as ${m.sign_in || "a local sign-in"}`),
         m.person ? h("div", { class: "small", "data-person": true }, "On the staff list as ", h("a", { href: kit.link(`/owners/${m.person.id}`) }, m.person.name))
           : m.proposed && page.can_link ? h("div", { class: "small", "data-proposed": true }, `${m.proposed.says} `,
             kit.recorder(`same-${m.key}`, "Yes, the same person", false, () => ({ sign_in: m.key }), `/v1/people/records/${m.proposed.id}/access`)) : null),
       h("td", { "data-label": "Role" }, m.title || "No role"),
-      h("td", { "data-label": "Here since" }, m.since ? kit.when(m.since) : "Part of the sample",
-        m.recorded_at ? h("div", { class: "muted small" }, `Stored ${kit.timeWords(m.recorded_at, { seconds: true })}`) : null),
+      h("td", { "data-label": "Here since" }, m.since ? kit.when(m.since) : "Part of the sample"),
       h("td", { "data-label": "Added by" }, m.added_by || "Not recorded"),
       h("td", { "data-label": "Takes a place" }, m.takes_place ? "Yes" : "No"),
       page.can_manage ? h("td", { "data-label": "Change" }, m.you ? h("span", { class: "muted small" }, "Another IT operator removes you")
@@ -71,7 +70,7 @@ export function install(kit) {
         h("div", { class: "form-grid" }, kit.field("add-who", "Who", who), kit.field("add-role", "Their role here", role)),
         says, add) : null,
       page.history.length ? kit.section("Who was added and removed", `${page.history.length} recorded`, false,
-        h("ul", { class: "plain-list" }, page.history.map((x) => h("li", {}, `${kit.cap(x.what)} ${x.who}${x.role ? ` as ${x.role}` : ""} · ${kit.when(x.at)} · by ${x.by}`)))) : null);
+        h("ul", { class: "plain-list" }, page.history.map((x) => h("li", {}, `${kit.cap(x.what)} ${x.who}${x.role ? ` as ${x.role}` : ""} · ${kit.when(x.at)} · by ${kit.actor(x.by)}`)))) : null);
   }
 
   // --- The workspace log, and counters of use ----------------------------------------------------
@@ -89,7 +88,7 @@ export function install(kit) {
         page.entries.length ? h("div", { class: "table-wrap" }, h("table", { class: "stack", id: "log-table" },
           h("thead", {}, h("tr", {}, ["When", "Who", "Through", "Did", "Outcome"].map((label) => h("th", { scope: "col" }, label)))),
           h("tbody", {}, page.entries.map((e) => h("tr", {},
-            h("td", { "data-label": "When" }, kit.timeWords(e.recorded_at, { seconds: true })),
+            h("td", { "data-label": "When" }, kit.when(e.at || e.recorded_at)),
             h("td", { "data-label": "Who" }, e.by_says),
             h("td", { "data-label": "Through" }, kit.cap(e.through)),
             h("td", { "data-label": "Did" }, e.did, e.subject ? [" ", h("span", { class: "mono small" }, e.subject)] : e.subject_withheld ? h("span", { class: "muted small" }, " · a record this role may not open") : null),
@@ -211,7 +210,7 @@ export function install(kit) {
         h("thead", {}, h("tr", {}, h("th", { scope: "col" }, "Figure"), columns.map((c) => h("th", { scope: "col", class: "num" }, c.label)))),
         h("tbody", {}, FIGURES.map(([key, label]) => h("tr", {}, h("th", { scope: "row" }, label),
           columns.map((c) => h("td", { class: "num" }, c.figures[key] === undefined || c.figures[key] === null ? "Not kept" : c.figures[key]))))))),
-      page.periods.length ? h("p", { class: "muted small" }, `Kept by: ${[...new Set(page.periods.map((p) => p.by))].join("; ")}.`) : null,
+      page.periods.length ? h("p", { class: "muted small" }, `Kept by: ${[...new Set(page.periods.map((p) => kit.actor(p.by)))].join("; ")}.`) : null,
       h("p", { class: "muted small", id: "trend-note" }, page.note),
       h("p", {}, h("a", { class: "next quiet", href: kit.link("/brief") }, "Open the one-page brief")));
   }

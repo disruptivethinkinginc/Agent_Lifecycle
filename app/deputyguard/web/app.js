@@ -8,7 +8,7 @@
 // request is a draft, an approval is a record, and only a source's own listing says what is in place.
 
 import { buildImportRequest, detectFormat, fitFormat, mapRows, matchProduct, parseCsv, sourceTime, summarize } from "./preview.js";
-import { axis, bars, flow, icon, mindmap, sample, useNamespace } from "./viz.js";
+import { axis, bars, flow, icon, mindmap, sample, useNamespace, useWords } from "./viz.js";
 // The gap packages. Each module adds screens, blocks on existing screens and the writes its own records need.
 import * as extBase from "./ext-base.js";
 import * as extSetup from "./ext-setup.js";
@@ -112,7 +112,7 @@ const state = {
   principal: DEFAULT_PRINCIPAL, ticket: 0, statics: null, preview: null, lastPath: null,
   current: null, previous: null, clicked: null, opener: null, focus: null, workspaces: {}, query: new URLSearchParams(),
   space: null, accounts: {}, lens: null, greeted: {}, recordTab: {}, queue: "mine", adding: null, found: null,
-  people: {}, settings: {}, zone: null, hello: false, switched: null, context: null,
+  people: {}, settings: {}, folks: null, zone: null, hello: false, switched: null, context: null,
 };
 // A workspace identifier as the server makes them. Anything else in the address is ignored.
 const WORKSPACE_ID = /^ws-[0-9a-f]{16}$/;
@@ -231,33 +231,71 @@ async function account() {
 
 function h(tag, attrs, ...children) {
   const el = document.createElement(tag);
+  // A sample file's text and a code are shown as they are. Everywhere else a date is worded as a date.
+  const says = QUOTED.has(tag) ? String : worded;
   for (const [name, value] of Object.entries(attrs || {})) {
     if (value === null || value === undefined || value === false) continue;
     if (name === "class") el.className = value;
     else if (typeof value === "function") el.addEventListener(name, value);
     else if (value === true) el.setAttribute(name, "");
-    else el.setAttribute(name, String(value));
+    else el.setAttribute(name, SPOKEN.has(name) ? says(value) : String(value));
   }
   for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
-    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    el.append(child instanceof Node ? child : document.createTextNode(says(child)));
   }
   return el;
 }
 
-// A moment in words, in the zone the workspace chose or, failing that, this computer's. The zone is always named.
+// --- dates and times: one form for every screen ---------------------------------------------------
+// "Wed 30 Dec 2026", and "Wed 30 Dec 2026, 09:30" with a time of day, always in the page's one zone: the zone the
+// workspace chose or, failing that, this computer's. The header names that zone beside the as-of time, once, and a
+// print names it at its top. A time that counts somewhere else, such as a legal date in another zone, names its own.
+const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const zoneOf = () => state.zone || Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
-const zoneWords = (zone) => (/^(?:Etc\/)?UTC$/.test(zone) ? "UTC" : `${zone.split("/").pop().replace(/_/g, " ")} time`);
-function timeWords(iso, { seconds = false } = {}) {
+const isUtc = (zone) => /^(?:Etc\/)?UTC$/.test(zone);
+const zoneWords = (zone) => (isUtc(zone) ? "UTC" : `${zone.split("/").pop().replace(/_/g, " ")} time`);
+// "ET" where a zone has such a short name, "London time" where it has none.
+function zoneShort(zone) {
+  if (isUtc(zone)) return "UTC";
+  const part = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "shortGeneric" }).formatToParts(new Date(0)).find((x) => x.type === "timeZoneName");
+  return part && /^[A-Z]{2,4}$/.test(part.value) ? part.value : zoneWords(zone);
+}
+// The zone of a time, named only where it is not the page's own.
+const zoneNote = (zone) => (zone && zone !== zoneOf() ? ` ${zoneShort(zone)}` : "");
+const dateWords = (year, month, date) => `${WEEKDAY[new Date(Date.UTC(year, month - 1, date)).getUTCDay()]} ${date} ${MONTH[month - 1]} ${year}`;
+function timeWords(iso, { zone = zoneOf() } = {}) {
   const at = new Date(iso);
   if (!iso || Number.isNaN(at.getTime())) return "not known";
-  const zone = zoneOf();
-  const part = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, weekday: "short", day: "numeric", month: "short",
-    year: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" }).formatToParts(at).map((x) => [x.type, x.value]));
-  return `${part.weekday} ${part.day} ${part.month} ${part.year}, ${part.hour}:${part.minute}${seconds ? `:${part.second}` : ""} ${zoneWords(zone)}`;
+  const part = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: zone, year: "numeric", month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit",
+    hourCycle: "h23" }).formatToParts(at).map((x) => [x.type, x.value]));
+  return `${dateWords(Number(part.year), Number(part.month), Number(part.day))}, ${part.hour}:${part.minute}`;
 }
 const when = (iso) => (iso ? timeWords(iso) : "not known");
-const day = (iso) => (iso ? iso.slice(0, 10) : "");
+// The same with its zone, for the header and for text that leaves the page: a copied message, a sheet, a print.
+const stampWords = (iso) => (iso ? `${timeWords(iso)} ${zoneShort(zoneOf())}` : "not known");
+// A local timestamp as the service wrote it, "2026-12-30T09:30:00-05:00", worded without moving it to another zone.
+function localWords(stamp) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(stamp || "");
+  return m ? `${dateWords(Number(m[1]), Number(m[2]), Number(m[3]))}${m[4] ? `, ${m[4]}:${m[5]}` : ""}` : stamp || "";
+}
+// The same, with its zone where that is not the page's own.
+const there = (local, zone) => (local ? `${localWords(local)}${zoneNote(zone)}` : "");
+// The day alone: of a date as it stands, of a moment as the page's zone has it.
+const day = (iso) => (!iso ? "" : /^\d{4}-\d{2}-\d{2}$/.test(iso) ? localWords(iso) : timeWords(iso).split(",")[0]);
+// A sentence written by the service keeps its dates in ISO form for the callers that are not people. Here they are
+// read by a person. A date that is part of a longer code or of a file's name is left alone.
+const QUOTED = new Set(["code", "pre", "textarea", "script"]);
+const SPOKEN = new Set(["title", "aria-label", "data-tip"]);
+const ZONED = /(\d{4}-\d{2}-\d{2}(?:T| )\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(?:[+-]\d{2}:\d{2})? \(([A-Z][A-Za-z]+\/[A-Za-z_/]+)\)(?:, \d{4}-\d{2}-\d{2}T[\d:.]+Z in UTC)?/g;
+const STAMP = /(?<![\w/.=-])\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?)?(?![\w-]|[./:+]\w)/g;
+function worded(text) {
+  const value = String(text === null || text === undefined ? "" : text);
+  if (!/\d{4}-\d{2}-\d{2}/.test(value)) return value;
+  return value.replace(ZONED, (_, local, zone) => `${localWords(local.replace(" ", "T"))}${zoneNote(zone)}`)
+    .replace(STAMP, (stamp) => (Number.isNaN(Date.parse(stamp)) ? stamp : /(?:Z|[+-]\d{2}:\d{2})$/.test(stamp) && stamp.includes("T") ? timeWords(stamp) : localWords(stamp)));
+}
 const words = (code) => String(code === null || code === undefined ? "" : code).replace(/_/g, " ");
 const cap = (text) => text.charAt(0).toUpperCase() + text.slice(1);
 const count = (n, noun, plural) => `${n} ${n === 1 ? noun : plural || `${noun}s`}`;
@@ -307,7 +345,7 @@ function evidence(ids, label = "Evidence") {
 }
 
 function fill(el, ...children) {
-  el.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false).map((c) => (c instanceof Node ? c : document.createTextNode(String(c)))));
+  el.replaceChildren(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false).map((c) => (c instanceof Node ? c : document.createTextNode(worded(c)))));
   return el;
 }
 
@@ -326,8 +364,8 @@ function head(title, lede, crumbs) {
 function asOf(context) {
   state.context = context;                           // the bar above the page says how old this answer is
   const stale = context.sources.filter((s) => s.status !== "fresh");
-  return `As of ${when(context.generated_at)} · ${context.sources.length - stale.length} of ${context.sources.length} connected sources up to date`
-    + (stale.length ? ` · out of date: ${stale.map((s) => s.label).join(", ")}` : "");
+  return `As of ${when(context.generated_at)}` + (state.coverage ? ` · ${state.coverage.says}` : "")
+    + (stale.length ? ` · not current: ${stale.map((s) => s.label).join(", ")}` : "");
 }
 
 function about(context) {
@@ -506,8 +544,10 @@ async function viewBrief() {
   const reads = space.principal.permissions.includes("inventory.read");
   const role = state.lens || "viewer";
   const [held, trend, desk, more] = await Promise.all([reads ? restrictions(null) : [], get("/v1/trend").catch(() => null),
-    role === "board" ? get("/v1/me/desk").catch(() => null) : null, kit.collect("brief", { space, role, board: page.board_copy })]);
-  const added = (part) => more.filter((item) => item && item.part === part && item.text);
+    role === "board" ? get("/v1/me/desk").catch(() => null) : null, kit.collect("brief", { space, role, board: page.board_copy, measures: page.coverage.measures })]);
+  state.coverage = state.coverage || page.coverage.measures.coverage;      // a board reader has the brief's answer and no other
+  // That a legal date is running is added only where the brief does not already give that date (INF-6).
+  const added = (part) => more.filter((item) => item && item.part === part && item.text && !(part === "date" && page.dates.length));
   const c = page.coverage;
   const most = Math.max(1, c.devices_managed || 0, ...page.tools.map((t) => t.computers));
   const printIt = h("button", { type: "button", class: "primary", id: "print-brief" }, "Print or save as PDF");
@@ -515,8 +555,7 @@ async function viewBrief() {
   // The same page with staff given by role. A reader who may see names chooses; one who may not is not offered them.
   const swap = reads ? h("button", { type: "button", id: "board-copy" }, page.board_copy ? "Full copy, with names" : "Board copy, without staff names") : null;
   if (swap) swap.addEventListener("click", () => { location.hash = link(page.board_copy ? "/reports/brief" : "/reports/board"); });
-  const dueWords = (d) => `${localWords(d.legal_due_local, true)}${d.zone ? `, ${d.zone.replace(/_/g, " ")} time` : ""}`;
-  const left = (hours) => (hours < 0 ? `overdue by ${-hours} h` : hours < 72 ? `in ${hours} h` : `in ${Math.floor(hours / 24)} days`);
+  const dueWords = (d) => `${localWords(d.legal_due_local)}${zoneNote(d.zone)}`;
   return h("div", {},
     role === "board" ? helloCard(role, space, desk, null) : null,
     h("div", { class: "row no-print", id: "brief-bar" }, head("One-page brief", "For someone who will not open DeputyGuard. Your browser prints it. Nothing is sent."), printIt, swap),
@@ -529,7 +568,7 @@ async function viewBrief() {
       tiles(page, "brief-tiles"),
       added("tile").length ? h("ul", { class: "brief-list", id: "brief-more-tiles" }, added("tile").map((item) => h("li", {}, item.figure !== undefined && item.figure !== null ? h("strong", {}, `${item.figure}${item.of ? ` of ${item.of}` : ""} `) : null, item.text))) : null,
       c.sources || c.systems ? h("div", { class: "graph-scroll plain" }, bars({ label: "What is covered, as counted from the connected sources", rows: [
-        ...(c.sources ? [{ label: "Sources up to date", value: c.sources_fresh, of: c.sources, tone: c.sources_fresh === c.sources ? "ok" : "warn", note: `${c.sources_fresh} of ${c.sources} connected` }] : []),
+        ...(state.coverage && state.coverage.of ? [coverageBar(state.coverage)] : []),
         ...(c.devices_managed ? [{ label: "Computers that reported", value: c.devices_reporting, of: c.devices_managed, tone: c.devices_reporting === c.devices_managed ? "ok" : "warn", note: `${c.devices_reporting} of ${c.devices_managed} listed` }] : []),
         ...(c.systems ? [{ label: "Systems with an accountable owner", value: c.systems - c.unowned, of: c.systems, tone: c.unowned ? "warn" : "ok", note: `${c.systems - c.unowned} of ${c.systems} on the list` }] : [])] })) : null,
       h("p", { class: "small", id: "brief-not-assessed" }, h("strong", {}, "Not assessed against a rule set: "), page.not_assessed.says),
@@ -545,7 +584,7 @@ async function viewBrief() {
       h("h2", {}, "Legal dates"),
       page.dates.length || added("date").length ? h("ul", { class: "due-strip", id: "brief-dates" },
         page.dates.map((d) => h("li", { class: `due ${d.hours_left < 24 ? "high" : d.hours_left < 72 ? "medium" : ""}` },
-          h("div", {}, h("div", { class: "due-when" }, dueWords(d)), h("div", { class: "due-left" }, left(d.hours_left))),
+          h("div", {}, h("div", { class: "due-when" }, dueWords(d)), h("div", { class: "due-left" }, hoursWords(d.hours_left))),
           h("div", { class: "due-what" }, h("div", { class: "due-kind" }, d.incident ? `Legal due · ${d.incident}` : "Legal due"), d.title),
           h("div", { class: "small" }, d.who))),
         added("date").map((item) => h("li", { class: "due" }, h("div", { class: "due-when" }, item.due || "No date set"), h("div", { class: "due-what" }, item.text), h("div", { class: "small" }, item.who || "Nobody named"))))
@@ -599,15 +638,6 @@ const HELLO = {
 };
 const ROLE_NAME = { technician: "IT operator", reviewer: "Reviewer", security: "Security lead", compliance: "Compliance officer", legal: "Counsel", auditor: "Internal audit",
   viewer: "Viewer", owner: "Business owner", board: "Board or committee reader", records: "Records manager", privacy: "Privacy officer", risk: "Risk owner", steward: "Data steward" };
-const WEEKDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const MONTH = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-// "Wed 30 Dec, 09:30" from a local timestamp as the service wrote it, without moving it to this browser's zone.
-function localWords(stamp, year = false) {
-  const m = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2}))?/.exec(stamp || "");
-  if (!m) return stamp || "";
-  const weekday = WEEKDAY[new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()];
-  return `${weekday} ${Number(m[3])} ${MONTH[Number(m[2]) - 1]}${year ? ` ${m[1]}` : ""}${m[4] ? `, ${m[4]}:${m[5]}` : ""}`;
-}
 // How long until a time, counted from the workspace's own clock and never from this computer's.
 function until(dueUtc, asOf) {
   const hours = (Date.parse(dueUtc) - Date.parse(asOf)) / 3600000;
@@ -618,20 +648,23 @@ function until(dueUtc, asOf) {
   return [`in ${Math.floor(hours / 24)} days`, ""];
 }
 
-// Dates that are due, one row each: when, how long is left, what, and whose it is.
+// A clock that can still run out. One that was met, or that nobody has to answer, is not among the dates running.
+const running = (c) => Boolean(c.legal_due_utc) && ["running", "precautionary", "overdue"].includes(c.status);
+// A page states a deadline's time once (INF-6). Where the same date comes up again it says where the time stands.
+const STATED = "At the top of this page";
+
+// Dates that are running, one row each: when, how long is left, what, and whose it is. Soonest at the top.
 function dueStrip(clocks, asOf, id) {
-  // What is still running comes first, soonest at the top. What is finished follows.
-  const rows = clocks.filter((c) => c.legal_due_utc).sort((a, b) => (a.status !== "running") - (b.status !== "running") || a.legal_due_utc.localeCompare(b.legal_due_utc));
+  const rows = clocks.filter(running).sort((a, b) => a.legal_due_utc.localeCompare(b.legal_due_utc));
   if (!rows.length) return h("p", { class: "empty", id }, "No date is running in this workspace.");
   return h("ul", { class: "due-strip", id }, rows.map((c) => {
-    const done = c.status !== "running";
-    const [left, tone] = done ? ["", ""] : until(c.legal_due_utc, asOf);
+    const [left, tone] = until(c.legal_due_utc, asOf);
     const target = c.incident ? link(`/incident/${c.incident.id}`) : link("/deadlines");
-    return h("li", { class: `due ${done ? "done" : tone}` },
-      h("div", {}, h("div", { class: "due-when" }, localWords(c.legal_due_local, true)), h("div", { class: "due-left" }, done ? cap(words(c.status)) : left)),
+    return h("li", { class: `due ${tone}` },
+      h("div", {}, h("div", { class: "due-when" }, there(c.legal_due_local, c.zone)), h("div", { class: "due-left" }, left)),
       h("div", { class: "due-what" }, h("div", { class: "due-kind" }, c.incident ? `Legal due · ${c.incident.number}` : "Legal due"),
         h("a", { href: target }, c.obligation.title),
-        h("div", { class: "muted small" }, `${c.zone ? `${c.zone.replace(/_/g, " ")} time. ` : ""}${c.internal_target_local ? `Internal target ${localWords(c.internal_target_local, true)}. ` : ""}To: ${c.recipient || "not recorded"}.`)),
+        h("div", { class: "muted small" }, `${c.internal_target_local ? `Internal target ${localWords(c.internal_target_local)}${zoneNote(c.zone)}. ` : ""}To: ${c.recipient || "not recorded"}.`)),
       h("div", {}, c.owner && c.owner.name ? h("span", { class: "small" }, c.owner.name) : tag("Nobody named", "medium")));
   }));
 }
@@ -713,13 +746,18 @@ function sinceCard(desk) {
     h("p", { class: "small" }, h("a", { href: link("/trend") }, "Compare with earlier periods")));
 }
 
+// The coverage sentence as a bar: the sources expected, and how many of them are connected.
+const coverageBar = (m) => ({ label: "Expected sources connected", value: m.figure, of: m.of, tone: m.says.endsWith("all current") && m.figure === m.of ? "ok" : "warn", note: `${m.figure} of ${m.of}` });
+
 // The three figures a reader asks for first: what is not covered, what waits for a decision, and the next legal
 // date as this role may see it. Counted by the server, on Today and on the brief alike.
+const hoursWords = (hours) => (hours < 0 ? `overdue by ${-hours} h` : hours < 72 ? `in ${hours} h` : `in ${Math.floor(hours / 24)} days`);
+
 function tiles(page, id) {
   if (!page || !page.tiles || !page.tiles.length) return null;
   return h("div", { class: "statline tiles", id }, page.tiles.map((t) => h("div", { class: `stat tile ${t.tone === "plain" ? "" : t.tone}`, "data-key": t.key },
-    h("span", { class: "stat-figure" }, t.key === "next_legal_date" && t.zone ? localWords(t.figure) : t.figure, t.of ? h("span", { class: "stat-of" }, ` of ${t.of}`) : null),
-    h("span", { class: "stat-says" }, t.label, t.key === "next_legal_date" && t.zone ? ` · ${t.zone.replace(/_/g, " ")} time · ${t.hours_left < 0 ? `overdue by ${-t.hours_left} h` : t.hours_left < 72 ? `in ${t.hours_left} h` : `in ${Math.floor(t.hours_left / 24)} days`}` : ""),
+    h("span", { class: "stat-figure" }, t.key === "next_legal_date" && t.zone ? hoursWords(t.hours_left) : t.figure, t.of ? h("span", { class: "stat-of" }, ` of ${t.of}`) : null),
+    h("span", { class: "stat-says" }, t.label),
     h("span", { class: "stat-from" }, t.from))));
 }
 
@@ -777,7 +815,7 @@ async function viewToday() {
       h("li", {}, "Read the dates that are running and the incidents behind them"), h("li", {}, "Read the workspace log: who asked for what, and what was refused"))),
     h("div", {}, h("h3", {}, "You cannot"), h("ul", {}, h("li", {}, "Edit, decide, import or assign anything"), h("li", {}, "See matter titles: those are counsel's"))))) : null;
   const sources = page.context.sources;
-  const fresh = sources.filter((src) => src.status === "fresh").length;
+  const covered = state.coverage;
 
   return h("div", { class: "workbench" },
     found ? foundPanel(found, page, space, products, agents) : null,
@@ -804,8 +842,8 @@ async function viewToday() {
         h("div", {}, h("dt", {}, "Sources out of date"), h("dd", { class: "num" }, s.sources_overdue))),
       h("p", { id: "coverage", class: s.devices_managed !== null && s.devices_reporting < s.devices_managed ? "warning" : "muted" },
         s.coverage_note || "No device-level source has listed a device, so nothing here says how many devices are covered."),
-      sources.length ? h("div", { class: "graph-scroll plain" }, bars({ label: "What the connected sources cover", rows: [
-        { label: "Sources up to date", value: fresh, of: sources.length, tone: fresh === sources.length ? "ok" : "warn", note: `${fresh} of ${sources.length} connected` },
+      covered && covered.of ? h("div", { class: "graph-scroll plain" }, bars({ label: "What the connected sources cover", rows: [
+        coverageBar(covered),
         ...(s.devices_managed ? [{ label: "Computers that reported", value: s.devices_reporting, of: s.devices_managed, tone: s.devices_reporting === s.devices_managed ? "ok" : "warn", note: `${s.devices_reporting} of ${s.devices_managed} listed` }] : [])] })) : null,
       space.plan.limits.inventory_sources !== null && sources.some((src) => /device|application/i.test(src.label))
         ? h("p", { class: "muted small", id: "one-list" }, `The ${space.plan.edition} plan keeps ${count(space.plan.limits.inventory_sources, "computer list")}.`,
@@ -1217,9 +1255,9 @@ function proposalCard(card, space, role) {
       : h("span", { class: "muted" }, owner ? "Nobody answers for this system." : "No backup is named."))];
   if (held) {
     parts.push(h("p", {}, "Proposed: ", h("strong", {}, flaggedName(held.owner.name || "Someone no longer on the roster")),
-      ` · recorded ${day(held.assigned_at)} by ${held.assigned_by} · `, tag(...(PROPOSAL[held.state] || [words(held.state), ""]))));
+      ` · recorded ${day(held.assigned_at)} by ${actor(held.assigned_by)} · `, tag(...(PROPOSAL[held.state] || [words(held.state), ""]))));
     if (held.recorded_at) {
-      parts.push(h("p", {}, `${held.state === "accepted" ? "Acceptance" : "Their answer"} recorded ${day(held.recorded_at)} by ${held.recorded_by}: `,
+      parts.push(h("p", {}, `${held.state === "accepted" ? "Acceptance" : "Their answer"} recorded ${day(held.recorded_at)} by ${actor(held.recorded_by)}: `,
         h("q", {}, held.said || ""), held.next_review ? ` Next review ${held.next_review}.` : ""));
     }
     if (held.question && held.state === "awaiting_acceptance") {
@@ -1267,7 +1305,7 @@ function keepCard(card, space) {
   return h("div", { class: "card", id: "keep" },
     h("h3", {}, "Keep, and review again"),
     review
-      ? h("p", {}, "Next review: ", h("strong", {}, review.next_review), ` · recorded ${day(review.recorded_at)} by ${review.recorded_by} `, review.overdue ? tag("Overdue", "medium") : null)
+      ? h("p", {}, "Next review: ", h("strong", {}, review.next_review), ` · recorded ${day(review.recorded_at)} by ${actor(review.recorded_by)} `, review.overdue ? tag("Overdue", "medium") : null)
       : h("p", { class: "muted" }, "No review date has been recorded."),
     h("p", { class: "muted small", id: "keep-says" }, keep ? keep.reason : "",
       // "Above" is said only where the form to propose an owner is drawn above.
@@ -1323,7 +1361,7 @@ function contractCard(card, contract, space) {
     h("div", { class: "card", id: "contract" },
       h("p", {}, h("span", { id: "contract-state", class: `tag ${(CONTRACT[contract.state] || ["", ""])[1]}` }, (CONTRACT[contract.state] || [words(contract.state)])[0]),
         " How to turn this off, agreed while it is still running. Recording it stops nothing."),
-      h("p", { class: "muted small" }, contract.recorded ? `Last recorded ${day(contract.recorded.at)} by ${contract.recorded.by}.` : "Nothing has been recorded yet. What follows is rebuilt from evidence."),
+      h("p", { class: "muted small" }, contract.recorded ? `Last recorded ${day(contract.recorded.at)} by ${actor(contract.recorded.by)}.` : "Nothing has been recorded yet. What follows is rebuilt from evidence."),
       contract.changed_since_recorded.length ? h("div", { class: "verdict medium" }, h("strong", {}, "Changed since it was recorded"),
         `${list(contract.changed_since_recorded)}. Nobody has agreed how to turn that off.`) : null,
       h("h4", {}, `Gaps (${contract.gaps.length})`),
@@ -1922,7 +1960,7 @@ async function viewRequests(tab) {
         { label: "Actual", cell: (r) => [tag(...(ACTUAL[r.actual_status] || [words(r.actual_status), ""])), r.actual.length ? h("div", { class: "muted small" }, `listed: ${ops(r.actual)}`) : null] },
         { label: "State", cell: (r) => tag(...(REQUEST_STATE[r.state] || [words(r.state), ""])) },
         { label: "Ends", cell: (r) => r.expires_on },
-        { label: "Asked by", cell: (r) => `${r.requested_by} · ${day(r.requested_at)}` },
+        { label: "Asked by", cell: (r) => `${actor(r.requested_by)} · ${day(r.requested_at)}` },
       ], page.requests, page.can_propose
         ? "No access request has been recorded in this workspace yet."
         : "No access request has been recorded in this workspace. This sign-in cannot draft one."),
@@ -2068,11 +2106,11 @@ async function viewRequest(id) {
     h("div", { class: "three", id: "three" },
       h("div", { class: "card" }, h("h3", {}, "Requested"),
         h("p", {}, h("strong", {}, cap(ops(requested.operations))), ` on ${r.resource.name}, until ${requested.expires_on}.`),
-        h("p", { class: "muted small" }, `Asked by ${requested.by} on ${day(requested.at)}${requested.client === "mcp" ? ", through an assistant, as a draft" : ""}.`)),
+        h("p", { class: "muted small" }, `Asked by ${actor(requested.by)} on ${day(requested.at)}${requested.client === "mcp" ? ", through an assistant, as a draft" : ""}.`)),
       h("div", { class: "card" }, h("h3", {}, "Approved"),
         r.approved
           ? [h("p", {}, h("strong", {}, cap(ops(r.approved.operations))), ` until ${r.approved.until}.`),
-            h("p", { class: "muted small" }, "Decided by ", h("span", { id: "approved-by" }, r.approved.by), ` on ${day(r.approved.at)}.`, r.approved.note ? ` Note: ${r.approved.note}` : ""),
+            h("p", { class: "muted small" }, "Decided by ", h("span", { id: "approved-by" }, actor(r.approved.by)), ` on ${day(r.approved.at)}.`, r.approved.note ? ` Note: ${r.approved.note}` : ""),
             h("p", { class: "muted small" }, "A record of a decision. It granted nothing.")]
           : h("p", { class: "muted" }, "Nothing has been approved.")),
       h("div", { class: "card" }, h("h3", {}, "Actual"),
@@ -2105,7 +2143,7 @@ async function viewRequest(id) {
       h("dt", {}, "How to disconnect it"), h("dd", {}, r.exit_action))),
 
     h("h2", {}, "History"),
-    h("ul", { class: "timeline" }, r.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${line.by}`))))),
+    h("ul", { class: "timeline" }, r.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${actor(line.by)}`))))),
     about(r.context));
 }
 
@@ -2508,7 +2546,7 @@ async function viewQuarantine(id) {
     h("p", { id: "review-line" }, c.review.says),
     c.deployment ? h("p", { id: "case-deployment-says" }, `This case covers one deployment: ${c.deployment.label}. Outside it: ${c.deployment.outside.length ? list(c.deployment.outside) : "nothing listed"}.`) : null,
     incident ? h("div", { id: "incident-from" }, incident) : null,
-    h("p", { class: "muted small" }, `As of ${when(c.as_of)} · asked by ${c.requested_by} on ${day(c.requested_at)}${c.requested_through === "mcp" ? " through an assistant, as a draft" : ""}`,
+    h("p", { class: "muted small" }, `As of ${when(c.as_of)} · asked by ${actor(c.requested_by)} on ${day(c.requested_at)}${c.requested_through === "mcp" ? " through an assistant, as a draft" : ""}`,
       ` · decided by ${c.decision_owner.name || "nobody named"}`,
       c.asset.id && ID.test(c.asset.id) ? [" · ", h("a", { href: link(`/asset/${c.asset.id}`) }, "Open the record")] : null),
     h("p", { class: "muted small", id: "simulation" }, c.simulation),
@@ -2596,7 +2634,7 @@ async function viewQuarantine(id) {
       h("div", { class: "card", id: "work-in-flight" },
         h("p", { class: "muted small" }, "What it had started and not finished. Each item needs an outcome before a release can be drafted, and nothing runs again unless a release plan names it."),
         c.work_in_flight.map((i) => {
-          if (i.outcome) return h("div", { class: "row" }, h("span", { class: "mono" }, i.id), i.note, tag(OUTCOME[i.outcome.outcome] || cap(words(i.outcome.outcome)), "plain"), h("span", { class: "muted small" }, `by ${i.outcome.by}`));
+          if (i.outcome) return h("div", { class: "row" }, h("span", { class: "mono" }, i.id), i.note, tag(OUTCOME[i.outcome.outcome] || cap(words(i.outcome.outcome)), "plain"), h("span", { class: "muted small" }, `by ${actor(i.outcome.by)}`));
           const what = h("select", { id: `outcome-${i.id}`, "aria-label": `Outcome for ${i.id}` }, Object.entries(OUTCOME).map(([value, label]) => h("option", { value }, label)));
           return h("div", { class: "row" }, h("span", { class: "mono" }, i.id), i.note,
             offers.has("outcome") ? [what, recorder(`record-outcome-${i.id}`, "Record outcome", false, () => ({ item: i.id, outcome: what.value }), `${base}/outcomes`)] : tag("No outcome yet", "medium"));
@@ -2612,7 +2650,7 @@ async function viewQuarantine(id) {
     release || releaseControls || c.state === "open" ? h("h2", {}, "Release") : null,
     release ? h("div", { class: "card", id: "release" },
       h("div", { class: "row" }, tag(cap(words(release.state)), release.state === "complete" ? "ok" : release.state === "failed" || release.state === "rejected" ? "high" : "medium"),
-        h("span", { class: "muted small" }, `Drafted by ${release.author}${release.approver ? ` · approved by ${release.approver}` : ""} · accepted by ${release.owner}`)),
+        h("span", { class: "muted small" }, `Drafted by ${actor(release.author)}${release.approver ? ` · approved by ${actor(release.approver)}` : ""} · accepted by ${release.owner}`)),
       release.resolution ? h("p", {}, release.resolution) : null,
       release.note ? h("p", { class: "muted" }, `Reviewer's note: ${release.note}`) : null,
       h("h4", {}, "Order of return"),
@@ -2626,7 +2664,7 @@ async function viewQuarantine(id) {
     !release && !releaseControls && c.state === "open" ? h("p", { class: "muted", id: "no-release" }, "No release plan has been drafted. Nothing returns to service by itself: a date passing releases nothing.") : null,
 
     c.closure ? [h("h2", {}, "Closed"), h("div", { class: "card", id: "closure" }, h("p", {}, c.closure.statement),
-      h("p", { class: "muted small" }, `Closed by ${c.closure.by} on ${day(c.closure.at)}. ${c.closure.handover.name || "Someone"} looks after what stays in place. ${c.closure.note}`))] : null,
+      h("p", { class: "muted small" }, `Closed by ${actor(c.closure.by)} on ${day(c.closure.at)}. ${c.closure.handover.name || "Someone"} looks after what stays in place. ${c.closure.note}`))] : null,
     close,
 
     section("Proposed hand-offs", `${c.handoffs.length} · none sent by DeputyGuard`, false,
@@ -2977,7 +3015,7 @@ async function viewDestruction(id) {
     return h("div", { class: "card record sample" },
       h("h4", {}, `${sample.label} · version ${sample.generation}`, " ", tag(sample.validity === "current" ? "Sample · current" : "Sample · superseded", sample.validity === "current" ? "plain" : "high")),
       h("p", {}, sample.statement),
-      h("p", { class: "muted small" }, `As of ${when(sample.as_of)} · ${count(sample.targets.length, "target")} · signed by ${sample.signed_by_says || sample.signed_by} · disposal list ${sample.manifest_digest.slice(0, 19)}… · a sample document, never an actual certificate`),
+      h("p", { class: "muted small" }, `As of ${when(sample.as_of)} · ${count(sample.targets.length, "target")} · signed by ${sample.signed_by_says || actor(sample.signed_by)} · disposal list ${sample.manifest_digest.slice(0, 19)}… · a sample document, never an actual certificate`),
       h("details", { class: "evidence" }, h("summary", {}, "Read the sample"), h("pre", { class: "sample-text" }, sample.text)),
       h("div", { class: "row" }, save, json));
   };
@@ -3235,7 +3273,7 @@ async function viewRetirement(id) {
     h("h2", {}, "The plan"),
     h("div", { class: "card", id: "plan" },
       h("p", {}, h("span", { class: "mono" }, `${c.plan.digest.slice(0, 19)}…`), ` · revision ${c.plan.revision} · `, tag(...pair(APPROVAL, approval.state)),
-        approval.by ? h("span", { class: "muted small", id: "approved-by" }, ` ${approval.state === "rejected" ? "by" : "approved by"} ${approval.by_says || approval.by} on ${day(approval.at)}${approval.state === "current" ? ` · lasts until ${day(approval.expires_at)}` : ""}`) : null),
+        approval.by ? h("span", { class: "muted small", id: "approved-by" }, ` ${approval.state === "rejected" ? "by" : "approved by"} ${approval.by_says || actor(approval.by)} on ${day(approval.at)}${approval.state === "current" ? ` · lasts until ${day(approval.expires_at)}` : ""}`) : null),
       approval.note ? h("p", { class: "muted" }, `Reviewer's note: ${approval.note}`) : null,
       c.plan.changed ? h("div", { class: "verdict medium", id: "plan-changed" }, h("strong", {}, "What the sources show has changed since this plan was written"),
         h("ul", { class: "unknowns" }, c.plan.changes.map((x) => h("li", {}, x)))) : null,
@@ -3257,7 +3295,7 @@ async function viewRetirement(id) {
         k.evidence_class ? h("div", { class: "muted small" }, `${EVIDENCE_CLASS[k.evidence_class] || cap(words(k.evidence_class))}${k.last_confirmed_at ? ` · ${when(k.last_confirmed_at)}` : ""}`) : null,
         evidence(k.evidence, "System reports"),
         k.history.length ? h("details", { class: "evidence check-history" }, h("summary", {}, `Each time it was read (${k.history.length})`),
-          h("ul", {}, k.history.map((x) => h("li", {}, `${when(x.observed_at)} · ${x.source} reported ${words(x.result || x.kind)} · ${x.accepted ? "counted" : `not counted: ${x.why_not || "no reason recorded"}`} · brought in by ${x.brought_in_by}${x.via ? ` through ${words(x.via.replace(":", " "))}` : ""}`)))) : null] },
+          h("ul", {}, k.history.map((x) => h("li", {}, `${when(x.observed_at)} · ${x.source} reported ${words(x.result || x.kind)} · ${x.accepted ? "counted" : `not counted: ${x.why_not || "no reason recorded"}`} · brought in by ${actor(x.brought_in_by)}${x.via ? ` through ${words(x.via.replace(":", " "))}` : ""}`)))) : null] },
       { label: "Hand-off", cell: (k) => [RETIRE_TASK[k.task] ? h("div", { class: "muted small" }, RETIRE_TASK[k.task]) : null, handoff(k)] },
     ], c.checks)),
 
@@ -3277,7 +3315,7 @@ async function viewRetirement(id) {
           o.overdue ? [" ", tag("Review overdue", "high"), ` Nothing was assumed gone. ${o.escalated_to || "A named person"} decides what happens next.`] : null)))
         : h("p", { class: "muted", id: "nothing-remains" }, "Nothing is recorded as remaining. That covers what was declared, and nothing else."),
       c.holds.length ? [h("h4", {}, "Holds"), h("ul", { class: "unknowns", id: "holds" }, c.holds.map((x) => h("li", {}, h("strong", {}, x.item),
-        ` · ${x.basis || "no basis recorded"} · placed by ${x.placed_by}${x.custodian ? ` · ${x.custodian}` : ""}${x.review_on ? ` · review ${x.review_on}` : ""} · ${x.applied === "confirmed" ? "confirmed held by its system" : x.applied === "unknown" ? "its system could not be read" : "not yet confirmed by its system"}`,
+        ` · ${x.basis || "no basis recorded"} · placed by ${actor(x.placed_by)}${x.custodian ? ` · ${x.custodian}` : ""}${x.review_on ? ` · review ${x.review_on}` : ""} · ${x.applied === "confirmed" ? "confirmed held by its system" : x.applied === "unknown" ? "its system could not be read" : "not yet confirmed by its system"}`,
         x.complete ? null : ` · missing: ${list(x.missing)}`)))] : null,
       inQuarantine(c.recorded_in_quarantine),
       h("h4", {}, "Stays where it is"), h("ul", { class: "unknowns" }, c.preserve.map((p) => h("li", {}, p))),
@@ -3290,7 +3328,7 @@ async function viewRetirement(id) {
     c.records.length ? [h("h2", {}, "Records"),
       h("div", { id: "records" }, c.records.map((r) => h("div", { class: "card record" }, h("h4", {}, `Retirement Evidence Record · version ${r.generation}`),
         h("p", {}, r.statement),
-        h("p", { class: "muted small" }, `As of ${when(r.as_of)} · ${count(r.checks, "check")}${r.attested_checks ? ` · ${r.attested_checks} by attestation` : ""} · ${words(r.validity)}${r.signed_by ? ` · signed off by ${c.people.signed || r.signed_by}` : ""} · not a certificate and not a statement that anything was erased`))))] : null,
+        h("p", { class: "muted small" }, `As of ${when(r.as_of)} · ${count(r.checks, "check")}${r.attested_checks ? ` · ${r.attested_checks} by attestation` : ""} · ${words(r.validity)}${r.signed_by ? ` · signed off by ${c.people.signed || actor(r.signed_by)}` : ""} · not a certificate and not a statement that anything was erased`))))] : null,
     sign,
 
     h("h2", {}, "Other services"),
@@ -3338,7 +3376,7 @@ async function viewRetirement(id) {
     h("h2", {}, "What happened, in order"),
     h("div", { id: "case-chronology" }, chronology(c.chronology, { now: c.as_of })),
     h("h2", {}, "History"),
-    h("ul", { class: "timeline", id: "history" }, c.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${line.by_says || line.by}`),
+    h("ul", { class: "timeline", id: "history" }, c.history.map((line) => h("li", {}, h("time", { datetime: line.at }, when(line.at)), h("div", {}, line.text, h("span", { class: "muted small" }, ` · ${line.by_says || actor(line.by)}`),
       line.rows.length ? h("ul", { class: "history-rows" }, line.rows.map((row) => h("li", { class: "muted small" }, row))) : null)))),
     cancel,
     h("div", { class: "row" }, statusButton, h("span", { class: "muted small" }, "A plain-text summary of this page, made in this browser. Nothing is sent.")),
@@ -3938,7 +3976,7 @@ async function viewNotifications() {
         { label: "What happened", cell: (n) => [tag(...pair(DELIVERY, n.state)), n.resolved ? [" ", tag("No longer applies", "plain")] : null, h("div", { class: "small notice-state" }, n.state_words)] },
         { label: "Attempts (simulated)", cell: (n) => (n.attempts.length ? h("ul", { class: "attempts" }, n.attempts.map((a) => h("li", { class: "attempt" }, attempt(a))))
           : h("span", { class: "muted small" }, "None")) },
-        { label: "Seen", cell: (n) => (n.acknowledged_by ? `Seen by ${n.acknowledged_by}, ${when(n.acknowledged_at)}` : "Not yet marked as seen") },
+        { label: "Seen", cell: (n) => (n.acknowledged_by ? `Seen by ${actor(n.acknowledged_by)}, ${when(n.acknowledged_at)}` : "Not yet marked as seen") },
       ], sent.notices, "Nothing has been raised for this sign-in's role."),
       routes.can_change ? h("div", { class: "row" }, recorder("dispatch", "Deliver what is due", false, () => ({}), "/v1/notifications/dispatch")) : null),
     messages && messages.messages.length ? h("div", { class: "card", id: "messages-by-hand" },
@@ -3971,7 +4009,6 @@ const CLOCK = {
 };
 const SECTION_STATE = { supported: ["On record", "ok"], partial: ["Partly on record", "medium"], unsupported: ["Not on record", "high"] };
 const REPORT_KIND = { ai_governance_appendix: "AI governance evidence appendix", deadline_record: "Decision and deadline record" };
-const there = (local, zone) => (local ? `${local.slice(0, 10)} ${local.slice(11, 16)} (${zone})` : "");
 const named = (who) => (who && who.name ? who.name : "Nobody named");
 
 // What a sign-in may read of the regulated record beyond examinations: requirements, clocks and previews.
@@ -4136,7 +4173,7 @@ async function viewObligations() {
         { label: "State", cell: (a) => h("span", { class: `tag ${pair(APPLY_STATE, a.state)[1]} apply-state` }, pair(APPLY_STATE, a.state)[0]) },
         { label: "Decision", cell: (a) => [a.decision ? APPLIES[a.decision] : "", a.activity_words ? h("div", { class: "muted small" }, a.activity_words) : null] },
         { label: "Basis", cell: (a) => [a.basis || "", a.note ? h("div", { class: "muted small" }, `Reviewer: ${a.note}`) : null] },
-        { label: "By", cell: (a) => [a.decided_by || "", a.decided_for ? h("div", { class: "muted small" }, `For ${a.decided_for.name}`) : null, a.reviewed_by ? h("div", { class: "muted small" }, `Reviewed by ${a.reviewed_by}`) : null] },
+        { label: "By", cell: (a) => [a.decided_by ? actor(a.decided_by) : "", a.decided_for ? h("div", { class: "muted small" }, `For ${a.decided_for.name}`) : null, a.reviewed_by ? h("div", { class: "muted small" }, `Reviewed by ${actor(a.reviewed_by)}`) : null] },
         { label: "With", cell: (a) => (a.routed_to ? `${a.routed_to.role}${a.routed_to.name ? `: ${a.routed_to.name}` : ""}` : "") },
         ...(page.can.review ? [{ label: "Review", cell: review }] : []),
       ], page.applicability, "Applicability is decided once a rule set is switched on."),
@@ -4157,7 +4194,7 @@ function clockColumns(withIncident) {
     { label: "Started by", cell: (c) => (c.trigger ? [c.trigger.words, h("div", { class: "muted small" }, `${there(c.trigger.at_local, c.trigger.zone)}${c.trigger.confirmed ? "" : " · not confirmed"}`),
       h("div", { class: "muted small" }, c.method_words || "")] : c.method_words || "") },
     { label: "Goes to", cell: (c) => c.recipient || "" },
-    { label: "Legal due", cell: (c) => (c.legal_due_local ? [h("strong", { class: "legal-due" }, there(c.legal_due_local, c.zone)), h("div", { class: "muted small legal-utc" }, when(c.legal_due_utc))] : "") },
+    { label: "Legal due", cell: (c) => (withIncident && running(c) ? h("span", { class: "legal-due muted small" }, STATED) : c.legal_due_local ? [h("strong", { class: "legal-due" }, there(c.legal_due_local, c.zone)), zoneNote(c.zone) ? h("div", { class: "muted small legal-utc" }, stampWords(c.legal_due_utc)) : null] : "") },
     { label: "Internal target", cell: (c) => (c.internal_target_local ? there(c.internal_target_local, c.zone) : "") },
     { label: "Status", cell: (c) => [h("span", { class: `tag ${pair(CLOCK, c.status)[1]} clock-state` }, pair(CLOCK, c.status)[0]),
       c.review === "awaiting" && c.legal_due_utc ? [" ", tag("Awaiting counsel's review", "medium")] : null,
@@ -4190,21 +4227,20 @@ function clockActions(c, can) {
 // G-087: everything with a date on it, as one list: legal dates, this workspace's own targets, documents that
 // were asked for and exceptions. Only the first kind is a legal date, and each row says which kind it is.
 function datedThings(page, asked, cases) {
-  const open = (c) => ["running", "precautionary", "overdue"].includes(c.status);
   const endOf = (dayText) => `${dayText}T23:59:59Z`;       // a date with no time of day is placed at the end of that day
   const out = [];
   for (const c of page.clocks.filter((x) => x.legal_due_utc)) {
     const what = `${c.obligation.title} · ${c.incident ? c.incident.number : `yearly filing covering ${c.covers_year}`}`;
     const href = c.incident ? link(`/incident/${c.incident.id}`) : null;
-    const zone = c.zone ? `, ${c.zone.replace(/_/g, " ")} time` : "";
-    const [left, tone] = open(c) ? until(c.legal_due_utc, page.as_of) : ["", ""];
-    out.push({ at: c.legal_due_utc, kind: "Legal date", what, href, owner: named(c.owner), done: !open(c), tone: open(c) ? tone || "plain" : "plain",
-      state: open(c) ? left : pair(CLOCK, c.status)[0], local: c.legal_due_local ? `${localWords(c.legal_due_local, true)}${zone}` : null });
-    if (c.internal_target_utc && open(c)) {
+    const open = running(c);
+    const [left, tone] = open ? until(c.legal_due_utc, page.as_of) : ["", ""];
+    out.push({ at: c.legal_due_utc, kind: "Legal date", what, href, owner: named(c.owner), done: !open, tone: open ? tone || "plain" : "plain",
+      state: open ? left : pair(CLOCK, c.status)[0], local: open ? STATED : c.legal_due_local ? there(c.legal_due_local, c.zone) : null, elsewhere: !open && Boolean(zoneNote(c.zone)) });
+    if (c.internal_target_utc && open) {
       const passed = Date.parse(c.internal_target_utc) < Date.parse(page.as_of);
       out.push({ at: c.internal_target_utc, kind: "Internal target", what, href, owner: named(c.owner), hollow: true, tone: passed ? "high" : "plain",
         state: passed ? "Passed, and the legal date is still open" : until(c.internal_target_utc, page.as_of)[0],
-        local: c.internal_target_local ? `${localWords(c.internal_target_local, true)}${zone}` : null });
+        local: c.internal_target_local ? there(c.internal_target_local, c.zone) : null, elsewhere: Boolean(zoneNote(c.zone)) });
     }
   }
   for (const { e, r } of asked.filter((x) => !["produced", "withdrawn"].includes(x.r.status))) {
@@ -4222,6 +4258,9 @@ function datedThings(page, asked, cases) {
   return out.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }
 
+// "2026-12-28T09:00:00": a moment as the page's zone writes it, for working out where a day begins there.
+const localStamp = (iso) => new Intl.DateTimeFormat("sv-SE", { timeZone: zoneOf(), dateStyle: "short", timeStyle: "medium" }).format(new Date(iso)).replace(" ", "T");
+
 function datesAxis(dated, asOf) {
   const DAY = 86400000;
   const from = new Date(Date.parse(asOf) - 3 * DAY).toISOString();
@@ -4233,10 +4272,10 @@ function datesAxis(dated, asOf) {
     h("h3", {}, "Every date, on one line"),
     h("p", { class: "muted small" }, `Three days back and four weeks on from ${when(asOf)}. A filled mark is a legal date. A hollow mark is this workspace's own target, a document that was asked for or an exception: none of those is a legal date. A red mark has passed or is within a day.`,
       outside ? ` ${count(outside, "open date")} outside these days ${outside === 1 ? "is" : "are"} in the table only.` : ""),
-    h("div", { class: "diagram" }, h("div", { class: "graph-scroll" }, axis({ from, to, now: asOf, label: "Every open date of this workspace on a time axis. The table beneath lists the same dates.",
+    h("div", { class: "diagram" }, h("div", { class: "graph-scroll" }, axis({ from, to, now: asOf, offset: Date.parse(asOf) - Date.parse(`${localStamp(asOf)}Z`), label: "Every open date of this workspace on a time axis. The table beneath lists the same dates.",
       flags: inside.map((x) => ({ at: x.at, label: `${x.kind}: ${x.what}`, tone: x.tone, hollow: Boolean(x.hollow) })) }))),
     table([
-      { label: "When", cell: (x) => [x.local || when(x.at), x.local ? h("div", { class: "muted small" }, when(x.at)) : null] },
+      { label: "When", cell: (x) => [x.local || when(x.at), x.elsewhere ? h("div", { class: "muted small" }, stampWords(x.at)) : null] },
       { label: "What kind of date", cell: (x) => h("span", { class: `tag ${x.kind === "Legal date" ? "medium" : "plain"} dated-kind` }, x.kind) },
       { label: "What", cell: (x) => (x.href ? h("a", { href: x.href }, x.what) : x.what) },
       { label: "Owner", cell: (x) => x.owner },
@@ -4263,10 +4302,10 @@ async function viewDeadlines() {
   const client = choice("report-client", [["not_known", "Not known yet"], ["yes", "Yes"], ["no", "No"]]);
   const sender = h("select", { id: "report-sender" }, options(people, "Nobody named yet"));
   const moment = (input) => { const at = input.value ? new Date(input.value) : null; return at && !Number.isNaN(at.getTime()) ? at.toISOString().replace(/\.\d{3}Z$/, "Z") : null; };
-  const until = date("deadlines-before");
-  if (before) until.value = before;
+  const latest = date("deadlines-before");
+  if (before) latest.value = before;
   const show = h("button", { type: "button", id: "deadlines-show" }, "Show");
-  show.addEventListener("click", () => { location.hash = link("/deadlines", until.value ? { before: until.value } : undefined); });
+  show.addEventListener("click", () => { location.hash = link("/deadlines", latest.value ? { before: latest.value } : undefined); });
   const packs = cases.packs.flatMap((p) => [[`${p.id}|`, `${p.title} · not classified yet`], ...p.events.map((e) => [`${p.id}|${e.event}`, `${p.title} · ${e.words}`])]);
   const kind = choice("incident-kind", packs);
   const title = text("incident-title", { maxlength: "160" });
@@ -4275,11 +4314,11 @@ async function viewDeadlines() {
   return h("div", {},
     head("Deadlines", page.says, [h("a", { href: link("/reports") }, "Reports"), " / Deadlines"]),
     page.clocks.length ? [dueStrip(page.clocks, page.as_of, "deadline-strip"),
-      h("p", { class: "muted small" }, `Counted from ${when(page.as_of)}, in each date's own time zone. The table below gives the same dates with their rule and source.`)] : null,
+      h("p", { class: "muted small" }, `Counted from ${when(page.as_of)}, in each date's own time zone. The rule and source of each are under Every clock.`)] : null,
     before ? null : datesAxis(dated, page.as_of),
     h("div", { class: "card", id: "clocks" },
       h("h3", {}, before ? `Open clocks due before ${before}` : "Every clock"),
-      h("div", { class: "row" }, h("label", { for: "deadlines-before" }, "Only open clocks due before"), until, show,
+      h("div", { class: "row" }, h("label", { for: "deadlines-before" }, "Only open clocks due before"), latest, show,
         before ? h("a", { href: link("/deadlines") }, "Show every clock") : null),
       table([...clockColumns(true), ...(acting ? [{ label: "Record", cell: (c) => (c.incident ? null : clockActions(c, page.can)) }] : [])],
         page.clocks, before ? "No open clock is due before that date." : "No clock is recorded. A clock exists once a rule set is switched on and a fact is recorded.")),
@@ -4295,7 +4334,7 @@ async function viewDeadlines() {
         { label: "Classified as", cell: (i) => i.event_words || (i.pack ? "Not classified yet" : "No rule set, so no clocks") },
         { label: "Zone", cell: (i) => i.zone },
         { label: "Clocks running", num: true, cell: (i) => i.open_clocks },
-        { label: "Next legal due", cell: (i) => there(i.next_due_local, i.zone) },
+        { label: "Left to the next legal date", cell: (i) => (i.next_due_local ? cap(until(i.next_due_local, page.as_of)[0]) : "") },
         { label: "Review", cell: (i) => (i.awaiting_review ? tag("Awaiting counsel's review", "medium") : "") },
       ], cases.incidents, "No incident is recorded in this workspace."),
       cases.can.open ? h("details", { class: "evidence", id: "incident-form" },
@@ -4374,13 +4413,14 @@ async function viewIncident(id) {
     }
     return body;
   };
+  const titleOf = (key) => { const clock = inc.clocks.find((c) => c.obligation.key === key); return clock ? clock.obligation.title : words(key); };
   const reviewing = inc.can.review && newest && !newest.review && newest.by !== me;
   const act = (bid, label, outcome) => recorder(bid, label, false, () => ({ calculation: newest.number, outcome }), `/v1/incidents/${id}/review`);
   return h("div", {},
     head(`${inc.number} · ${inc.title}`, inc.says, [h("a", { href: link("/reports") }, "Reports"), " / ", h("a", { href: link("/deadlines") }, "Deadlines"), ` / ${inc.number}`]),
     h("div", { class: "card", id: "incident-summary" },
       inc.next ? h("p", { class: `verdict ${left[1] || "plain"}`, id: "incident-next" },
-        h("strong", {}, inc.next.overdue ? "A legal date has passed: " : "Next legal date: "), `${localWords(inc.next.due_local, true)}, ${inc.next.zone.replace(/_/g, " ")} time, ${left[0]}. ${inc.next.title}. `,
+        h("strong", {}, inc.next.overdue ? "A legal date has passed: " : "Next legal date: "), `${left[0]}. ${inc.next.title}. The due time is under Clocks. `,
         `Owner: ${inc.next.owner || "nobody named"}. `, inc.next.sender ? `Any notice would be sent by ${inc.next.sender}. ` : "Nobody is named to send a notice. ", "DeputyGuard sends nothing.")
         : h("p", { class: "verdict plain", id: "incident-next" }, inc.no_rule_set || "No legal date is running on this incident. That is what the records hold, not a statement that nothing is due."),
       h("p", { class: "muted small" }, recordedLine(inc.opened, "Opened"), inc.origin ? [" Opened from ", h("a", { id: "incident-origin", href: link(inc.origin.href) }, inc.origin.words), "."] : null)),
@@ -4422,17 +4462,17 @@ async function viewIncident(id) {
       chronology(inc.chronology.map((row) => ({ ...row, href: row.href ? link(row.href) : null })), { now: inc.as_of, label: `${inc.number}, in order` })),
     h("div", { class: "card", id: "incident-clocks" },
       h("h3", {}, "Clocks"),
-      h("p", { class: "muted" }, inc.pack ? `Classified as: ${inc.event_words || "not classified yet"}. Times are read in ${inc.zone} and given in UTC beside it.` : inc.no_rule_set),
+      h("p", { class: "muted" }, inc.pack ? `Classified as: ${inc.event_words || "not classified yet"}.${zoneNote(inc.zone) ? ` Times are read in ${zoneShort(inc.zone)}, and given in the zone of this page under them.` : ""}` : inc.no_rule_set),
       table([...clockColumns(false), ...(inc.can.decide || inc.can.receipt ? [{ label: "Record", cell: (c) => clockActions(c, inc.can) }] : [])], inc.clocks, inc.pack ? "This rule set has no clock." : "No rule set, so no clock.")),
     h("div", { class: "card", id: "facts" },
       h("h3", {}, "Facts, each with its own time"),
       table([
         { label: "Fact", cell: (f) => cap((inc.fact_names.find((n) => n.fact === f.fact) || { words: f.fact }).words) },
-        { label: "There", cell: (f) => `${there(f.local, f.zone)}${f.precision === "date" ? " · the day only" : ""}` },
-        { label: "UTC", cell: (f) => when(f.utc) },
+        { label: "When it happened", cell: (f) => `${there(f.local, f.zone)}${f.precision === "date" ? " · the day only" : ""}` },
+        { label: "UTC", cell: (f) => timeWords(f.utc, { zone: "UTC" }) },
         { label: "Confirmed", cell: (f) => tag(f.confirmed ? "Confirmed" : "Not confirmed", f.confirmed ? "ok" : "high") },
         { label: "Source", cell: (f) => f.source || "" },
-        { label: "Recorded", cell: (f) => `${f.recorded_by}, calculation ${f.calculation}` },
+        { label: "Recorded", cell: (f) => `${actor(f.recorded_by)}, calculation ${f.calculation}` },
       ], inc.facts, "No fact has been recorded, so no clock has started.")),
     people ? h("div", { class: "card", id: "population" },
       h("h3", {}, "People potentially affected: counts only"),
@@ -4448,10 +4488,10 @@ async function viewIncident(id) {
       h("h3", {}, "Every calculation, as it was worked out"),
       h("p", { class: "muted" }, "A change is a new calculation. Nothing gets looser until counsel reviews it; anything stricter applies at once."),
       inc.calculations.length ? h("ol", { class: "unknowns" }, inc.calculations.map((c) => h("li", { class: "calculation" },
-        h("strong", {}, `Calculation ${c.number}`), ` · ${when(c.at)} · ${c.by} · rule set version ${c.pack_version}. ${c.reason}. `,
-        c.review ? tag(c.review.outcome === "confirmed" ? `Confirmed by ${c.review.by}` : `Sent back by ${c.review.by}`, c.review.outcome === "confirmed" ? "ok" : "medium") : tag("Not reviewed", "medium"),
+        h("strong", {}, `Calculation ${c.number}`), ` · ${when(c.at)} · ${actor(c.by)} · rule set version ${c.pack_version}. ${c.reason}. `,
+        c.review ? tag(c.review.outcome === "confirmed" ? `Confirmed by ${actor(c.review.by)}` : `Sent back by ${actor(c.review.by)}`, c.review.outcome === "confirmed" ? "ok" : "medium") : tag("Not reviewed", "medium"),
         c.in_force ? [" ", tag("In force", "ok")] : null, c.superseded ? [" ", tag("Superseded, kept", "plain")] : null,
-        h("div", { class: "muted small" }, c.clocks.filter((k) => k.legal_due_utc).map((k) => `${k.key}: ${when(k.legal_due_utc)}`).join(" · ") || "No clock started in this calculation.")))) : h("p", { class: "empty" }, "Nothing has been worked out yet."),
+        h("div", { class: "muted small" }, c.clocks.filter((k) => k.legal_due_utc).map((k) => `${titleOf(k.key)}: ${c.in_force ? "the due time under Clocks" : when(k.legal_due_utc)}`).join(" · ") || "No clock started in this calculation.")))) : h("p", { class: "empty" }, "Nothing has been worked out yet."),
       reviewing ? h("div", { class: "row", id: "review-row" }, act("calculation-confirm", `Confirm calculation ${newest.number}`, "confirmed"), act("calculation-return", "Send it back", "returned")) : null),
     inc.can.record ? h("div", { class: "card", id: "record" },
       h("h3", {}, "Record what is now known"),
@@ -4558,7 +4598,7 @@ function connectorCard(k) {
       h("dt", {}, "Expected every"), h("dd", {}, `${k.refresh_hours} h, when someone asks it to read. Nothing here reads by itself.`),
       h("dt", {}, "Where it runs"), h("dd", {}, k.where),
       run ? [h("dt", {}, "Newest read"), h("dd", {}, `${when(run.at)} · ${run.pages_received} of ${run.pages_expected === null || run.pages_expected === undefined ? "an unknown number of" : run.pages_expected} pages · ${run.items_kept} kept, ${run.items_rejected} refused · ${count(run.requests, "request")}`)] : null,
-      k.enrolled_at ? [h("dt", {}, "Connected"), h("dd", {}, `${when(k.enrolled_at)} by ${k.enrolled_by}`)] : null),
+      k.enrolled_at ? [h("dt", {}, "Connected"), h("dd", {}, `${when(k.enrolled_at)} by ${actor(k.enrolled_by)}`)] : null),
     k.history ? h("p", { class: "muted small" }, k.history) : null,
     changed ? h("p", { class: "muted small", id: `schema-${k.key}` }, "The tools this server lists are not the ones that were approved. Nothing is read from it until someone approves the new listing. No listed tool is ever called.") : null,
     h("details", { class: "evidence" }, h("summary", {}, "How to disconnect"), h("p", { class: "small" }, k.how_to_disconnect)),
@@ -5851,7 +5891,10 @@ async function render() {
     // works in several is asked which, and is never dropped into one by a guess.
     space = await workspace().catch((error) => { none = error.code === "no_workspace"; several = error.code === "workspace_required"; return null; });
     state.lens = space ? await lens(space) : null;
-    state.zone = space ? await settings().then((page) => page.settings.time_zone || null).catch(() => null) : null;
+    const [zone, folks, measures] = space ? await Promise.all([settings().then((page) => page.settings.time_zone || page.shown_in || null).catch(() => null),
+      people().catch(() => null), Promise.resolve(kit.slot("measures")).catch(() => null)]) : [null, null, null];
+    if (ticket !== state.ticket) return;                  // a newer navigation reads its own workspace's zone and people
+    [state.zone, state.folks, state.coverage] = [zone, folks, measures ? measures.coverage : null];
     // A board or committee reader holds the brief and nothing else: any other screen it asks for opens the brief.
     if (space && state.lens === "board" && !BOARD_PLACES.has(route[3])) {
       if (ticket === state.ticket) location.replace(link("/reports/brief"));
@@ -5884,10 +5927,10 @@ async function render() {
   document.getElementById("workspace-plan").textContent = space ? `${space.plan.edition} plan${space.workspace.synthetic ? " · sample, read-only" : ""}` : path === "/" ? "Create one, or look around a sample" : "";
   // The badge on Workbench is the number of rows that need this person, as the workbench itself counts them. Until
   // the workbench offers that count, it is the number of notices waiting on them.
-  const [waiting, folks, mine, counted, needs] = await Promise.all([
+  const [waiting, folks, mine, needs] = await Promise.all([
     space ? get("/v1/me/attention").then((w) => w.items.filter((i) => !i.acknowledged).length).catch(() => 0) : 0,
     space ? people().catch(() => null) : null, account().catch(() => null),
-    space ? kit.slot("sourceCount") : null, space ? kit.slot("needsYou") : null]);
+    space ? kit.slot("needsYou") : null]);
   if (ticket !== state.ticket) return;
   shell(area, space, Number.isInteger(needs) ? needs : waiting, path, { folks, mine });
   crumbs(route, path, node);
@@ -5899,18 +5942,14 @@ async function render() {
   const chip = document.getElementById("as-of");
   const answer = state.context;
   if (space) {
-    // One count of sources for every screen: the sources expected, and how many of them are up to date. A source
-    // that is expected and not connected counts as not up to date. Without that count, the answer's own sources.
-    const shared = counted && Number.isInteger(counted.expected) && Number.isInteger(counted.current) ? counted : null;
-    const known = answer ? answer.sources : null;
-    const of = shared ? shared.expected : known ? known.length : null;
-    const fresh = shared ? shared.current : known ? known.filter((s) => s.status === "fresh").length : 0;
+    // The coverage sentence of every screen, as Inventory > Coverage states it.
+    const cover = state.coverage;
     // Two short lines in the header: when, and how much of what is expected is up to date. Read as one sentence.
-    fill(chip, h("span", { class: "as-of-when" }, `As of ${when(answer ? answer.generated_at : space.as_of)}`),
-      of === null ? null : [h("span", { class: "as-of-dot" }, " · "), h("span", { class: "as-of-cover" }, of ? `${fresh} of ${of} sources up to date` : "no source connected")]);
-    chip.className = `as-of${of !== null && fresh < of ? " behind" : ""}`;
+    fill(chip, h("span", { class: "as-of-when" }, `As of ${stampWords(answer ? answer.generated_at : space.as_of)}`),
+      cover ? [h("span", { class: "as-of-dot" }, " · "), h("span", { class: "as-of-cover" }, cover.says)] : null);
+    chip.className = `as-of${cover && cover.current < cover.of ? " behind" : ""}`;
     // The chip is cut short where the header has no room for all of it, so its whole text is also its tooltip.
-    chip.setAttribute("title", shared && typeof shared.says === "string" ? `${chip.textContent}. ${shared.says}` : chip.textContent);
+    chip.setAttribute("title", cover ? `As of ${stampWords(answer ? answer.generated_at : space.as_of)}. ${cover.detail}` : chip.textContent);
     chip.setAttribute("href", link(state.lens === "board" ? "/reports/brief" : "/settings"));
   }
   chip.hidden = !space;
@@ -5924,6 +5963,8 @@ async function render() {
     node.prepend(h("p", { class: "notice-plain", id: "switched-note", role: "status" }, state.switched));
     state.switched = null;
   }
+  // The header does not print, so a printed page says once, at its top, which zone its times are in.
+  if (space && node.prepend) node.prepend(h("p", { class: "print-only small", id: "print-zone" }, `Times are ${zoneShort(zoneOf())}. As of ${when(answer ? answer.generated_at : space.as_of)}.`));
   main.replaceChildren(node);
 
   let returned = null;
@@ -5991,8 +6032,10 @@ function answerable(a) {
 }
 
 function flaggedName(text) {
-  const value = String(text === null || text === undefined ? "" : text);
-  return UNUSUAL.test(value) ? [value, " ", h("span", { class: "tag plain unusual-name", title: "Shown exactly as the source wrote it. It is text here and cannot run." }, "Unusual characters in this name")] : value;
+  const raw = String(text === null || text === undefined ? "" : text);
+  // A date that is part of an imported name is the source's own writing: a text node is left as it stands.
+  const value = /\d{4}-\d\d-\d\d/.test(raw) ? document.createTextNode(raw) : raw;
+  return UNUSUAL.test(raw) ? [value, " ", h("span", { class: "tag plain unusual-name", title: "Shown exactly as the source wrote it. It is text here and cannot run." }, "Unusual characters in this name")] : value;
 }
 
 async function settings() {
@@ -6022,11 +6065,20 @@ async function people() {
   return state.people[key];
 }
 
-// "Recorded Mon 28 Dec 2026, 14:00:07 UTC by Dana Whitfield, IT operator", from a { by, by_says, at, recorded_at }.
+// Who did something, from what a record keeps: a sign-in's key becomes the person's name and role as this workspace
+// knows them. What already reads as words is left as it is.
+function actor(who, nameThen) {
+  if (!who) return nameThen || "nobody named";
+  if (/[\s,]/.test(who)) return who;
+  return state.folks ? state.folks.says(who, nameThen) : nameThen || "a person of this workspace";
+}
+
+// "Recorded Mon 28 Dec 2026, 14:00 by Dana Whitfield, IT operator", from a { by, by_says, at, recorded_at }. The time
+// is the workspace's own clock, the one every age on every screen is counted from. When this computer stored the
+// entry is kept with it and given by the service (recorded_at), and is not a second time on the screen.
 function recordedLine(entry, verb = "Recorded") {
   if (!entry) return null;
-  const stored = entry.recorded_at ? timeWords(entry.recorded_at, { seconds: true }) : `${when(entry.at)} (the time this computer stored it was not kept then)`;
-  return h("span", { class: "recorded-line" }, `${verb} ${stored} by ${entry.by_says || entry.by}.`);
+  return h("span", { class: "recorded-line" }, `${verb} ${when(entry.at || entry.recorded_at)} by ${entry.by_says || actor(entry.by)}.`);
 }
 
 // What happened, in order: day headers, then one row per entry with its time, a marker for its kind, a sentence,
@@ -6045,9 +6097,7 @@ function chronology(rows, { now = null, label = "What happened, in order", empty
     const later = Boolean(now) && Date.parse(row.at) > Date.parse(now);
     if (later && !ruled) { rowsList.append(h("li", { class: "chrono-now" }, `Now: ${timeWords(now)}`)); ruled = true; }
     if (dayWords !== lastDay) { rowsList.append(h("li", { class: "chrono-day" }, dayWords)); lastDay = dayWords; }
-    const differs = row.recorded_at && Math.abs(Date.parse(row.recorded_at) - Date.parse(row.at)) > 60000;
-    const meta = [row.who ? `By ${row.who}` : null, row.source ? `Source: ${row.source}` : null,
-      differs ? `Recorded ${timeWords(row.recorded_at, { seconds: true })}` : null].filter(Boolean).join(" · ");
+    const meta = [row.who ? `By ${actor(row.who)}` : null, row.source ? `Source: ${row.source}` : null].filter(Boolean).join(" · ");
     rowsList.append(h("li", { class: `chrono-row kind-${row.kind in KIND_WORDS ? row.kind : "fact"}${later ? " later" : ""}` },
       h("span", { class: "chrono-time" }, clock),
       h("span", { class: "chrono-mark", "aria-hidden": "true" }),
@@ -6114,7 +6164,7 @@ async function decorate(route, node, args, space) {
 const kit = {
   // building and reading
   h, get, send, link, state, table, head, tag, field, options, recorder, evidence, fill, section, risky, download,
-  when, day, words, cap, count, list, nm, timeWords, localWords, until, zoneOf, zoneWords, ID,
+  when, day, words, cap, count, list, nm, timeWords, localWords, stampWords, worded, there, actor, until, zoneOf, zoneWords, zoneShort, zoneNote, ID,
   render: () => render(), workspace, account, settings, people, recordedLine, chronology, checkStrip, copyButton, printButton,
   role: () => state.lens, principal: () => state.principal,
   viz: { axis, bars, flow, icon, mindmap, sample },
@@ -6140,6 +6190,7 @@ for (const module of PACKAGES) module.install(kit);
 function start() {
   // The diagram module draws in the namespace of an SVG element this page already holds.
   useNamespace(document.querySelector(".foot-mark").namespaceURI);
+  useWords(worded);
   // On a narrow screen the rail is a drawer under the Menu button. It closes when a destination is chosen.
   const side = document.getElementById("side");
   const menu = document.getElementById("menu-button");

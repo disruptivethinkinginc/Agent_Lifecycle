@@ -159,6 +159,15 @@ def _join(parts: list[str]) -> str:
     return parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1] if parts else ""
 
 
+def coverage_says(expected: int, connected: int, current: int) -> str:
+    """The one sentence about coverage, for the header, the workbench, the brief, Settings and Inventory (INF-3)."""
+    if not expected:
+        return "No source is expected yet"
+    return f"{connected} of {_n(expected, 'expected source')} connected, " + (
+        "none current" if not current else "all current" if current == connected else f"{current} current")
+
+
+
 def _are(count: int) -> str:
     return "is" if count == 1 else "are"
 
@@ -642,20 +651,13 @@ class Service:
         late = [g.boundary for g in cover.gaps if g.scope_id is not None]
         missing = [g.boundary for g in cover.gaps if g.scope_id is None]
         expected, connected, current = cover.boundaries.expected, cover.boundaries.connected, cover.boundaries.fresh
+        says = f"{coverage_says(expected, connected, current)}."
         if expected == 0:
-            says = "No source is expected yet. Import a list to add one."
-        else:
-            says = f"{_n(expected, 'source')} {_are(expected)} expected. "
-            says += (f"{connected} {_are(connected)} connected" if missing else
-                     f"{'It is' if expected == 1 else ('Both are' if expected == 2 else f'All {expected} are')} "
-                     "connected")
-            if missing:
-                says += f" and {len(missing)} {_are(len(missing))} not ({_join(missing)})"
-            says += ". "
-            if connected:
-                says += (f"Of the {connected} connected, {current} {_are(current)} current and {len(late)} "
-                         f"{_are(len(late))} not ({_join(late)})." if late else
-                         f"{'It is' if connected == 1 else f'All {connected} are'} current.")
+            says += " Import a list to add one."
+        if missing:
+            says += f" Not connected: {_join(missing)}."
+        if late:
+            says += f" Not current: {_join(late)}."
         if cover.restricted_scopes_omitted:
             says += f" {_n(cover.restricted_scopes_omitted, 'source')} outside your access {_are(cover.restricted_scopes_omitted)} not counted here."
         return {"expected": expected, "connected": connected, "current": current, "not_current": late,
@@ -675,26 +677,26 @@ class Service:
         other = len(listed) - kinds["automation"] - kinds["agent"] - kinds["tool"]
         if other:
             parts.append(f"{other} with no type stated")
-        systems = f"{_n(len(agents), 'system')} {_are(len(agents))} in this workspace"
-        if agents:
-            systems += f": {len(listed)} on your list" + (f" ({_join(parts)})" if parts else "")
-            if found:
-                systems += f" and {found} that a source found and nobody has listed"
-        systems += "."
+        # A system is what is on the list (INF-1). What a source found and nobody listed is counted beside, by name.
+        systems = f"{_n(len(listed), 'system')} {_are(len(listed))} in this workspace" + (f": {_join(parts)}." if parts else ".")
+        if found:
+            systems += f" A source also found {found} that nobody has listed: not a system until somebody registers it."
         today_sum = summary.ai_tools + summary.automations + summary.agents
         today = (f"Today shows three figures that count different things. AI tools ({summary.ai_tools}) are AI apps "
                  "named by a computer list or an application summary; they are applications, not systems. "
                  f"Automations ({summary.automations}) and agents ({summary.agents}) are systems on your list.")
-        if today_sum != len(agents):
-            uncounted = len(agents) - summary.automations - summary.agents
-            today += (f" The three add to {today_sum}, which is not the {_n(len(agents), 'system')}: "
+        if today_sum != len(listed):
+            uncounted = len(listed) - summary.automations - summary.agents
+            today += (f" The three add to {today_sum}, which is not the {_n(len(listed), 'system')}: "
                       + ("1 app is not a system" if summary.ai_tools == 1 else
                          f"{summary.ai_tools} apps are not systems")
                       + (f", and {_n(uncounted, 'system')} {_are(uncounted)} neither an automation nor an agent "
                          "on your list" if uncounted else "") + ".")
         rows = len(agents) + len(products)
-        download = (f"The inventory download holds {_n(rows, 'row')}: {_n(len(agents), 'system')} and "
-                    f"{_n(len(products), 'application')} that a computer list or an application summary names. "
+        others = len(products) - summary.ai_tools       # applications nobody calls AI: in the file, not in the table
+        held = [_n(len(listed), "system")] + ([f"{found} found and not registered"] if found else []) + ([_n(summary.ai_tools, "AI app")] if summary.ai_tools else []) \
+            + ([_n(others, "other application")] if others > 0 else [])
+        download = (f"The inventory download holds {_n(rows, 'row')}: {_join(held)}. "
                     "A row is one system or one application.")
         places = (f"These systems run in {_n(deployments, 'place')}: a system that runs in two places is one "
                   "system, counted in two places.")
@@ -715,7 +717,9 @@ class Service:
         }
 
     def _reviewed(self, an, agent) -> bool:
-        return agent.approval != "unreviewed" or self.ws._review(an, agent.key) is not None
+        """Reviewed has one meaning on every screen: the owner's review is recorded and in date (INF-2)."""
+        review = self.ws._review(an, agent.key)
+        return agent.lifecycle == "registered" and review is not None and not review.overdue
 
     def everything(self, ctx: AuthContext) -> Page:
         view, an = self.ws._open(ctx)
@@ -772,7 +776,7 @@ class Service:
             rows=rows, counts=counts, sources=self.source_count(view),
             reviewed={"reviewed": reviewed, "not_reviewed": len(systems) - reviewed, "of": len(systems),
                       "says": (f"{reviewed} of {_n(len(systems), 'system')} {'has' if reviewed == 1 else 'have'} been "
-                               "reviewed by a person. Reviewed means an approval or a review date is recorded.")
+                               "reviewed. Reviewed means the owner's review is recorded and in date.")
                       if systems else "No system is in this workspace yet."},
             download={"rows": counts["download_rows"], "systems": counts["systems"],
                       "applications": counts["applications"], "as_of": iso(view.now),
@@ -790,6 +794,7 @@ class Service:
     def coverage_summary(self, ctx: AuthContext) -> Page:
         view, an = self.ws._open(ctx)
         agents = view.agents()
+        agents = [a for a in agents if a.lifecycle == "registered"]     # the one population: what is registered
         reviewed = sum(1 for a in agents if self._reviewed(an, a))
         assessed = None
         if ctx.allows("compliance.read"):
@@ -818,7 +823,7 @@ class Service:
         else:
             headline = {"measure": "reviewed", "done": reviewed, "of": len(agents),
                         "says": (f"{reviewed} of {_n(len(agents), 'system')} {'has' if reviewed == 1 else 'have'} "
-                                 f"been reviewed by a person. {len(agents) - reviewed} "
+                                 f"been reviewed: the owner's review is recorded and in date. {len(agents) - reviewed} "
                                  f"{_are(len(agents) - reviewed)} not reviewed.") if agents else
                         "No system is in this workspace yet, so nothing has been reviewed."}
         unknown = list(NO_SOURCE_FOR)

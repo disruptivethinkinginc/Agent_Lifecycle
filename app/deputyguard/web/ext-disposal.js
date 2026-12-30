@@ -95,7 +95,7 @@ export function install(kit) {
         { label: "Covers", cell: (r) => r.covers },
         { label: "Kept for", cell: (r) => `${r.period}${r.trigger ? ` ${r.trigger}` : ""}` },
         { label: "Comes from", cell: (r) => r.basis || "Not said" },
-        { label: "Entered", cell: (r) => `Entered by ${r.entered_by}, not verified · ${day(r.entered_at)}` },
+        { label: "Entered", cell: (r) => `Entered by ${kit.actor(r.entered_by)}, not verified · ${day(r.entered_at)}` },
       ], page.rules, "No rule is written down yet. Until one is, a record set can still be given a date, and it says that no rule is named.")),
       page.can_manage ? h("div", { class: "card", id: "rule-form" }, h("h3", {}, "Add or change a rule"),
         h("p", { class: "muted small" }, "Saving a name that exists replaces what it says. Both versions stay in the log."),
@@ -254,10 +254,10 @@ export function install(kit) {
       h("div", { id: "recipes" }, table([
         { label: "Recipe", cell: (r) => h("strong", {}, r.name) }, { label: "Reason it carries", cell: (r) => r.reason },
         { label: "Declared items", cell: (r) => (r.items.length ? list(r.items.map((i) => i.name)) : "None") },
-        { label: "Saved", cell: (r) => `from ${r.from_case} by ${r.saved_by} · ${day(r.saved_at)}` },
+        { label: "Saved", cell: (r) => `from ${r.from_case} by ${kit.actor(r.saved_by)} · ${day(r.saved_at)}` },
       ], page.recipes, "No recipe is saved. One is saved from a retirement case, under Recovery, replacement and recipe.")),
       form,
-      page.cohorts.length ? section("Drafted from a recipe", String(page.cohorts.length), true, lines(page.cohorts.map((c) => `${when(c.at)} · ${c.recipe} · ${list(c.drafted)}${c.refused ? ` · ${c.refused} refused` : ""} · by ${c.drafted_by}`), "cohorts")) : null);
+      page.cohorts.length ? section("Drafted from a recipe", String(page.cohorts.length), true, lines(page.cohorts.map((c) => `${when(c.at)} · ${c.recipe} · ${list(c.drafted)}${c.refused ? ` · ${c.refused} refused` : ""} · by ${kit.actor(c.drafted_by)}`), "cohorts")) : null);
   }
 
   // --- the kinds of thing a retirement case can hold -------------------------------------------------------
@@ -330,7 +330,7 @@ export function install(kit) {
       page.plan ? h("div", { class: "card", id: "recovery-plan" }, h("h3", {}, "The plan"),
         h("dl", { class: "doc-stamp" }, h("dt", {}, "What would be restored"), h("dd", {}, page.plan.summary), h("dt", {}, "Where, apart from service"), h("dd", {}, page.plan.isolation),
           h("dt", {}, "Removed again before release"), h("dd", {}, page.plan.reapply)),
-        h("p", { class: "muted small" }, `Written by ${page.plan.written_by} · ${when(page.plan.written_at)}`,
+        h("p", { class: "muted small" }, `Written by ${kit.actor(page.plan.written_by)} · ${when(page.plan.written_at)}`,
           page.plan.review ? ` · ${page.plan.review.decision === "approve" ? "accepted" : "sent back"} by ${page.plan.review.by_says} · ${when(page.plan.review.at)}${page.plan.review.note ? ` · ${page.plan.review.note}` : ""}` : " · not reviewed by anyone else yet")) : null,
       reviewForm, planForm,
       h("h2", {}, "Restore drills"),

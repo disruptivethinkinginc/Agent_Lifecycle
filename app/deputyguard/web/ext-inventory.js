@@ -27,11 +27,7 @@ const VIEW_KEYS = ["c", "q", "type", "sort", "dir", "group", "cols", "v"];
 
 // A date with no time, in the one on-screen form: "Wed 30 Jun 2027".
 function dayWords(iso) {
-  const at = new Date(`${String(iso).slice(0, 10)}T00:00:00Z`);
-  if (!iso || Number.isNaN(at.getTime())) return NOT_RECORDED;
-  const part = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric" })
-    .formatToParts(at).map((x) => [x.type, x.value]));
-  return `${part.weekday} ${part.day} ${part.month} ${part.year}`;
+  return iso ? K.day(iso) : NOT_RECORDED;
 }
 
 // A cell of a file somebody will open in a spreadsheet: quoted, and never able to start a formula.

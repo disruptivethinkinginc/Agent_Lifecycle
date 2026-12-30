@@ -589,6 +589,7 @@ class Service:
         deadlines = self._read("deadlines_list", reader)
         applicability = (self._read("obligations_list", reader) or {}).get("applicability")
         changes = (self._read("changes_list", reader, since=iso(self.inv.clock() - WEEK)) or {}).get("changes", [])
+        measures = self._read("inventory_measures", reader) or {}
         summary = today.get("summary") or {}
         sources = (today.get("context") or {}).get("sources", [])
         base = self.ws.ext("base")
@@ -698,6 +699,8 @@ class Service:
             coverage={"sources": len(sources), "sources_fresh": len(sources) - len(stale),
                       "devices_managed": summary.get("devices_managed"), "devices_reporting": summary.get("devices_reporting"),
                       "ai_tools": summary.get("ai_tools", 0), "systems": len(agents), "unowned": len(unowned),
+                      # The same measures and the same sentence as every other screen, for a reader of the brief alone.
+                      "measures": {key: measures.get(key) for key in ("coverage", "approved", "reviewed")},
                       "note": summary.get("coverage_note") or "No device-level source has listed a device, so nothing "
                                                               "here says how many devices are covered."},
             sources=[{"label": s["label"], "status": s["status"], "last_observed_at": s["last_observed_at"]} for s in sources],
@@ -769,8 +772,8 @@ class Service:
         # Other people's entries only: not the reader's own, and not what the product or a sample's set-up stored
         # on nobody's behalf (the plan a new workspace starts on, for one).
         mine_out = [e for e in after if e.actor != ctx.principal and e.actor not in NOT_A_PERSON]
-        wall = store.wall() if callable(getattr(store, "wall", None)) else self.inv.clock()
-        recent = [e for e in events if e.recorded_at and e.recorded_at >= wall - WEEK]
+        now = self.inv.clock()              # the one clock every screen reads by, never this computer's (INF-5)
+        recent = [e for e in events if now - WEEK <= e.at <= now]
         tally = {"decided": 0, "verified": 0, "reopened": 0}
         for e in recent:
             kind = e.kind
@@ -812,7 +815,7 @@ class Service:
                    "says": ("Recorded by other people since you last marked this workspace as looked at."
                             if looked else "You have not marked this workspace as looked at yet, so this is everything "
                                            "other people have recorded in it.")},
-            week={**tally, "says": f"In the last 7 days by this computer's clock: {_plural(tally['decided'], 'decision')} "
+            week={**tally, "says": f"In the last 7 days: {_plural(tally['decided'], 'decision')} "
                                    f"recorded, {tally['verified']} verified or reviewed, {tally['reopened']} reopened, refused or withdrawn."},
             greeted=sorted(set(marks["greeted"])), can_mark=ctx.allows("attention.acknowledge"), tiles=tiles,
             says="Counts only, read under this workspace's own permissions. Nothing of one workspace appears in another.")

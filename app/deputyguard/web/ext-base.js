@@ -84,7 +84,7 @@ export function install(kit) {
       ["UTC", ...zones.filter((name) => name !== "UTC")].map((name) => h("option", { value: name, selected: name === zone }, name.replace(/_/g, " "))));
     return h("section", { class: "card", id: "time-zone" },
       h("h2", {}, "Times"),
-      h("p", {}, zone ? `Times are shown in ${kit.zoneWords(zone)}. ` : `No time zone is chosen for this workspace, so times are shown in this computer's zone (${kit.zoneWords(kit.zoneOf())}). `,
+      h("p", {}, zone ? `Times are shown in ${kit.zoneWords(zone)}. ` : page.shown_in ? `Times are shown in ${kit.zoneWords(page.shown_in)}, where this sample's organisation is. ` : `No time zone is chosen for this workspace, so times are shown in this computer's zone (${kit.zoneWords(kit.zoneOf())}). `,
         "Every time is stored in UTC whatever is chosen here."),
       page.recorded.time_zone ? h("p", { class: "muted small" }, kit.recordedLine(page.recorded.time_zone, "Chosen")) : null,
       page.can_change ? h("div", { class: "row" }, kit.field("zone-pick", "Time zone", pick),

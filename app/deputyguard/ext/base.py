@@ -71,6 +71,7 @@ class SettingsPage(BaseModel):
     workspace: WorkspaceName
     settings: dict[str, Any]
     recorded: dict[str, Recorded]
+    shown_in: str | None        # the zone screens show times in when none is chosen: a sample's own, else None
     can_change: bool
 
 
@@ -149,6 +150,11 @@ class Service:
         events = [e for e in self.inv.store.events(tenant_id, "setting_set") if e.subject == key]
         return events[-1].payload["value"] if events else declared.default
 
+    def _sample_zone(self, tenant) -> str | None:
+        """Where a sample's organisation is. A workspace of one's own chooses its zone, so nothing is guessed there."""
+        zones = [e.payload.get("zone") for e in self.inv.store.events(tenant.id, "profile_saved")] if tenant.synthetic else []
+        return next((zone for zone in reversed(zones) if zone), None)
+
     def settings_get(self, ctx: AuthContext) -> SettingsPage:
         from . import settings
 
@@ -161,7 +167,8 @@ class Service:
                 values[event.subject] = event.payload["value"]
                 recorded[event.subject] = self.recorded(tenant.id, event)
         return SettingsPage(workspace=WorkspaceName(id=tenant.id, label=tenant.label, synthetic=tenant.synthetic),
-                            settings=values, recorded=recorded, can_change=ctx.allows("settings.manage"))
+                            settings=values, recorded=recorded, can_change=ctx.allows("settings.manage"),
+                            shown_in=self._sample_zone(tenant) if values["time_zone"] is None else None)
 
     def settings_save(self, ctx: AuthContext, **values) -> SettingsPage:
         from . import settings

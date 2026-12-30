@@ -33,13 +33,10 @@ const can = (space, permission) => Boolean(space && space.principal.permissions.
 const quiet = (promise, otherwise = null) => promise.catch((error) => { if (error.status !== 403 && error.status !== 404) throw error; return otherwise; });
 const crumbs = (...extra) => [h("a", { href: link("/assurance") }, "Assurance"), ...extra.flatMap((part) => [" / ", part])];
 
-// "Marked Mon 28 Dec 2026, 09:00 UTC by Priya Nair, Compliance officer", from a { by, by_says, at, recorded_at }.
-// The time the thing happened comes first. The time this computer stored it follows when the two differ.
+// "Marked Mon 28 Dec 2026, 09:00 by Priya Nair, Compliance officer", from a { by, by_says, at, recorded_at }.
 function byLine(entry, verb = "Recorded") {
   if (!entry) return null;
-  const apart = entry.recorded_at && Math.abs(Date.parse(entry.recorded_at) - Date.parse(entry.at)) > 60000;
-  return h("span", { class: "recorded-line" }, `${verb} ${kit.when(entry.at)} by ${entry.by_says || entry.by}.`,
-    apart ? ` Stored on this computer ${kit.timeWords(entry.recorded_at, { seconds: true })}.` : "");
+  return h("span", { class: "recorded-line" }, `${verb} ${kit.when(entry.at)} by ${entry.by_says || kit.actor(entry.by)}.`);
 }
 
 // A table handed over as a file. A cell a spreadsheet could read as a formula is written as text.
@@ -320,7 +317,7 @@ function populationCard(id, p) {
       columns: [
         { title: "Decision source", nodes: p.sources.map((s, i) => ({ id: `s${i}`, label: s.label, kind: "record", tone: s.status === "fresh" ? "ok" : "warn",
           sub: `${s.owner || "owner not recorded"} · complete to ${kit.day(s.last_complete_at) || "not known"}` })) },
-        { title: "In the review's period", nodes: [{ id: "in", label: kit.count(p.in_period, "decision"), sub: `${p.period[0]} to ${p.period[1]}`, kind: "check" },
+        { title: "In the review's period", nodes: [{ id: "in", label: kit.count(p.in_period, "decision"), sub: "The rule below gives the days", kind: "check" },
           ...(p.outside_period ? [{ id: "late", label: `${p.outside_period} outside the period`, sub: "listed by the source, not in this review", kind: "unknown", tone: "plain" }] : [])] },
         { title: "The sample relied on", nodes: [{ id: "yes", label: `${p.sampled} sampled`, sub: p.snapshot || "no sample yet", kind: "record", tone: p.sampled ? "ok" : "plain" },
           { id: "no", label: `${p.not_sampled} not sampled`, sub: "nothing is said about these", kind: "unknown", tone: "plain" }] }],
@@ -364,7 +361,7 @@ export async function viewExam(x, id) {
   const who = (d) => (d.assigned ? [d.assigned.name || "Nobody on the roster", h("div", { class: "muted small" }, `Due ${d.assigned.due} · `, h("a", { href: link(`/exception/${d.assigned.case_id}`) }, d.assigned.case), ` · ${pair(x.EXC_STATE, d.assigned.state)[0]}`)]
     : d.missing.length ? [kit.tag("Nobody assigned", "medium"), d.responsible ? h("div", { class: "muted small" }, `${d.responsible} can supply it. ${d.next_step || ""}`) : null] : "");
   const columns = ["Decision", "Outcome", "Decided", "System", "Support", "Missing", "Assigned to", "Due", "Case", "Issued by", "Model revision", "Vendor score revision", "Human review", "Reason", "Notice"];
-  const lines = () => gaps.decisions.map((d) => [d.ref, kit.words(d.outcome), kit.day(d.decided_at), d.system || "", d.supported ? "On record" : "Incomplete", d.missing.map(gap).join("; "),
+  const lines = () => gaps.decisions.map((d) => [d.ref, kit.words(d.outcome), String(d.decided_at || "").slice(0, 10), d.system || "", d.supported ? "On record" : "Incomplete", d.missing.map(gap).join("; "),
     d.assigned ? d.assigned.name || "" : "", d.assigned ? d.assigned.due : "", d.assigned ? d.assigned.case : "",
     ...["deployment", "model_revision", "vendor_revision", "human_review", "reason", "notice_reference"].map((k) => (d.references || {})[k] || "")]);
   return h("div", { class: "doc" },
@@ -431,7 +428,7 @@ export async function viewSample(x, id) {
   const gap = (m) => x.GAP[m] || kit.cap(kit.words(m));
   const mark = s.relied_mark;
   const columns = ["Decision", "Outcome", "Decided", "System", "Support", "Missing"];
-  const rows = () => s.decisions.map((d) => [d.ref, kit.words(d.outcome), kit.day(d.decided_at), d.system || "", d.supported ? "On record" : "Incomplete", d.missing.map(gap).join("; ")]);
+  const rows = () => s.decisions.map((d) => [d.ref, kit.words(d.outcome), String(d.decided_at || "").slice(0, 10), d.system || "", d.supported ? "On record" : "Incomplete", d.missing.map(gap).join("; ")]);
   return h("div", { class: "doc" },
     kit.head(`${s.private ? "Working sample" : "Frozen sample"} ${s.snapshot}`, s.says, crumbs(h("a", { href: link(`/exam/${s.exam.id}`) }, s.exam.ref), s.snapshot)),
     tools(csvButton("sample-csv", columns, rows, `${s.snapshot.replace(/[^A-Za-z0-9-]+/g, "-")}.csv`, s.frozen_at)),
@@ -503,7 +500,7 @@ export async function viewException(x, id) {
       h("p", {}, h("strong", {}, "Meanwhile: "), e.interim_protection),
       h("p", { class: "muted small", id: "case-opened" }, byLine({ by: e.opened_by, by_says: e.opened_by_says, at: e.opened_at, recorded_at: e.recorded_at }, "Opened")),
       e.acceptance_note ? h("p", { class: "muted", id: "case-accepted" }, `Risk accepted by ${e.accepted_by_says || e.accepted_by}: ${e.acceptance_note}`) : null,
-      e.closed ? h("p", { class: "muted", id: "case-closed" }, `Closed by ${e.closed.by_says || e.closed.by}, ${kit.when(e.closed.at)}: ${e.closed.note}`) : null,
+      e.closed ? h("p", { class: "muted", id: "case-closed" }, `Closed by ${e.closed.by_says || kit.actor(e.closed.by)}, ${kit.when(e.closed.at)}: ${e.closed.note}`) : null,
       h("p", { class: "no-print" }, h("a", { class: "next quiet", href: link(`/decision/${e.decision.id}`) }, "Open the decision's trace"))),
     h("div", { class: "card", id: "stay-closed" },
       h("h3", {}, "What keeps it closed, and the retest"),
@@ -536,7 +533,7 @@ export async function viewException(x, id) {
         () => ({ expected_revision: e.revision, note: checked.value }), `/v1/exceptions/${id}/closure`))) : null,
     kit.section("History", e.history.length === 1 ? "1 entry" : `${e.history.length} entries`, true,
       h("ul", { class: "timeline", id: "case-history" }, e.history.map((entry) => h("li", {}, h("time", { datetime: entry.at }, kit.when(entry.at)),
-        h("div", {}, `${entry.text} · ${entry.by_says || entry.by}`, entry.recorded_at ? h("div", { class: "muted small" }, `Stored ${kit.timeWords(entry.recorded_at, { seconds: true })}`) : null))))),
+        h("div", {}, `${entry.text} · ${entry.by_says || kit.actor(entry.by)}`))))),
     await stamp(`Exception case ${e.number}`, e.history.length ? e.history[e.history.length - 1].at : e.opened_at, null));
 }
 
@@ -563,7 +560,7 @@ export async function viewDecision(x, id) {
   const reviewer = text("lookup-reviewer", { maxlength: "80" });
   const outcome = choice("lookup-outcome", OUTCOMES);
   const dated = date("lookup-dated");
-  const sheetText = () => `${[`Decision ${t.ref}`, "", ...t.sheet, "", `As of ${kit.when(t.as_of)}.`, `Fingerprint of what DeputyGuard holds: ${t.digest}`,
+  const sheetText = () => `${[`Decision ${t.ref}`, "", ...t.sheet, "", `As of ${kit.stampWords(t.as_of)}.`, `Fingerprint of what DeputyGuard holds: ${t.digest}`,
     "These are references to where each record is kept. Nothing is filled in where the record is silent."].join("\n")}\n`;
   return h("div", { class: "doc" },
     kit.head(`Decision ${t.ref}`, `${kit.cap(kit.words(t.outcome))} on ${kit.day(t.decided_at)}. From ${t.source}.`,
@@ -708,7 +705,7 @@ export async function viewReport(x, id) {
         r.superseded_by ? [" ", kit.tag(`Replaced by ${r.superseded_by}`, "plain")] : null, r.supersedes ? [" ", kit.tag(`Replaces ${r.supersedes}`, "plain")] : null),
       h("dl", { class: "facts" },
         h("div", {}, h("dt", {}, "For"), h("dd", {}, subjectOf(r))),
-        h("div", {}, h("dt", {}, "Drawn"), h("dd", {}, `${kit.when(r.generated_at)} · ${x.there(r.generated_local, r.zone)}`)),
+        h("div", {}, h("dt", {}, "Drawn"), h("dd", {}, kit.when(r.generated_at))),
         h("div", {}, h("dt", {}, "Prepared by"), h("dd", { id: "prepared-by" }, r.prepared_by_says || r.prepared_by)),
         h("div", {}, h("dt", {}, "Named reviewer"), h("dd", {}, x.named(r.reviewer))),
         h("div", {}, h("dt", {}, "Copy"), h("dd", {}, r.redaction_says)))),
@@ -934,7 +931,7 @@ async function assetDecisions(context) {
 // their own, and the stamp says so instead of making one up.
 async function printBlock() {
   return [h("div", { class: "row doc-tools no-print", id: "doc-tools" }, kit.printButton("print-page")),
-    h("p", { class: "stamp small", id: "stamp" }, `Shown ${kit.timeWords(new Date().toISOString())}. Read by ${await reader()}. This screen has no fingerprint of its own: each record it shows is named by its own identifier. A print is a convenience copy, not a records archive.`)];
+    h("p", { class: "stamp small", id: "stamp" }, h("span", { class: "print-only printed-at" }, `Printed ${kit.timeWords(new Date().toISOString())}. `), `Read by ${await reader()}. This screen has no fingerprint of its own: each record it shows is named by its own identifier. A print is a convenience copy, not a records archive.`)];
 }
 
 // --- what this package hands other screens --------------------------------------------------------------------
@@ -984,6 +981,7 @@ function start(given) {
   });
   // A printed document shows every part: what is folded on screen is opened for the print and folded again after.
   addEventListener("beforeprint", () => {
+    for (const stamp of document.querySelectorAll(".printed-at")) stamp.textContent = `Printed ${kit.timeWords(new Date().toISOString())}. `;
     for (const part of document.querySelectorAll("#main .doc details:not([open]):not(.no-print)")) { part.open = true; part.dataset.opened = "print"; }
   });
   addEventListener("afterprint", () => {

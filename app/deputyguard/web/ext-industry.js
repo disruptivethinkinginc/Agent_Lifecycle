@@ -83,7 +83,7 @@ export function install(kit) {
     const out = scope ? scope.parts.filter((p) => p.state !== "in_scope") : [];
     return [practiceNote(page), page.asked ? askCard(page, "today") : kindLine(page),
       out.length ? h("p", { class: "muted small scope-line", id: "today-scope" }, `Not assessed here: ${out.map((p) => `${p.label} (${p.state === "no_source" ? "no source connected" : "left out by choice"})`).join(", ")}. `,
-        h("a", { href: kit.link("/inventory") }, "See what this workspace covers"), ".") : null];
+        h("a", { href: kit.link("/inventory/coverage") }, "See what this workspace covers"), ".") : null];
   });
   kit.extend("add.top", async () => {
     const page = await organisation();
@@ -159,7 +159,15 @@ export function install(kit) {
     // The table of sources and parts is shown once in Inventory, on its Coverage page.
     return args[0] === "coverage" ? boundaryCard(page, "boundary") : null;
   });
-  kit.extend("reports.top", async () => boundaryCard(await boundary(), "boundary"));
+  // On Reports and in Settings the parts are one line, with the way to the table that lists them.
+  function boundaryLine(page, id) {
+    if (!page || !page.parts.length) return null;
+    const out = page.parts.filter((p) => p.state !== "in_scope");
+    return h("p", { class: "scope-line", id }, `${kit.count(page.parts.length, "part")} of the organisation stated, `,
+      out.length ? `${out.length} not assessed: ${out.map((p) => p.label).join(", ")}. ` : "all in scope. ",
+      h("a", { href: kit.link("/inventory/coverage") }, "See what this workspace covers"), ".");
+  }
+  kit.extend("reports.top", async () => boundaryLine(await boundary(), "boundary"));
   // On a review: the scope sentence, so that a line nobody assessed is never read as covered.
   kit.extend("exam.top", async () => {
     const page = await boundary();
@@ -190,7 +198,7 @@ export function install(kit) {
     return h("section", { class: "card", id: "boundary-edit" },
       h("h2", {}, "What this workspace covers"),
       h("p", { class: "muted" }, "State each line of business or zone once: in scope, left out by choice, or not assessed because no source is connected. A part that is left out is shown as not assessed everywhere. It is never shown as clear."),
-      partsTable(page),
+      boundaryLine(page, "boundary-stated"),
       h("h3", {}, "State a part"),
       h("div", { class: "row" }, kit.field("boundary-kind", "It is a", kind), kit.field("boundary-label", "Called", label), kit.field("boundary-state", "It is", stateOf)),
       kit.field("boundary-note", "Why, in a sentence (optional)", note),

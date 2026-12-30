@@ -720,8 +720,10 @@ class Notify:
             if row.status not in clk.OPEN or row.legal_due_utc is None:
                 continue
             due, there = clk._moment(row.legal_due_utc), ZoneInfo(row.zone)        # noqa: SLF001
-            when = (f"{due.astimezone(there).strftime('%H:%M %Z')} ({due.strftime('%H:%M')} UTC) on "
-                    f"{due.astimezone(there).strftime('%a %d %b')}")
+            local = due.astimezone(there)
+            # The screens' one form for a time. A notice is read away from the page, so it names the zone itself.
+            when = (f"{local:%a} {local.day} {local:%b %Y, %H:%M %Z}"
+                    + ("" if local.tzname() == "UTC" else f" ({due:%H:%M} UTC)"))
             generation = f"{row.calculation}:{row.legal_due_utc}"
             if row.incident is None:
                 target = clk._moment(row.internal_target_utc)                      # noqa: SLF001

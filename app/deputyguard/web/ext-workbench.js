@@ -49,7 +49,7 @@ function handedRow(item, page) {
     object: { type: String(item.object.type || "item"), id: String(item.object.id), label: String(item.object.label || "") },
     ask: item.ask, why: item.why || "", actor: item.who && item.who.says ? { key: item.who.key || null, role: null, person: true, says: item.who.says } : null,
     mine: Boolean(item.mine), tab: item.mine && !page.read_only ? "needs" : "others", due: item.due || null, no_date: !item.due,
-    due_says: item.due ? `${item.legal ? "Legal deadline" : "Due"} ${K.localWords(String(item.due), true)}` : "No date set",
+    due_says: item.due ? `${item.legal ? "Legal deadline" : "Due"} ${K.worded(String(item.due))}` : "No date set",
     legal: Boolean(item.legal), held: Boolean(item.held), consequence, since: item.since || null,
     href: item.href || action.href || null, action: { label: action.label, href: action.href || item.href || null, query: null },
     notices: [], folded: 1, finding: null, handed: true,
@@ -154,7 +154,7 @@ export function alerts(page) {
         h("a", { href: toHref(a.href) }, a.object.label),
         a.reference ? [" ", h("span", { class: "mono small" }, a.reference)] : null,
         a.kind === "legal_deadline"
-          ? ` · ${a.text} · ${K.localWords(a.due_local, true)}${a.zone ? `, ${a.zone.replace(/_/g, " ")} time` : ""} · ${left(a.hours_left)} · ${a.who ? `Owner: ${a.who}` : "nobody named as its owner"}`
+          ? ` · ${a.text} · ${K.there(a.due_local, a.zone)} · ${left(a.hours_left)} · ${a.who ? `Owner: ${a.who}` : "nobody named as its owner"}`
           : `: ${a.text}`),
       state || marks.length ? h("span", { class: "wb-alert-act" }, state, marks.length ? markSeen(marks) : null) : null);
   }));
@@ -237,7 +237,7 @@ function panel(m) {
     m.bar ? [h("p", { class: "wb-bar-says" }, m.bar.label), h("meter", { class: "wb-meter", min: "0", max: String(Math.max(1, m.bar.of)), value: String(m.bar.figure), "aria-label": m.bar.label })] : null,
     m.lines.length ? h("ul", { class: "plain-list wb-lines" }, m.lines.map((line) => h("li", {},
       line.href ? h("a", { href: toHref(line.href) }, line.text) : h("span", {}, line.text),
-      line.due_local ? h("span", { class: "wb-line-when" }, ` ${K.localWords(line.due_local, true)}${line.zone ? `, ${line.zone.replace(/_/g, " ")} time` : ""}`) : null,
+      line.due_local ? h("span", { class: "wb-line-when" }, ` ${K.there(line.due_local, line.zone)}`) : null,
       line.detail ? h("span", { class: "muted small wb-line-says" }, ` ${line.detail}`) : null))) : null,
     m.empty ? h("p", { class: "muted small wb-none" }, m.empty) : null,
     m.more ? h("p", { class: "muted small" }, `And ${K.count(m.more, "more", "more")}.`) : null,

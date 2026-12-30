@@ -33,6 +33,8 @@ was last complete. No status is a finding about compliance and nothing is a lega
 """
 from __future__ import annotations
 
+from functools import partial
+
 from pydantic import BaseModel
 
 from . import clocks, obligations as ob, preservation
@@ -399,6 +401,7 @@ class Reports:
         if not ctx.allows("incidents.read"):
             raise Forbidden()
         inc = self.ws.clocks.incident_get(ctx, incident_id)
+        who = partial(self.ws.ext("base").who, view.tenant.id)
         facts = [f"{ob.FACTS[f['fact']].capitalize()}: {f['local']} ({f['zone']}), {f['utc']} in UTC; "
                  f"{'confirmed' if f['confirmed'] else 'not confirmed'}"
                  + ("; the day only" if f["precision"] == "date" else "")
@@ -406,9 +409,9 @@ class Reports:
         calcs = []
         for calc in inc.calculations:
             review = calc.review
-            calcs.append(f"Calculation {calc.number}, recorded by {calc.by} at {calc.at} under rule set version "
+            calcs.append(f"Calculation {calc.number}, recorded by {who(calc.by)} at {calc.at} under rule set version "
                          f"{calc.pack_version}: {calc.reason}. "
-                         + (f"Review: {review['outcome']} by {review['by']} at {review['at']}." if review
+                         + (f"Review: {review['outcome']} by {who(review['by'])} at {review['at']}." if review
                             else "Review: awaiting counsel.")
                          + (" In force." if calc.in_force else " Kept as it was worked out."))
         started = [c for c in inc.clocks if c.legal_due_utc]
@@ -418,11 +421,11 @@ class Reports:
         lines += [f"{c.obligation['title']}: {c.status.replace('_', ' ')}. {c.says}" for c in inc.clocks
                   if not c.legal_due_utc]
         decided = [f"{c.obligation['title']}: {'notify' if c.decision['decision'] == 'notice' else 'no notice'}, "
-                   f"recorded by {c.decision['by']} at {c.decision['at']}; reasoning kept at "
+                   f"recorded by {who(c.decision['by'])} at {c.decision['at']}; reasoning kept at "
                    f"{c.decision['reason_ref']}." for c in inc.clocks if c.decision]
         done = [f"{c.obligation['title']}: recorded as done at {c.receipt['done_at_local']} "
                 f"({'late' if c.receipt['late'] else 'on time'} against {c.receipt['due_then_utc']}); receipt kept "
-                f"at {c.receipt['reference']}; recorded by {c.receipt['recorded_by']}." for c in inc.clocks if c.receipt]
+                f"at {c.receipt['reference']}; recorded by {who(c.receipt['recorded_by'])}." for c in inc.clocks if c.receipt]
         unresolved = [p["says"] for p in self.ws.clocks.pending(view.tenant.id) if p["incident"]["id"] == inc.id]
         unresolved += [f"{c.obligation['title']}: no decision by counsel is recorded." for c in started
                        if not c.decision and c.status in clocks.OPEN]

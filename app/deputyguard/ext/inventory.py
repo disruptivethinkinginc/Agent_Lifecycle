@@ -28,6 +28,7 @@ from ..errors import Conflict, Forbidden, InvalidRequest, NotFound
 from ..known import STAGES
 from ..opkit import Operation, Param, Setting  # noqa: F401  (what a package declares with)
 from ..service import valid_id
+from .setup import coverage_says
 
 NAME = "inventory"
 # Asking an owner for their review and saying where a system sits are the operator's work. The compliance officer
@@ -581,10 +582,8 @@ class Service:
         expected, connected, current = sources["expected"], sources["connected"], sources["current"]
         measures["coverage"] = {
             "label": "Coverage", "figure": connected if expected else None, "of": expected,
-            "says": ("No source is expected yet" if not expected else
-                     f"{connected} of {_n(expected, 'expected source')} connected, "
-                     + ("none current" if connected and not current else "all current" if current == connected
-                        else f"{current} current")),
+            "says": coverage_says(expected, connected, current), "current": current,
+            "detail": sources["says"],          # the same sentence, with the names of what is missing or late
             "rule": "A source is expected once a list of its kind was added or a connection was set up. Current means "
                     "its latest extract is inside the freshness window."}
         return measures

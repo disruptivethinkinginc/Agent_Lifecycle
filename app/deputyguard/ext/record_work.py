@@ -13,7 +13,7 @@ from datetime import date
 from pydantic import BaseModel
 
 from ..decisions import OWNER_ROLE
-from ..domain import iso, make_id, sha256
+from ..domain import iso, make_id, parse_timestamp, sha256
 from ..errors import CaseRefused, Forbidden, InvalidRequest, NotFound, NothingProposed
 from ..findings import Decider, Finding, Subject
 from ..known import Verdict
@@ -217,7 +217,7 @@ class Work:
                 left = (date.fromisoformat(due) - today).days
                 says = f"Due {due}, " + (f"in {_days(left)}" if left > 0 else "today" if left == 0
                                          else f"{_days(-left)} overdue")
-            opened = (today - date.fromisoformat(finding.first_seen[:10])).days if finding.first_seen else None
+            opened = (view.now - parse_timestamp(finding.first_seen)).days if finding.first_seen else None
             out.append(finding.model_copy(update={
                 "decider": decider, "due": due, "due_basis": basis, "due_says": says,
                 "open_days": max(opened, 0) if opened is not None else None, "action": finding.next_step}))

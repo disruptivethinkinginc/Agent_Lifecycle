@@ -13,21 +13,25 @@ let NS = null;
 // The namespace is taken from an SVG element already on the page, so no address is written here.
 export function useNamespace(namespace) { NS = namespace; }
 
+// How a date in a label is worded: the console's one form for every screen. Until it is given, text stays as it is.
+let says = String;
+export function useWords(words) { says = words; }
+
 function s(tag, attrs, ...children) {
   const el = document.createElementNS(NS, tag);
   for (const [name, value] of Object.entries(attrs || {})) {
     if (value === null || value === undefined || value === false) continue;
-    el.setAttribute(name, String(value));
+    el.setAttribute(name, name === "aria-label" ? says(value) : String(value));
   }
   for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
-    el.append(child instanceof Node ? child : document.createTextNode(String(child)));
+    el.append(child instanceof Node ? child : document.createTextNode(says(child)));
   }
   return el;
 }
 
 const clip = (text, max) => {
-  const value = String(text === null || text === undefined ? "" : text);
+  const value = says(text === null || text === undefined ? "" : text);       // worded first, so that no date is cut in half
   return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
 };
 const round = (n) => Math.round(n * 10) / 10;
@@ -121,7 +125,7 @@ function trace(root, links) {
 //   left, right: [{ id, label, tone, leaves: [{ id, label, sub, kind, tone, href, note }], more, empty }]
 // A branch with no leaf still gets one, saying in words that nothing is known there.
 export function mindmap({ centre, left, right, label }) {
-  const LEAF_W = 196, LEAF_H = 42, HUB_W = 128, HUB_H = 30, CENTRE_W = 204, CENTRE_H = 76;
+  const LEAF_W = 196, LEAF_H = 42, HUB_W = 128, HUB_H = 30, CENTRE_W = 224, CENTRE_H = 76;
   const GAP_LEAF = 38, GAP_HUB = 46, ROW = 8, BRANCH = 20, PAD = 14;
   const rowsOf = (b) => Math.max(1, b.leaves.length + (b.more ? 1 : 0));
   const tall = (b) => rowsOf(b) * (LEAF_H + ROW) - ROW;
@@ -174,7 +178,7 @@ export function mindmap({ centre, left, right, label }) {
     s("rect", { class: "node-box", width: CENTRE_W, height: CENTRE_H, rx: 14 }),
     glyph(centre.kind || "asset", 22, 24),
     s("text", { class: "centre-label", x: 40, y: 28 }, clip(centre.label, 19)),
-    centre.sub ? s("text", { class: "node-sub", x: 16, y: 47 }, clip(centre.sub, 30)) : null,
+    centre.sub ? s("text", { class: "node-sub", x: 16, y: 47 }, clip(centre.sub, 36)) : null,
     centre.state ? s("text", { class: "centre-state", x: 16, y: 64 }, clip(centre.state, 30)) : null));
 
   const root = s("svg", { class: "graph mindmap", viewBox: `0 0 ${round(width)} ${round(height)}`, width: round(width), height: round(height), role: "group", "aria-label": label }, edges, nodes);
@@ -231,7 +235,9 @@ export function flow({ columns, edges, label, wide }) {
 // A row of horizontal bars measured against one total, with the figure written on each bar's row.
 //   rows: [{ label, value, of, tone, note }]
 export function bars({ rows, label }) {
-  const LABEL_W = 190, BAR_W = 260, ROW_H = 30, PAD = 8, NOTE_W = 230;
+  // The label column is as wide as the longest label, so a measure's name is never cut (F53).
+  const LABEL_W = Math.max(190, Math.round(Math.max(...rows.map((row) => says(row.label).length), 0) * 7.4) + 20);
+  const BAR_W = 260, ROW_H = 30, PAD = 8, NOTE_W = 230;
   const width = LABEL_W + BAR_W + NOTE_W + PAD * 2;
   const height = rows.length * ROW_H + PAD * 2;
   const root = s("svg", { class: "graph bars", viewBox: `0 0 ${width} ${height}`, width, height, role: "group", "aria-label": label });
@@ -239,7 +245,7 @@ export function bars({ rows, label }) {
     const y = PAD + i * ROW_H;
     const share = row.of > 0 ? Math.max(0, Math.min(1, row.value / row.of)) : 0;
     root.append(s("g", { class: `bar tone-${row.tone || "plain"}` },
-      s("text", { class: "bar-label", x: PAD, y: y + 19 }, clip(row.label, 26)),
+      s("text", { class: "bar-label", x: PAD, y: y + 19 }, row.label),
       s("rect", { class: "bar-track", x: LABEL_W, y: y + 8, width: BAR_W, height: 12, rx: 6 }),
       share > 0 ? s("rect", { class: "bar-fill", x: LABEL_W, y: y + 8, width: round(Math.max(6, BAR_W * share)), height: 12, rx: 6 }) : null,
       s("text", { class: "bar-note", x: LABEL_W + BAR_W + 12, y: y + 19 }, clip(row.note || `${row.value} of ${row.of}`, 34))));
@@ -249,7 +255,7 @@ export function bars({ rows, label }) {
 
 // A time axis: one tick a day between two moments, a line for now, and a flag for each due time.
 //   flags: [{ at, label, tone, hollow }]   times are ISO strings; a flag outside the span is left to the caller's list
-export function axis({ from, to, now, flags, label }) {
+export function axis({ from, to, now, flags, label, offset = 0 }) {
   const PAD = 24, WIDTH = 760, ROW_H = 22, TOP = 34;
   const start = Date.parse(from), end = Date.parse(to);
   const span = Math.max(1, end - start);
@@ -259,9 +265,10 @@ export function axis({ from, to, now, flags, label }) {
   const root = s("svg", { class: "graph axis", viewBox: `0 0 ${WIDTH} ${height}`, width: WIDTH, height, role: "group", "aria-label": label });
   root.append(s("line", { class: "axis-line", x1: PAD, y1: TOP, x2: WIDTH - PAD, y2: TOP }));
   const DAY = 86400000;
-  for (let t = Math.ceil(start / DAY) * DAY; t <= end; t += DAY) {
+  // A day begins at midnight in the page's zone, which is `offset` milliseconds after midnight UTC.
+  for (let t = Math.ceil((start - offset) / DAY) * DAY; t + offset <= end; t += DAY) {
     const at = new Date(t);
-    const tx = x(at.toISOString());
+    const tx = x(new Date(t + offset).toISOString());
     root.append(s("line", { class: "axis-tick", x1: tx, y1: TOP - 4, x2: tx, y2: TOP + 4 }),
       s("text", { class: "axis-day", x: tx, y: TOP - 10, "text-anchor": "middle" }, String(at.getUTCDate())));
   }

@@ -951,7 +951,7 @@ class WorkspaceService:
             state = view.states[keys[gap.scope_id]] if gap.scope_id else None
             if gap.status == "stale":
                 reference = parse_timestamp(state.watermark or state.last_success_at)
-                days = (view.now.date() - reference.date()).days
+                days = max(0, (view.now - reference).days)      # whole days gone by, as every other age is counted
                 detail = (f"Last source update {_plural(days, 'day')} ago. What it listed then is the last known "
                           "state, not a current fact.")
                 step = "Refresh source"

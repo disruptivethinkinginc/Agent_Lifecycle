@@ -1137,7 +1137,7 @@ class Destructions:
                 "record still reopens the case.")
         return {"active": active, "ended_at": ended, "text": text}
 
-    def _headline(self, record: CaseRecord, run: _Run, w: dict) -> str:
+    def _headline(self, tenant_id: str, record: CaseRecord, run: _Run, w: dict) -> str:
         decision, plan, states = w["decision"], w["plan"], w["states"]
         destroy = [r for r in plan["rows"] if r["cls"] == "destroy"]
         revoke = [r for r in plan["rows"] if r["cls"] == "revoke_or_detach"]
@@ -1146,7 +1146,8 @@ class Destructions:
         if decision == "partial_disposal":
             return f"Partial disposal · stopped after {run.stopped['disposed']} of {run.stopped['of']} was disposed of"
         if decision == "certified_sample":
-            return (f"Disposed of, for the items on its list · sample certificate signed by {run.signed['by']} at "
+            signer = self._who(tenant_id, run.signed["by"])
+            return (f"Disposed of, for the items on its list · sample certificate signed by {signer} at "
                     f"{run.signed['at']}")
         if decision == "reopened":
             tail = (f"We reopened {record.number} and superseded the sample certificate."
@@ -1386,7 +1387,7 @@ class Destructions:
             assurance=("contradicted" if decision == "reopened" else
                        "verified_in_scope" if decision == "certified_sample" else "not_verified"),
             generation=run.generation, previous_generations=list(run.previous),
-            headline=self._headline(record, run, w), summary=summary, as_of=_stamp(now),
+            headline=self._headline(view.tenant.id, record, run, w), summary=summary, as_of=_stamp(now),
             route="destruction_planning" if premium else "premium_required", monitoring=monitoring,
             retirement=retirement, checkpoint=dict(record.checkpoint),
             manifest={"digest": w["digest"], "policy": POLICY, "rows": rows,

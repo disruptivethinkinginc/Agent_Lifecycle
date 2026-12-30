@@ -49,7 +49,7 @@ export function install(kit) {
     const draw = (page) => {
       const message = page.messages[0];
       const steps = message.steps.map((step) => h("li", {}, step.says, step.note ? ` Note: ${step.note}` : "",
-        h("span", { class: "muted small" }, ` Stored ${kit.timeWords(step.recorded.recorded_at || step.recorded.at, { seconds: true })}.`)));
+        h("span", { class: "muted small" }, ` Recorded ${kit.when(step.recorded.at || step.recorded.recorded_at)}.`)));
       const controls = [];
       if (page.can_record && message.next.length) {
         const which = h("select", { id: `outbox-step-${name}` }, message.next.map((step) => h("option", { value: step }, STEP_WORDS[step])));

@@ -27,6 +27,7 @@ from pydantic import BaseModel
 from ..authz import ROLE_TITLES, AuthContext
 from ..domain import iso, parse_timestamp
 from ..opkit import Operation, Setting
+from .setup import coverage_says
 
 NAME = "workbench"
 GRANTS: dict[str, frozenset[str]] = {}
@@ -903,8 +904,8 @@ class _Gather:
             return None
         lines = [(name, "out of date", "/sources") for name in counted.get("not_current", [])]
         lines += [(name, "not connected", "/sources") for name in counted.get("not_connected", [])]
-        bar = {"figure": counted["current"], "of": counted["expected"],
-               "label": f"{counted['current']} of {_plural(counted['expected'], 'expected source')} up to date"}
+        bar = {"figure": counted["connected"], "of": counted["expected"],
+               "label": coverage_says(counted["expected"], counted["connected"], counted["current"])}
         return "Sources and imports", lines, "Every expected source is connected and up to date.", ("See all sources", "/sources"), bar
 
     def m_unowned(self):
@@ -928,7 +929,7 @@ class _Gather:
         if page is None:
             return None
         t = page["totals"]
-        bar = {"figure": t["complete"], "of": t["assets"], "label": f"{t['complete']} of {_plural(t['assets'], 'system')} with a complete exit plan"}
+        bar = {"figure": t["complete"], "of": t["assets"], "label": f"{t['complete']} of {_plural(t['assets'], 'system')} not retired with a complete exit plan"}
         lines = []
         if t.get("missing"):
             lines.append((f"{t['missing']} with no exit plan", None, "/inventory/contracts"))

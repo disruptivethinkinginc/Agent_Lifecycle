@@ -17,12 +17,7 @@ export const WRITES = [
 // The kit, kept at install so that the screens this package owns in app.js can use the builders below.
 let K = null;
 
-const OWNER_STATE = { leaving: "leaving", departed: "has left", not_on_roster: "not on the staff list", not_matched: "not matched to the staff list",
-  name_only: "a name only, not matched to the staff list", on_leave: "on leave", roster_unavailable: "no staff list to check against" };
 const SIGN_TONE = { model_called: "medium", agent_seen: "medium", could_call: "plain", listed_ai: "plain", no_sign: "plain", ai_app: "plain" };
-const ONLY = [["all", "Everything"], ["outside", "Can send outside the company"], ["shared", "Shares an account"],
-  ["sensitive", "Can reach sensitive information"], ["nobody", "Nobody named as owner"], ["not_reviewed", "Not reviewed"],
-  ["not_listed", "Found, and not on your list"], ["marked", "Marked by a person"]];
 const MARK_WORDS = { sensitive: "Sensitive", out_of_scope: "Out of scope", operational_technology: "Operational technology" };
 const SECTIONS = [["sources", "Sources"], ["connections", "Connections"], ["signals", "AI-use signals"], ["plan", "Plan"],
   ["rules", "Data rules"], ["imports", "Imports"]];
@@ -33,108 +28,6 @@ const by = (entry, verb = "Recorded") => (entry ? K.recordedLine(entry, verb) : 
 // A key worked out from a name is shown as what it is, never as a code somebody has to recognise.
 export function keyWords(identifier) {
   return String(identifier || "").startsWith("name-") ? "identified by name" : identifier;
-}
-
-function ownerCell(owner) {
-  const { h, tag, named } = K;
-  if (!owner || !owner.name) return tag("Nobody named", "medium");
-  const state = OWNER_STATE[owner.state];
-  return [named(owner.name), state ? h("div", { class: "muted small" }, state) : null];
-}
-
-function reachWords(reach) {
-  if (!reach) return K.h("span", { class: "muted" }, "Not a system: nothing is listed for an app");
-  const parts = [];
-  if (reach.inside) parts.push(`${reach.inside} inside`);
-  if (reach.outside) parts.push(`${reach.outside} outside the company`);
-  const text = parts.length ? parts.join(", ") : "Nothing listed by a source";
-  return [text, reach.sensitive ? K.h("div", { class: "muted small" }, `${reach.sensitive} of them sensitive`) : null];
-}
-
-// --- Inventory: everything in one list (G-137), with one account of the counts (G-037, G-038) -------------------
-
-export async function everythingTab() {
-  const { h, get, link, table, tag, named, count, state } = K;
-  const page = await get("/v1/inventory/everything");
-  const view = state.everything || (state.everything = { kind: "all", only: "all" });
-  const picked = new Set();
-  const kind = h("select", { id: "type-filter" }, h("option", { value: "all" }, `All types (${page.rows.length})`),
-    page.filters.map((f) => h("option", { value: f.kind, selected: view.kind === f.kind }, `${f.label} (${f.count})`)));
-  const only = h("select", { id: "only-filter" }, ONLY.map(([value, label]) => h("option", { value, selected: view.only === value }, label)));
-  const shown = h("span", { class: "muted small", id: "everything-shown", role: "status" });
-  const body = h("div", { id: "everything-table" });
-  const keep = (r) => (view.kind === "all" || r.kind === view.kind) && ({
-    all: true, outside: Boolean(r.reach && r.reach.outside), shared: r.shared_account, sensitive: Boolean(r.reach && r.reach.sensitive),
-    nobody: !r.owner.name, not_reviewed: !r.reviewed, not_listed: r.row === "system" && !r.listed, marked: r.marks.length > 0 }[view.only]);
-  const draw = () => {
-    const rows = page.rows.filter(keep);
-    shown.textContent = rows.length === page.rows.length ? `${rows.length} shown` : `${rows.length} of ${page.rows.length} shown`;
-    body.replaceChildren(table([
-      ...(page.can_assign && page.people.length ? [{ label: "Pick", cell: (r) => {
-        // An owner is named for what is on your list, and for an app. Something only a source found is listed first.
-        if (r.row === "system" && !r.listed) return "";
-        const box = h("input", { type: "checkbox", "aria-label": `Pick ${r.name}`, "data-pick": r.id, checked: picked.has(r.id) });
-        box.addEventListener("change", () => { if (box.checked) picked.add(r.id); else picked.delete(r.id); });
-        return box;
-      } }] : []),
-      { label: "Name", cell: (r) => [h("a", { href: link(r.row === "app" ? `/product/${r.id}` : `/asset/${r.id}`) }, named(r.name)),
-        r.marks.map((m) => [" ", tag(MARK_WORDS[m] || m, "plain")])] },
-      { label: "Type", cell: (r) => r.kind_says },
-      { label: "On your list", cell: (r) => (r.listed ? (r.lifecycle && r.lifecycle !== "active" ? `On your list (${K.words(r.lifecycle)})` : "On your list") : tag(r.listed_says, r.row === "app" ? "plain" : "medium")) },
-      { label: "What it is for", cell: (r) => (r.purpose ? named(r.purpose) : h("span", { class: "muted" }, r.row === "app" ? "" : "Not stated")) },
-      { label: "Owner", cell: (r) => ownerCell(r.owner) },
-      { label: "Runs as", cell: (r) => (r.runs_as.length ? [r.runs_as.map((a) => named(a)).flatMap((a, i) => (i ? [", ", a] : [a])), r.shared_account ? h("div", { class: "muted small" }, "Shared with another system") : null] : h("span", { class: "muted" }, r.row === "app" ? "" : "Not known")) },
-      { label: "Can reach", cell: (r) => reachWords(r.reach) },
-      { label: "AI", cell: (r) => [tag(r.row === "app" ? "AI app" : r.ai.says, SIGN_TONE[r.ai.code] || "plain"),
-        r.ai_answer ? h("div", { class: "muted small" }, `A person recorded: ${{ ai: "AI", not_ai: "not AI", not_sure: "not sure yet" }[r.ai_answer]}`) : null] },
-      { label: "Reviewed", cell: (r) => (r.reviewed ? "Yes" : tag("Not reviewed", "medium")) },
-    ], rows, "Nothing matches these filters."));
-  };
-  kind.addEventListener("change", () => { view.kind = kind.value; draw(); });
-  only.addEventListener("change", () => { view.only = only.value; draw(); });
-  draw();
-
-  let assign = null;
-  if (page.can_assign) {
-    const who = h("select", { id: "bulk-owner" }, h("option", { value: "" }, "Choose a person"), page.people.map((p) => h("option", { value: p.id }, p.name)));
-    const status = h("span", { class: "muted small", role: "status", id: "bulk-owner-status" });
-    const go = h("button", { type: "button", id: "bulk-owner-go" }, "Name as owner of the ticked rows");
-    go.addEventListener("click", async () => {
-      const rows = page.rows.filter((r) => picked.has(r.id));
-      if (!who.value || !rows.length) { status.textContent = "Tick at least one row and choose a person. Nothing was recorded."; return; }
-      status.textContent = "Recording.";
-      try {
-        const apps = rows.filter((r) => r.row === "app").map((r) => r.id);
-        if (apps.length) await K.send("/v1/products/owners", { products: apps, owner_id: who.value });
-        for (const r of rows.filter((x) => x.row === "system")) await K.send(`/v1/assets/${r.id}/owner`, { owner_id: who.value });
-        K.render();
-      } catch (error) {
-        status.textContent = `Not recorded: ${error.message}`;
-      }
-    });
-    assign = h("div", { class: "card", id: "bulk-owner-card" },
-      h("h3", {}, "Name an owner"),
-      h("p", { class: "muted small" }, page.people.length
-        ? "Tick rows above, choose a person and record it. For a system the person is proposed and still has to accept. For an app it is a name on the record. Nobody is sent anything."
-        : "Nobody on a staff list can be named yet. Add a staff list, or type a person in under Add information."),
-      page.people.length ? h("div", { class: "row" }, K.field("bulk-owner", "Owner", who), go, status) : null);
-  }
-
-  const c = page.counts;
-  const r = page.reviewed;
-  return [
-    h("div", { class: "card", id: "inventory-counts" },
-      h("p", { class: "counts-lead", id: "systems-count" }, c.says.systems),
-      h("p", { class: "muted", id: "source-count" }, page.sources.says),
-      r.of ? h("div", { class: "graph-scroll plain", id: "reviewed-bar" }, K.viz.bars({ label: "How many systems a person has reviewed", rows: [
-        { label: "Reviewed", value: r.reviewed, of: r.of, tone: r.reviewed === r.of ? "ok" : "warn", note: `${r.reviewed} of ${r.of} systems` }] })) : null,
-      h("p", { class: "muted small" }, r.says),
-      h("details", { id: "counts-explained" }, h("summary", {}, "How the counts on other screens relate to this one"),
-        h("p", {}, c.says.today), h("p", {}, c.says.download), h("p", {}, c.says.deployments), h("p", { class: "muted" }, c.your_list),
-        h("dl", { class: "terms" }, c.kinds.map((k) => [h("dt", {}, k.label), h("dd", {}, k.says)])))),
-    h("div", { class: "row", id: "everything-filters" }, K.field("type-filter", "Type", kind), K.field("only-filter", "Show", only), shown),
-    body, assign,
-  ];
 }
 
 // What the inventory download holds, said beside every button that makes one (G-057).
@@ -445,33 +338,30 @@ function notIncluded(page) {
       h("a", { href: K.link("/sources/plan") }, "See the plan's limits")));
 }
 
-function coverageHeadline(page) {
+// What no source covers, and how the figures on the workbench relate to the inventory. The measures themselves are
+// stated once, on Inventory > Coverage, and the sentence about sources is the one every screen gives (INF-1 to INF-3).
+function coverageNote(page, measures) {
   const { h } = K;
   if (!page) return null;
   const c = page.coverage;
-  const head = c.headline;
   return h("div", { class: "card", id: "coverage-number" },
-    h("h2", {}, "How much has been looked at"),
-    h("p", { class: "counts-lead", id: "coverage-headline" }, head.says),
-    head.of ? h("div", { class: "graph-scroll plain" }, K.viz.bars({ label: "Systems looked at, of all systems in this workspace", rows: [
-      { label: head.measure === "assessed" ? "Assessed" : "Reviewed", value: head.done, of: head.of, tone: head.done === head.of ? "ok" : "warn", note: `${head.done} of ${head.of} systems` }] })) : null,
+    measures ? h("p", { id: "coverage-headline" }, `${measures.coverage.says}. `, h("a", { href: K.link("/inventory/coverage") }, "How this is counted")) : null,
     h("details", { id: "no-source-for" }, h("summary", {}, "What no source here covers at all"),
       h("ul", { class: "unknowns" }, c.no_source_for.map((line) => h("li", {}, line))),
       h("p", { class: "muted small" }, "Nothing here says these are clean, and their size is not known.")),
-    // The same sentence about sources as Inventory and Settings give, and how Today's figures sit beside the inventory.
-    h("p", { class: "muted small", id: "today-source-count" }, page.sources.says),
     h("details", { id: "today-counts" }, h("summary", {}, "How the figures on this page relate to the inventory"),
       h("p", {}, page.counts.says.systems), h("p", {}, page.counts.says.today), h("p", { class: "muted" }, page.counts.says.deployments)));
 }
 
 function notCovered(id) {
   return async () => {
-    const page = await quiet(K.get("/v1/coverage/summary"));
+    const [page, measures] = await Promise.all([quiet(K.get("/v1/coverage/summary")), K.slot("measures")]);
     if (!page) return null;
     const { h } = K;
+    const said = measures ? [measures.assessed, measures.reviewed].filter((m) => m.figure !== null).map((m) => `${m.says}.`).join(" ") : "";
     return h("div", { class: "card", id },
       h("h2", {}, "What this does not cover"),
-      h("p", {}, page.headline.says),
+      said ? h("p", {}, said) : null,
       h("ul", { class: "unknowns" }, page.no_source_for.map((line) => h("li", {}, line)), page.gaps.map((line) => h("li", {}, line))),
       h("p", { class: "muted small" }, "No source in this workspace covers the first of these. Nothing here says they are clean, and their size is not known."));
   };
@@ -515,13 +405,14 @@ export function install(kit) {
 
   // Today: what an import left out, kept until the whole list is in (G-013), and coverage as one number (G-075).
   kit.extend("today.top", async () => {
-    const page = await summary();
-    return [notIncluded(page), coverageHeadline(page)];
+    const [page, measures] = await Promise.all([summary(), kit.slot("measures")]);
+    return [notIncluded(page), coverageNote(page, measures)];
   });
-  // Reports: what the inventory download holds, and as of when (G-057).
+  // Reports: the coverage every report is counted from, and what the inventory download holds (G-057).
   kit.extend("reports.top", async () => {
-    const d = await downloadSays();
-    return d ? h("p", { class: "muted", id: "download-says" }, d.says, ` As of ${kit.when(d.as_of)}.`) : null;
+    const [d, measures] = await Promise.all([downloadSays(), kit.slot("measures")]);
+    return [measures ? h("p", { id: "reports-coverage" }, `${measures.coverage.says}. `, h("a", { href: kit.link("/inventory/coverage") }, "How this is counted")) : null,
+      d ? h("p", { class: "muted", id: "download-says" }, d.says) : null];
   });
   // A system's page: what a person marked it as (G-106).
   kit.extend("asset.top", marksBlock);
@@ -535,14 +426,14 @@ export function install(kit) {
   kit.provide("comparePlans", (id) => comparePlans(id));
 
   // The one-page brief: coverage as a figure, and the limits a reader must know.
-  kit.contribute("brief", async () => {
+  kit.contribute("brief", async ({ measures }) => {
     const page = await summary();
-    if (!page) return [];
-    const head = page.coverage.headline;
+    // The same two measures for every reader, each under its own name. What is not assessed is the brief's own line.
+    const shown = measures ? [measures.approved, measures.reviewed].filter((m) => m && m.of > 0) : [];
     return [
-      { part: "tile", text: head.measure === "assessed" ? "systems assessed" : "systems reviewed", figure: head.done, of: head.of, who: null, due: null },
-      ...page.left_out.map((item) => ({ part: "limit", text: item.says, figure: item.left, of: item.in_file, who: null, due: null })),
-      { part: "limit", text: page.coverage.not_covered_says, figure: null, of: null, who: null, due: null },
+      ...shown.map((m) => ({ part: "tile", text: `${m.of === 1 ? "system" : "systems"} ${m.label.toLowerCase()}`, figure: m.figure, of: m.of, who: null, due: null })),
+      ...(page ? page.left_out : []).map((item) => ({ part: "limit", text: item.says, figure: item.left, of: item.in_file, who: null, due: null })),
+      ...(page ? [{ part: "limit", text: page.coverage.not_covered_says, figure: null, of: null, who: null, due: null }] : []),
     ];
   });
   kit.contribute("glossary", () => [

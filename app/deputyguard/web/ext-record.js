@@ -41,7 +41,7 @@ const OFF = /^off_[0-9a-f]{20}$/;
 
 // A console link from a response is used only if it has the exact shape of a screen this console serves.
 const toConsole = (value) => { const m = typeof value === "string" ? CONSOLE.exec(value) : null; return m ? K.link(m[1]) : null; };
-const moment = (value) => (!value ? "" : DATE.test(value) ? value : K.when(value));
+const moment = (value) => (!value ? "" : DATE.test(value) ? K.day(value) : K.when(value));
 const may = (space, operation) => Boolean(space && space.operations.includes(operation));
 const textBox = (id, max = 300, value = "") => K.h("input", { type: "text", id, maxlength: String(max), autocomplete: "off", value: value || null });
 const dateBox = (id, attrs = {}) => K.h("input", { type: "date", id, ...attrs });
@@ -56,7 +56,7 @@ export function chip(known) {
   const { h } = K;
   const basis = known.basis in SCALE ? known.basis : "unknown";
   const [says, tone] = SCALE[basis];
-  const detail = [known.source ? K.named(known.source) : null, known.by ? `by ${known.by}` : null, known.at ? moment(known.at) : null].filter(Boolean);
+  const detail = [known.source ? K.named(known.source) : null, known.by ? `by ${K.actor(known.by)}` : null, known.at ? moment(known.at) : null].filter(Boolean);
   return h("span", { class: `basis basis-${basis} basis-tone-${tone}` },
     h("span", { class: "basis-mark", "aria-hidden": "true" }),
     h("span", { class: "basis-says" }, known.says || says),
@@ -108,7 +108,7 @@ export function evidenceNames(ids, label = "Evidence") {
         if (!sources.has(record.source) || sources.get(record.source) < record.at) sources.set(record.source, record.at);
       }
       if (sources.size) {
-        const named = [...sources].map(([source, at]) => `${source} (${at.slice(0, 10)})`);
+        const named = [...sources].map(([source, at]) => `${source} (${K.day(at)})`);
         K.fill(summary, `${label}: ${named.slice(0, 3).join(", ")}${named.length > 3 ? ` and ${named.length - 3} more` : ""}`,
           ids.length > 1 ? ` · ${K.count(ids.length, "record")}` : null);
       }
@@ -483,7 +483,7 @@ function askCard(ask, n) {
   const { h } = K;
   const path = `/v1/assets/${ask.asset.id}/owner/answer`;
   const parts = [h("h3", {}, ask.text),
-    h("p", { class: "muted" }, `Asked by ${ask.asked_by} on ${moment(ask.asked_at)}. `, toConsole(ask.console) ? h("a", { href: toConsole(ask.console) }, `Open ${systemName(ask.asset)}`) : null),
+    h("p", { class: "muted" }, `Asked by ${K.actor(ask.asked_by)} on ${moment(ask.asked_at)}. `, toConsole(ask.console) ? h("a", { href: toConsole(ask.console) }, `Open ${systemName(ask.asset)}`) : null),
     ask.question ? h("p", { class: "asked-first" }, "You asked first: ", h("q", {}, ask.question.text), ask.question.at ? h("span", { class: "muted small" }, ` (${moment(ask.question.at)})`) : null) : null];
   if (ask.can_answer) {
     const note = textBox(`ask-note-${n}`, 300);
@@ -584,7 +584,7 @@ export function provenanceCard(record) {
       h("dt", {}, "Source"), h("dd", {}, K.named(from.source), ` · ${from.kind_says}`),
       h("dt", {}, "The extract reaches"), h("dd", {}, from.extract_at ? K.when(from.extract_at) : "Not known"),
       h("dt", {}, "Rows of it kept here"), h("dd", {}, from.rows === null ? "Not known" : String(from.rows), from.complete === null ? "" : from.complete ? " · the extract said it was whole" : " · the extract said it was partial"),
-      h("dt", {}, "Brought in by"), h("dd", {}, brought && (brought.by_says || brought.by) ? `${brought.by_says || brought.by}${brought.recorded_at ? `, stored ${K.timeWords(brought.recorded_at, { seconds: true })}` : brought.at ? `, ${K.when(brought.at)}` : ""}` : "Not kept for this extract"),
+      h("dt", {}, "Brought in by"), h("dd", {}, brought && (brought.by_says || brought.by) ? `${brought.by_says || K.actor(brought.by)}${brought.at ? `, ${K.when(brought.at)}` : ""}` : "Not kept for this extract"),
       h("dt", {}, "Fingerprint"), h("dd", {}, from.fingerprint ? h("span", { class: "mono" }, from.fingerprint) : "None", h("div", { class: "muted small" }, from.fingerprint_of))));
 }
 

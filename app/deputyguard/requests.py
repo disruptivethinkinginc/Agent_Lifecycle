@@ -556,7 +556,7 @@ class Requests:
                 step = "Review the new access first. Propose it again if it is still needed, or withdraw it."
             elif state == "in_review":
                 kind, title = "in_review", f"A request for {name} is waiting for a reviewer: {what}"
-                detail = f"Asked for by {record.by}. Someone else has to decide it."
+                detail = f"Asked for by {self.ws.ext('base').who(view.tenant.id, record.by)}. Someone else has to decide it."
                 step = "Decide the request"
             else:
                 continue
