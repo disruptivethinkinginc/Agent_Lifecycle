@@ -6,5 +6,6 @@ ROUTES: dict[str, tuple[str, ...]] = {
     # Writes: a person's own list of up to seven pins, kept in this workspace's records. Nothing else changes.
     "/v1/pins": ("get", "post"), "/v1/pins/removal": ("post",),
 }
-# The one button a read-only sample sign-in is offered: it opens the search, which reads.
-BUTTONS: set[str] = {"Search"}
+# Search is in the header and pins are in the menu, outside the screens those tests read. A sample is offered neither a
+# pin nor a saved view, only the reason.
+BUTTONS: set[str] = set()

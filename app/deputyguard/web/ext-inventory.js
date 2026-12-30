@@ -8,6 +8,7 @@
 // or of role starts from every row.
 
 import { addHere } from "./ext-agent.js";
+import { viewsMenu } from "./ext-find.js";
 
 // The paths this package's own records are written through: a person added or tied to a sign-in, a role given to
 // a local stand-in, a review asked of an owner, where a system sits, and an owner's own review.
@@ -25,7 +26,6 @@ const APPROVAL_TONE = { approved: "ok", claimed: "medium", out_of_date: "medium"
 const APPROVAL_SHORT = { approved: ["Approved", null], claimed: ["Claimed", "no record"], out_of_date: ["Out of date", null], none: ["None", "on record"] };
 const APPROVAL_SAYS = { approved: "Approved", claimed: "Approval claimed, no record", out_of_date: "Approval out of date", none: "No approval on record" };
 const MARK_WORDS = { sensitive: "Sensitive", out_of_scope: "Out of scope", operational_technology: "Operational technology" };
-const VIEW_KEYS = ["c", "q", "type", "sort", "dir", "group", "cols", "v"];
 
 // A date with no time, in the one on-screen form: "Wed 30 Jun 2027".
 function dayWords(iso) {
@@ -113,39 +113,46 @@ function withStages(page) {
 
 // --- the Systems tab -------------------------------------------------------------------------------------------
 
-export async function systemsTab({ miniRail = null, download = null, groupForm = null, savePlan = null } = {}) {
+export async function systemsTab({ miniRail = null, download = null, savePlan = null } = {}) {
   const { h, get, state, count, link } = K;
   let page = await get("/v1/inventory/systems");
   // Conditions and filters are on every plan. A saved view is not: where the plan leaves it out, that is said once.
-  let notOnPlan = null;
-  const groups = await quiet(get("/v1/groups").catch((error) => { if (error.code !== "plan_required") throw error; notOnPlan = error; return null; }));
+  let kept = await quiet(get("/v1/views"));
   withStages(page);
   const cols = columns(miniRail, page.stages);
   const labels = new Map(page.columns.all.map((c) => [c.key, c.label]));
-  const saved = groups ? groups.groups.filter((g) => g.kind === "saved") : [];
+  // The view that is open, as the service gives it to this reader. One it does not list is not opened and not explained.
+  const viewOf = (id) => (kept && id ? kept.views.find((v) => v.id === id && v.open) || null : null);
   const sample = page.workspace.synthetic;
 
   // The view, read from the address. A condition this sign-in is not offered is dropped, never applied unseen.
   const q = state.query;
   const offered = new Set(page.conditions.map((c) => c.key));
+  const BLANK = { c: [], q: "", type: "", sort: "", dir: "asc", group: "", cols: [] };
+  const opened = viewOf(q.get("v"));
+  const table = () => (viewOf(view.v) || {}).table || BLANK;
+  // A saved view sets the table. Whatever else the address says is a change made to it since, and wins.
+  const asked = (key) => (q.has(key) ? q.get(key) || "" : String((opened ? opened.table : BLANK)[key]));
+  const type0 = asked("type");
   const view = {
-    c: (q.get("c") || "").split(",").filter((key) => offered.has(key)),
-    q: (q.get("q") || "").slice(0, 80),
-    type: page.rows.some((r) => r.kind === q.get("type")) ? q.get("type") : "",
-    sort: q.get("sort") in cols && labels.has(q.get("sort")) ? q.get("sort") : "",
-    dir: q.get("dir") === "desc" ? "desc" : "asc",
-    group: page.groupings.some((g) => g.key === q.get("group")) ? q.get("group") : "",
-    cols: (q.get("cols") || "").split(",").filter((key) => labels.has(key) && key !== "name"),
-    v: saved.some((g) => g.id === q.get("v")) ? q.get("v") : "",
+    c: asked("c").split(",").filter((key) => offered.has(key)),
+    q: asked("q").slice(0, 80),
+    type: page.rows.some((r) => r.kind === type0) || (opened && opened.table.type === type0) ? type0 : "",
+    sort: asked("sort") in cols && labels.has(asked("sort")) ? asked("sort") : "",
+    dir: asked("dir") === "desc" ? "desc" : "asc",
+    group: page.groupings.some((g) => g.key === asked("group")) ? asked("group") : "",
+    cols: asked("cols").split(",").filter((key) => labels.has(key) && key !== "name"),
+    v: opened ? opened.id : "",
   };
   const shownCols = () => ["name", ...(view.cols.length ? page.columns.all.map((c) => c.key).filter((key) => view.cols.includes(key))
     : page.columns.default.filter((key) => key !== "name"))];
   const address = () => {
+    // Only what differs from the view that is open, or from the plain table where none is.
     const params = {};
-    if (view.c.length) params.c = view.c.join(",");
-    for (const key of ["q", "type", "sort", "group", "v"]) if (view[key]) params[key] = view[key];
-    if (view.sort && view.dir === "desc") params.dir = "desc";
-    if (view.cols.length) params.cols = view.cols.join(",");
+    const base = table();
+    const flat = (value) => (Array.isArray(value) ? [...value].sort().join(",") : String(value));
+    for (const key of ["c", "q", "type", "sort", "dir", "group", "cols"]) if (flat(view[key]) !== flat(base[key])) params[key] = String(view[key]);
+    if (view.v) params.v = view.v;
     return link("/inventory/systems", params);
   };
   const filtered = () => Boolean(view.c.length || view.q || view.type || view.v);
@@ -155,7 +162,8 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
   const search = h("input", { type: "search", id: "inv-q", placeholder: "Search name, owner or team", "aria-label": "Search the table", value: view.q, maxlength: "80" });
   const kinds = [...new Map(page.rows.map((r) => [r.kind, r.kind_says])).entries()];
   const type = h("select", { id: "type-filter", "aria-label": "Type" }, h("option", { value: "" }, `All types (${page.rows.length})`),
-    kinds.map(([kind, says]) => h("option", { value: kind, selected: view.type === kind }, `${says} (${page.rows.filter((r) => r.kind === kind).length})`)));
+    kinds.map(([kind, says]) => h("option", { value: kind, selected: view.type === kind }, `${says} (${page.rows.filter((r) => r.kind === kind).length})`)),
+    view.type && !kinds.some(([kind]) => kind === view.type) ? h("option", { value: view.type, selected: true }, `${K.cap(K.words(view.type))} (0)`) : null);
   const grouping = h("select", { id: "inv-group", "aria-label": "Group by" }, h("option", { value: "" }, "No grouping"),
     page.groupings.map((g) => h("option", { value: g.key, selected: view.group === g.key }, `By ${g.label.toLowerCase()}`)));
   const shown = h("span", { class: "inv-count", id: "inv-count", role: "status" });
@@ -165,7 +173,8 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
   const cue = h("p", { class: "muted small scroll-cue", id: "scroll-cue", hidden: true }, "More columns than fit: scroll the table sideways. The name stays in view.");
   const bulk = h("div", { class: "bulk-bar", id: "bulk-bar", hidden: true });
 
-  const members = () => (view.v ? new Set(saved.find((g) => g.id === view.v).members.map((m) => m.id)) : null);
+  // An older view follows a rule of its own, which the service answers. Every other view is the table's own settings.
+  const members = () => { const held = viewOf(view.v); return held && held.rule ? new Set(held.rule.members) : null; };
   const keep = () => {
     const needle = view.q.trim().toLowerCase();
     const inView = members();
@@ -188,13 +197,7 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
     };
     const some = page.conditions.filter((c) => c.count > 0 || view.c.includes(c.key));
     const none = page.conditions.filter((c) => c.count === 0 && !view.c.includes(c.key));
-    const views = saved.map((g) => {
-      const pressed = view.v === g.id;
-      const button = h("button", { type: "button", class: "chip saved", "data-view": g.id, "data-count": g.count, "aria-pressed": String(pressed), "aria-label": `Saved view ${g.name}: ${count(g.count, "row")}` }, K.named(g.name));
-      button.addEventListener("click", () => { view.v = pressed ? "" : g.id; apply(); });
-      return button;
-    });
-    K.fill(chips, some.map(chip), views,
+    K.fill(chips, some.map(chip),
       none.length ? h("details", { class: "chips-none", id: "conditions-none" }, h("summary", {}, `${none.length} more, each with nothing in it`), h("div", { class: "chips" }, none.map(chip))) : null);
   }
 
@@ -208,7 +211,7 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
           const next = new Set(shownCols().filter((key) => key !== "name"));
           if (box.checked) next.add(c.key); else next.delete(c.key);
           const same = next.size === page.columns.default.length - 1 && page.columns.default.every((key) => key === "name" || next.has(key));
-          view.cols = same ? [] : [...next];
+          view.cols = same ? [] : page.columns.all.map((c) => c.key).filter((key) => next.has(key));
           if (view.sort && view.sort !== "name" && !next.has(view.sort)) view.sort = "";
           apply();
         });
@@ -367,37 +370,67 @@ export async function systemsTab({ miniRail = null, download = null, groupForm =
   function apply() {
     history.replaceState(null, "", address());
     state.query = new URLSearchParams(location.hash.split("?")[1] || "");
-    drawChips(); drawPicker(); draw();
+    drawChips(); drawPicker(); drawView(); draw();
+    K.slot("pinRefresh");
+  }
+  const setTo = (held) => {
+    Object.assign(view, { ...BLANK, ...(held ? held.table : {}), v: held ? held.id : "" });
+    view.c = [...view.c]; view.cols = [...view.cols];
+    if (view.type && !Array.from(type.options).some((o) => o.value === view.type)) type.append(h("option", { value: view.type }, `${K.cap(K.words(view.type))} (0)`));
+    search.value = view.q; type.value = view.type; grouping.value = view.group;
+    apply();
+  };
+
+  // The view that is open, said once above the table where it follows a rule or holds something the table does not.
+  const about = h("div", { id: "view-about" });
+  function drawView() {
+    const held = viewOf(view.v);
+    const beside = held && held.rule ? held.rule.beside : [];
+    K.fill(about,
+      !held && q.get("v") && !view.v && !opened && !about.dataset.seen ? h("p", { class: "notice-plain", id: "view-note", role: "status" }, "That view is not here, or it is not one you can open. Every row is shown.") : null,
+      held && held.rule ? h("p", { class: "muted small", id: "view-rule" }, `This view follows a rule. ${held.rule.says}.`) : null,
+      beside.length ? h("p", { class: "small view-beside", id: "view-beside" }, `Also in this view, and not in this table: `, beside.flatMap((b, i) => [i ? ", " : null, h("a", { href: link(b.href) }, K.named(b.name))]), ".") : null);
+    if (menu) menu.draw();
   }
 
-  search.addEventListener("input", () => { view.q = search.value.slice(0, 80); history.replaceState(null, "", address()); draw(); });
+  search.addEventListener("input", () => { view.q = search.value.slice(0, 80); history.replaceState(null, "", address()); if (menu) menu.draw(); draw(); K.slot("pinRefresh"); });
   type.addEventListener("change", () => { view.type = type.value; apply(); });
   grouping.addEventListener("change", () => { view.group = grouping.value; apply(); });
   clear.addEventListener("click", () => {
-    Object.assign(view, { c: [], q: "", type: "", sort: "", dir: "asc", group: "", cols: [], v: "" });
-    search.value = ""; type.value = ""; grouping.value = "";
-    apply();
+    about.dataset.seen = "yes";
+    setTo(null);
   });
 
-  drawChips(); drawPicker();
+  // What the table is set to, in the words of the line that says what a save will record.
+  const setWords = () => {
+    const by = page.conditions.filter((c) => view.c.includes(c.key)).map((c) => c.label);
+    const kind = Array.from(type.options).find((o) => o.value === view.type);
+    const parts = [by.length ? `rows with ${K.list(by)}` : null, view.type && kind ? `type ${kind.textContent.replace(/ \(\d+\)$/, "")}` : null, view.q.trim() ? `the words "${view.q.trim()}"` : null,
+      view.sort ? `sorted by ${labels.get(view.sort)}${view.dir === "desc" ? ", last first" : ""}` : null,
+      view.group ? `grouped by ${page.groupings.find((g) => g.key === view.group).label.toLowerCase()}` : null, view.cols.length ? `${view.cols.length + 1} chosen columns` : null].filter(Boolean);
+    const held = viewOf(view.v);
+    return parts.length ? parts.join("; ") : held && held.rule ? "the rule it follows now" : "every row, as the table first shows them. Set a condition, a filter or an order first";
+  };
+  const readViews = async () => { kept = await get("/v1/views"); menu.set(kept); K.slot("pinsRead"); };
+  const menu = kept && (kept.plan.allowed || sample) ? viewsMenu({ kept, current: () => view, words: setWords, open: setTo,
+    saved: async (made) => { await readViews(); about.dataset.seen = "yes"; setTo(viewOf(made.id)); }, removed: async (gone) => { await readViews(); if (view.v === gone.id) { view.v = ""; apply(); } else drawView(); } }) : null;
+
+  drawChips(); drawPicker(); drawView();
   bulkCount = drawBulk();
   draw();
 
+  // On a plan without saved views the reason is said, and the names of those that are kept with it. No row, condition
+  // or count above depends on it.
   let views = null;
-  if (groups && groups.can_save && groupForm) {
-    const removal = saved.length ? h("ul", { class: "plain-list", id: "saved-views" }, saved.map((g) => {
-      const status = h("span", { class: "muted small", role: "status" });
-      const button = h("button", { type: "button", class: "quiet-button" }, "Remove");
-      button.addEventListener("click", async () => { try { await K.send(`/v1/groups/${g.id}/remove`, {}); K.render(); } catch (error) { status.textContent = `Not removed: ${error.message}`; } });
-      return h("li", { class: "row" }, h("span", {}, K.named(g.name), ` · ${count(g.count, "row")}`), button, status);
-    })) : null;
-    views = h("details", { class: "save-view", id: "save-view" }, h("summary", {}, "Save a view"), removal, groupForm(groups));
-  } else if (notOnPlan && savePlan && !sample) views = savePlan(notOnPlan);
+  if (kept && !kept.plan.allowed && savePlan && !sample) {
+    views = savePlan({ message: kept.plan.says });
+    if (kept.views.length) views.append(h("p", { class: "muted small", id: "views-kept" }, `${count(kept.views.length, "saved view")} ${kept.views.length === 1 ? "is" : "are"} kept and will open again on a plan that includes them: `, kept.views.flatMap((v, i) => [i ? ", " : null, K.named(v.name)]), "."));
+  }
 
   return [
     chips,
-    h("div", { class: "inv-tools", id: "inv-tools" }, search, type, grouping, picker, clear, shown),
-    body, cue, bulk,
+    h("div", { class: "inv-tools", id: "inv-tools" }, search, type, grouping, picker, menu ? menu.node : null, clear, shown),
+    about, body, cue, bulk,
     h("p", { class: "muted small", id: "coverage-line" }, h("span", { id: "coverage-says" }, page.measures.coverage.says), ". ",
       h("a", { href: link("/inventory/coverage") }, "How this is counted"), download ? [" · ", download] : null),
     page.rows.some((r) => r.stage.rail) ? h("p", { class: "muted small", id: "rail-key" }, `The marks in the Stage column are a system's stages, in order: ${page.stages.join(", ")}. A filled mark is recorded, a half mark is under way, a ring is open, a diamond is disputed.`) : null,

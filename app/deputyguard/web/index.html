@@ -22,6 +22,7 @@
 <link rel="stylesheet" href="/ui/ext-nav.css">
 <link rel="stylesheet" href="/ui/ext-lifecycle.css">
 <link rel="stylesheet" href="/ui/ext-agent.css">
+<link rel="stylesheet" href="/ui/ext-find.css">
 <script type="module" src="/ui/app.js"></script>
 </head>
 <body>
@@ -43,6 +44,8 @@
     </div>
     <div class="side-body" id="side-body">
       <nav class="nav" id="nav" aria-label="Main"></nav>
+      <nav class="pinned" id="pinned" aria-label="Pinned" hidden></nav>
+      <p class="sr-only" id="pinned-status" role="status"></p>
       <nav class="nav nav-foot" id="nav-foot" aria-label="Settings"></nav>
     </div>
   </header>
@@ -75,8 +78,12 @@
         </div>
       </div>
       <a class="as-of" id="as-of" href="#/settings" hidden></a>
+      <button type="button" class="find-open" id="find-open" aria-haspopup="dialog" hidden>Search <kbd></kbd></button>
     </div>
-    <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
+    <div class="crumb-row">
+      <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
+      <div class="pin-slot" id="pin-here"></div>
+    </div>
 
     <main id="main" tabindex="-1">
       <p class="loading" role="status">Loading.</p>

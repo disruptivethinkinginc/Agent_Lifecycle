@@ -459,6 +459,7 @@ def test_inv2_a_name_that_came_to_tell_something_is_replaced_for_readers_who_may
 
 def test_inv2_an_older_saved_group_opens_as_a_view_with_nothing_lost(ten):  # noqa: F811
     x = ten  # noqa: F811
+    ok(imp(x, installs("Acrobat Reader", range(1, 4))))
     old = [("Unowned", "asset", [{"field": "owner", "op": "is", "value": "unassigned"}]),
            ("Not retired", "asset", [{"field": "lifecycle", "op": "is_not", "value": "retired"}]),
            ("Installed", "application", [{"field": "installed", "op": "is", "value": "yes"}])]
@@ -472,6 +473,7 @@ def test_inv2_an_older_saved_group_opens_as_a_view_with_nothing_lost(ten):  # no
         everything = set(held["rule"]["members"]) | {b["id"] for b in held["rule"]["beside"]}
         assert everything == {m["id"] for m in group["members"]} and set(held["rule"]["members"]) <= rows
         assert held["count"] == len(everything) == group["count"]
+        assert [b["name"] for b in held["rule"]["beside"]] == (["Acrobat Reader"] if held["name"] == "Installed" else [])
         assert group["definition"] and group["subject"] in ("asset", "application")
     assert set(groups) == {"Unowned", "Not retired", "Installed"} == {v["name"] for v in views(x)}
 
@@ -530,3 +532,156 @@ def test_inv2_a_plan_notice_counts_only_the_views_its_reader_may_see(x):  # noqa
     plan(x, space, "Free")
     assert "saved" not in " ".join(read(x, "/v1/workspace")["plan"]["notices"])
     assert "1 saved" in " ".join(read(x, "/v1/workspace", CCO)["plan"]["notices"])
+
+
+# -- the console -----------------------------------------------------------------------------------------------------
+
+def test_the_console_keeps_no_search_and_writes_only_a_persons_own_pins():
+    module = (WEB / "ext-find.js").read_text(encoding="utf-8")
+    assert re.search(r"export const WRITES = \[/\^\\/v1\\/pins\$/, /\^\\/v1\\/pins\\/removal\$/\];", module)
+    for token in ("localStorage", "sessionStorage", "indexedDB", "document.cookie", "innerHTML", "fetch(", "history."):
+        assert token not in module, token
+    page = (WEB / "index.html").read_text(encoding="utf-8")
+    assert 'href="/ui/ext-find.css"' in page and 'from "./ext-find.js"' in (WEB / "app.js").read_text(encoding="utf-8")
+
+
+@pytest.fixture(scope="module")
+def console():
+    """The screens driven in headless Chrome on loopback: the samples, a paid workspace of one's own and a Free one."""
+    import uvicorn
+    from starlette.testclient import TestClient
+
+    from deputyguard import regulated_fixture as rf
+
+    if not (NODE and CHROME):
+        pytest.skip("needs Node 20+ and a local Chrome or Chromium (set DEPUTYGUARD_CHROME to its path)")
+    world, port = seeded_world(), free_port()
+    accounts.seed_operators(world.store)
+    app = create_app(world.store, world.service)
+    world.client = TestClient(app)
+    space = create(world, name="Tidewater practice")
+    plan(world, space, "Professional")
+    rf.seed_workspace(world.store, space, world.clock())
+    for key, role in (("compliance", "compliance"), ("board", "board")):
+        accounts.grant(world.store, space, key, role, actor="fixture", now=world.clock())
+    ok(imp(world, installs("Acrobat Reader", range(1, 4))))
+    create(world, "operator-2", "Second")
+    ok(save(world, "My own", conditions=["nobody"], visibility="private"))
+    ok(save(world, "Not retired", subject="asset", all=[{"field": "lifecycle", "op": "is_not", "value": "retired"}]))
+    ok(save(world, "Installed applications", subject="application", all=[{"field": "installed", "op": "is", "value": "yes"}]))
+    world.space = space
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=port, log_level="warning"))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    deadline = time.time() + 15
+    while not server.started and time.time() < deadline:
+        time.sleep(0.05)
+
+    def phase(name: str) -> dict:
+        run = subprocess.run([NODE, str(APP / "web-tests" / "browser-check.mjs"), f"http://127.0.0.1:{port}", CHROME,
+                              f"find:{name}"], capture_output=True, text=True, timeout=400)
+        assert run.returncode == 0, run.stderr[-3000:] or run.stdout[-3000:]
+        return json.loads(run.stdout)
+
+    try:
+        yield {name: phase(name) for name in ("search", "refused", "views", "pins")} | {"world": world}
+    finally:
+        server.should_exit = True
+        thread.join(timeout=10)
+
+
+def clean(seen: dict) -> bool:
+    return seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
+
+
+def test_console_nav8_the_search_is_used_by_the_keyboard_alone(console):
+    s = console["search"]
+    assert clean(s), (s["dead_controls"], s["console_errors"], s["requests_elsewhere"])
+    assert s["header"] == {"fits": True, "height": 52} or s["header"]["height"] <= 53 and s["header"]["fits"]
+    opened = s["opened"]
+    assert opened["open"] and opened["focused"] and (opened["role"], opened["controls"], opened["list"]) == (
+        "combobox", "find-list", "listbox")
+    assert s["decision"]["text"] and "UWD" not in s["decision"]["hash"]
+    assert s["recent"]["focused"] and len(s["recent"]["options"]) == 1 and "UWD-0981" in s["recent"]["options"][0]["text"]
+    a = s["arrows"]
+    assert a["first"] and a["second"] and a["wraps"] and a["one"] == [1, 1, 1] and a["options"] == 20 and "of" in a["status"]
+    assert s["picture"]["inside"] and s["closed"] == {"open": False, "empty": ""}
+
+
+def test_console_nav8_the_shortcut_waits_while_something_else_is_open(console):
+    assert console["search"]["over_a_dialog"] is False and console["search"]["over_a_panel"] is False
+
+
+def test_console_nav8_what_was_typed_is_text_and_is_in_no_address(console):
+    s = console["search"]
+    assert s["typed_in_an_address"] == [] and s["searches"] >= 3 and s["writes"] == []
+    assert s["markup"]["options"] == [] and s["markup"]["images"] == 0
+    assert s["markup"]["status"].startswith("Nothing found.") and "onerror" not in s["markup"]["status"]
+    assert s["title"]["it"] == s["title"]["it_nothing"] and s["title"]["it"]["options"] == 0
+    assert s["title"]["counsel"]["options"] == 1
+
+
+def test_console_nav7_the_menu_stands_still_with_seven_pins(console):
+    p = console["pins"]
+    assert clean(p), (p["dead_controls"], p["console_errors"])
+    assert [row[0] for row in p["none"]["fixed"]] == ["Workbench", "Inventory", "Cases", "Obligations", "Assurance",
+                                                      "Reports", "Settings"]
+    for state in (p["seven"], p["reloaded"], p["unpinned"]["menu"]):
+        assert state["fixed"] == p["none"]["fixed"]
+        assert state["settings_in_view"] and state["all_pins_in_view"] and not state["side_scrolls"]
+    assert p["none"]["pins"] == [] and p["current"] == [p["seven"]["pins"][-1]]
+    assert p["seven"]["pins"] == ["Out of service", "Retirement", "Disposal", "Brief", "Plan", "Glossary", p["seven"]["pins"][-1]]
+    assert "seven" in p["eighth"]["said"] or "7" in p["eighth"]["said"]
+    assert p["eighth"]["pins"] == 7
+
+
+def test_console_nav7_pins_are_moved_by_keys_and_by_the_mouse_and_are_kept(console):
+    p = console["pins"]
+    seven = p["seven"]["pins"]
+    keyed = [*seven[:4], seven[6], *seven[4:6]]
+    assert p["keyed"]["pins"] == keyed and p["keyed"]["focus"] == f"pin-grip {seven[6]}"
+    assert "place 5 of 7" in p["keyed"]["said"]
+    assert p["dragged"] == [keyed[1], keyed[2], keyed[0], *keyed[3:]]
+    assert p["reloaded"]["pins"] == p["dragged"]
+    assert p["unpinned"]["pressed"] == "false" and p["unpinned"]["menu"]["pins"] == p["dragged"][1:]
+    assert p["officer"] == [] and p["flash"] is False
+    assert p["board"] == {"search_hidden": True, "open": False, "pin": 0, "pins": []}
+    assert set(p["writes"]) == {"POST /v1/pins", "POST /v1/pins/removal"}
+
+
+def test_console_inv2_a_view_is_saved_opened_again_and_removed(console):
+    v = console["views"]
+    assert clean(v), (v["dead_controls"], v["console_errors"])
+    assert "Deputies to name" in v["will_record"] and "No deputy named" in v["will_record"] and "Everyone" in v["will_record"]
+    assert v["saved"]["rows"] == v["rows"] == int(v["saved"]["count"]) > 0
+    assert re.search(r"\?v=grp_[0-9a-f]{20}&as=operator$|as=operator&v=grp_[0-9a-f]{20}$", v["saved"]["hash"]), v["saved"]["hash"]
+    assert v["reopened"] == {"rows": v["rows"], "pressed": ["no_deputy"], "columns": ["name", "owner", "deputy"], "sorted": "owner"}
+    assert v["changed"]["rows"] > v["rows"] and v["changed"]["again"] == v["changed"]["rows"]
+    assert v["pin_of_a_changed_view"] == 0 and v["menu_inside"]
+    assert "Deputies to name" not in v["after"] and "My own" in v["after"]
+    assert set(v["writes"]) == {"POST /v1/groups", "POST /v1/groups/{id}/remove"}
+
+
+def test_console_inv2_an_older_group_opens_with_its_rule_in_words_and_every_member(console):
+    v = console["views"]
+    for name in ("Not retired", "Installed applications"):
+        held = v[name]
+        assert held["rule"].startswith("This view follows a rule.") and held["rows"] + held["beside"] == held["count"] > 0
+    assert v["Installed applications"]["beside"] > 0
+
+
+def test_console_inv2_another_reader_is_shown_the_shared_views_and_told_nothing_of_the_rest(console):
+    v = console["views"]
+    assert v["officer"] == ["Deputies to name", "Installed applications", "Not retired"] and v["own_found"]
+    assert v["foreign"] == v["unknown"] and v["foreign"]["note"].startswith("That view is not here")
+
+
+def test_console_a_sample_shows_why_and_a_free_workspace_is_told_its_plan(console):
+    r = console["refused"]
+    assert clean(r) and r["writes"] == []
+    assert "read-only" in r["pin"] and "read-only" in r["view"] and r["controls"] == 0 and r["pins"] == []
+    assert "Essentials" in r["free"]["says"] and r["free"]["conditions"] and not r["free"]["menu"] and r["free"]["gate_controls"] == 0
+    world = console["world"]
+    for tenant in world.store.tenant_ids():
+        if world.store.tenant(tenant).synthetic:
+            assert not [e for e in world.store.events(tenant) if e.kind in ("person_pins", "group_saved", "view_saved")]

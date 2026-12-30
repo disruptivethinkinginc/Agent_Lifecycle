@@ -25,8 +25,9 @@ import * as extCasework from "./ext-casework.js";
 import * as extNav from "./ext-nav.js";
 import * as extLifecycle from "./ext-lifecycle.js";
 import * as extAgent from "./ext-agent.js";
+import * as extFind from "./ext-find.js";
 
-const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extCasework, extNav, extLifecycle, extAgent];
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extCasework, extNav, extLifecycle, extAgent, extFind];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -135,12 +136,14 @@ class ApiError extends Error {
   }
 }
 
-async function call(path, { text = false, signed = true, body = null, space = state.space, who = state.principal } = {}) {
+async function call(path, { text = false, signed = true, body = null, words = null, space = state.space, who = state.principal } = {}) {
   const headers = {};
   if (signed) headers.Authorization = `Bearer local-fixture-${who}`;
   // Someone who works in several workspaces says which one. The server refuses one they are not a member of.
   if (signed && space && WORKSPACE_ID.test(space)) headers["X-DeputyGuard-Workspace"] = space;
   if (body !== null) headers["Content-Type"] = "application/json";
+  // What somebody types into the search travels in a header, so that no address, history or log ever holds it.
+  if (words !== null) headers["X-DeputyGuard-Search"] = encodeURIComponent(words.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, ""));
   const response = await fetch(path, {
     method: body === null ? "GET" : "POST", headers, body: body === null ? undefined : JSON.stringify(body),
     cache: "no-store", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer",
@@ -884,7 +887,7 @@ function filterBox(container) {
 // The one table of systems: counted conditions, the view kept in the address, columns to choose, headers that
 // sort and rows that can be ticked. It is drawn by the inventory package, which is handed the pieces kept here.
 function assetsTab() {
-  return extInventory.systemsTab({ miniRail: extRecord.miniRail, download: inventoryDownload(), groupForm,
+  return extInventory.systemsTab({ miniRail: extRecord.miniRail, download: inventoryDownload(),
     savePlan: (error) => h("div", { class: "save-view-plan", id: "save-view-plan" },
       h("p", { class: "muted small" }, "Conditions, filters and the address of a view are on every plan. Saving a view of your own is not on this one. ", error.message),
       extSetup.comparePlans("compare-plans-groups")) });
@@ -5424,45 +5427,6 @@ async function viewAdd() {
 
 // --- groups ------------------------------------------------------------------------------------
 
-// A saved view's rule, in the words a person would use for it.
-const GROUP_SUBJECT = { asset: ["system", "systems"], application: ["application", "applications"] };
-const GROUP_FIELD = { type: "type", approval: "approval", lifecycle: "place in its life", risk: "risk", owner: "owner", finding: "open item on the Workbench", ai: "AI features", installed: "installed on a computer" };
-const GROUP_VALUE = { not_on_roster: "no longer on the staff list", not_matched: "not matched to the staff list", name_only: "a name only", unassigned: "nobody named", roster_unavailable: "no staff list to check",
-  on_leave: "on leave", departed: "has left", owner_missing: "owner missing", unreviewed_ai: "AI nobody has reviewed", material_access_change: "access that changed", exit_incomplete: "exit plan incomplete",
-  retired_activity_returned: "ran after it was retired", unclassified: "not classified", unreviewed: "not reviewed", none: "none" };
-const groupValue = (value) => GROUP_VALUE[value] || words(value);
-
-function groupForm(page) {
-  const status = h("p", { class: "muted small", role: "status" });
-  const name = h("input", { type: "text", id: "group-name", maxlength: "60", autocomplete: "off" });
-  const fill = (select, items, say) => select.replaceChildren(...items.map((i) => h("option", { value: i }, cap(say(i)))));
-  const subject = h("select", { id: "group-subject" }, Object.keys(page.vocabulary).map((s) => h("option", { value: s }, cap((GROUP_SUBJECT[s] || [s, `${s}s`])[1]))));
-  const field = h("select", { id: "group-field" });
-  const op = h("select", { id: "group-op", "aria-label": "is or is not" }, page.operators.map((o) => h("option", { value: o }, o === "is_not" ? "is not" : words(o))));
-  const value = h("select", { id: "group-value", "aria-label": "Value" });
-  const syncValue = () => fill(value, page.vocabulary[subject.value][field.value], groupValue);
-  const syncField = () => { fill(field, Object.keys(page.vocabulary[subject.value]), (f) => GROUP_FIELD[f] || words(f)); syncValue(); };
-  subject.addEventListener("change", syncField);
-  field.addEventListener("change", syncValue);
-  syncField();
-  const button = h("button", { type: "button", id: "save-group" }, "Save view");
-  button.addEventListener("click", async () => {
-    status.textContent = "Saving.";
-    try {
-      await send("/v1/groups", { name: name.value, subject: subject.value, all: [{ field: field.value, op: op.value, value: value.value }] });
-      render();
-    } catch (error) {
-      status.textContent = `Not saved: ${error.message}`;
-    }
-  });
-  return h("div", { class: "card", id: "group-form" },
-    h("h3", {}, "Save a view of your own"),
-    h("p", { class: "muted" }, "Pick what to list and one thing they share. A saved view is a saved question: it is answered again each time you open it, and saving it changes nothing else."),
-    h("div", { class: "field" }, h("label", { for: "group-name" }, "What to call it"), name),
-    h("div", { class: "row" }, h("label", { for: "group-subject" }, "List the"), subject, h("label", { for: "group-field" }, "whose"), field, op, value),
-    h("div", { class: "row" }, button), status);
-}
-
 // Groups became conditions: counted chips above the Systems table, on every plan. The old address still opens
 // and lands there, and a saved group is a saved view beside the chips.
 async function viewGroups() {
@@ -5894,6 +5858,7 @@ async function render() {
   document.getElementById("brand").setAttribute("href", link("/"));
   document.getElementById("notice").open = false;
   shell(area, null, null, path);
+  extFind.asked();
   state.context = null;
 
   let node;
@@ -5981,6 +5946,7 @@ async function render() {
   // The header does not print, so a printed page says once, at its top, which zone its times are in.
   if (space && node.prepend) node.prepend(h("p", { class: "print-only small", id: "print-zone" }, `Times are ${zoneShort(zoneOf())}. As of ${when(answer ? answer.generated_at : space.as_of)}.`));
   main.replaceChildren(node);
+  extFind.shown(space);
 
   let returned = null;
   if (state.focus) {
@@ -6191,6 +6157,8 @@ const kit = {
   // The sidebar is fixed, so nothing a package puts in these two is drawn. They stay so that adding to them is harmless.
   routes: ROUTES, shortcuts: {}, nav: [], tabs: TABS,
   named: flaggedName,
+  fitCrumbs: () => fitCrumbs(),
+  search: (words) => call("/v1/search", { words }),
   // "first" is for the one block a page opens with: the next step of a case.
   extend(place, build, first = false) { blocksAt[place] = first ? [build, ...(blocksAt[place] || [])] : [...(blocksAt[place] || []), build]; },
   // Plain items one package hands another under a name: rows for Today's queue, words for the glossary.
