@@ -340,7 +340,7 @@ class History:
         for statement in self.ws._partial_coverage(view):
             lines += ["", statement]
         reconciles = self._reconciles(ctx, counts)
-        lines += ["", "How this fits with Today and What changed"] + [f"- {sentence}" for sentence in reconciles]
+        lines += ["", "How this fits with the Workbench and What changed"] + [f"- {sentence}" for sentence in reconciles]
         lines += ["", DIGEST_NOTE]
         return Digest(context=context, period=period, counts=counts, new=new, unresolved=unresolved,
                       resolved=resolved, unknown=unknown, sources_not_current=stale, text="\n".join(lines),

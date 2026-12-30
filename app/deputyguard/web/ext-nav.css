@@ -1,0 +1,25 @@
+/* Package "nav": the frame of a section's page, the index of cases, and the two panels of the header. */
+
+/* A section's page: the section's name, its tabs, then the screen under the tab's own name. */
+.tab-title { margin: 6px 0 6px; font-size: 1.2rem; }
+#section-tabs { margin-top: 8px; flex-wrap: wrap; }
+.case-bar { justify-content: flex-start; align-items: flex-end; margin: 10px 0 6px; }
+.case-bar .field { margin: 0; }
+#new-case-panel { margin: 0 0 14px; }
+#new-case-panel h3 { margin-top: 0; }
+#inventory-more { margin-top: 18px; }
+
+/* The header's panels open under the name they belong to. They close on a press outside, on Escape and when the
+   page is scrolled. */
+.context .space-block, .context .who { position: relative; }
+.context .popover { position: absolute; left: 0; top: calc(100% + 8px); width: min(380px, calc(100vw - var(--side) - 48px)); max-height: calc(100vh - 76px); overflow-y: auto; }
+/* The panel hangs under the header, whatever an older rule said about the foot of the window. */
+.context #viewing-as, .context #switcher { bottom: auto; }
+.context .popover .space-plan { display: block; margin: 0 0 8px; }
+.name-form { display: grid; gap: 6px; margin: 8px 0 4px; padding: 10px; background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius-control); }
+.name-form .row { align-items: center; }
+
+@media (max-width: 959px) {
+  .context .space-block, .context .who { position: static; }
+  .context .popover { left: 8px; right: 8px; width: auto; top: 100%; box-shadow: var(--e2); }
+}

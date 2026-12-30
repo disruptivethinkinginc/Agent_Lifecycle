@@ -14,7 +14,7 @@ export function phases(t) {
   const hrefWith = (selector, text) => t.js(`(() => { const a = Array.from(document.querySelectorAll(${JSON.stringify(selector)})).find((x) => x.textContent.includes(${JSON.stringify(text)}));
     return a ? a.getAttribute("href") : null; })()`);
   const display = (selector) => t.js(`(() => { const el = document.querySelector(${JSON.stringify(selector)}); return el ? getComputedStyle(el).display : null; })()`);
-  const tabs = async () => ({ all: await t.js('Array.from(document.querySelectorAll("#report-tabs a")).map((a) => a.textContent.trim())'), current: await one('#report-tabs a[aria-current="page"]') });
+  const tabs = async () => ({ all: await t.js('Array.from(document.querySelectorAll("#section-tabs a")).map((a) => a.textContent.trim())'), current: await one('#section-tabs a[aria-current="page"]') });
   const preview = async (d, what) => {
     await d.press("sample-preview");
     await t.until('(() => { const b = document.getElementById("sample-freeze"); return Boolean(b) && !b.closest("[hidden]"); })()', what);
@@ -31,8 +31,8 @@ export function phases(t) {
       await t.send("Page.navigate", { url: `${t.base}/#/today?as=ins-cco` });
       await t.until('document.getElementById("today-headline")', "Today as the compliance officer");
 
-      // Reports opens on the tab a role works in, and each tab is a link.
-      await d.fresh("#/reports?as=ins-cco", 'document.querySelector(\'#compliance a[href*="/exam/"]\')', "Reports as the compliance officer");
+      // Assurance opens on the examinations, Reports on its downloads, and each tab is a link.
+      await d.fresh("#/assurance?as=ins-cco", 'document.querySelector(\'#compliance a[href*="/exam/"]\')', "Assurance as the compliance officer");
       out.cco_tabs = await tabs();
       out.reviews_row = await rowWith("#compliance", "EX-17");
       out.record_links = await d.texts("#review-records a");
@@ -40,10 +40,12 @@ export function phases(t) {
       await d.fresh("#/reports/downloads?as=ins-cco", 'document.getElementById("digest")', "the downloads tab");
       out.downloads = { tabs: await tabs(), planned: (await d.shown()).includes("A brief drawn every quarter"), reviews_here: await has('#main a[href*="/exam/"]') };
       await d.fresh("#/reports?as=ins-it", 'document.getElementById("inventory-file")', "Reports as IT");
-      out.it = { tabs: await tabs(), note: await one("#compliance"), review_links: await has('#main a[href*="/exam/"], #main a[href*="/matters"]') };
+      out.it = { tabs: await tabs(), review_links: await has('#main a[href*="/exam/"], #main a[href*="/matters"]') };
+      await d.fresh("#/assurance?as=ins-it", 'document.getElementById("compliance")', "Assurance as IT");
+      Object.assign(out.it, { note: await one("#compliance"), assurance_tabs: (await tabs()).all, assurance_links: await has('#main a[href*="/exam/"], #main a[href*="/matters"]') });
       await d.fresh("#/reports?as=lab-tech", 'document.getElementById("digest")', "Reports on the Free plan");
       out.locked_digest = { text: await one("#digest"), card: await has("#digest.card"), controls: await count("#digest button, #digest a, #digest input"), heading: await has("#digest h3") };
-      await d.fresh("#/brief?as=ins-cco", 'document.getElementById("report-tabs")', "the brief with the Reports tabs");
+      await d.fresh("#/brief?as=ins-cco", 'document.getElementById("section-tabs") && document.getElementById("brief-headline")', "the brief with the Reports tabs");
       out.brief_tabs = await tabs();
 
       // The review: sections, a results picture, every sample, where its decisions come from.
@@ -86,10 +88,10 @@ export function phases(t) {
       out.looked_up = await one("#lookup-human_review");
 
       // An exception case names its people. The evidence owed, the provider and the empty hand-over list.
-      await d.fresh("#/reports?as=ins-cco", 'document.querySelector(\'#compliance a[href*="/exception/"]\')', "Reports, for the case");
+      await d.fresh("#/assurance?as=ins-cco", 'document.querySelector(\'#compliance a[href*="/exception/"]\')', "Assurance, for the case");
       await d.fresh(await attr('#compliance a[href*="/exception/"]', "href"), 'document.getElementById("exception-state")', "the exception case");
       out.case = { opened: await one("#case-opened"), criteria: await one("#criteria"), retests: await one("#retests"), history: await d.texts("#case-history li"), forms: await count("#criteria-form, #retest-form, #accept-risk, #close-exception") };
-      await d.fresh("#/assurance?as=ins-cco", 'document.getElementById("owed")', "evidence of testing and oversight");
+      await d.fresh("#/assurance/evidence?as=ins-cco", 'document.getElementById("owed")', "evidence of testing and oversight");
       out.assurance = { scope: await one("#assurance-scope"), owed: await count("#owed tbody tr"), asked: await rowWith("#owed", "Dana Okafor"), kept: await rowWith("#testing", "DOC-7781"),
         oversight: await rowWith("#oversight", "Board minutes"), states: [...new Set(await d.texts("#testing .tag, #oversight .tag"))].sort(), forms: await count("#evidence-form, #ask-form"), bars: await count("#testing-summary svg, #oversight-summary svg") };
       await d.fresh("#/providers?as=ins-cco", 'document.getElementById("providers")', "service providers");
@@ -141,7 +143,7 @@ export function phases(t) {
       const d = t.driver(out);
       await t.send("Page.navigate", { url: `${t.base}/#/today?as=compliance` });
       await t.until('document.getElementById("today-headline")', "Today as the compliance officer");
-      await d.fresh("#/reports?as=compliance", 'document.getElementById("exam-open")', "Reports as the compliance officer");
+      await d.fresh("#/assurance?as=compliance", 'document.getElementById("exam-open")', "Assurance as the compliance officer");
       await d.set("exam-ref", "EX-31");
       await d.set("exam-title", "Underwriting review, second run");
       await d.set("exam-from", "2026-01-01");
@@ -198,7 +200,7 @@ export function phases(t) {
       await d.press("rely-ask");
       await d.record("rely-confirm", '(document.getElementById("snapshot") || {}).textContent === "EX-31:r2"', "the marked sample");
       out.marked = { snapshot: await one("#snapshot"), relied: await one("#relied"), headline: await one("#sample-count"), marks: await count("#marks li") };
-      await d.fresh("#/reports?as=compliance", 'document.querySelector(\'#compliance a[href*="/exam/"]\')', "Reports after the mark");
+      await d.fresh("#/assurance?as=compliance", 'document.querySelector(\'#compliance a[href*="/exam/"]\')', "Assurance after the mark");
       out.marked.reports_row = await rowWith("#compliance", "EX-31");
       await d.fresh(`#/exam/${exam}?as=compliance`, 'document.getElementById("rely-ask")', "the review, to mark the first sample back");
       await d.pick("rely-sample", "EX-31:r1");
@@ -251,7 +253,7 @@ export function phases(t) {
       out.release.listed = await d.texts("#releases tbody tr");
 
       // Evidence of oversight: where it is kept, as entered. Evidence of testing: who owes it and by when.
-      await d.fresh("#/assurance?as=compliance", 'document.getElementById("evidence-record")', "evidence of testing and oversight");
+      await d.fresh("#/assurance/evidence?as=compliance", 'document.getElementById("evidence-record")', "evidence of testing and oversight");
       out.assurance = { owed_before: await count("#owed tbody tr"), on_record_before: await count("#oversight .tag.plain") };
       await d.set("evidence-kind", "policy_approval");
       await d.set("evidence-reference", "Board minutes 2026-02, item 6");
@@ -292,7 +294,7 @@ export function phases(t) {
       await d.set("room-ends", "2027-01-31");
       await d.record("room-open", 'document.querySelector("#rooms tbody tr")', "the open audit room");
       out.room = { row: await rowWith("#rooms", "AR-001") };
-      await d.fresh("#/reports?as=auditor", 'document.getElementById("audit-room-note")', "Reports as the auditor, in a room");
+      await d.fresh("#/assurance?as=auditor", 'document.getElementById("audit-room-note")', "Assurance as the auditor, in a room");
       out.room.note = await one("#audit-room-note");
       out.room.reviews = await d.texts('#compliance a[href*="/exam/"]');
       return d.finish();
@@ -305,7 +307,7 @@ export function phases(t) {
       const d = t.driver(out);
       await t.send("Page.navigate", { url: `${t.base}/#/today?as=auditor` });
       await t.until('document.getElementById("today-headline")', "Today as the auditor");
-      await d.fresh("#/reports?as=auditor", 'document.querySelector(\'#compliance a[href*="/exception/"]\')', "Reports as the auditor");
+      await d.fresh("#/assurance?as=auditor", 'document.querySelector(\'#compliance a[href*="/exception/"]\')', "Assurance as the auditor");
       const exam = (await attr('#compliance a[href*="/exam/"]', "href")).match(/exm_[0-9a-f]{20}/)[0];
       const caseHref = await attr('#compliance a[href*="/exception/"]', "href");
       await d.fresh(caseHref.replace("as=auditor", "as=compliance"), 'document.getElementById("exception-state")', "the closed case as the compliance officer");

@@ -2166,7 +2166,7 @@ class WorkspaceService:
                     tenant.edition, "inventory_sources",
                     f"The {tenant.edition} plan keeps one inventory source per workspace, and this workspace "
                     "already has one. What it holds is kept and stays visible; nothing was stored from this file. "
-                    "A note that it was turned away is kept and shown on Today.",
+                    "A note that it was turned away is kept and shown on the Workbench.",
                     used=len(connected))
 
         at = iso(collected)

@@ -64,7 +64,7 @@ export function install(kit) {
   // What was answered, and what follows from it: the rule set pointed at and the sample to look at.
   function kindLine(page) {
     if (!page.kind) {
-      return h("p", { class: "muted small org-line", id: "org-kind" }, "Nobody has said what kind of organisation this workspace belongs to. The IT operator can, on Today or in Settings.");
+      return h("p", { class: "muted small org-line", id: "org-kind" }, "Nobody has said what kind of organisation this workspace belongs to. The IT operator can, on the Workbench or in Settings.");
     }
     const rules = page.rule_set;
     const first = page.sample ? (page.sample.sign_ins.find((s) => s.role === kit.role()) || page.sample.sign_ins[0]) : null;

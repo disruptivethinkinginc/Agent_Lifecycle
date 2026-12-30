@@ -508,7 +508,7 @@ async function viewMine() {
   const page = await K.get("/v1/me/systems");
   const who = page.person ? page.person.display_name : null;
   return h("div", { class: "mine" },
-    K.head("My systems", who ? `What names ${who}, and what is being asked of you.` : "What names you, and what is being asked of you.", h("a", { href: K.link("/today") }, "Today")),
+    K.head("My systems", who ? `What names ${who}, and what is being asked of you.` : "What names you, and what is being asked of you.", h("a", { href: K.link("/workbench") }, "Workbench")),
     asOfLine(page.context),
     h("div", { class: "toolbar" }, K.printButton("print-mine")),
     !page.person ? h("div", { class: "verdict medium", id: "mine-nobody" }, h("strong", {}, "Nothing is addressed to this sign-in yet"), page.note) : null,
@@ -611,8 +611,6 @@ export function install(kit) {
   kit.routes.push([/^\/mine$/, viewMine, "today", "mine"]);
   kit.routes.push([/^\/offboardings$/, viewOffboardings, "inventory", "offboardings"]);
   kit.routes.push([/^\/offboarding\/(off_[0-9a-f]{20})$/, viewOffboarding, "inventory", "offboarding"]);
-  kit.shortcuts.owner = [...(kit.shortcuts.owner || []), ["My systems", "/mine", "today"]];
-  kit.shortcuts.technician = [...(kit.shortcuts.technician || []), ["Offboarding records", "/offboardings", "inventory"]];
 
   // Today: what is asked of the person signed in, before anything else on the page.
   kit.extend("today.top", async ({ role }) => {

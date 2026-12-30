@@ -87,7 +87,7 @@ export function phases(t) {
         arrived: await d.texts("#sources-account tbody tr td:nth-child(3)"), states: await d.texts("#sources-account tbody tr td:nth-child(2)"),
         raw_codes: /declared_incomplete|watermark_lag|rows_quarantined/.test(await one("#settings-sources")),
         flagged: await t.js('document.querySelectorAll("#settings-sources .unusual-name").length') };
-      await d.record("settings-tab-rules", 'document.getElementById("file-only") && location.hash.startsWith("#/sources/rules")', "Data rules, from its tab");
+      await d.record("settings-tab-rules", 'document.getElementById("file-only") && location.hash.startsWith("#/settings/rules")', "Data rules, from its tab");
       out.settings.rules_shown = await t.js('Array.from(document.querySelectorAll(".settings-section")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-section"))');
       out.settings.rules = { file_only: await one("#file-only-says"), fields: await one("#fields-taken"), signals: await one("#signal-rules-says"),
         controls: await t.js('document.querySelectorAll("#settings-rules button, #settings-rules input").length') };
@@ -100,7 +100,7 @@ export function phases(t) {
       await d.fresh("#/reports?as=acct-tech", 'document.getElementById("download-says")', "Reports");
       out.reports = await one("#download-says");
       // A review that leaves the building names what no source covers.
-      await d.fresh("#/reports?as=ins-cco", `document.querySelector('#main a[href^="#/exam/"]')`, "Reports as compliance");
+      await d.fresh("#/assurance?as=ins-cco", `document.querySelector('#main a[href^="#/exam/"]')`, "Assurance as compliance");
       await d.fresh(await t.js(`document.querySelector('#main a[href^="#/exam/"]').getAttribute("href")`), 'document.getElementById("exam-not-covered")', "a review with what it does not cover");
       out.exam = await one("#exam-not-covered");
       // Where each list comes from, for someone who cannot import: steps, a request to send, a sample file.

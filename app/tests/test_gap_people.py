@@ -486,15 +486,17 @@ def seen():
 def test_g007_the_rail_says_who_the_screen_is_read_as_and_viewing_as_lists_this_workspaces_people(seen):
     s = seen["sample"]
     who = s["identity"]
-    assert who["name"].startswith("Jordan Avery") and who["role"] == "IT operator · sample, read-only"
-    assert who["note"] == "A stand-in, not a real sign-in." and who["initials"] == "JA"
+    assert who["name"].startswith("Jordan Avery") and who["role"] == "IT operator"       # the role alone: the chip says sample
+    # The note moved with the person into the header: it opens the panel that lists who the screen can be read as.
+    assert who["note"].startswith("A stand-in, not a real sign-in.") and who["initials"] == "JA"
     assert who["value"] == "acct-tech" and who["tag"] == "BUTTON"           # a panel, no longer a list of 22 choices
     v = s["viewing"]
     assert v["closed_first"] is True and v["expanded"] == "true" and v["inside"] is True and v["closed_by_escape"] is True
     assert len(v["people"]) == 1 and "Jordan Avery" in v["people"][0] and "IT operator" in v["people"][0]
     assert v["lenses"][0] == "One-page brief" and any(x.startswith("Owner brief") for x in v["lenses"])
     assert v["others"] >= 20                                                # every stand-in is still one press away
-    assert s["phone"]["panel"] == {"open": True, "inside": True, "position": "static"}
+    # On a phone the panel hangs under the header, inside the window. It was a block of the opened menu before.
+    assert s["phone"]["panel"] == {"open": True, "inside": True, "position": "absolute"}
 
 
 def test_g121_the_switcher_lists_the_workspaces_and_keeps_the_section_in_view(seen):
@@ -511,10 +513,10 @@ def test_g121_the_switcher_lists_the_workspaces_and_keeps_the_section_in_view(se
 def test_g143_the_bar_says_how_old_the_answer_is_shows_the_whole_path_and_the_tab_names_the_workspace(seen):
     bar = seen["sample"]["bar"]
     assert re.fullmatch(r"As of \w{3} \d+ \w{3} \d{4}, \d\d:\d\d UTC · \d+ of \d+ sources up to date", bar["as_of"])
-    assert bar["as_of_href"].startswith("#/sources")
+    assert bar["as_of_href"].startswith("#/settings")                       # the sources are a part of Settings now
     assert bar["title"] == "Workbench · Alder & Finch Accounting (sample workspace) · DeputyGuard"
     nested = seen["sample"]["nested"]
-    assert nested["crumbs"] == ["Reports", "Deadlines"] and nested["in_page"] is False
+    assert nested["crumbs"] == ["Obligations", "Deadlines"] and nested["in_page"] is False     # a deadline's home
     assert "Tidewater Mutual" in nested["title"]
 
 
@@ -557,14 +559,16 @@ def test_g049_the_brief_in_the_console_says_who_decides_the_dates_what_changed_a
     assert brief["names_shown"] is True and brief["copy_marked"] is False
     copy = seen["sample"]["board_copy"]
     assert copy["marked"].startswith("Board copy") and copy["names_shown"] is False
-    assert copy["button"] == "Full copy, with names" and "copy=board" in copy["hash"]
+    assert copy["button"] == "Full copy, with names" and "/reports/board" in copy["hash"]         # the board copy is a tab of Reports
     assert seen["sample"]["reports_links"] == ["Open the one-page brief", "Compare with earlier periods"]
 
 
 def test_g001_people_log_trend_pilot_and_leaving_open_in_a_sample_and_offer_nothing_that_writes(seen):
     s = seen["sample"]
     assert "No password here." in s["people"]["rules"] and s["people"]["can_add"] is False
-    assert len(s["people"]["members"]) >= 1 and "People" in s["people"]["nav"]
+    # People left the sidebar: who works here is the Access part of Settings.
+    assert len(s["people"]["members"]) >= 1 and "People" not in " ".join(s["people"]["nav"])
+    assert (s["people"]["section"], s["people"]["tab"]) == ("Settings", "Access")
     assert [re.sub(r" \(\d+\)$", "", b) for b in s["log"]["filters"]] == ["All", "Reads", "Writes", "Refused", "By an assistant"]
     assert s["log"]["rows"] >= 1 and s["log"]["refused_pressed"] is True
     assert s["trend"]["columns"][0] == "Figure" and s["trend"]["columns"][-1] == "Now" and "invented" in s["trend"]["note"]
@@ -622,7 +626,7 @@ def test_g003_a_person_is_added_and_removed_from_the_console_and_the_plan_is_sai
     assert not any("Reviewer" in row and "Local reviewer" in row for row in people_["after_removal"])
     assert seen["members"] == {"operator": "technician", "board": "board", "operator-2": "reviewer"}
     assert len(people_["viewing_as"]) == 3                                   # the panel lists this workspace's people
-    assert "People screen" in seen["own"]["not_added"] and "no invitation" in seen["own"]["not_added"].lower()
+    assert "under Settings, Access" in seen["own"]["not_added"] and "no invitation" in seen["own"]["not_added"].lower()
 
 
 def test_g026_a_role_added_after_the_study_is_added_from_the_console_and_has_a_today_of_its_own(seen):
@@ -638,7 +642,7 @@ def test_g026_a_role_added_after_the_study_is_added_from_the_console_and_has_a_t
 
 def test_g005_a_board_reader_lands_on_the_brief_without_staff_names_and_can_open_nothing_else(seen):
     board = seen["own"]["board"]
-    assert board["hash"] == "#/brief" and board["inventory_opens"] == "#/brief"
+    assert board["hash"] == "#/reports/brief" and board["inventory_opens"] == "#/reports/brief"
     assert board["nav"] == ["Brief", "Trend"] and board["foot"] == ["Brief", "Trend"]
     assert "You read the one-page brief" in board["hello"] and board["role"] == "Board or committee reader"
     assert board["copy"].startswith("Board copy") and board["names_shown"] is False and board["switch_offered"] is False

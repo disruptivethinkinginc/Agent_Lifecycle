@@ -28,6 +28,9 @@
 .wb-side > * + * { margin-top: 12px; }
 
 .wb-queue-head { display: flex; justify-content: space-between; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin: 0 0 8px; }
+/* The tabs sit straight under the alerts: the header and the breadcrumb row above already take their height, and
+   three rows have to be on the first screen at 1100 by 700. */
+#queue-switch.wb-queue-head { margin-top: 0; }
 .wb-tip { position: relative; font-size: 0.87rem; color: var(--ink-700); border-bottom: 1px dotted var(--ink-500); cursor: help; }
 .wb-tip:hover::after, .wb-tip:focus::after { content: attr(data-tip); position: absolute; right: 0; top: calc(100% + 6px); width: min(320px, 70vw); padding: 8px 10px; background: var(--ink); color: var(--surface); border-radius: var(--radius); font-size: 0.87rem; line-height: 1.4; box-shadow: var(--e3); z-index: 5; }
 

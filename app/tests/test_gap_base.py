@@ -241,14 +241,15 @@ def seen():
 
 
 def test_words_used_here_explains_the_terms_and_the_reference_numbers(seen):
-    assert seen["title"].startswith("Words used here")
+    assert seen["title"].startswith("Glossary · Settings")            # the glossary is a part of Settings now
     for term in ("Record", "First import", "Exit plan", "Out of service (quarantine)", "Disposal case", "Review",
                  "Rule set", "Hold", "Confirmed", "Not known", "Stand-in"):
         assert term in seen["terms"], term
     assert seen["terms"] == sorted(seen["terms"], key=str.casefold) and len(seen["terms"]) >= 25
     assert seen["filtered"] == ["Out of service (quarantine)"]            # the filter narrows the list
     assert {"DG-1042", "M-0001", "INC-0001", "EXC-0001"} <= set(seen["references"])
-    assert "Words used here" in seen["nav"]
+    # The sidebar no longer carries it: it is the Glossary tab of Settings.
+    assert "Words used here" not in seen["nav"] and "Glossary" in seen["tabs"]
     assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
 
 

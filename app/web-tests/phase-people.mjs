@@ -80,7 +80,8 @@ export function phases(t) {
 
       // People, the workspace log, the trend, the pilot workbook and the way out, as a sample shows them.
       await d.fresh("#/people?as=acct-tech", 'document.getElementById("members")', "People in the sample");
-      out.people = { rules: await one("#people-rules"), places: await one("#places"), members: await d.texts("#members tbody tr"), can_add: await has("#add-person"), nav: await d.texts("#nav a") };
+      out.people = { rules: await one("#people-rules"), places: await one("#places"), members: await d.texts("#members tbody tr"), can_add: await has("#add-person"), nav: await d.texts("#nav a, #nav-foot a"),
+        tab: await one('#section-tabs a[aria-current="page"]'), section: await one("#main h1") };
       await d.fresh("#/log?as=acct-tech", 'document.getElementById("log-page") && document.getElementById("log-all").textContent.includes("(")', "the workspace log");
       out.log = { filters: await d.texts("#log-page .segs button"), rows: await t.js('document.querySelectorAll("#log-table tbody tr").length'), first: await one("#log-table tbody tr") };
       await t.js('(document.getElementById("log-refused").click(), true)');

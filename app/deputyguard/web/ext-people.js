@@ -218,7 +218,6 @@ export function install(kit) {
 
   kit.routes.push([/^\/people$/, viewPeople, "people", "people"], [/^\/log$/, viewLog, "settings", "log"],
     [/^\/pilot$/, viewPilot, "settings", "pilot"], [/^\/leaving$/, viewLeaving, "settings", "leaving"], [/^\/trend$/, viewTrend, "reports", "trend"]);
-  kit.nav.splice(Math.max(0, kit.nav.findIndex(([key]) => key === "settings")), 0, ["people", "People", "/people"]);
 
   // Reports: the brief and the trend are one press away.
   kit.extend("reports.top", ({ space }) => (can(space, "inventory.read") ? h("div", { class: "card", id: "brief-links" },
@@ -226,7 +225,7 @@ export function install(kit) {
     h("p", { class: "muted" }, "One page that says what is not covered, what waits for a decision and who decides it, with a copy that leaves staff names out."),
     h("div", { class: "row" }, h("a", { class: "next", id: "open-brief", href: kit.link("/brief") }, "Open the one-page brief"),
       h("a", { class: "next quiet", id: "open-trend", href: kit.link("/trend") }, "Compare with earlier periods")),
-    h("p", { class: "muted small" }, "The brief has a switch for the board copy. A board or committee reader added on People opens straight onto that copy and sees nothing else.")) : null));
+    h("p", { class: "muted small" }, "The brief has a switch for the board copy. A board or committee reader added under Settings, Access opens straight onto that copy and sees nothing else.")) : null));
 
   // Settings: the people of the workspace, its log, the pilot's paperwork and the way out.
   kit.extend("sources.end", ({ space }) => h("section", { class: "card", id: "people-links" },

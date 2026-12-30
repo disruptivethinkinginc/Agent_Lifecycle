@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="/ui/ext-industry.css">
 <link rel="stylesheet" href="/ui/ext-workbench.css">
 <link rel="stylesheet" href="/ui/ext-inventory.css">
+<link rel="stylesheet" href="/ui/ext-nav.css">
 <script type="module" src="/ui/app.js"></script>
 </head>
 <body>
@@ -29,46 +30,50 @@
       <a class="brand" id="brand" href="#/" aria-label="DeputyGuard home">
         <img class="brand-lockup" src="/ui/lockup.svg" alt="DeputyGuard" width="133" height="28">
       </a>
+      <details class="sim" id="notice">
+        <summary><span class="sim-dot" aria-hidden="true"></span>Simulation<span class="sim-tag"> · <span id="notice-tag">Sample data</span></span></summary>
+        <div class="sim-body" role="note">
+          <p id="notice-text">The sign-in is not authentication. Nothing here changes any other system.</p>
+        </div>
+      </details>
       <button type="button" class="menu-button" id="menu-button" aria-expanded="false" aria-controls="side-body">Menu</button>
     </div>
     <div class="side-body" id="side-body">
-      <div class="space-block" id="space-block">
-        <span class="swatch" id="space-swatch" aria-hidden="true"></span>
-        <span class="space-name" id="workspace-name">Loading workspace</span>
-        <span class="space-plan" id="workspace-plan"></span>
-        <button type="button" class="space-toggle" id="space-toggle" aria-expanded="false" aria-controls="switcher">Switch workspace</button>
-        <div class="popover" id="switcher" hidden>
-          <div id="switcher-body"></div>
-          <a class="space-switch" id="space-switch" href="#/workspaces">All your workspaces on one board</a>
-        </div>
-      </div>
       <nav class="nav" id="nav" aria-label="Main"></nav>
-      <div class="who">
-        <button type="button" class="who-button" id="principal" value="" aria-expanded="false" aria-controls="viewing-as">
-          <span class="who-initials" id="who-initials" aria-hidden="true"></span>
-          <span class="who-lines">
-            <span class="who-label">Viewing as</span>
-            <span class="who-name" id="who-name">A stand-in</span>
-            <span class="who-role" id="who-role"></span>
-          </span>
-        </button>
-        <span class="who-note">A stand-in, not a real sign-in.</span>
-        <div class="popover" id="viewing-as" hidden></div>
-      </div>
+      <nav class="nav nav-foot" id="nav-foot" aria-label="Settings"></nav>
     </div>
   </header>
 
   <div class="page">
     <div class="context" id="context">
-      <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
-      <a class="as-of" id="as-of" href="#/sources" hidden></a>
-      <details class="sim" id="notice">
-        <summary><span class="sim-dot" aria-hidden="true"></span>Simulation · <span id="notice-tag">Sample data</span></summary>
-        <div class="sim-body" role="note">
-          <p id="notice-text">The sign-in is not authentication. Nothing here changes any other system.</p>
+      <div class="identity" id="identity">
+        <div class="space-block" id="space-block">
+          <button type="button" class="id-button space-toggle" id="space-toggle" aria-expanded="false" aria-controls="switcher" title="Switch workspace">
+            <span class="swatch" id="space-swatch" aria-hidden="true"></span>
+            <span class="space-name" id="workspace-name">Loading workspace</span>
+            <span class="sr-only">. Switch workspace</span>
+          </button>
+          <div class="popover" id="switcher" hidden>
+            <span class="space-plan" id="workspace-plan"></span>
+            <div id="switcher-body"></div>
+            <a class="space-switch" id="space-switch" href="#/workspaces">All your workspaces on one board</a>
+          </div>
         </div>
-      </details>
+        <span class="id-sep" aria-hidden="true">·</span>
+        <div class="who">
+          <button type="button" class="id-button who-button" id="principal" value="" aria-expanded="false" aria-controls="viewing-as" title="Viewing as">
+            <span class="who-initials" id="who-initials" aria-hidden="true"></span>
+            <span class="who-lines">
+              <span class="who-name" id="who-name">A stand-in</span>
+              <span class="who-role" id="who-role"></span>
+            </span>
+          </button>
+          <div class="popover" id="viewing-as" hidden></div>
+        </div>
+      </div>
+      <a class="as-of" id="as-of" href="#/settings" hidden></a>
     </div>
+    <nav class="crumbs" id="crumbs" aria-label="Where you are"></nav>
 
     <main id="main" tabindex="-1">
       <p class="loading" role="status">Loading.</p>

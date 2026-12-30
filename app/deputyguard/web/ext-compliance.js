@@ -31,7 +31,7 @@ const pair = (map, code) => map[code] || [kit.cap(kit.words(code)), ""];
 const roster = (owners) => owners.owners.filter((p) => p.roster_status === "active" || p.roster_status === "on_leave").map((p) => ({ id: p.id, name: p.display_name }));
 const can = (space, permission) => Boolean(space && space.principal.permissions.includes(permission));
 const quiet = (promise, otherwise = null) => promise.catch((error) => { if (error.status !== 403 && error.status !== 404) throw error; return otherwise; });
-const crumbs = (...extra) => [h("a", { href: link("/reports/reviews") }, "Reports"), ...extra.flatMap((part) => [" / ", part])];
+const crumbs = (...extra) => [h("a", { href: link("/assurance") }, "Assurance"), ...extra.flatMap((part) => [" / ", part])];
 
 // "Marked Mon 28 Dec 2026, 09:00 UTC by Priya Nair, Compliance officer", from a { by, by_says, at, recorded_at }.
 // The time the thing happened comes first. The time this computer stored it follows when the two differ.
@@ -95,16 +95,6 @@ function jumps(parts) {
     parts.filter(Boolean).map(([id, label]) => h("a", { href: here, "data-part": id, click: to(id) }, label)));
 }
 
-// The tabs of Reports. A tab is shown only for what this sign-in can open, so none of them leads to a refusal.
-function reportTabs(current, space) {
-  const ops = new Set(space ? space.operations : []);
-  const all = [["brief", "Brief", "/brief", true], ["downloads", "Downloads", "/reports/downloads", true],
-    ["reviews", "Reviews", "/reports/reviews", can(space, "compliance.read")], ["deadlines", "Deadlines", "/deadlines", ops.has("deadlines_list")],
-    ["obligations", "Rule sets", "/obligations", ops.has("obligations_list")], ["previews", "Previews", "/previews", ops.has("reports_list")]];
-  return h("nav", { class: "tabs no-print", id: "report-tabs", "aria-label": "Reports" },
-    all.filter((tab) => tab[3]).map(([key, label, path]) => h("a", { href: link(path), "aria-current": key === current ? "page" : null }, label)));
-}
-
 // That a named person reviewed something and gave it to someone. DeputyGuard sends nothing.
 async function handedOver(kind, subjectId) {
   const page = await quiet(kit.get("/v1/releases"));
@@ -150,15 +140,13 @@ async function digestCard() {
 }
 
 async function reviewsCard(x, space) {
-  const counsel = can(space, "matters.read");
-  const matters = counsel ? h("p", {}, h("a", { class: "next quiet", id: "matters-link", href: link("/matters") }, "Legal matters and holds")) : null;
   let page;
   let cases = null;
   try {
     page = await kit.get("/v1/exams");
     cases = await kit.get("/v1/exceptions");
   } catch (error) {
-    if (error.code === "plan_required") return [x.planGate("Compliance workspace", error, "compliance"), matters];
+    if (error.code === "plan_required") return x.planGate("Compliance workspace", error, "compliance");
     if (error.status !== 403) throw error;
     return h("div", { class: "card", id: "compliance" },
       h("h3", {}, "Compliance workspace"),
@@ -194,42 +182,33 @@ async function reviewsCard(x, space) {
         kit.field("exam-from", "Period from", from), kit.field("exam-to", "Period to", to),
         h("div", { class: "row" }, kit.recorder("exam-open", "Open examination", true,
           () => ({ ref: ref.value, title: title.value, period_start: from.value, period_end: to.value }), "/v1/exams",
-          (made) => goTo(`/exam/${made.id}`)))) : null,
-      matters),
-    h("div", { class: "card", id: "review-records" },
-      h("h3", {}, "The records behind a review"),
-      h("ul", { class: "plain-list" },
-        h("li", {}, h("a", { id: "assurance-link", href: link("/assurance") }, "Evidence of testing and oversight"), ": where each piece is kept, and who owes what is not on record."),
-        h("li", {}, h("a", { id: "providers-link", href: link("/providers") }, "Service providers"), ": what each provides, its contract, notice terms and due diligence."),
-        h("li", {}, h("a", { id: "releases-link", href: link("/releases") }, "Documents handed over"), ": who gave what to whom, and when."),
-        h("li", {}, h("a", { id: "rooms-link", href: link("/audit-rooms") }, "Audit rooms"), ": an auditor's reading of one review, until a date."),
-        h("li", {}, h("a", { id: "sampling-link", href: link("/sampling") }, "How a random sample is drawn"), ": the published method, to draw one again outside DeputyGuard.")))];
+          (made) => goTo(`/exam/${made.id}`)))) : null),
+    h("p", { class: "muted small", id: "review-records" },
+      h("a", { id: "sampling-link", href: link("/sampling") }, "How a random sample is drawn"), ": the published method, to draw one again outside DeputyGuard.")];
 }
 
-export async function viewReports(x, tab) {
+// Examinations of sampled decisions and the records behind them. A screen of Assurance.
+export async function viewExaminations(x) {
   const space = await kit.workspace().catch(() => null);
-  const reads = can(space, "compliance.read");
-  const chosen = tab || (reads ? "reviews" : "downloads");
-  if (chosen === "reviews") {
-    return h("div", {},
-      kit.head("Reports", "Reviews of sampled decisions and the records behind them."),
-      reportTabs("reviews", space),
-      await reviewsCard(x, space),
-      await x.regulatoryCard());
-  }
+  return h("div", {},
+    kit.head("Examinations", "Examinations of sampled decisions and the records behind them."),
+    await reviewsCard(x, space));
+}
+
+// Reports holds outputs only: what can be handed to someone who will not open DeputyGuard.
+export async function viewReports(x) {
+  const space = await kit.workspace().catch(() => null);
   return h("div", {},
     kit.head("Reports", "What you can hand to a manager or an insurer."),
-    reportTabs("downloads", space),
     x.inventoryCard(),
     await digestCard(),
-    reads ? null : h("p", { class: "muted small", id: "compliance" }, "Reviews, sampled decisions and decision traces are read by a compliance officer, counsel or an auditor. This sign-in is none of those. What restricts disposal of a system is on its record, and what each source covers is under Settings; both are open to everyone who reads the inventory."),
     h("h2", {}, "Planned, not in this build"),
     x.planned([
       ["Sending the digest", "the digest is a preview on this page. Nothing is emailed or posted."],
       ["A brief drawn every quarter", "the one-page brief under Brief is the document to hand to management. It is drawn when someone opens it. Nothing draws it on a schedule and nothing is sent."],
-      ["Open obligations and change history", "Today and What changed are on screen only."],
+      ["Open obligations and change history", "The workbench and What changed are on screen only."],
       ["Departure record", "the departure preview records nothing, so there is nothing to export."],
-      ["Retirement Evidence Record as a file", "what is on record is shown on each retirement case, under Requests. No file of it is produced here."],
+      ["Retirement Evidence Record as a file", "what is on record is shown on each retirement case, under Cases. No file of it is produced here."],
       ["A disposal certificate as a file", "whether one could be issued, and why not, is shown on each disposal case. Nothing here deletes anything or certifies that anything is gone."],
     ]));
 }
@@ -318,7 +297,7 @@ function samplesCard(id, revs) {
         ` · ${METHOD[r.method] || r.method} · ${resultWords(r.result)} · frozen ${kit.when(r.frozen_at)}`)))] : null,
     revs.can.rely && others.length ? h("details", { class: "evidence no-print", id: "rely-form" },
       h("summary", {}, "Mark the sample this review relies on"),
-      h("p", { class: "muted small" }, "The review's headline, this page and its row on Reports follow this mark and nothing else. Nobody marks a sample they drew themselves. Every earlier mark is kept."),
+      h("p", { class: "muted small" }, "The review's headline, this page and its row under Assurance follow this mark and nothing else. Nobody marks a sample they drew themselves. Every earlier mark is kept."),
       kit.field("rely-sample", "Which sample", which), kit.field("rely-reason", "Why this one", why),
       kit.risky("rely-ask", "Mark as relied on", "Every figure this review reports will come from the sample you chose, for everyone who reads it. The other samples stay as they are.",
         kit.recorder("rely-confirm", "Yes, rely on this sample", false, () => ({ sample_id: which.value, reason: why.value }), `/v1/exams/${id}/relied-sample`))) : null,
@@ -673,7 +652,6 @@ export async function viewPreviews(x) {
   const documentReviewer = h("select", { id: "document-reviewer" }, kit.options(roster(owners), "Choose the reviewer"));
   return h("div", {},
     kit.head("Report previews", page.says, crumbs("Report previews")),
-    reportTabs("previews", space),
     h("div", { class: "card", id: "previews" },
       page.plan_note ? h("p", { class: "muted small" }, page.plan_note) : null,
       kit.table([
@@ -992,12 +970,8 @@ export function install(kit) {
 
 function start(given) {
   kit = given;
-  const reports = kit.routes.find((route) => route[3] === "reports");
-  if (reports) kit.routes.push([/^\/reports\/(downloads|reviews)$/, reports[1], "reports", "reports"]);
   kit.routes.push([/^\/assurance$/, viewAssurance, "reports", "assurance"], [/^\/providers$/, viewProviders, "reports", "providers"],
     [/^\/releases$/, viewReleases, "reports", "releases"], [/^\/audit-rooms$/, viewRooms, "reports", "audit-rooms"], [/^\/sampling$/, viewSampling, "reports", "sampling"]);
-  // The same tabs on the screens Reports leads to, so that a person is never one click away from having lost them.
-  for (const place of ["brief", "deadlines", "obligations"]) kit.extend(`${place}.top`, (context) => reportTabs(place, context.space));
   kit.extend("asset.end", assetDecisions);
   for (const place of ["asset", "evidence", "matter"]) kit.extend(`${place}.end`, printBlock);
   // The quarterly brief a rule set names leads to the one-page brief, and says what that is not.

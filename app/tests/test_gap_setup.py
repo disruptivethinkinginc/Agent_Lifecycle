@@ -456,7 +456,7 @@ def test_g039_the_digest_says_how_it_fits_with_today_and_what_changed(w):
     resolved = only(digest["resolved"])
     assert resolved["because"].startswith("Open a week ago and not open now.")
     assert resolved["console"] == f"/#/product/{resolved['subject']['id']}"
-    assert "How this fits with Today and What changed" in digest["text"] and first in digest["text"]
+    assert "How this fits with the Workbench and What changed" in digest["text"] and first in digest["text"]
     changes = read(w, "/v1/changes")
     assert "What people recorded here" in changes["says"]
     assert "the weekly digest counts 1 finding resolved this week" in changes["says"]
@@ -854,7 +854,8 @@ def test_console_every_system_is_ai_or_not_and_coverage_is_one_number(console):
 
 def test_console_settings_come_in_sections_with_one_count_and_how_data_arrived(console):
     st = console["sample"]["settings"]
-    assert st["tabs"] == ["Sources", "Connections", "AI-use signals", "Plan", "Data rules", "Imports"]
+    # Plan and Data rules are parts of Settings itself now, beside Access and the log, so they left this inner row.
+    assert st["tabs"] == ["Sources", "Connections", "AI-use signals", "Imports"]
     assert st["shown"] == ["sources"] and st["rules_shown"] == ["rules"]
     # G-038: the same sentence about sources on Settings, Inventory and Today.
     # Inventory states coverage in the one sentence the next build gives every screen; its count is the same count.

@@ -819,7 +819,7 @@ def test_dg03_12_reads_write_nothing_and_no_route_acts_on_another_system(owned):
 def test_dg03_console_a_request_is_drafted_invalidated_by_a_send_path_and_then_approved_by_someone_else(browser):
     seen = browser["dg03"]
     assert seen["console_errors"] == [] and seen["requests_elsewhere"] == [] and seen["dead_controls"] == []
-    assert seen["nav"].count("Requests") == 1
+    assert seen["nav"].count("Cases") == 1 and "Requests" not in seen["nav"]        # requests are a type of case now
     assert seen["draft"]["state"] == "Draft" and seen["draft"]["decide_controls"] == []
     assert seen["submitted"]["state"] == "In review"
     assert seen["invalidated"]["state"] == "Invalidated"
@@ -842,4 +842,5 @@ def test_dg03_console_ownership_contract_and_change_review(browser):
     assert seen["change"]["routed"].startswith("Waiting on a review · ")
     assert seen["hostile"] == {"injected_elements": 0, "script_ran": False}
     assert sorted(set(seen["writes"])) == sorted(set(seen["writes"]) & set(seen["allowed_writes"]))
-    assert seen["plan_gate_on_free"]["controls"] == [] and "Professional" in seen["plan_gate_on_free"]["text"]
+    # The page offers what every page of Cases does, the type filter and New case, and nothing of the feature left out.
+    assert seen["plan_gate_on_free"]["controls"] == ["case-type", "new-case"] and "Professional" in seen["plan_gate_on_free"]["text"]

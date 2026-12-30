@@ -41,13 +41,13 @@ FEATURE_SAYS = {
     "connectors": "Connecting a source and asking it to read are part of the Essentials plan. Importing a file by "
                   "hand works on every plan, everything already read stays visible, and a connector can be "
                   "disconnected on any plan.",
-    "groups": "Groups are part of the Essentials plan. Every item a group would show is on Today on every plan.",
+    "groups": "Groups are part of the Essentials plan. Every item a group would show is on the Workbench on every plan.",
     "digest": "The weekly digest is part of the Essentials plan. Today and What changed show the same items "
               "on every plan.",
     "mcp_reads": "MCP reads of your own workspace are part of the Essentials plan. The sample workspaces answer "
                  "over MCP on every plan.",
     "approvals": "Access requests, approvals and recorded review of a change are part of the Professional plan. "
-                 "New access is still shown on Today on every plan, and requests already recorded stay readable.",
+                 "New access is still shown on the Workbench on every plan, and requests already recorded stay readable.",
     "guided_release": "A release plan and its review are part of the Essentials plan. A case on this plan can still "
                       "be read, extended and closed, and what is known about it stays visible.",
     "case_tools": "Case and preview tools over MCP are part of the Professional plan. Every case stays readable "

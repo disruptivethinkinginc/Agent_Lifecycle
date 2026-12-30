@@ -98,7 +98,7 @@ def test_ux_03_several_lists_are_read_in_the_browser_and_the_plan_is_shown_befor
 
 def test_ux_04_one_import_then_today_says_what_was_found_and_what_was_left_out(ux):
     found = ux["found"]
-    assert found["screen"] == "#/today" and found["imports_sent"] == 5       # five lists kept, one request each
+    assert found["screen"] == "#/workbench" and found["imports_sent"] == 5       # five lists kept, one request each
     stored = ux["stored"]["summary"]
     assert f"{stored['ai_tools']} AI tool" in found["headline"] and "Harbor Line Architecture" in found["headline"]
     kept = [r for r in found["results"] if r.startswith("Imported")]
@@ -178,10 +178,10 @@ def test_ux_09_the_brief_is_one_page_that_says_what_it_is_not(ux):
     assert brief["print"] == "Print or save as PDF" and brief["sources"] >= 1
 
 
-def test_ux_09b_on_a_phone_nothing_scrolls_sideways_and_the_four_destinations_are_at_the_foot(ux):
+def test_ux_09b_on_a_phone_nothing_scrolls_sideways_and_the_six_destinations_are_at_the_foot(ux):
     narrow = ux["narrow"]
     assert narrow["width"] == 360 and narrow["sideways"] == []
-    assert narrow["foot_bar"] == ["Today", "Inventory", "Requests", "Reports"]
+    assert narrow["foot_bar"] == ["Workbench", "Inventory", "Cases", "Obligations", "Assurance", "Reports"]
 
 
 def test_ux_10_a_sign_in_with_two_workspaces_chooses_one_and_the_choice_is_carried(ux):
