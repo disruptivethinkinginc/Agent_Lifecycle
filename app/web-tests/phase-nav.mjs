@@ -329,6 +329,17 @@ export function phases(t) {
       out.cases.started = { path: (await path()).replace(/agt_[0-9a-f]{20}/, "{id}"), h1: await js(textOf("#main h1")), area: await js(textOf('#nav [aria-current="page"] span')),
         crumbs: (await page()).crumbs };
       await d.scan();
+
+      // A stand-in with no name on record says what it is called, from the header, and is shown under it from then on.
+      await go(`#/workbench?as=owner&ws=${ws}`, 'document.getElementById("today-headline")', "the owner's workbench");
+      await d.press("principal");
+      out.naming = { offered: await js('Boolean(document.getElementById("name-form"))'), before: await js(textOf("#who-name")) };
+      await d.set("my-name", "Morgan Ellery");
+      await d.press("my-name-save");
+      await until('document.getElementById("who-name").textContent.trim() === "Morgan Ellery"', "the owner's name in the header");
+      await d.press("principal");
+      out.naming.after = { name: await js(textOf("#who-name")), role: await js(textOf("#who-role")), offered_again: await js('Boolean(document.getElementById("name-form"))'),
+        listed: await js(`(Array.from(document.querySelectorAll("#viewing-as-people a")).find((a) => a.getAttribute("aria-current") === "true") || { textContent: "" }).textContent.trim().replace(/\\s+/g, " ")`) };
       return d.finish();
     },
 

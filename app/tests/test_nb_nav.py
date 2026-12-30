@@ -304,7 +304,8 @@ def test_que_3_a_case_is_started_from_the_index(seen):
     assert cases["systems"] >= 2 and cases["will"]
     assert cases["started"]["path"] == "/quarantine/new/{id}" and cases["started"]["area"] == "Cases"
     assert cases["started"]["crumbs"].startswith("Cases › Out of service › ")
-    assert seen["own"]["writes"] == ["POST /v1/people", "POST /v1/people"]      # starting one records nothing by itself
+    # Starting a case records nothing by itself: the two people added and the one name typed are all that was sent.
+    assert seen["own"]["writes"] == ["POST /v1/people", "POST /v1/people", "POST /v1/account/name"]
 
 
 def test_wb_11_a_member_opens_in_the_role_they_hold_in_that_workspace(seen):
@@ -320,6 +321,14 @@ def test_wb_11_a_member_opens_in_the_role_they_hold_in_that_workspace(seen):
         assert "IT operator" not in (member["hello"] or ""), member
         assert member["sidebar"] == SIX
     assert own["members"]["owner_plain"]["role"] == "Business owner"
+
+
+def test_wb_11_a_stand_in_with_no_name_says_what_it_is_called_from_the_header(seen):
+    naming = seen["own"]["naming"]
+    assert naming["offered"] and naming["before"] == "Local business owner"
+    after = naming["after"]
+    assert after["name"] == "Morgan Ellery" and after["role"] == "Business owner" and not after["offered_again"]
+    assert after["listed"].startswith("ME") and "Morgan Ellery" in after["listed"] and "Business owner" in after["listed"]
 
 
 def test_nav_10_back_restores_the_scroll_position_and_what_was_opened(seen):
