@@ -425,8 +425,8 @@ class Service:
             if r["id"] in left_out:
                 mine = left_out[r["id"]]
                 row["scope"] = {"state": mine["state"], "part": mine["part"], "detail": mine["says"],
-                                "says": ("Not assessed: no source connected" if mine["state"] == "no_source"
-                                         else "Not assessed, by choice")}
+                                "says": ("No source connected" if mine["state"] == "no_source"
+                                         else "Left out by choice")}
             if agent is None:
                 owner = r["owner"]
                 gone = GONE.get(owner["state"]) if owner["name"] else None

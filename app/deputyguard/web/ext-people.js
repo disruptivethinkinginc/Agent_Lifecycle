@@ -62,7 +62,7 @@ export function install(kit) {
       h("div", { class: "table-wrap" }, h("table", { class: "stack", id: "members" },
         h("thead", {}, h("tr", {}, ["Person", "Role", "Here since", "Added by", "Takes a place", page.can_manage ? "Change" : null].filter(Boolean).map((label) => h("th", { scope: "col" }, label)))),
         h("tbody", {}, rows))),
-      h("p", { class: "muted small" }, page.says),
+      kit.brief(page.says, { class: "muted small" }),
       page.can_manage ? h("div", { class: "card", id: "add-person" },
         h("h2", {}, "Give a sign-in a role"),
         h("p", { class: "muted" }, "One of this computer's local sign-ins is given one role here. No invitation or email is sent. To add somebody to the staff list, use ",
@@ -105,7 +105,7 @@ export function install(kit) {
       h("div", { class: "segs", role: "group", "aria-label": "Which lines to show" }, buttons),
       body,
       usage ? kit.section("How the product was used, as counts", `${usage.counters.length} rows`, false,
-        h("p", { class: "muted" }, usage.says),
+        kit.brief(usage.says, { class: "muted" }),
         kit.table([{ label: "Day", cell: (c) => c.day }, { label: "Person (a code)", cell: (c) => h("span", { class: "mono" }, c.person) }, { label: "Role", cell: (c) => c.role },
           { label: "Part of the product", cell: (c) => kit.words(c.area) }, { label: "Calls", num: true, cell: (c) => c.calls }, { label: "Writes", num: true, cell: (c) => c.writes },
           { label: "Refused", num: true, cell: (c) => c.refused }], usage.counters.slice(-40), "Nothing has been counted yet."),
@@ -211,7 +211,7 @@ export function install(kit) {
         h("tbody", {}, FIGURES.map(([key, label]) => h("tr", {}, h("th", { scope: "row" }, label),
           columns.map((c) => h("td", { class: "num" }, c.figures[key] === undefined || c.figures[key] === null ? "Not kept" : c.figures[key]))))))),
       page.periods.length ? h("p", { class: "muted small" }, `Kept by: ${[...new Set(page.periods.map((p) => kit.actor(p.by)))].join("; ")}.`) : null,
-      h("p", { class: "muted small", id: "trend-note" }, page.note),
+      kit.brief(page.note, { class: "muted small", id: "trend-note" }),
       h("p", {}, h("a", { class: "next quiet", href: kit.link("/brief") }, "Open the one-page brief")));
   }
 

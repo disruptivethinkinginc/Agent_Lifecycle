@@ -29,6 +29,17 @@ export function opening(lede) {
   return cut ? [cut[1], cut[2]] : [lede, null];
 }
 
+// The same cut for a paragraph the service worded: its first sentence stays, the rest is for the panel.
+export function brief(text, attrs = { class: "muted" }) {
+  const [first, rest] = opening(text);
+  return [first ? K.h("p", attrs, first) : null, rest ? limit(rest) : null];
+}
+
+// One line that must be read on the page itself: a known risk, a gap, an open duty, or that nothing is sent.
+export function standing(text, attrs = {}) {
+  return text ? K.h("p", { ...attrs, class: `standing${attrs.class ? ` ${attrs.class}` : ""}` }, text) : null;
+}
+
 const panel = () => document.getElementById("about-data");
 const opener = () => document.getElementById("about-open");
 export function shut(focus = false) {
@@ -288,6 +299,8 @@ export function missing(status, says, ...controls) {
 export function install(kit) {
   K = kit;
   kit.limit = limit;
+  kit.brief = brief;
+  kit.standing = standing;
   kit.refused = refused;
   kit.missing = missing;
   kit.mark = mark;

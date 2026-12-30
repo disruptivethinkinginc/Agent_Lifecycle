@@ -172,7 +172,7 @@ async function reviewsCard(x, space) {
         { label: "Assigned to", cell: (c) => c.owner.name || "Nobody on the roster" },
         { label: "Due", cell: (c) => [c.due, c.overdue ? [" ", kit.tag("Overdue", "high")] : null] },
         { label: "State", cell: (c) => [kit.tag(...pair(x.EXC_STATE, c.state)), c.reopened ? [" ", kit.tag("Reopened by a retest", "high")] : null] },
-      ], cases.cases), h("p", { class: "muted small" }, cases.says)] : null,
+      ], cases.cases), kit.brief(cases.says, { class: "muted small" })] : null,
       page.can.open ? h("details", { class: "evidence", id: "open-exam" },
         h("summary", {}, "Open an examination"),
         kit.field("exam-ref", "Reference, such as EX-21", ref), kit.field("exam-title", "What is being examined", title),
@@ -199,15 +199,13 @@ export async function viewReports(x) {
     kit.head("Reports", "What you can hand to a manager or an insurer."),
     x.inventoryCard(),
     await digestCard(),
-    h("h2", {}, "What is not produced here"),
-    x.planned([
+    [
       ["Sending the digest", "the digest is a preview on this page. Nothing is emailed or posted."],
-      ["A brief drawn every quarter", "the one-page brief under Brief is the document to hand to management. It is drawn when someone opens it. Nothing draws it on a schedule and nothing is sent."],
-      ["Open obligations and change history", "The workbench and What changed are on screen only."],
-      ["Departure record", "the departure preview records nothing, so there is nothing to export."],
-      ["Retirement Evidence Record as a file", "what is on record is shown on each retirement case, under Cases. No file of it is produced here."],
+      ["A brief every quarter", "the one-page brief under Brief is drawn when someone opens it. Nothing draws it on a schedule and nothing is sent."],
+      ["Open obligations and change history", "the Workbench and What changed are on screen only."],
+      ["Retirement evidence as a file", "what is on record is shown on each retirement case, under Cases."],
       ["A disposal certificate as a file", "whether one could be issued, and why not, is shown on each disposal case. Nothing here deletes anything or certifies that anything is gone."],
-    ]));
+    ].map(([name, why]) => kit.limit(`Not produced here. ${name}: ${why}`)));
 }
 
 // --- a review: result, samples, where its decisions come from, systems and documents ------------------------------
@@ -273,7 +271,7 @@ function samplesCard(id, revs) {
   const why = text("rely-reason", { maxlength: "300" });
   return h("div", { class: "card", id: "samples" },
     h("h3", {}, `Every sample frozen for this examination (${revs.revisions.length})`),
-    h("p", { class: "muted" }, revs.says),
+    kit.brief(revs.says, { class: "muted" }),
     relied ? h("div", { class: "verdict plain", id: "relied" },
       h("strong", {}, `The examination reports ${relied.snapshot}`),
       relied.how === "marked" ? [` Marked as the one relied on by ${relied.by_says}: ${relied.reason} `, byLine(relied, "Marked")]
@@ -311,7 +309,7 @@ function populationCard(id, p) {
   const tone = { matches: "ok", differs: "high" }[p.reconciliation.state] || "medium";
   return h("div", { class: "card", id: "decision-population" },
     h("h3", {}, "Where this examination's decisions come from"),
-    h("p", { class: "muted" }, p.says),
+    kit.brief(p.says, { class: "muted" }),
     h("div", { class: "diagram", id: "population-picture" }, h("div", { class: "graph-scroll" }, kit.viz.flow({ wide: true,
       label: "From the decision source to the sample relied on. The lists below give the same facts.",
       columns: [

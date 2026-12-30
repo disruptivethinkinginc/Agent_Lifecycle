@@ -146,6 +146,10 @@ class State:
 
     # -- evidence, by reference --
 
+    def plan_reference(self, view, agent) -> bool:
+        """Whether somebody attached, as evidence, a reference to an exit plan kept elsewhere."""
+        return any(e.payload["item"] == "exit_plan" for e in self._of(view, agent, "asset_evidence_added"))
+
     def evidence_of(self, view, an, agent, tier: dict | None) -> dict:
         held: dict[str, dict] = {}
         for event in self._of(view, agent, "asset_evidence_added"):

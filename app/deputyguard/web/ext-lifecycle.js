@@ -78,6 +78,21 @@ function lines(rows, id) {
 
 // --- the bar --------------------------------------------------------------------------------------------------------
 
+// The eight stages on their own, for the bar and for every page that shows where a system stands.
+function stages(page) {
+  const { h } = K;
+  const reached = (s) => (s.reached_at ? K.day(s.reached_at) : s.due ? K.day(s.due) : "");
+  return h("ol", { class: "rail rail-eight" }, page.line.map((s) => {
+    const href = s.href && s.href.startsWith("/#/") ? K.link(s.href.slice(2)) : null;
+    return h("li", { class: `stage ${STATES.has(s.state) ? s.state : "none"}${s.current ? " current" : ""}`, "data-stage": s.key, "aria-current": s.current ? "step" : null },
+      h("span", { class: "stage-dot", "aria-hidden": "true" }),
+      h("span", { class: "stage-name" }, s.label),
+      h("span", { class: "stage-word" }, s.mark),
+      reached(s) ? h("span", { class: "stage-says" }, reached(s)) : null,
+      href && s.ref ? h("a", { class: "stage-says", href }, s.ref) : null);
+  }));
+}
+
 // Eight stages, each with a mark, a word for its state and the date it was reached. What each rests on is one press
 // away, so the bar itself is read at a glance.
 async function bar(assetId, verdict) {
@@ -85,22 +100,13 @@ async function bar(assetId, verdict) {
   const page = await lifecycle(assetId);
   if (!page) return null;
   const found = page.stage.stage === "found";
-  const reached = (s) => (s.reached_at ? K.day(s.reached_at) : s.due ? K.day(s.due) : "");
   const approval = page.approval_detail;
   const review = page.review;
   const rests = page.line.filter((s) => s.state !== "none" || s.basis || (s.mark !== "Not yet" && s.mark !== "Not started"));
   return h("div", { class: "card rail-card lc-bar", id: "lifecycle", "data-stage": page.stage.stage },
     h("p", { class: "lc-now", id: "lifecycle-now" }, h("strong", { class: "lc-label" }, page.stage.label),
       page.stage.since ? ` since ${K.day(page.stage.since)}` : "", `. ${K.worded(page.says)}.`.replace("..", ".")),
-    h("ol", { class: "rail rail-eight" }, page.line.map((s) => {
-      const href = s.href && s.href.startsWith("/#/") ? K.link(s.href.slice(2)) : null;
-      return h("li", { class: `stage ${STATES.has(s.state) ? s.state : "none"}${s.current ? " current" : ""}`, "data-stage": s.key, "aria-current": s.current ? "step" : null },
-        h("span", { class: "stage-dot", "aria-hidden": "true" }),
-        h("span", { class: "stage-name" }, s.label),
-        h("span", { class: "stage-word" }, s.mark),
-        reached(s) ? h("span", { class: "stage-says" }, reached(s)) : null,
-        href && s.ref ? h("a", { class: "stage-says", href }, s.ref) : null);
-    })),
+    stages(page),
     found ? null : lines([
       ["Risk tier", page.tier ? [tag(page.tier_detail.label, TIER_KIND[page.tier.tier]), ` ${page.tier.reason} `, h("span", { class: "muted small" }, `${page.tier.basis}. ${page.tier_detail.review}.`)]
         : [tag("Not set", "plain"), page.source_tier ? h("span", { class: "muted small" }, ` ${page.source_tier.says}`) : null]],
@@ -266,8 +272,9 @@ function evidenceForm(page, base, isOpen) {
     const where = input(`lc-ev-${e.item}`, { maxlength: "300", placeholder: "A folder, a ticket, a document number" });
     const attach = page.can.evidence ? h("div", { class: "lc-attach" }, field(`lc-ev-${e.item}`, e.held ? "Kept somewhere else now" : "Where it is kept", where),
       actions({ id: `lc-ev-${e.item}-go`, label: e.held ? "Replace the reference" : "Attach", path: `${base}/evidence`, build: () => (where.value.trim() ? { item: e.item, reference: where.value.trim() } : [where, "Say where it is kept."]) })) : null;
-    return h("li", { "data-item": e.item, "data-held": String(Boolean(e.held)) }, h("div", { class: "row" }, h("strong", {}, e.label), tag(e.held ? "Attached" : "Missing", e.held ? "ok" : "medium")),
+    return h("li", { "data-item": e.item, "data-held": String(Boolean(e.held)) }, h("div", { class: "row" }, h("strong", {}, e.label), tag(e.held ? (e.held.by_says ? "Reference attached" : "Recorded here") : "Missing", e.held ? "ok" : "medium")),
       h("p", { class: "muted small" }, e.means),
+      e.item === "exit_plan" && e.held && e.held.by_says ? h("p", { class: "muted small" }, "This is a reference to a document kept elsewhere. The exit plan recorded here, under Exit plan, is a separate record.") : null,
       e.held ? h("p", {}, "Kept in: ", K.named(e.held.reference), e.held.note ? [". ", K.named(e.held.note)] : null, e.held.by_says ? h("span", { class: "muted small" }, ` · ${e.held.by_says}, ${K.day(e.held.at)}`) : null) : null,
       attach && e.held && !always ? h("details", {}, h("summary", { class: "small" }, "Change"), attach) : attach);
   };
@@ -296,7 +303,7 @@ async function triageCard(itemId) {
   const item = page ? page.items.find((i) => i.id === itemId) : null;
   if (!item) return null;
   if (item.outcome) return outcomeCard(item.outcome);
-  if (!page.can_triage) return K.role() === "technician" ? null : muted(page.why_not);
+  if (!page.can_triage) return K.role() === "technician" ? null : K.standing(page.why_not);
   let chosen = null;
   const isAi = h("select", { id: "lc-triage-ai" }, h("option", { value: "" }, "Choose an answer"), h("option", { value: "ai" }, "Yes, it is AI"), h("option", { value: "not_sure" }, "Not sure yet"));
   const target = h("select", { id: "lc-triage-target" }, K.options(page.targets, "Choose a record"));
@@ -430,6 +437,7 @@ export function install(kit) {
   kit.provide("approvalRecord", async (assetId) => slotApproval(await lifecycle(assetId)));
   // For the page of a system's record: the bar on its own, and the forms this sign-in may use now.
   kit.provide("lifecycleBar", (assetId, verdict) => bar(assetId, verdict));
+  kit.provide("stages", async (assetId) => { const page = await lifecycle(assetId); return page ? { row: stages(page), line: page.line, says: page.stage.label } : null; });
   kit.provide("lifecycleForms", (assetId) => forms(assetId));
   kit.provide("triageCard", (itemId) => triageCard(itemId));
 

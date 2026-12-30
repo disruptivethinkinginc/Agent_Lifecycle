@@ -31,7 +31,6 @@ const SCALE = {
   open: ["Not confirmed", "medium"],
   unknown: ["Not known", "unknown"],
 };
-const STAGES = ["Found", "Owned", "Exit plan agreed", "Out of service (quarantine)", "Retired", "Disposed of"];
 const MARK = { done: "Recorded", now: "In progress", open: "Open", none: "Not started", disputed: "Disputed" };
 const HELD_AS = { business: "accountable owner", technical: "technical owner", backup: "deputy" };
 const CONSOLE = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
@@ -159,27 +158,15 @@ export function railNotes(verdict, id) {
       earlier.map((c, i) => [i ? "; " : "", toConsole(c.console) ? h("a", { href: toConsole(c.console) }, c.number) : c.number, ` ${c.says}`]), ".") : null];
 }
 
-// Six stages of a case's record, each with a mark and a word for its state. A system's own record has the eight
-// stages of the lifecycle package.
-export function rail(verdict, { id = "lifecycle", heading = null } = {}) {
+// Where a system stands, on a page that is about something else: its eight stages, the same on every page, and what remains.
+export function rail(verdict, { id = "lifecycle", heading = null, stages = null } = {}) {
   if (!K || !verdict) return null;
-  const { h } = K;
-  return h("div", { class: "card rail-card", id },
-    heading,
-    h("ol", { class: "rail rail-six" }, verdict.rail.map((st) => {
-      const href = toConsole(st.href);
-      return h("li", { class: `stage ${st.state in MARK ? st.state : "none"}` },
-        h("span", { class: "stage-dot", "aria-hidden": "true" }),
-        h("span", { class: "stage-name" }, st.name),
-        h("span", { class: "stage-word" }, st.mark || MARK[st.state] || ""),
-        h("span", { class: "stage-says" }, href ? h("a", { href }, st.ref ? `${st.ref}: ${st.says}` : st.says) : st.says));
-    })),
-    railNotes(verdict, id));
+  return K.h("div", { class: "card rail-card", id }, heading, stages, railNotes(verdict, id));
 }
 
 // A row of stages in the width of a table cell: one mark per stage, and the states in words for a reader. The words
 // are the service's own where it gives them (`said`), so a row never says something else than the record.
-export function miniRail(states, line, names = STAGES, said = null) {
+export function miniRail(states, line, names, said = null) {
   if (!K) return null;
   const { h } = K;
   return h("span", { class: "mini-rail", title: line || null },
@@ -484,7 +471,7 @@ async function viewOffboardings() {
       { label: "Tasks ticked", num: true, cell: (r) => `${r.progress.done} of ${r.progress.total}` },
       { label: "Opened", cell: (r) => h("span", { class: "muted small" }, K.recordedLine(r.opened, "Opened")) },
     ], page.offboardings, "No offboarding record has been opened. Open one from a person's page, under Inventory, People."),
-    h("p", { class: "muted small" }, page.note));
+    K.brief(page.note, { class: "muted small" }));
 }
 
 // One question put to the person signed in, with their own answer: accept, ask first, or decline in two steps.
@@ -516,6 +503,7 @@ async function viewMine() {
   const { h } = K;
   const page = await K.get("/v1/me/systems");
   const who = page.person ? page.person.display_name : null;
+  const held = await Promise.all(page.systems.map((s) => K.slot("stages", s.asset.id)));
   return h("div", { class: "mine" },
     K.head("My systems", who ? `What names ${who}, and what is being asked of you.` : "What names you, and what is being asked of you.", h("a", { href: K.link("/workbench") }, "Workbench")),
     asOfLine(page.context),
@@ -529,13 +517,13 @@ async function viewMine() {
         h("h3", {}, toConsole(s.console) ? h("a", { href: toConsole(s.console) }, K.named(systemName(s.asset))) : K.named(systemName(s.asset))),
         h("p", { class: "muted" }, `You are its ${K.list(s.roles.map((r) => HELD_AS[r] || r))}.`),
         verdictLine(s.verdict, `mine-verdict-${i}`),
-        miniRail(s.verdict.rail.map((st) => st.state), s.verdict.line),
+        held[i] ? miniRail(held[i].line.map((x) => x.state), s.verdict.line, held[i].line.map((x) => x.label), held[i].line.map((x) => x.mark)) : null,
         s.work.length ? [h("h4", {}, "Given to you"), h("ul", { class: "unknowns" }, s.work.map((w) => h("li", {}, w.text, w.due ? ` Due ${w.due}.` : " No date set.", w.overdue ? [" ", K.tag("Overdue", "medium")] : null)))] : null,
         h("h4", {}, "What was decided"),
         s.decisions.length ? h("ul", { class: "unknowns" }, s.decisions.slice(0, 5).map((d) => h("li", {}, `${moment(d.at)}: ${d.text}`, d.reason ? [" ", h("q", {}, d.reason)] : null)))
           : h("p", { class: "muted" }, "No decision about it is recorded.")))
         : h("p", { class: "empty" }, "No system in the inventory names you by staff reference."),
-      h("p", { class: "muted small", id: "mine-note" }, page.note)] : null);
+      K.brief(page.note, { class: "muted small", id: "mine-note" })] : null);
 }
 
 // --- blocks on screens that belong to someone else ---------------------------------------------------
@@ -637,33 +625,17 @@ export function install(kit) {
       h("p", {}, h("a", { class: "next", id: "open-mine", href: kit.link("/mine") }, page.asks.length ? "Answer" : "Open my systems")));
   });
 
-  // The same six stages on every case, and where an earlier case of the system stands.
+  // The same eight stages on every case, and where an earlier case of the system stands.
   const caseRail = (kind) => async ({ id }) => {
     const found = await kit.get(`/v1/${kind}/${id}`).catch(() => null);
     const verdict = found && found.asset && found.asset.id ? await kit.get(`/v1/assets/${found.asset.id}/verdict`).catch(() => null) : null;
     if (!verdict) return null;
-    return rail(verdict, { id: "case-rail", heading: [h("p", { class: "muted small" }, "Where ", h("a", { href: kit.link(`/asset/${found.asset.id}`) }, systemName(verdict.asset)), " stands, across every record about it:"), verdictLine(verdict, "case-verdict")] });
+    const held = await kit.slot("stages", found.asset.id);
+    return rail(verdict, { id: "case-rail", stages: held ? held.row : null, heading: [h("p", { class: "muted small" }, "Where ", h("a", { href: kit.link(`/asset/${found.asset.id}`) }, systemName(verdict.asset)), " stands, across every record about it:"), verdictLine(verdict, "case-verdict")] });
   };
   kit.extend("quarantine.top", caseRail("quarantines"));
   kit.extend("retirement.top", caseRail("retirements"));
   kit.extend("destruction.top", caseRail("destructions"));
-
-  // Inventory: a miniature of the rail beside each system's name.
-  kit.extend("inventory.end", async ({ args, node }) => {
-    if (args[0] && args[0] !== "assets") return null;
-    const page = await kit.get("/v1/verdicts").catch(() => null);
-    if (!page) return null;
-    const byId = new Map(page.verdicts.map((v) => [v.asset.id, v]));
-    let drawn = 0;
-    for (const anchor of node.querySelectorAll('td a[href*="/asset/agt_"]')) {
-      const found = /\/asset\/(agt_[0-9a-f]{20})/.exec(anchor.getAttribute("href"));
-      const verdict = found ? byId.get(found[1]) : null;
-      if (!verdict || anchor.parentElement.querySelector(".mini-rail")) continue;
-      anchor.after(h("div", { class: "row-verdict" }, miniRail(verdict.rail, verdict.line), h("span", { class: "muted small" }, ` ${verdict.disagrees ? "Evidence disagrees · " : ""}${verdict.stage_says}`)));
-      drawn += 1;
-    }
-    return drawn ? h("p", { class: "muted small", id: "rail-key" }, `The six marks under a name are its stages, in order: ${STAGES.join(", ")}. A filled mark is recorded, a half mark is under way, a ring is open, a diamond is disputed.`) : null;
-  });
 
   // The one-page brief, for a business owner: what is asked of them.
   kit.contribute("brief", async () => {

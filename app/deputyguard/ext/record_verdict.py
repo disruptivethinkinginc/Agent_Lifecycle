@@ -296,7 +296,11 @@ class Verdicts:
                            if proposal is not None and proposal.state == "awaiting_acceptance"
                            else "No accountable owner")
         if running and contract is not None and contract.state != "complete":
-            remains.append({"missing": "No exit plan is recorded",
+            # A reference to a plan kept elsewhere is one record, the exit plan kept here is another: said together.
+            elsewhere = self.ws.ext("lifecycle").plan_reference(view, agent)
+            remains.append({"missing": "No exit plan is recorded" + (
+                                " here. The one attached as evidence is a reference to a document kept elsewhere, "
+                                "a separate record" if elsewhere else ""),
                             "needs_refresh": "Exit plan out of date: what it can reach has changed"}.get(
                 contract.state, f"Exit plan: {_plural(contract.gaps, 'gap')} open"))
         if q_now is not None and q_now.state == "draft":

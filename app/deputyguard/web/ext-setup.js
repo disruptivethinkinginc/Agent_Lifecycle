@@ -85,7 +85,7 @@ export async function whoUses() {
   const page = await get("/v1/people/uses");
   return h("div", { class: "card", id: "who-uses" },
     h("h3", {}, "Who uses what"),
-    h("p", { class: "muted small" }, page.says),
+    K.brief(page.says, { class: "muted small" }),
     page.people.length ? table([
       { label: "Main user", cell: (p) => named(p.user) },
       { label: "Computers", cell: (p) => p.computers.map((c) => h("div", {}, c.name ? [named(c.name), h("span", { class: "muted small mono" }, ` ${c.device}`)] : h("span", { class: "mono" }, c.device))) },
@@ -220,7 +220,7 @@ export async function sourceAccount() {
   const page = await K.get("/v1/sources/account");
   return [
     h("p", { class: "counts-lead", id: "source-count" }, page.count.says),
-    h("p", { class: "muted small" }, page.says),
+    K.brief(page.says, { class: "muted small" }),
     h("div", { id: "sources-account" }, table([
       { label: "Source", cell: (s) => named(s.label) },
       { label: "State", cell: (s) => [tag(s.status_says, s.status === "fresh" ? "ok" : "medium"), s.reasons.map((r) => h("div", { class: "muted small" }, r.says))] },
@@ -290,7 +290,7 @@ export async function schedules() {
   return [
     h("h2", { id: "schedules-head" }, "Read schedules"),
     h("p", { class: "muted", id: "schedules-simulation" }, page.simulation),
-    h("p", { class: "muted small" }, page.rules),
+    K.brief(page.rules, { class: "muted small" }),
     h("div", { id: "schedules" }, table([
       { label: "Connection", cell: (s) => s.title },
       { label: "Read every", cell: (s) => (s.every_hours ? K.count(s.every_hours, "hour") : "No schedule") },
@@ -356,7 +356,7 @@ function coverageNote(page, measures) {
       h("ul", { class: "unknowns" }, c.no_source_for.map((line) => h("li", {}, line))),
       h("p", { class: "muted small" }, "Nothing here says these are clean, and their size is not known.")),
     h("details", { id: "today-counts" }, h("summary", {}, "How the figures on this page relate to the inventory"),
-      h("p", {}, page.counts.says.systems), h("p", {}, page.counts.says.today), h("p", { class: "muted" }, page.counts.says.deployments)));
+      h("p", {}, page.counts.says.today), K.limit(page.counts.says.systems), K.limit(page.counts.says.deployments)));
 }
 
 function notCovered(id) {
@@ -392,7 +392,7 @@ async function marksBlock(context) {
       return button;
     };
     form = h("details", { id: "mark-form" }, h("summary", {}, "Mark this system"),
-      h("p", { class: "muted small" }, page.says),
+      K.brief(page.says, { class: "muted small" }),
       h("div", { class: "row" }, K.field("mark-which", "Mark", which), K.field("mark-reason", "Because", why), act("mark-on", "Put the mark on", "on"), act("mark-off", "Take the mark off", "off"), status));
   }
   return h("div", { class: "card", id: "asset-marks" },
@@ -417,8 +417,8 @@ export function install(kit) {
   // Reports: the coverage every report is counted from, and what the inventory download holds (G-057).
   kit.extend("reports.top", async () => {
     const [d, measures] = await Promise.all([downloadSays(), kit.slot("measures")]);
-    return [measures ? h("p", { id: "reports-coverage" }, `${measures.coverage.says}. `, h("a", { href: kit.link("/inventory/coverage") }, "How this is counted")) : null,
-      d ? h("p", { class: "muted", id: "download-says" }, d.says, ` As of ${kit.when(d.as_of)}.`) : null];
+    return h("div", { class: "card", id: "report-basis" }, measures ? h("p", { id: "reports-coverage" }, `${measures.coverage.says}. `, h("a", { href: kit.link("/inventory/coverage") }, "How this is counted")) : null,
+      d ? h("p", { class: "muted", id: "download-says" }, d.says, ` As of ${kit.when(d.as_of)}.`) : null);
   });
   // A system's page: what a person marked it as (G-106).
   kit.extend("asset.top", marksBlock);

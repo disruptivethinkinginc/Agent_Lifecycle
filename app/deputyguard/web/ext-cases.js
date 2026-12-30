@@ -147,7 +147,7 @@ export function install(kit) {
       page.carried.length ? [h("h3", {}, "Carried from one case to the next"), lines(page.carried.map((x) => `${x.item}, held by ${x.custodian}. ${x.says}`), "joined-carried")] : null,
       page.proofs_back.length ? [h("h3", {}, "Proofs of disposal, listed back against this system"),
         lines(page.proofs_back.map((x) => `${x.item || "An item"}: ${x.source} reported ${x.result}, ${kit.when(x.occurred_at)}. From ${x.from}${x.to ? `, also read on ${x.to}` : ""}.`), "joined-proofs")] : null,
-      h("p", { class: "muted small" }, page.says, " This reads the cases side by side. It changes none of them."));
+      kit.brief(`${page.says} This reads the cases side by side. It changes none of them.`, { class: "muted small" }));
   };
   kit.extend("asset.end", ({ id }) => joined(id));
   for (const [place, kind] of [["quarantine", "quarantines"], ["retirement", "retirements"], ["destruction", "destructions"]]) {
@@ -168,7 +168,7 @@ export function install(kit) {
       h("p", { id: "access-review-status", class: page.asked ? null : "muted" }, page.asked ? page.asked.says : "No decision is recorded on it yet."),
       page.can.refuse ? [kit.field("refuse-note", "Why it is refused, in a sentence", why),
         h("div", { class: "row" }, kit.recorder("refuse-change", "Refuse and ask for removal", false, () => ({ expected: page.open.revision, note: why.value }), `/v1/findings/${page.open.finding_id}/refusal`))] : null,
-      h("p", { class: "muted small" }, page.says));
+      kit.brief(page.says, { class: "muted small" }));
   });
 
   // --- G-109: a case for one deployment, where a source tells deployments apart ---
@@ -179,13 +179,13 @@ export function install(kit) {
       page.deployments.map((d) => h("option", { value: d.id }, `Only ${d.label}`))) : null;
     return { page, pick, node: h("div", { id: "deployment-choice" },
       pick ? kit.field("case-deployment", "What the case covers", pick) : null,
-      h("p", { class: "muted small", id: "deployment-says" }, page.says)) };
+      kit.brief(page.says, { class: "muted small", id: "deployment-says" })) };
   });
   kit.provide("caseTemplates", async () => {
     const page = await read("/v1/cases/templates");
     if (!page || !page.templates.length) return null;
     const pick = h("select", { id: "case-template" }, h("option", { value: "" }, "No template"), page.templates.map((t) => h("option", { value: t.key }, t.name)));
-    const says = h("p", { class: "muted small", id: "template-says" }, page.says);
+    const says = kit.brief(page.says, { class: "muted small", id: "template-says" });
     return { page, pick, says, node: [kit.field("case-template", "Start from a template (optional)", pick), says] };
   });
 

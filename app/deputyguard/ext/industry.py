@@ -119,10 +119,10 @@ NOTES: dict[str, dict[str, str]] = {
 STATES = {
     "in_scope": ("In scope", "This workspace is given lists and exports for it, and what it shows about it comes "
                              "from them."),
-    "out_by_choice": ("Not assessed, by choice", "Nothing about it is read into this workspace, by a decision of "
+    "out_by_choice": ("Left out by choice", "Nothing about it is read into this workspace, by a decision of "
                                                  "the person named. That is a limit of what this workspace knows. "
                                                  "It is not a finding that anything there is clear."),
-    "no_source": ("Not assessed: no source connected", "No list or export about it has been added, so nothing is "
+    "no_source": ("No source connected", "No list or export about it has been added, so nothing is "
                                                        "known here. That is not a finding that anything there is "
                                                        "clear."),
 }
@@ -386,7 +386,7 @@ class Service:
             if row["state"] != "in_scope":
                 for system in systems:
                     assets[system["id"]] = {"part": row["label"], "state": row["state"],
-                                            "says": f"{words}: it is inside \"{row['label']}\". {says}"}
+                                            "says": f"It is inside \"{row['label']}\". {says}"}
         parts.sort(key=lambda p: (p.kind, p.state != "in_scope", p.label.casefold()))
         out = [p.label for p in parts if p.state != "in_scope"]
         return BoundaryPage(

@@ -468,7 +468,7 @@ async function askedOfMe() {
         ? receiptForm(`send-${a.id.slice(6, 46)}`, [{ id: a.clock_id, title: a.title, to: null, due_local: a.due_local, zone: a.zone }])
         : later(a, answerForm(`mine-${a.id.slice(6, 46)}`, a.type === "exception" ? { type: "exception", case_id: a.case_id, evidence: a.evidence }
           : { type: "evidence", kind: a.kind, asset_id: a.asset ? a.asset.id : "" }, null)))),
-    h("p", { class: "muted small" }, page.says));
+    K.brief(page.says, { class: "muted small" }));
 }
 
 // --- one row of the workbench: hand over, put off, comment --------------------------------------------------------
@@ -523,7 +523,7 @@ function itemForms(row, page) {
   const comment = text(`item-comment-${n}`, { maxlength: "300" });
   out.push(h("div", { class: "row wb-item-form" }, field(`item-comment-${n}`, "Comment", comment),
     recorder(`item-say-${n}`, "Add the comment", false, () => ({ item: row.id, text: comment.value }), "/v1/workbench/items/comments")));
-  out.push(h("p", { class: "muted small" }, page.says));
+  out.push(K.brief(page.says, { class: "muted small" }));
   return out;
 }
 

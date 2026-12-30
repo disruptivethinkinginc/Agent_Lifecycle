@@ -837,8 +837,8 @@ class Connectors:
                    + (f" {aged_out} signal{'' if aged_out == 1 else 's'} older than the rule "
                       f"{'is' if aged_out == 1 else 'are'} left out of this page." if aged_out else ""),
                    "can_name_team": ctx.allows("signals.manage") and not view.tenant.synthetic},
-            statement="Installed, started, attempted and completed are separate facts, each with its own count of "
-                      "what reported. A device or a workload that sent nothing is unknown, not zero and not clean. "
+            statement="A device or a workload that sent nothing is unknown, not zero and not clean. "
+                      "Installed, started, attempted and completed are separate facts, each with its own count of what reported. "
                       "No script, prompt or response is held, and none of this is an agent or a violation by "
                       "itself. What could be in use and what was seen in use are shown apart. A confirmed agent is an entry in "
                       "the systems list with an accountable owner, and no signal makes one.")

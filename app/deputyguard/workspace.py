@@ -930,7 +930,7 @@ class WorkspaceService:
             edition=edition, source="workspace_record",
             includes={feature: entitlements.includes(edition, feature) for feature in entitlements.FEATURES},
             limits=limits, usage=usage, history=history, notices=notices,
-            note="The plan is read from the workspace record. Known risks, source gaps, shared users, earlier "
+            note="Known risks, source gaps, shared users, earlier "
                  "evidence, the change comparison and exports are shown on every plan.")
 
     def _saved_group_count(self, ctx: AuthContext) -> int:

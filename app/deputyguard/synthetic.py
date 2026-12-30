@@ -377,6 +377,9 @@ def seed_demo(store: Store, received_at: str = SYNTHETIC_NOW) -> dict[str, list[
         store.put_tenant(config)
         reports[config["id"]] = [import_run(store, config["id"], envelope, received_at=received)
                                  for envelope in runs.get(config["id"], [])]
+    from . import smb_fixture
+    for firm in ("acct", "acct-premium"):       # the accounting firm, on each of its two plans
+        smb_fixture.place(store, firm)
     # The regulated sample is collected, not loaded: its register arrives through the two collectors.
     from . import regulated_fixture
     regulated_fixture.seed(store, received)

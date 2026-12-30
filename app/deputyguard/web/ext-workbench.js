@@ -228,7 +228,7 @@ export function queue(page, extras) {
       h("span", { class: "wb-tip", id: "queue-order", tabindex: "0", role: "note", "data-tip": page.order_rule, "aria-label": `Order. ${page.order_rule}` }, "Order")),
     none,
     h("ol", { class: "queue plain wb-rows", id: "queue" }, cards.map((c) => c.el)),
-    h("p", { class: "muted small", id: "attention-says" }, page.no_date ? `${K.count(page.no_date, "row")} ${page.no_date === 1 ? "has" : "have"} no date set. ` : "", page.says));
+    page.no_date ? h("p", { class: "muted small", id: "attention-says" }, `${K.count(page.no_date, "row")} ${page.no_date === 1 ? "has" : "have"} no date set.`) : null, K.limit({ id: "attention-rule" }, page.says));
 }
 
 // --- the role's panels -------------------------------------------------------------------------------------------

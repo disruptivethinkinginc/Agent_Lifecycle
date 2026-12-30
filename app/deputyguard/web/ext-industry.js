@@ -153,7 +153,7 @@ export function install(kit) {
     for (const [assetId, mine] of Object.entries(page ? page.assets : {})) {
       for (const anchor of node.querySelectorAll(`a[href*="/asset/${assetId}"]`)) {
         if (anchor.closest("table.inv")) continue;        // the systems table says it itself, and keeps it when it is redrawn
-        anchor.after(" ", tag(mine.state === "no_source" ? "Not assessed: no source connected" : "Not assessed, by choice", STATE_TAG[mine.state]));
+        anchor.after(" ", tag(mine.state === "no_source" ? "No source connected" : "Left out by choice", STATE_TAG[mine.state]));
       }
     }
     // The table of sources and parts is shown once in Inventory, on its Coverage page.
@@ -174,15 +174,15 @@ export function install(kit) {
     if (!page || !page.parts.length) return null;
     const inside = page.parts.filter((p) => p.state === "in_scope").map((p) => p.label);
     const out = page.parts.filter((p) => p.state !== "in_scope");
-    return h("p", { class: "kind-note", id: "exam-scope" }, h("strong", {}, "Scope of this workspace. "),
+    return h("div", { class: "card kind-note", id: "exam-scope" }, h("strong", {}, "Scope of this workspace. "),
       inside.length ? `In scope: ${inside.join(", ")}. ` : "",
-      out.length ? `${out.map((p) => `${p.label}: ${p.state_words.toLowerCase()}`).join(". ")}. A part that is not assessed is not part of this examination and is never counted as clear.` : "");
+      out.length ? `Not assessed: ${out.map((p) => `${p.label} (${p.state_words.toLowerCase()})`).join(", ")}. A part that is not assessed is not part of this examination and is never counted as clear.` : "");
   });
   // On a system inside a part that is left out: said at the top, in the state's own words.
   kit.extend("asset.top", async ({ id }) => {
     const page = await boundary();
     const mine = page ? page.assets[id] : null;
-    return mine ? h("div", { class: "card out-of-scope", id: "asset-boundary" }, h("p", {}, tag(mine.state === "no_source" ? "Not assessed: no source connected" : "Not assessed, by choice", STATE_TAG[mine.state]), " ", mine.says)) : null;
+    return mine ? h("div", { class: "card out-of-scope", id: "asset-boundary" }, h("p", {}, tag(mine.state === "no_source" ? "No source connected" : "Left out by choice", STATE_TAG[mine.state]), " ", mine.says)) : null;
   });
   // Settings: stating a part.
   kit.extend("sources.end", async () => {
@@ -297,6 +297,6 @@ export function install(kit) {
   });
   kit.contribute("brief", async () => {
     const page = await kit.get("/v1/boundary").catch(() => null);
-    return page ? page.parts.filter((p) => p.state !== "in_scope").map((p) => ({ part: "limit", text: `${p.label}: ${p.state_words.toLowerCase()}. It is not counted as clear.` })) : [];
+    return page ? page.parts.filter((p) => p.state !== "in_scope").map((p) => ({ part: "limit", text: `${p.label} is not assessed: ${p.state_words.toLowerCase()}. It is not counted as clear.` })) : [];
   });
 }

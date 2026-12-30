@@ -24,7 +24,7 @@ const READ = `(() => { const main = document.getElementById("main"); const about
   for (let el = head && head.nextElementSibling; el; el = el.nextElementSibling) {
     if (!seen(el)) continue;
     if (el.tagName !== "P") break;
-    if (el.matches(".crumbs, .standing, .toolbar, .empty, [role=status]")) continue;
+    if (el.matches(".crumbs, .standing, .rec-id, .toolbar, .empty, [role=status]")) continue;
     intro.push({ text: says(el), lines: Math.round(el.getBoundingClientRect().height / lineOf(el)) });
   }
   for (const d of main.querySelectorAll("details")) d.open = true;
@@ -122,8 +122,8 @@ export function phases(t) {
       await size(700, 800); await settled(); await press(); out.narrow = await box(); await press();
       // Every row of the workbench shows what it asks before its button.
       await js('location.hash = "#/workbench?as=ins-cco"');
-      await until('document.querySelector(".wb-item")', "the workbench rows", 1200); await settled();
-      out.rows = await js(`Array.from(document.querySelectorAll(".wb-item")).filter((el) => el.offsetParent).slice(0, 12).map((row) => { const title = row.querySelector(".wb-ask, h3, h4, a"); const act = row.querySelector("button, .next");
+      await until('document.querySelector(".wb-row")', "the workbench rows", 1200); await settled();
+      out.rows = await js(`Array.from(document.querySelectorAll(".wb-row")).filter((el) => el.offsetParent).slice(0, 12).map((row) => { const title = row.querySelector(".q-title"); const act = row.querySelector(":scope > .q-next");
         const a = title.getBoundingClientRect(); const b = act ? act.getBoundingClientRect() : null; const at = document.elementFromPoint(a.left + 4, a.top + a.height / 2);
         return { title: title.textContent.trim(), wide: a.width, overlaps: Boolean(b && a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1), above: !b || b.top >= a.bottom - 1 || b.left >= a.right - 1, seen: at === null || row.contains(at) }; })`);
       return t.driver(out).finish();
