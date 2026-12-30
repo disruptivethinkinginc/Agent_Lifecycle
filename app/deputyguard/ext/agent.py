@@ -101,8 +101,9 @@ class Service:
         slots = {s.role: s for s in an.owner_slots(agent)}
         stated, stated_evidence = self._known(view, declared[:1])
 
-        approval = inventory._approval_cell(ctx, view, an, agent)                              # noqa: SLF001
+        cells = self._cells(ctx, view, an, agent)
         entry = record._approval(ctx, view, an, agent)                                         # noqa: SLF001
+        approval = dict(cells["approval"]) if cells else self._approval(entry)
         claims = [d for d in declared if d["says"].get("approval") in ("approved", "restricted")]
         held, evidence = self._known(view, claims[:1]) if approval["state"] == "claimed" else (None, [])
         approval.update(known=entry.known.model_dump() if entry.known else held, evidence=evidence)
@@ -127,6 +128,10 @@ class Service:
             "open_items": {"says": _n(len(findings), "open item") if findings else "None", "count": len(findings),
                            "items": [{"id": f.id, "title": f.title} for f in findings]},
         }
+        if cells:
+            facts["stage"].update(says=cells["stage"]["says"], stage=cells["stage"]["stage"], since=cells["stage"]["since"])
+            if cells["tier"]:
+                facts["tier"].update({k: cells["tier"][k] for k in ("says", "tier", "reason")})
         role = self._role(ctx)
         return Page(
             asset={"id": agent.id, "name": agent.display_name, "key": agent.key, "purpose": agent.purpose,
@@ -134,6 +139,22 @@ class Service:
             as_of=iso(view.now), sample=view.tenant.synthetic, role=role, facts=facts,
             conflicts=self._conflicts(view, an, agent, declared, approval, verdict, slots),
             next_step=self._next(ctx, view, an, agent, role, facts, findings, verdict))
+
+    def _cells(self, ctx, view, an, agent) -> dict | None:
+        """Stage, tier and approval as the lifecycle package words them, or None where that package is not here."""
+        from . import BY_NAME                                    # late: the list of packages imports this one
+
+        return self.ws.ext("lifecycle").cells(ctx, view, an, agent) if "lifecycle" in BY_NAME else None
+
+    @staticmethod
+    def _approval(held) -> dict:
+        cell = {"approver": held.approver, "at": held.at, "version": held.version, "detail": held.says}
+        if held.state == "on_record":
+            return {"state": "out_of_date", "says": "Approval out of date", **cell} if held.in_place.matches == "no" \
+                else {"state": "approved", "says": "Approved", **cell}
+        if held.register_says in ("approved", "restricted"):
+            return {"state": "claimed", "says": "Approval claimed, no record", **cell}
+        return {"state": "none", "says": "No approval on record", **cell}
 
     def _tier(self, view, declared: list[dict]) -> dict:
         """No tier is worked out here. A source's risk class is shown as what that source says, and named."""
@@ -220,9 +241,10 @@ class Service:
                 "Approval records here", "approval")
         elif approval["state"] == "out_of_date":
             add("approval", approval["says"],
-                [("Approval records here", f"version {approval['version']} was approved", approval["at"]),
-                 ("The version in place", approval["detail"], None)],
-                "The approval on record names another version than the one a source reports.", None, "approval")
+                [("Approval records here", f"version {approval['version']} was approved" if approval["version"]
+                  else "an approval was entered", approval["at"]),
+                 ("What stands now", approval["detail"], None)],
+                "The approval on record no longer covers the system as it is now.", None, "approval")
         if verdict.disagrees is not None:
             d = verdict.disagrees
             said = "".join(f"{r.source} says: {r.says}. " for r in d.readings)

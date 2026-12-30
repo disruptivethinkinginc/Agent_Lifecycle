@@ -303,6 +303,20 @@ def test_a_hostile_name_is_kept_as_text(w):  # noqa: F811
     assert read(w, f"/v1/assets/{asset_id(w, 'A-9')}/header")["asset"]["name"] == hostile
 
 
+def test_the_header_words_stage_tier_and_approval_as_the_lifecycle_package_does_once_it_is_here(own, monkeypatch):
+    from deputyguard.ext import agent as pkg
+    monkeypatch.setattr(pkg.Service, "_cells", lambda self, ctx, view, an, agent: {
+        "stage": {"stage": "in_service", "says": "In service", "since": "2026-12-01"},
+        "tier": {"tier": "medium", "says": "Medium", "reason": "It drafts letters", "basis": "Example scheme"},
+        "approval": {"state": "out_of_date", "says": "Approval out of date", "approver": "Helen Brandt",
+                     "at": "2026-01-05", "version": "1.0", "detail": "It ran out on 5 December."}})
+    page = read(own, f"/v1/assets/{own.id}/header")
+    facts = page["facts"]
+    assert facts["stage"]["says"] == "In service" and facts["tier"]["says"] == "Medium"
+    assert facts["approval"]["says"] == "Approval out of date"
+    assert "It ran out on 5 December." in str(only(c for c in page["conflicts"] if c["key"] == "approval"))
+
+
 # -- the console ----------------------------------------------------------------------------------------------------
 
 TABS = ["Overview", "Linked", "Connections", "Activity", "Exit plan", "Records and retention", "Decisions", "Evidence",

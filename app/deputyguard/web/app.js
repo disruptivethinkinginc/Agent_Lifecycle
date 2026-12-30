@@ -1611,7 +1611,7 @@ async function viewAsset(id) {
       h("div", { class: "say-text" }, s.text), extAgent.provenance(s.known, s.evidence, s.text))))),
 
     h("h2", {}, "Where it stands"),
-    extRecord.verdictLine(card.verdict),
+    kit.has("lifecycleBar") ? null : extRecord.verdictLine(card.verdict),
     lifecycle,
 
     h("h2", {}, "If it is switched off"),
@@ -1681,6 +1681,8 @@ async function viewAsset(id) {
     extRecord.versionsCard(card, versions, systems)),
 
     pane("exit",
+    // The one line of its cases speaks of leaving service. Beside the eight stages it would read as a second stage.
+    kit.has("lifecycleBar") ? [h("h2", {}, "How far its exit has got"), extRecord.verdictLine(card.verdict)] : null,
     contractCard(card, contract, space),
     h("h2", {}, "Who does what, and by when"),
     extRecord.workCard(card, work),
