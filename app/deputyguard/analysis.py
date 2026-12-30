@@ -15,7 +15,7 @@ from datetime import datetime
 from pydantic import BaseModel
 
 from .domain import AssertionClass, Capability, Predicate, Presence, ResourceKind, normalize_name, parse_timestamp
-from .known import SYSTEM_CONNECTORS, Known
+from .known import Known, arrived
 from .exposure import ACTION, ACTION_NAME, DELEGATION, IDENTITY, STARTS, Path, Reach, certainty, configured, reach, removed
 from .projection import Agent, Deployment, Edge, Node, Person
 from .service import Consumer, DeploymentView, ResourceRef, ResourceView, ReviewView, View, Window
@@ -510,7 +510,7 @@ class Analysis:
             # rest are as firm as the source that would show them: a system's own answer, or a file somebody uploaded.
             answered = scopes or [key for key, cfg in v.scope_cfg.items() if cfg.has(Capability.RELATIONS)]
             firm = ("unknown" if absent or not answered else "open" if status == "unverified" else
-                    "system" if all(v.scope_cfg[k].connector.startswith(SYSTEM_CONNECTORS) for k in answered)
+                    next(iter(came)) if len(came := {arrived(v.scope_cfg[k].connector) for k in answered}) == 1
                     else "file")
             source, owner = self._source_of(edge, node) if scopes else (None, None)
             if owner is None and status != "met":

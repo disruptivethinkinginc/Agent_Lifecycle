@@ -25,6 +25,8 @@ SCALE = {
 }
 # A source read over one of these connections is a system's own answer. Anything else arrived as a file.
 SYSTEM_CONNECTORS = ("api.", "mcp.")
+# What a person typed into this workspace. It is never called a source's listing or an uploaded file.
+TYPED_CONNECTORS = ("typed.",)
 # The six stages a system can stand at, in order, with the words for a stage that is reached and one under way.
 STAGES = (
     ("found", "Found", "Found"),
@@ -44,6 +46,12 @@ class Known(BaseModel):
     source: str | None = None        # the source or record it rests on, by name
     by: str | None = None            # who brought the file in or entered it, in words
     at: str | None = None            # how far it reaches, or when it was entered
+
+
+def arrived(connector: str) -> str:
+    """How a record came in, on the scale above: a system's own answer, a person's entry, or an uploaded file."""
+    return ("system" if connector.startswith(SYSTEM_CONNECTORS) else
+            "person" if connector.startswith(TYPED_CONNECTORS) else "file")
 
 
 def known(basis: str, *, source: str | None = None, by: str | None = None, at: str | None = None) -> Known:
