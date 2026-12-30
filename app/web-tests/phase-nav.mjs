@@ -276,7 +276,7 @@ export function phases(t) {
         await d.set("add-who", who);
         await d.set("add-role", role);
         await js('(document.getElementById("add-role").dispatchEvent(new Event("change")), true)');
-        await d.record("person-add", `Array.from(document.querySelectorAll("#members tbody tr")).some((r) => r.textContent.includes("Stand-in: ${who}"))`, `${who} among the members`);
+        await d.record("person-add", `Boolean(document.getElementById("remove-${who}"))`, `${who} among the members`);
       }
       // Each of them opens the workspace: from the list of its people, the way a person would.
       out.members = {};
