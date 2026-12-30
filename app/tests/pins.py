@@ -14,9 +14,9 @@ from __future__ import annotations
 import importlib
 
 PACKAGES = ("base", "setup", "record", "cases", "disposal", "compliance", "legal", "people", "industry", "workbench",
-            "inventory", "casework", "nav", "lifecycle", "agent", "find")
+            "inventory", "casework", "nav", "lifecycle", "agent", "find", "demo")
 # Routes the REST adapter serves itself, for a caller before any workspace is resolved. Not in the operation table.
-NOT_OPERATIONS = ("/v1/account/name", "/v1/stand-ins")
+NOT_OPERATIONS = ("/v1/account/name", "/v1/stand-ins", "/v1/practice", "/v1/practice/{copy_id}/restart")
 
 
 def _each(name: str):

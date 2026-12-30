@@ -695,7 +695,8 @@ def test_console_a_system_page_leads_with_the_one_verdict_and_the_eight_stages(c
                                "Decisions", "Evidence", "History", "Everything"]
     assert system["shown"] == ["overview"] and system["after_exit"] == ["exit"] and system["after_everything"] == 9
     assert system["plan_words"] == [] and system["writes_offered"] == 0            # G-020, and a sample only reads
-    assert "propose a new owner above" not in system["keep"]                       # G-147
+    # G-147: "above" is said only where the form stands above. A sample draws it now, shut (DEMO-1).
+    assert system["owner_form"] is True or "propose a new owner above" not in system["keep"]
     assert system["stops"].startswith("If this is switched off: what stops is not known.")
     assert "no approver, date, version or place" in system["approval"] and system["in_place"].startswith("Cannot be compared")
     assert "reports version r2" in system["versions"] and system["work_rows"] >= 1
@@ -754,7 +755,8 @@ def test_console_a_sample_offers_nothing_that_writes_and_no_dead_control(console
     assert sample["writes"] == [] and sample["dead_controls"] == [] and sample["console_errors"] == []
     assert sample["requests_elsewhere"] == []
     assert sample["leaver_button"] == "Start offboarding" and sample["person"]["start_offered"] == 0
-    assert "a sample is read-only" in sample["person"]["offboarding"]
+    # DEMO-1: the form stands there with every control off, and the page says once why.
+    assert sample["person"]["shut"] > 0 and "read-only" in sample["person"]["reason"]
     assert "No sign-in is tied to this person" in sample["person"]["sign_in"]
     assert "stands for a role, not for a person" in sample["mine"]
     assert sample["offboardings"].startswith("No offboarding record has been opened.")

@@ -323,7 +323,9 @@ class Work:
 
     def linked_person(self, view, an, principal: str):
         if view.tenant.synthetic:
-            return None                 # a sample sign-in stands for a role, never for a person on the staff list
+            # A sample sign-in stands for a role. It is a person on the staff list only where the fixture says which.
+            ref = next((p.staff for p in view.tenant.principals if p.key == principal), None)
+            return next((p for p in self.ws._visible_people(view) if ref is not None and p.person_id == ref), None)
         ref = self._links(view).get(principal)
         if ref is None or self.inv.store.members(view.tenant.id).get(principal) is None:
             return None
@@ -366,7 +368,7 @@ class Work:
         if person is None:
             note = ("A sample sign-in stands for a role, not for a person on the staff list, so nothing is addressed "
                     "to it. In a workspace of your own, an IT operator says which person a business owner's sign-in "
-                    "is." if view.tenant.synthetic else
+                    "is." if view.tenant.synthetic or view.tenant.practice_of else
                     "An IT operator has not said which person on the staff list this sign-in is, so nothing can be "
                     "addressed to it yet. They record that on the person's page, under Inventory, Owners.")
             return MySystems(context=context, person=None, asks=[], systems=[], note=note)

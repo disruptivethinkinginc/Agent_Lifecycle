@@ -26,7 +26,7 @@ export function phases(t) {
   };
   const out = { dead_controls: [], loud_dispose: [] };
   const scan = async () => {
-    out.dead_controls.push(...await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`));
+    out.dead_controls.push(...await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled]:not([aria-describedby="demo-reason"]), #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`));
     // Nothing that stands out on any of these screens is called Destroy.
     const loud = await js('Array.from(document.querySelectorAll("#main button.primary, #main a.next:not(.quiet)")).map((e) => e.textContent.trim())');
     out.loud_dispose.push(...loud.filter((label) => /destroy|dispose|delete|purge|erase/i.test(label)));
@@ -60,7 +60,7 @@ export function phases(t) {
       await click("#record-document");
       await until('document.getElementById("doc-banner") && document.getElementById("doc-limits")', "the Retirement Evidence Record as a page");
       out.record = { title: await one("#main h1"), banner: await one("#doc-banner"), stamp: await texts("#doc-stamp dt, #doc-stamp dd"), fingerprint: await one("#doc-fingerprint"),
-        headings: await texts(".doc-section h2"), limits: await texts("#doc-limits li"), buttons: await texts("#main button"), why_not: await texts("#doc-why-not li") };
+        headings: await texts(".doc-section h2"), limits: await texts("#doc-limits li"), buttons: await texts("#main button:not([aria-disabled])"), why_not: await texts("#doc-why-not li") };
       await scan();
 
       await fresh(`#/retention/recovery/${retired.id}?as=operator`, 'document.getElementById("recovery-standing") && document.getElementById("drill-form")', "the recovery screen as the operator");
@@ -100,7 +100,7 @@ export function phases(t) {
       await click("#proof-document");
       await until('document.getElementById("doc-banner") && document.getElementById("list-export")', "the sample proof-of-disposal page");
       out.proof = { title: await one("#main h1"), banner: await one("#doc-banner"), why_not: await texts("#doc-why-not li"), headings: await texts(".doc-section h2"),
-        limits: await texts("#doc-limits li"), list_limits: await texts("#list-limits li"), buttons: await texts("#main button"), fingerprint: await one("#doc-fingerprint"),
+        limits: await texts("#doc-limits li"), list_limits: await texts("#list-limits li"), buttons: await texts("#main button:not([aria-disabled])"), fingerprint: await one("#doc-fingerprint"),
         list: await one("#list-export") };
       await scan();
       return finish();
@@ -153,12 +153,12 @@ export function phases(t) {
       await fresh("#/retention/ledger?as=operator", 'document.getElementById("ledger")', "the disposition log");
       out.ledger = { says: await one("#ledger-says"), counts: await texts("#ledger-counts .tag"), rows: await js('document.querySelectorAll("#ledger tbody tr").length'),
         dispositions: await js('Array.from(new Set(Array.from(document.querySelectorAll("#ledger tbody tr td:nth-child(4)")).map((e) => e.textContent.trim())))'),
-        limits: await texts("#doc-limits li"), buttons: await texts("#main button"), fingerprint: await one("#doc-fingerprint") };
+        limits: await texts("#doc-limits li"), buttons: await texts("#main button:not([aria-disabled])"), fingerprint: await one("#doc-fingerprint") };
       await scan();
 
       await fresh("#/retention/kinds?as=operator", 'document.getElementById("kinds")', "the kinds of thing");
       out.kinds = { rows: await js('document.querySelectorAll("#kinds tbody tr").length'), added: await js('Array.from(document.querySelectorAll("#kinds tbody tr")).filter((r) => r.textContent.includes("Added")).length'),
-        not_added: await texts("#kinds-not-added li"), lede: await one("#main .lede"), buttons: await texts("#main button") };
+        not_added: await texts("#kinds-not-added li"), lede: await one("#main .lede"), buttons: await texts("#main button:not([aria-disabled])") };
       await scan();
 
       // A recipe is saved from the retirement case, and a case is drafted for another system from it.
@@ -199,22 +199,22 @@ export function phases(t) {
       out.case_buttons = [];
       const read = async (hash, ready, what, kept = out.buttons) => {
         await fresh(hash, ready, what);
-        for (const label of await texts("#main button")) if (!kept.includes(label)) kept.push(label);
+        for (const label of await texts("#main button:not([aria-disabled])")) if (!kept.includes(label)) kept.push(label);
         await scan();
       };
       const who = "premium-tech";
       const system = (await api("/v1/agents?limit=200", who)).agents.find((a) => a.key);
       await read("#/retention", 'document.getElementById("rules")', "the rule set of a sample");
-      out.rule_form = await js('Boolean(document.getElementById("rule-form"))');
+      out.rule_form = await js('Boolean(document.querySelector("#rule-form button:not([aria-disabled])"))');
       out.rules_note = await one("#rules-note");
       await read("#/retention/ledger", 'document.getElementById("ledger") || document.getElementById("ledger-says")', "the disposition log of a sample");
       out.ledger = await one("#ledger-says");
       await read("#/retention/kinds", 'document.getElementById("kinds")', "the kinds of thing");
       await read("#/retention/recipes", 'document.getElementById("recipes")', "the recipes of a sample");
-      out.cohort_form = await js('Boolean(document.getElementById("cohort-form"))');
+      out.cohort_form = await js('Boolean(document.querySelector("#cohort-form button:not([aria-disabled])"))');
       await read(`#/retention/system/${system.id}?as=${who}`, 'document.getElementById("record-sets")', "records and copies of a sample system");
       out.system = await one("#system-says");
-      out.system_forms = await js('Boolean(document.getElementById("record-form") || document.getElementById("copy-form"))');
+      out.system_forms = await js('Boolean(document.querySelector("#record-form button:not([aria-disabled]), #copy-form button:not([aria-disabled])"))');
       const retired = (await api("/v1/retirements", who)).cases[0];
       const disposal = (await api("/v1/destructions", who)).cases[0];
       out.has_cases = { retirement: Boolean(retired), disposal: Boolean(disposal) };

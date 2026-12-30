@@ -162,6 +162,10 @@ Object.assign(PER_KIND, { people: 2, log: 2, pilot: 2, leaving: 2, trend: 2, bri
 // number of tabs takes each tab at least once.
 Object.assign(PER_KIND, { cases: 18, obligations: 6, assurance: 10, reports: 10, settings: 14, workbench: 4 });
 
+// A sample shows what a role could do as a shut control: it is marked as off, looks it, and points at the one reason
+// and the way forward at the top of the page. Any other control marked as off is a dead one.
+const NOT_SHUT = '[aria-disabled]:not([aria-describedby="demo-reason"])';
+
 async function crawl(from = CRAWL_FROM, perKind = PER_KIND) {
   const report = { visited: 0, kinds: {}, unavailable: [], untitled: [], dead_controls: [], buttons: [] };
   const seen = new Set();
@@ -178,8 +182,8 @@ async function crawl(from = CRAWL_FROM, perKind = PER_KIND) {
       const text = (el) => el.textContent.trim().replace(/\\s+/g, " ");
       return { title: text(main.querySelector("h1")), tab: document.title,
         links: Array.from(main.querySelectorAll('a[href^="#/"]')).map((a) => a.getAttribute("href")),
-        dead: Array.from(main.querySelectorAll('button[disabled], [aria-disabled], a:not([href]), a[href="#"], a[href=""]')).map(text),
-        buttons: Array.from(main.querySelectorAll("button")).map((b) => text(b).replace(/ \\(\\d+\\)$/, "")) }; })()`);
+        dead: Array.from(main.querySelectorAll('button[disabled], ${NOT_SHUT}, a:not([href]), a[href="#"], a[href=""]')).map(text),
+        buttons: Array.from(main.querySelectorAll("button:not([aria-disabled])")).map((b) => text(b).replace(/ \\(\\d+\\)$/, "")) }; })()`);
     report.visited += 1;
     const kind = hash.split("?")[0].split("/").slice(1, 2)[0] || "welcome";
     report.kinds[kind] = (report.kinds[kind] || 0) + 1;
@@ -230,7 +234,7 @@ async function operator() {
   const op = { dead_controls: [] };
   const mark = requests.filter((r) => r.method !== "GET").length;
   const scan = async () => {
-    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main ${NOT_SHUT}, #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
     op.dead_controls.push(...dead);
   };
   const controls = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(`${selector} button, ${selector} input, ${selector} select`)})).map((e) => e.id || e.textContent.trim())`);
@@ -353,7 +357,7 @@ async function dg03() {
   await connect();
   const out = { dead_controls: [] };
   const scan = async () => {
-    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main ${NOT_SHUT}, #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
     out.dead_controls.push(...dead);
   };
   const controls = (selector) => js(`Array.from(document.querySelectorAll(${JSON.stringify(`${selector} button, ${selector} input, ${selector} select`)})).map((e) => e.id || e.textContent.trim())`);
@@ -503,7 +507,7 @@ async function dg04() {
   await connect();
   const out = { dead_controls: [] };
   const scan = async () => {
-    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main ${NOT_SHUT}, #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
     out.dead_controls.push(...dead);
   };
   const api = (path, who = "operator") => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
@@ -590,7 +594,7 @@ async function dg04() {
   const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
   const mark = requests.length;
   await fresh(`#/quarantine/new/${invoice}`, 'document.getElementById("preview-panels")', "the preview for a sample sign-in");
-  out.sample = { panels: await texts("#preview-panels h3"), buttons: await texts("#main button"),
+  out.sample = { panels: await texts("#preview-panels h3"), buttons: await texts("#main button:not([aria-disabled])"),
     posts: requests.slice(mark).filter((r) => r.method !== "GET").length };
   await scan();
 
@@ -707,7 +711,7 @@ async function dg05() {
   await connect();
   const out = { dead_controls: [] };
   const scan = async () => {
-    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main ${NOT_SHUT}, #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
     out.dead_controls.push(...dead);
   };
   const api = (path, who = "operator") => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
@@ -832,7 +836,7 @@ async function dg05() {
   const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
   const mark = requests.length;
   await fresh(`#/retirement/new/${invoice}`, 'document.getElementById("preview-panels")', "the retirement preview for a sample sign-in");
-  out.sample = { panels: (await texts("#preview-panels h3")).length, buttons: await texts("#main button"),
+  out.sample = { panels: (await texts("#preview-panels h3")).length, buttons: await texts("#main button:not([aria-disabled])"),
     posts: requests.slice(mark).filter((r) => r.method !== "GET").length };
   await scan();
 
@@ -850,7 +854,7 @@ async function dg06() {
   await connect();
   const out = { dead_controls: [], primary_destroy_button: false };
   const scan = async () => {
-    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main ${NOT_SHUT}, #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
     out.dead_controls.push(...dead);
     // Nothing that stands out on any of these screens is called Destroy.
     const loud = await js('Array.from(document.querySelectorAll("#main button.primary, #main a.next:not(.quiet)")).map((e) => e.textContent.trim())');
@@ -884,7 +888,7 @@ async function dg06() {
   await until('(document.getElementById("case-state") || {}).textContent === "Draft"', "the draft case");
   const caseId = (await js("location.hash")).match(/dst_[0-9a-f]{20}/)[0];
   out.draft = await headline();
-  out.operator_buttons_on_draft = await texts("#main button");
+  out.operator_buttons_on_draft = await texts("#main button:not([aria-disabled])");
   await scan();
 
   // The reviewer clears the exact manifest. That is leave to begin, and the page says so.
@@ -950,7 +954,7 @@ async function dg06() {
   const invoice = (await api("/v1/agents?limit=200", "acct-tech")).agents.find((a) => a.key === "INV-02").id;
   await fresh(`#/destruction/new/${invoice}`, 'document.getElementById("preview-panels")', "the disposal preview for a sample sign-in");
   out.sample_lists = await texts("#preview-panels h3");
-  out.sample_buttons = await texts("#main button");
+  out.sample_buttons = await texts("#main button:not([aria-disabled])");
   out.sample_blockers = await texts("#blockers li");
   await scan();
 
@@ -968,7 +972,7 @@ async function dg07() {
   await connect();
   const out = { dead_controls: [] };
   const scan = async () => {
-    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main ${NOT_SHUT}, #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
     out.dead_controls.push(...dead);
   };
   const api = (path, who = "operator") => js(`fetch(${JSON.stringify(path)}, { headers: { Authorization: "Bearer local-fixture-${who}" } }).then((r) => r.json())`);
@@ -1040,7 +1044,7 @@ async function dg07() {
   // A sample sign-in reads the catalog and is offered nothing to press on it.
   await fresh("#/sources", 'document.getElementById("connector-cards")', "the catalog for a sample sign-in");
   out.sample_cards = await js('document.querySelectorAll("#connector-cards .connector").length');
-  out.sample_buttons = await texts("#connector-cards button, #collect-readings");
+  out.sample_buttons = await texts("#connector-cards button:not([aria-disabled]), #collect-readings:not([aria-disabled])");
   await scan();
 
   const inline = (r) => r.url.startsWith("data:") || r.url.startsWith("blob:");
@@ -1142,7 +1146,7 @@ const SAMPLED = ["UWD-0412", "UWD-0433", "UWD-0458", "UWD-0502", "UWD-0519", "UW
 
 function driver(out) {
   const scan = async () => {
-    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main [aria-disabled], #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
+    const dead = await js(`Array.from(document.querySelectorAll('#main button[disabled], #main ${NOT_SHUT}, #main a:not([href]), #main a[href="#"], #main a[href=""]')).map((e) => location.hash + ": " + e.textContent.trim())`);
     out.dead_controls.push(...dead);
   };
   const set = (id, value) => js(`(document.getElementById(${JSON.stringify(id)}).value = ${JSON.stringify(value)}, true)`);
@@ -1258,7 +1262,7 @@ async function dg02c() {
   out.sample_before = await js(textOf("#sample-count"));
 
   await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("sample-preview")', "the review as the auditor");
-  out.auditor_buttons = await d.texts("#main button");
+  out.auditor_buttons = await d.texts("#main button:not([aria-disabled])");
   await d.set("sample-method", "judgment");
   await d.set("sample-selected", SAMPLED.join(", "));
   await d.set("sample-rationale", "Twelve decisions chosen across outcomes and issuing systems.");
@@ -1315,7 +1319,7 @@ async function dg02c() {
 
   // The auditor reads all of it and is still offered one thing to press.
   await d.fresh(`#/exam/${examId}?as=auditor`, 'document.getElementById("production-summary")', "the review as the auditor, afterwards");
-  out.auditor_buttons_after = await d.texts("#main button");
+  out.auditor_buttons_after = await d.texts("#main button:not([aria-disabled])");
   return d.finish();
 }
 

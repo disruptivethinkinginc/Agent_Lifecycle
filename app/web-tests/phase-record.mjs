@@ -22,7 +22,7 @@ export function phases(t) {
       const fresh = d.fresh;
       d.fresh = async (...args) => {
         await fresh(...args);
-        for (const label of await d.texts("#main button")) if (!out.buttons.includes(label)) out.buttons.push(label);
+        for (const label of await d.texts("#main button:not([aria-disabled])")) if (!out.buttons.includes(label)) out.buttons.push(label);
       };
       await start("acct-tech");
 
@@ -46,7 +46,7 @@ export function phases(t) {
         chips: await d.texts('.record-pane[data-pane="overview"] .says .basis-says'),
         stops: await one("#stops-sentence"), approval: await one("#approval-says"), in_place: await one("#approval-in-place"),
         versions: await one("#versions-says"), work_rows: await count("#exit-work tbody tr"),
-        keep: await one("#keep-says"),
+        keep: await one("#keep-says"), owner_form: await count("#main #assign-owner") > 0,
         evidence_summaries: (await d.texts("#main details.evidence-named summary")).slice(0, 6),
         evidence_rows: (await d.texts("#main details.evidence-named li")).slice(0, 4),
         codes_in_text: await t.js('(document.getElementById("main").textContent.match(/\\b(?:ev|rdg)_[0-9a-f]{20}\\b/g) || []).length'),
@@ -54,7 +54,7 @@ export function phases(t) {
         history_rows: await count('.record-pane[data-pane="history"] .chrono-row'),
         history_first: await one('.record-pane[data-pane="history"] .chrono-row'),
         plan_words: await t.js('(document.getElementById("main").textContent.match(/\\b(?:Free|Essentials|Professional|Premium)\\b/g) || [])'),
-        writes_offered: await count("#main #stops-form, #main #approval-form, #main #version-form, #main #work-form, #main .plan-form, #main #assign-owner"),
+        writes_offered: await count("#main #stops-form button:not([aria-disabled]), #main #approval-form button:not([aria-disabled]), #main #version-form button:not([aria-disabled]), #main #work-form button:not([aria-disabled]), #main .plan-form button:not([aria-disabled]), #main #assign-owner button:not([aria-disabled])"),
       };
       await d.press("part-exit");
       out.system.after_exit = await t.js('Array.from(document.querySelectorAll(".record-pane")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-pane"))');
@@ -74,7 +74,7 @@ export function phases(t) {
       await d.fresh("#/today?as=acct-tech", 'document.querySelector(\'a.q-next[href^="#/owners/"]\')', "Today with a leaver");
       out.leaver_button = await one('a.q-next[href^="#/owners/"]');
       await d.fresh(await hrefOf('a.q-next[href^="#/owners/"]'), 'document.getElementById("offboarding-here")', "a person's page");
-      out.person = { offboarding: await one("#offboarding-here"), sign_in: await one("#signs-in-as"), start_offered: await count("#start-offboarding, #give-go, #tie-go") };
+      out.person = { offboarding: await one("#offboarding-here"), sign_in: await one("#signs-in-as"), start_offered: await count("#start-offboarding:not([aria-disabled]), #give-go:not([aria-disabled]), #tie-go:not([aria-disabled])"), shut: await count("#offboarding-here [aria-disabled]"), reason: await one("#demo-reason") };
 
       // An evidence record: where it came from, and who may read the reference.
       await d.fresh(expense, 'document.querySelector(\'#main details.evidence-named a[href*="/evidence/ev_"]\')', "the record again");

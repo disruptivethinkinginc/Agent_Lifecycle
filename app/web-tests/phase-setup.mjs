@@ -51,7 +51,7 @@ export function phases(t) {
       out.everything = { tabs: await d.texts(".tabs a"), count: await shown(), coverage: await one("#coverage-says"),
         rows: await t.js('document.querySelectorAll("#systems-table tr[data-row]").length'), columns: await d.texts("#systems-table thead th[data-col]"),
         offered: await t.js('Array.from(document.querySelectorAll("#column-picker label")).map((e) => e.textContent.trim())'),
-        types: await d.texts("#type-filter option"), write_controls: await t.js('document.querySelectorAll("#bulk-bar details.bulk-action").length') };
+        types: await d.texts("#type-filter option"), write_controls: await t.js('document.querySelectorAll("#bulk-bar details.bulk-action button:not([aria-disabled])").length') };
       await t.js(`(document.querySelector('#conditions button[data-condition="outside"]').click(), true)`);
       out.everything.outside = await shown();
       await t.js(`(document.querySelector('#conditions button[data-condition="outside"]').click(), true)`);
@@ -66,7 +66,7 @@ export function phases(t) {
 
       await d.fresh("#/inventory/aiuse?as=ins-cco", 'document.getElementById("ai-every-system")', "AI or not");
       out.ai = { says: await one("#ai-says"), people: await one("#ai-people-say"), rows: await t.js('document.querySelectorAll("#ai-every-system tbody tr").length'),
-        bar: await has("#ai-bar svg"), form: await has("#ai-decide"), heads: await d.texts("#use-observed thead th") };
+        bar: await has("#ai-bar svg"), form: await has("#ai-decide button:not([aria-disabled])"), heads: await d.texts("#use-observed thead th") };
       await d.fresh("#/inventory/owners?as=acct-tech", 'document.getElementById("who-uses")', "people");
       out.people = { who_uses: await one("#who-uses"), fold: await has("#show-everyone") };
       await d.fresh("#/inventory/applications?as=acct-tech", 'document.querySelector("#main table")', "applications");
@@ -90,7 +90,7 @@ export function phases(t) {
       await d.record("settings-tab-rules", 'document.getElementById("file-only") && location.hash.startsWith("#/settings/rules")', "Data rules, from its tab");
       out.settings.rules_shown = await t.js('Array.from(document.querySelectorAll(".settings-section")).filter((e) => !e.hidden).map((e) => e.getAttribute("data-section"))');
       out.settings.rules = { file_only: await one("#file-only-says"), fields: await one("#fields-taken"), signals: await one("#signal-rules-says"),
-        controls: await t.js('document.querySelectorAll("#settings-rules button, #settings-rules input").length') };
+        controls: await t.js('document.querySelectorAll("#settings-rules button:not([aria-disabled]), #settings-rules input:not([aria-disabled])").length') };
       await d.fresh("#/sources/plan?as=acct-tech", 'document.getElementById("compare-plans")', "the plan");
       await t.js('(document.getElementById("compare-plans").open = true, true)');
       await t.until('document.querySelector("#compare-plans-limits table")', "the plan comparison");
@@ -218,7 +218,7 @@ export function phases(t) {
       out.rules.signals = await one("#signal-rules-says");
       await d.fresh("#/sources/connections?as=operator", 'document.getElementById("connectors")', "Connections");
       out.rules.connections = { note: await one("#connectors-plan-note"), schedules: await one("#schedules-simulation"),
-        buttons: await t.js('document.querySelectorAll("#connector-cards button").length') };
+        buttons: await t.js('document.querySelectorAll("#connector-cards button:not([aria-disabled])").length') };
       await d.fresh("#/sources/rules?as=operator", 'document.getElementById("file-only-save")', "Data rules again");
       await d.record("file-only-save", 'document.getElementById("file-only-says").textContent.startsWith("Off.")', "files only turned off");
       out.rules.off = await one("#file-only-by");

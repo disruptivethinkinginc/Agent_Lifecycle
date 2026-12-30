@@ -1,0 +1,28 @@
+/* Package "demo": the bar that says this is a sample or a practice copy, and what a shut control looks like. */
+.demo-bar { position: sticky; top: 52px; z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 0 14px; padding: 2px 24px; background: var(--sunken); border-bottom: 1px solid var(--line); font-size: 0.86rem; line-height: 1.35; }
+.demo-bar[hidden] { display: none; }
+.in-practice .demo-bar { background: var(--safety-bg); border-bottom-color: var(--safety); }
+.demo-bar p { margin: 0; }
+.demo-says { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.demo-bar button { min-height: 24px; margin: 0; padding: 1px 10px; font-size: 0.86rem; }
+.demo-roles { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; }
+.demo-label { color: var(--ink-700); margin-right: 6px; }
+.demo-roles a { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 7px; color: var(--action-pressed); text-decoration: none; }
+.demo-roles a:hover { background: var(--surface); text-decoration: underline; }
+.demo-roles a[aria-current="true"] { background: var(--action); color: var(--surface); font-weight: 650; }
+.demo-ask { flex: 0 0 100%; padding: 6px 0 4px; }
+.demo-ask .row { margin-top: 4px; }
+.demo-bar.nudge #demo-reason { font-weight: 700; }
+
+/* A shut control: present, plainly off, still reached with the keyboard. */
+#main [aria-disabled="true"] { background: var(--sunken); color: var(--ink-700); border: 1px dashed var(--control); box-shadow: none; cursor: not-allowed; }
+#main input[type="checkbox"][aria-disabled="true"], #main input[type="radio"][aria-disabled="true"] { opacity: 0.45; }
+
+/* The bar takes its height from the space around the breadcrumb, so that the first screen still holds what it held. */
+@media (min-width: 900px) {
+  .in-sample nav.crumbs, .in-practice nav.crumbs { height: 26px; padding-top: 2px; }
+  .in-sample main, .in-practice main { padding-top: 4px; }
+}
+@media (max-width: 899px) {
+  .demo-bar { position: static; padding: 6px 14px; }
+}

@@ -362,7 +362,7 @@ export function viewsMenu({ kept, current, words, open, saved, removed }) {
     fill(summary, opened ? ["View: ", named(opened.name)] : "Views");
     const status = h("p", { class: "muted small", role: "status", id: "view-status" });
     const rows = kept.views.filter((v) => v.open).map((v) => {
-      const pick = h("button", { type: "button", class: "view-pick", "data-view": v.id, "data-count": v.count, "aria-pressed": String(v.id === now.v) }, named(v.name));
+      const pick = h("button", { type: "button", class: "view-pick", "data-reads": "", "data-view": v.id, "data-count": v.count, "aria-pressed": String(v.id === now.v) }, named(v.name));
       pick.addEventListener("click", () => open(v.id === now.v ? null : v));
       let off = null;
       if (v.can_remove) {

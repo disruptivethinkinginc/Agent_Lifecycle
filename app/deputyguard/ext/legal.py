@@ -264,7 +264,7 @@ class Service:
                     parse_timestamp(row.last_success_at) if row.last_success_at else now, "normal", "/sources",
                     everyday=True)
         for note in ws.requests.notes(view, an):
-            where = f"/request/{note.id}"
+            where = f"/requests/{note.id}"          # the screen's own address, so that the notice opens it and folds into its row
             if note.state == "in_review":
                 add("request_waiting", "reviewer", note.id, 1, 0, f"Waiting for a reviewer: {note.title}.", now,
                     "normal", where, everyday=True, asset=note.asset.id)

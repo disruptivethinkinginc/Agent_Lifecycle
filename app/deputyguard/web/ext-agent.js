@@ -153,11 +153,10 @@ function withAt(href) {
 }
 
 // Where the lifecycle package is present, its first step for this reader is the step of the record: it holds the form.
-// A sample offers none of those forms, so there the step stays the one worked out from what is on record.
 async function lifecycleStep(id) {
   if (!K.has("lifecycleForms")) return null;
   const said = await K.get(`/v1/assets/${id}/lifecycle`).catch(() => null);
-  const step = said && !said.synthetic && Array.isArray(said.steps) ? said.steps.find((s) => s.mine) : null;
+  const step = said && Array.isArray(said.steps) ? said.steps.find((s) => s.mine) : null;
   if (!step || !(step.at || step.href)) return null;
   const away = !step.at || step.key === "not_allowed";
   return { key: `lifecycle_${step.key}`, kind: "do", label: step.action, why: /[.?!]$/.test(step.ask) ? step.ask : `${step.ask}.`, can: true, refused: null, at: away ? null : step.at, href: away ? step.href : null };

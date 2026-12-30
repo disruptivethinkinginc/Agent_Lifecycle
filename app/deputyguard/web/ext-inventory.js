@@ -123,7 +123,6 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
   const labels = new Map(page.columns.all.map((c) => [c.key, c.label]));
   // The view that is open, as the service gives it to this reader. One it does not list is not opened and not explained.
   const viewOf = (id) => (kept && id ? kept.views.find((v) => v.id === id && v.open) || null : null);
-  const sample = page.workspace.synthetic;
 
   // The view, read from the address. A condition this sign-in is not offered is dropped, never applied unseen.
   const q = state.query;
@@ -306,8 +305,7 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
     } else reasons.push(can.place.why);
 
     const why = h("div", { id: "bulk-refused" });
-    const said = sample ? ["This is a sample workspace and it is read-only: ticked rows can be exported and nothing else is recorded here. In a workspace of your own you name owners, ask for reviews, decide rule sets and set a line of business or team for the rows you tick."] : reasons;
-    Promise.all(said.map((reason) => refused(reason))).then((nodes) => K.fill(why, nodes));
+    Promise.all(reasons.map((reason) => refused(reason))).then((nodes) => K.fill(why, nodes));
     K.fill(bulk, h("div", { class: "row" }, tally, exportButton, status), forms, why);
     return tally;
   }
@@ -412,7 +410,7 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
     return parts.length ? parts.join("; ") : held && held.rule ? "the rule it follows now" : "every row, as the table first shows them. Set a condition, a filter or an order first";
   };
   const readViews = async () => { kept = await get("/v1/views"); menu.set(kept); K.slot("pinsRead"); };
-  const menu = kept && (kept.plan.allowed || sample) ? viewsMenu({ kept, current: () => view, words: setWords, open: setTo,
+  const menu = kept && (kept.plan.allowed || page.workspace.synthetic) ? viewsMenu({ kept, current: () => view, words: setWords, open: setTo,
     saved: async (made) => { await readViews(); about.dataset.seen = "yes"; setTo(viewOf(made.id)); }, removed: async (gone) => { await readViews(); if (view.v === gone.id) { view.v = ""; apply(); } else drawView(); } }) : null;
 
   drawChips(); drawPicker(); drawView();
@@ -422,7 +420,7 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
   // On a plan without saved views the reason is said, and the names of those that are kept with it. No row, condition
   // or count above depends on it.
   let views = null;
-  if (kept && !kept.plan.allowed && savePlan && !sample) {
+  if (kept && !kept.plan.allowed && savePlan && !page.workspace.synthetic) {
     views = savePlan({ message: kept.plan.says });
     if (kept.views.length) views.append(h("p", { class: "muted small", id: "views-kept" }, `${count(kept.views.length, "saved view")} ${kept.views.length === 1 ? "is" : "are"} kept and will open again on a plan that includes them: `, kept.views.flatMap((v, i) => [i ? ", " : null, K.named(v.name)]), "."));
   }

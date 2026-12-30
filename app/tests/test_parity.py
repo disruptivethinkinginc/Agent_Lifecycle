@@ -271,7 +271,14 @@ def test_the_only_writes_are_to_a_workspaces_own_records_and_no_sample_sign_in_c
         # What the gap packages add, each listed by the package that owns it.
         *__import__("pins").writes()])
     # No sample sign-in can use any of them either: a sample has no permission that writes.
+    # The two practice routes are the exception on purpose (DEMO-1): a sample's reader may make a disposable copy, and
+    # what is written goes to that copy in memory and never to the sample. test_nb_demo.py proves both.
+    practice = {"/v1/practice", "/v1/practice/{copy_id}/restart"}
+    assert client.post("/v1/practice", json={}).status_code == 401
+    assert client.post("/v1/practice/pc-" + "0" * 16 + "/restart", headers=auth("ins-cco"), json={"entries": 0}).status_code == 404
     for path in __import__("pins").writes():
+        if path in practice:
+            continue
         concrete = re.sub(r"\{[a-z_]+\}", "x_" + "0" * 20, path)
         assert client.post(concrete, json={}).status_code == 401, path
         for principal in ("acct-tech", "premium-tech", "lab-tech", "ins-cco", "ins-sec"):

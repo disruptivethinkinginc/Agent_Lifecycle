@@ -572,7 +572,11 @@ def test_dg01_10_nothing_here_changes_anything_or_claims_to(demo, client):
     for banned in brand.FORBIDDEN_CLAIMS + ("certificate issued", "successfully quarantined", "successfully destroyed",
                                             "production ready", "production-ready"):
         assert banned.lower() not in said.lower() and banned.lower() not in web.lower(), banned
-    assert "aria-disabled" not in web                                 # no control that looks live and is not
+    # No control that looks live and is not. The one exception is a sample (DEMO-1): what would record something is
+    # shown visibly off, explained at the top of the page and stopped before the network, all of it in one module.
+    # test_nb_demo.py walks every role over it.
+    says = {p.name for p in WEB.iterdir() if p.suffix in (".js", ".html", ".css") and "aria-disabled" in p.read_text(encoding="utf-8")}
+    assert says <= {"ext-demo.js", "ext-demo.css"}
 
 
 # --- the brand contract ----------------------------------------------------------------------------

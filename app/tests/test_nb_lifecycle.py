@@ -479,6 +479,13 @@ def test_lif8_a_typed_record_says_entered_by_a_person_and_never_listed_by_a_sour
 def test_agt6_a_sample_invents_no_intake_and_no_approval_and_offers_no_control(w, who):  # noqa: F811
     for system in read(w, "/v1/lifecycle", who)["systems"]:
         page = life(w, system["id"], who)
+        if system["name"] == "Claims Triage Draft":
+            # DEMO-2: one system of the insurer sample is midway through approval, as fixture data. Its intake and tier
+            # are the fixture's; nobody is shown as having approved it, and nothing is offered on it here either.
+            assert page["approval"]["state"] == "none" and page["stage"]["stage"] == "assessed"
+            assert not any(page["can"].values()) and page["steps"] == []
+            assert {s["key"] for s in page["line"] if s["reached_at"]} == {"proposed", "assessed"}
+            continue
         assert page["intake"] is None and page["approval"]["state"] in ("none", "claimed") and page["tier"] is None
         assert not any(page["can"].values()) and page["steps"] == []
         assert all(s["reached_at"] is None or s["basis"] for s in page["line"])
@@ -609,5 +616,6 @@ def test_console_a_hostile_name_is_text_and_a_sample_has_no_control_of_this_pack
     s = console["sample"]
     assert clean(s), (s["dead_controls"], s["console_errors"], s["requests_elsewhere"])
     assert s["hostile"] == {"as_text": True, "elements": 0}
+    # DEMO-1: the forms are drawn in a sample, and none of them holds a control that is on.
     assert s["controls"] == [] and "read-only" in s["propose_says"]
     assert s["bar"]["stages"] == [label for _, label in scheme.STAGES] and s["bar"]["overflow"] is False

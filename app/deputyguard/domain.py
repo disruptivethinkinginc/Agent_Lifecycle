@@ -456,6 +456,8 @@ class PrincipalConfig(Strict):
     # be. The role is the membership role the sample stands for; it arranges screens and grants nothing.
     person: Text | None = None
     role: Token | None = None
+    # Which entry of the sample's staff list this invented person is, as the fixture says. Never worked out from a name.
+    staff: Token | None = None
 
 
 class FixturePerson(Strict):
@@ -486,6 +488,8 @@ class TenantConfig(Strict):
     id: Token
     label: Text
     synthetic: bool = True
+    # The sample this workspace is a practice copy of. Set when the copy is built, by the server and by nothing else.
+    practice_of: Token | None = None
     # The plan is a fact about the workspace record. No request, header or tool argument can supply it.
     edition: Literal["Free", "Essentials", "Professional", "Premium"] = "Free"
     environments: tuple[Token, ...]

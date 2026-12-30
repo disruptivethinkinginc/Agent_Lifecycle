@@ -41,7 +41,8 @@ SETTINGS: tuple[Setting, ...] = ()
 
 HEADER = "X-DeputyGuard-Search"
 SHOWN, WORDS_LIMIT, PIN_LIMIT = 20, 120, 7
-READ_ONLY = "This is a sample workspace and it is read-only. In a workspace of your own you can {does}."
+READ_ONLY = ("This is a sample workspace and it is read-only. In a practice copy of it, or in a workspace of "
+             "your own, you can {does}.")
 
 
 # --- the pages ----------------------------------------------------------------------------------------------------

@@ -295,7 +295,8 @@ def test_que_3_one_index_of_cases_with_a_type_filter_and_a_new_case_button(seen)
             "Person offboarding"} <= set(cases["all"]["options"])
     assert cases["incidents"]["types"] == ["Incident"] and 0 < cases["incidents"]["rows"] < cases["all"]["rows"]
     assert cases["incidents_page"]["crumbs"] == "Cases › Incidents" and cases["incidents_page"]["h1"] == "Cases"
-    assert "read-only" in cases["sample_new"]
+    # DEMO-1: a sample names the kinds this role starts, and each leads to its form, which is shut there.
+    assert "Record an incident" in cases["sample_new"]
     # Restrictions before aggregation: counsel reads matters, IT learns of none from the index.
     assert "Hold or matter" in cases["counsel"]["types"] and "Holds and matters" in cases["counsel"]["options"]
     assert "Hold or matter" not in cases["it"]["types"] and "Holds and matters" not in cases["it"]["options"]

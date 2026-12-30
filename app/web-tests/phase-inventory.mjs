@@ -107,8 +107,9 @@ export function phases(t) {
       await press("#bulk-export");
       await t.until('document.getElementById("bulk-status").textContent.startsWith("Downloaded")', "the export to be confirmed");
       out.bulk.export = await one("#bulk-status");
-      out.bulk.refused = await one("#bulk-refused");
-      out.bulk.write_controls = await count("#bulk-bar details.bulk-action");
+      out.bulk.refused = await one("#demo-reason");
+      out.bulk.write_forms = await count("#bulk-bar details.bulk-action");
+      out.bulk.write_controls = await count("#bulk-bar details.bulk-action button:not([aria-disabled])");
       // A system inside a part of the workspace that was left out still says so after the table is drawn again.
       out.bulk.left_out_said = (await d.texts("#systems-table th.name .tag")).filter((text) => text.startsWith("Not assessed")).length;
       await d.scan();

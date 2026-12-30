@@ -269,9 +269,8 @@ async function newCase(panel, space) {
   const { h, link, field, fill } = K;
   const kinds = KINDS.filter((kind) => space.principal.permissions.includes(kind.needs));
   if (!kinds.length) {
-    fill(panel, h("p", { id: "new-case-none" }, space.workspace.synthetic
-      ? "This is a sample, and a sample is read-only: no case can be started in it. A workspace of your own takes them."
-      : "This sign-in's role starts no case here. The IT operator, the security lead, the compliance officer and counsel each start their own kinds."));
+    fill(panel, h("p", { id: "new-case-none" },
+      "This sign-in's role starts no case here. The IT operator, the security lead, the compliance officer and counsel each start their own kinds."));
     return;
   }
   const kind = h("select", { id: "new-case-kind" }, h("option", { value: "" }, "Choose a kind of case"), kinds.map((k) => h("option", { value: k.key }, k.label)));

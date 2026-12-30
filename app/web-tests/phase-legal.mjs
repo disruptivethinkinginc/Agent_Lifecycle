@@ -225,7 +225,7 @@ export function phases(t) {
       out.kinds = await d.texts("#dates-axis .dated-kind");
       out.states = await d.texts("#dates-axis .dated-state");
       out.axis_flags = await t.js('Array.from(document.querySelectorAll("#dates-axis svg .axis-flag title")).map((e) => e.textContent)');
-      out.cco_buttons = await d.texts("#main button");
+      out.cco_buttons = await d.texts("#main button:not([aria-disabled])");
       await d.fresh("#/today?as=ins-it", 'document.getElementById("queue")', "the sample's workbench as IT");
       out.it_line = await first("#legal-date-everyone");
       out.it_legal_words = /legal (deadline|date|due)/i.test(await d.shown());
@@ -235,7 +235,7 @@ export function phases(t) {
       await t.until('document.querySelector("#main > *") !== window.__before && document.querySelector("#main .hold")', "the sample's matter");
       await d.scan();
       out.bindings = await d.texts("#main .hold .binding-state");
-      out.counsel_buttons = [...new Set(await d.texts("#main button"))];
+      out.counsel_buttons = [...new Set(await d.texts("#main button:not([aria-disabled])"))];
       out.preserves = (await d.shown()).includes("DeputyGuard preserves nothing itself");
       return d.finish();
     },

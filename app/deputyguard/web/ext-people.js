@@ -151,7 +151,7 @@ export function install(kit) {
       h("h2", {}, "The workbook"),
       page.workbook.map((sheet, i) => h("div", { class: "card", id: `sheet-${i}` },
         h("h3", {}, sheet.name), h("p", {}, sheet.purpose), h("pre", { class: "sample" }, sheet.csv),
-        h("button", { type: "button", class: "quiet-button", click: () => kit.download(sheet.csv, "text/csv", sheet.name) }, "Download template (CSV)"))),
+        h("button", { type: "button", class: "quiet-button", "data-reads": "", click: () => kit.download(sheet.csv, "text/csv", sheet.name) }, "Download template (CSV)"))),
       h("h2", {}, "Scoring against what you already know"),
       h("ol", { class: "steps" }, page.scoring.map((line) => h("li", {}, line))),
       page.can_score ? h("div", { class: "card", id: "score-form" },

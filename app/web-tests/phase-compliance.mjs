@@ -55,7 +55,7 @@ export function phases(t) {
         relied: await one("#relied"), revisions: await d.texts("#samples tbody tr"), assigned: await rowWith("#sample", "UWD-0977"), unassigned: await rowWith("#sample", "Nobody assigned"),
         picture: await has("#population-picture svg"), rule: await one("#population-rule"), outside: await d.texts("#population-outside li"),
         stated: await one("#scope-stated"), stated_outside: await d.texts("#scope-outside-list li"), reconciliation: await one("#reconciliation strong"),
-        buttons: await d.texts("#main button"), stamp: await one("#stamp"), forms: await count("#freeze, #rely-form, #scope-form, #release-form"),
+        buttons: await d.texts("#main button:not([aria-disabled])"), stamp: await one("#stamp"), forms: await count("#freeze button:not([aria-disabled]), #rely-form button:not([aria-disabled]), #scope-form button:not([aria-disabled]), #release-form button:not([aria-disabled])"),
       };
       // What is folded on screen is opened for a print and folded again afterwards.
       const folded = '#main .doc details:not([open]):not(.no-print)';
@@ -71,7 +71,7 @@ export function phases(t) {
       // The sample: who drew it, on whose word the review relies on it, and nothing to redraw for a hand-picked one.
       await d.fresh(await attr("#snapshot", "href"), 'document.getElementById("rerun")', "the frozen sample");
       out.sample = { title: await one("#main h1"), standing: await one("#sample-standing"), drawn: await one("#sample-method-says"), rerun: await one("#rerun strong"),
-        rerun_says: await one("#rerun"), steps: await count("#redraw-steps li"), rows: await count("#selected tbody tr"), stamp: await one("#stamp"), buttons: await d.texts("#main button") };
+        rerun_says: await one("#rerun"), steps: await count("#redraw-steps li"), rows: await count("#selected tbody tr"), stamp: await one("#stamp"), buttons: await d.texts("#main button:not([aria-disabled])") };
       await d.fresh("#/sampling?as=ins-cco", 'document.getElementById("method-steps")', "the published method");
       out.method = { name: await one("#method-name"), steps: await count("#method-steps li"), example: await one("#method-sample"), values: await count("#method-check tbody tr") };
 
@@ -83,31 +83,31 @@ export function phases(t) {
       out.trace = { back: await one("#back-to-review"), back_href: await attr("#back-to-review", "href"), verdict: await one("#reconstruction"), approval: await one("#approval-step .chain-head"),
         approval_says: await one("#approval-step"), chain: await d.texts("#chain .chain-link .chain-name"), picture: (await d.texts("#lineage svg text")).join(" | "),
         inputs: await count("#inputs tbody tr"), kept_in: await d.texts("#chain .kept-in"), sheet: await d.texts("#sheet-lines li"), stamp: await one("#stamp"),
-        buttons: await d.texts("#main button"), lookup_form: await has("#lookup-form") };
+        buttons: await d.texts("#main button:not([aria-disabled])"), lookup_form: await has("#lookup-form button:not([aria-disabled])") };
       await d.fresh(complete, 'document.getElementById("reconstruction")', "a complete decision trace");
       out.looked_up = await one("#lookup-human_review");
 
       // An exception case names its people. The evidence owed, the provider and the empty hand-over list.
       await d.fresh("#/assurance?as=ins-cco", 'document.querySelector(\'#compliance a[href*="/exception/"]\')', "Assurance, for the case");
       await d.fresh(await attr('#compliance a[href*="/exception/"]', "href"), 'document.getElementById("exception-state")', "the exception case");
-      out.case = { opened: await one("#case-opened"), criteria: await one("#criteria"), retests: await one("#retests"), history: await d.texts("#case-history li"), forms: await count("#criteria-form, #retest-form, #accept-risk, #close-exception") };
+      out.case = { opened: await one("#case-opened"), criteria: await one("#criteria"), retests: await one("#retests"), history: await d.texts("#case-history li"), forms: await count("#criteria-form button:not([aria-disabled]), #retest-form button:not([aria-disabled]), #accept-risk button:not([aria-disabled]), #close-exception button:not([aria-disabled])") };
       await d.fresh("#/assurance/evidence?as=ins-cco", 'document.getElementById("owed")', "evidence of testing and oversight");
       out.assurance = { scope: await one("#assurance-scope"), owed: await count("#owed tbody tr"), asked: await rowWith("#owed", "Dana Okafor"), kept: await rowWith("#testing", "DOC-7781"),
-        oversight: await rowWith("#oversight", "Board minutes"), states: [...new Set(await d.texts("#testing .tag, #oversight .tag"))].sort(), forms: await count("#evidence-form, #ask-form"), bars: await count("#testing-summary svg, #oversight-summary svg") };
+        oversight: await rowWith("#oversight", "Board minutes"), states: [...new Set(await d.texts("#testing .tag, #oversight .tag"))].sort(), forms: await count("#evidence-form button:not([aria-disabled]), #ask-form button:not([aria-disabled])"), bars: await count("#testing-summary svg, #oversight-summary svg") };
       await d.fresh("#/providers?as=ins-cco", 'document.getElementById("providers")', "service providers");
-      out.providers = { row: await rowWith("#providers", "credit-score-vendor"), named: await d.texts("#providers-named li"), form: await has("#provider-form") };
+      out.providers = { row: await rowWith("#providers", "credit-score-vendor"), named: await d.texts("#providers-named li"), form: await has("#provider-form button:not([aria-disabled])") };
       await d.fresh("#/releases?as=ins-cco", 'document.getElementById("releases")', "documents handed over");
       out.releases = await one("#releases");
       await d.fresh("#/audit-rooms?as=ins-cco", 'document.getElementById("rooms")', "audit rooms");
-      out.rooms = { text: await one("#rooms"), form: await has("#room-form") };
+      out.rooms = { text: await one("#rooms"), form: await has("#room-form button:not([aria-disabled])") };
 
       // A preview reads as a document: tables, every clock, the fingerprint at its foot, and it prints.
       await d.fresh("#/previews?as=ins-cco", 'document.getElementById("linked-reports")', "report previews");
-      out.previews = { tabs: await tabs(), documents: await d.texts("#linked-reports tbody tr td:first-child"), forms: await count("#preview-form, #document-form") };
+      out.previews = { tabs: await tabs(), documents: await d.texts("#linked-reports tbody tr td:first-child"), forms: await count("#preview-form button:not([aria-disabled]), #document-form button:not([aria-disabled])") };
       await d.fresh(await hrefWith('#previews a[href*="/report/"]', "RP-0001"), 'document.getElementById("report-foot")', "the appendix");
       out.report = { title: await one("#main h1"), state: await one("#report-state"), prepared: await one("#prepared-by"), foot: await one("#report-foot"), note: await one("#print-note"),
         states: await d.texts(".report-section .section-state"), tables: await count(".report-section table"), testing: await one("#section-testing"), oversight: await one("#section-oversight .section-state"),
-        missing: await count(".missing-list li"), linked: await d.texts("#linked li"), buttons: [...new Set(await d.texts("#main button"))], handed: await one("#release-none") };
+        missing: await count(".missing-list li"), linked: await d.texts("#linked li"), buttons: [...new Set(await d.texts("#main button:not([aria-disabled])"))], handed: await one("#release-none") };
 
       // Printed, the document stands alone: no menu, no tools, no links to other screens; the foot stays.
       await t.send("Emulation.setEmulatedMedia", { media: "print" });
@@ -132,7 +132,7 @@ export function phases(t) {
 
       // The auditor reads the same review, and a read-only sample offers nothing to freeze.
       await d.fresh(`#/exam/${exam}?as=ins-audit`, 'document.getElementById("samples")', "the review as the auditor");
-      out.auditor = { buttons: await d.texts("#main button"), freeze: await has("#freeze"), drawn_by: await rowWith("#samples", "EX-17:r1") };
+      out.auditor = { buttons: await d.texts("#main button:not([aria-disabled])"), freeze: await has("#freeze button:not([aria-disabled])"), drawn_by: await rowWith("#samples", "EX-17:r1") };
       return d.finish();
     },
 
@@ -154,7 +154,7 @@ export function phases(t) {
 
       // The auditor: only the chosen method's fields, a preview that stores nothing, then a confirmation.
       await d.fresh(`#/exam/${exam}?as=auditor`, 'document.getElementById("sample-preview")', "the review as the auditor");
-      out.form = { buttons: await d.texts("#main button"), random: await shownNow("sample-size"), judgment: await shownNow("sample-selected"), confirm: await has("#sample-freeze") };
+      out.form = { buttons: await d.texts("#main button:not([aria-disabled])"), random: await shownNow("sample-size"), judgment: await shownNow("sample-selected"), confirm: await has("#sample-freeze") };
       await d.set("sample-method", "judgment");
       await fire("sample-method", "change");
       out.form.after_choice = { random: await shownNow("sample-size"), judgment: await shownNow("sample-selected") };

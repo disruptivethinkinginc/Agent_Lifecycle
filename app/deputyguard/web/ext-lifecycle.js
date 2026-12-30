@@ -148,7 +148,7 @@ function tiering(questions, held, prefix) {
 async function forms(assetId) {
   const { h, tag } = K;
   const page = await lifecycle(assetId);
-  if (!page || page.synthetic) return null;
+  if (!page) return null;
   const base = `/v1/assets/${assetId}`;
   const can = page.can;
   const mine = new Set(page.steps.filter((s) => s.mine).map((s) => s.at));
@@ -433,7 +433,7 @@ export function install(kit) {
   kit.provide("triageCard", (itemId) => triageCard(itemId));
 
   kit.extend("product.top", async ({ id, space }) => {
-    if (!space || space.workspace.synthetic) return null;
+    if (!space) return null;
     const says = kit.state.lifecycleSays;
     kit.state.lifecycleSays = null;
     return [says ? kit.h("div", { class: "verdict ok", id: "lc-done", role: "status" }, says) : null, await triageCard(id)];
@@ -441,7 +441,7 @@ export function install(kit) {
   // One press from the inventory, for a sign-in that may propose. It is absent, not dead, for one that may not.
   kit.extend("inventory.top", ({ node, space }) => {
     const heading = node.querySelector("h1");
-    if (space && heading && !space.workspace.synthetic && space.principal.permissions.includes("agents.propose")) {
+    if (space && heading && space.principal.permissions.includes("agents.propose")) {
       heading.before(kit.h("a", { class: "next lc-propose-link", id: "propose-link", href: kit.link("/propose") }, "Propose an agent"));
     }
     return null;

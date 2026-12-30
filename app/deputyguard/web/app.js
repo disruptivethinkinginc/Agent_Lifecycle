@@ -26,8 +26,9 @@ import * as extNav from "./ext-nav.js";
 import * as extLifecycle from "./ext-lifecycle.js";
 import * as extAgent from "./ext-agent.js";
 import * as extFind from "./ext-find.js";
+import * as extDemo from "./ext-demo.js";
 
-const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extCasework, extNav, extLifecycle, extAgent, extFind];
+const PACKAGES = [extBase, extSetup, extRecord, extCases, extDisposal, extCompliance, extLegal, extPeople, extIndustry, extWorkbench, extInventory, extCasework, extNav, extLifecycle, extAgent, extFind, extDemo];
 
 const PRODUCT = "DeputyGuard";
 const DEFAULT_PRINCIPAL = "acct-tech";
@@ -63,6 +64,9 @@ const PRINCIPALS = [
   { key: "ins-counsel", group: "Sample: insurer, read-only", label: "Counsel" },
   { key: "ins-audit", group: "Sample: insurer, read-only", label: "Internal audit" },
   { key: "ins-sec", group: "Sample: insurer, read-only", label: "Security lead" },
+  { key: "ins-owner", group: "Sample: insurer, read-only", label: "Business owner" },
+  { key: "ins-approver", group: "Sample: insurer, read-only", label: "Approver" },
+  { key: "ins-risk", group: "Sample: insurer, read-only", label: "Risk owner" },
   { key: "north-tech", group: "Other samples, read-only", label: "A separate organization · Essentials plan" },
   { key: "lab-tech", group: "Other samples, read-only", label: "An empty workspace · Free plan" },
 ];
@@ -117,12 +121,17 @@ const state = {
   current: null, previous: null, clicked: null, opener: null, focus: null, workspaces: {}, query: new URLSearchParams(),
   space: null, accounts: {}, lens: null, greeted: {}, recordTab: {}, queue: "mine", adding: null, found: null,
   people: {}, settings: {}, folks: null, zone: null, hello: false, switched: null, context: null,
+  maker: null,                                     // in a practice copy: the sign-in that made it. The principal is then the role played.
 };
 // A workspace identifier as the server makes them. Anything else in the address is ignored.
 const WORKSPACE_ID = /^ws-[0-9a-f]{16}$/;
+// A practice copy of a sample. One person plays its roles, so the address says which role and who made the copy.
+const PRACTICE_ID = extDemo.PRACTICE_ID;
+const signIn = () => state.maker || state.principal;
 // Sign-ins that work in a workspace kept on this computer, as opposed to the read-only samples.
 const LOCAL_SIGN_INS = new Set(["operator", "operator-2", "reviewer", "compliance", "counsel", "auditor", "security",
   "owner", "board", "records", "privacy", "risk", "steward"]);
+const isSample = (who) => PRINCIPALS.some((p) => p.key === who) && !LOCAL_SIGN_INS.has(who);
 const cacheKey = () => `${state.principal}|${state.space || ""}`;
 
 // --- requests ----------------------------------------------------------------------------------
@@ -138,9 +147,18 @@ class ApiError extends Error {
 
 async function call(path, { text = false, signed = true, body = null, words = null, space = state.space, who = state.principal } = {}) {
   const headers = {};
-  if (signed) headers.Authorization = `Bearer local-fixture-${who}`;
+  // In a practice copy the request is the maker's own, and says which role they are playing there.
+  const asked = who === state.principal ? signIn() : who;
+  const copy = signed && PRACTICE_ID.test(space || "");
+  if (signed) headers.Authorization = `Bearer local-fixture-${asked}`;
   // Someone who works in several workspaces says which one. The server refuses one they are not a member of.
-  if (signed && space && WORKSPACE_ID.test(space)) headers["X-DeputyGuard-Workspace"] = space;
+  if (signed && space && (copy || WORKSPACE_ID.test(space))) headers["X-DeputyGuard-Workspace"] = space;
+  if (copy) headers["X-DeputyGuard-Playing"] = who;
+  if (signed && !copy && isSample(asked)) {
+    // A sample's screens also show what the role could do, shut. Nothing but making a practice copy is ever sent.
+    if (body === null) headers["X-DeputyGuard-Show"] = "actions";
+    else if (!extDemo.WRITES.some((pattern) => pattern.test(path))) { state.stopped = (state.stopped || 0) + 1; throw new ApiError(403, "forbidden", extDemo.REASON); }
+  }
   if (body !== null) headers["Content-Type"] = "application/json";
   // What somebody types into the search travels in a header, so that no address, history or log ever holds it.
   if (words !== null) headers["X-DeputyGuard-Search"] = encodeURIComponent(words.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, ""));
@@ -311,8 +329,12 @@ const nm = (ref) => (ref ? ref.display_name || ref.native.id : "");
 
 function link(path, extra) {
   const params = new URLSearchParams(extra || {});
-  if (state.principal !== DEFAULT_PRINCIPAL) params.set("as", state.principal);
+  // A link out of a practice copy is the maker's own again. One inside it keeps the role that is played.
+  const playing = Boolean(state.maker) && !params.has("ws");
+  const as = playing ? state.principal : signIn();
+  if (as !== DEFAULT_PRINCIPAL) params.set("as", as);
   if (state.space && !params.has("ws")) params.set("ws", state.space);
+  if (playing) params.set("by", state.maker);
   const query = params.toString();
   return `#${path}${query ? `?${query}` : ""}`;
 }
@@ -429,6 +451,7 @@ function createForm(after) {
       const switched = state.principal !== OPERATOR && !(state.principal in ADDED) && state.principal !== "operator-2";
       if (switched) {
         state.principal = OPERATOR;
+        state.maker = null;
         state.space = null;
         state.switched = "You are now viewing as the IT operator stand-in of this computer, in the workspace you just made. The sample you were looking at is as it was.";
       }
@@ -783,13 +806,13 @@ function helloCard(role, space, desk, mine, { force = false, done = null } = {})
     const first = !state.greeted[greetKey] && !(desk && desk.greeted.includes(role));
     state.greeted[greetKey] = true;
     got.closest(".hello").remove();
-    if (first && desk && desk.can_mark) send("/v1/me/marks", { mark: "greeted" }).catch(() => null);
+    if (first && desk && desk.can_mark && !space.workspace.synthetic) send("/v1/me/marks", { mark: "greeted" }).catch(() => null);
     if (done) done();
   });
   return h("div", { class: "hello no-print", id: "hello" },
     h("div", {}, h("strong", {}, helloTitle), " ", tag(ROLE_NAME[role] || cap(words(role)), "yours"),
       h("ul", {}, helloLines.map((line) => h("li", {}, line)),
-        space.workspace.synthetic ? h("li", {}, "This is a read-only sample, so nothing can be recorded in it.") : null,
+        space.workspace.synthetic ? h("li", {}, "This is a read-only sample, so nothing can be recorded in it. A practice copy of it takes everything a role can do.") : null,
         mine === null || mine === undefined ? null : h("li", {}, mine))),
     got);
 }
@@ -1172,7 +1195,7 @@ function downloadedSays(text, says) {
 // The inventory as a file, with what its rows are and as of when said once it is made.
 function inventoryDownload(id = "inventory-download") {
   const status = h("span", { class: "muted small", role: "status", id: `${id}-status` });
-  const button = h("button", { type: "button", id, class: "quiet-button" }, "Download inventory (CSV)");
+  const button = h("button", { type: "button", id, class: "quiet-button", "data-reads": "" }, "Download inventory (CSV)");
   button.addEventListener("click", async () => {
     status.textContent = "Preparing the file.";
     try {
@@ -4537,7 +4560,7 @@ function planGate(title, error, id) {
 // The inventory as a file. Available on every plan.
 function inventoryCard() {
   const status = h("p", { class: "muted small", role: "status" });
-  const button = h("button", { type: "button", class: "primary" }, "Download inventory (CSV)");
+  const button = h("button", { type: "button", class: "primary", "data-reads": "" }, "Download inventory (CSV)");
   button.addEventListener("click", async () => {
     button.disabled = true;
     status.textContent = "Preparing.";
@@ -5670,17 +5693,18 @@ function shell(area, space, badge, path, known) {
   const standIn = PRINCIPALS.find((p) => p.key === state.principal);
   const person = known.folks ? known.folks.get(state.principal) : null;
   const local = LOCAL_SIGN_INS.has(state.principal);
-  const typed = (person && person.name) || (known.mine && known.mine.account.name) || (standIn && standIn.person) || null;
-  const name = typed || (known.mine && known.mine.account.label) || (standIn && standIn.says) || null;
+  const self = state.maker ? null : known.mine;             // a played role is not the person who made the copy
+  const typed = (person && person.name) || (self && self.account.name) || (standIn && standIn.person) || null;
+  const name = typed || (self && self.account.label) || (standIn && standIn.says) || null;
   const seat = role ? ROLE_NAME[role] || cap(words(role)) : standIn ? standIn.label.split(" · ")[0] : "Stand-in";
   document.getElementById("who-initials").textContent = initialsOf(name || seat);
-  document.getElementById("who-name").textContent = name || "No name given";
+  document.getElementById("who-name").textContent = name || (state.maker ? "Role you are playing" : "No name given");
   document.getElementById("who-role").textContent = seat;
-  document.getElementById("principal").setAttribute("title", `Viewing as ${name || "a stand-in"}, ${seat}${local ? "" : " · sample, read-only"}`);
+  document.getElementById("principal").setAttribute("title", `Viewing as ${name || "a stand-in"}, ${seat}${local ? "" : state.maker ? " · in a practice copy" : " · sample, read-only"}`);
 
   // Viewing as: the people of the open workspace, two ways of reading it, and every other stand-in of this build.
-  const here = space && known.folks ? known.folks.list.filter((p) => PRINCIPALS.some((s) => s.key === p.key)) : [];
-  const as = (who, target = "/workbench") => `#${target}?as=${who}${space && !space.workspace.synthetic && here.some((p) => p.key === who) ? `&ws=${space.workspace.id}` : ""}`;
+  const here = space && known.folks ? known.folks.list.filter((p) => state.maker || PRINCIPALS.some((s) => s.key === p.key)) : [];
+  const as = (who, target = "/workbench") => state.maker ? `#${target}?as=${who}&ws=${state.space}&by=${state.maker}` : `#${target}?as=${who}${space && !space.workspace.synthetic && here.some((p) => p.key === who) ? `&ws=${space.workspace.id}` : ""}`;
   const again = h("button", { type: "button", class: "quiet-button", id: "hello-again" }, "Show the first-visit card again");
   again.addEventListener("click", () => {
     state.hello = true;
@@ -5697,7 +5721,7 @@ function shell(area, space, badge, path, known) {
       h("label", { for: "my-name" }, "Your name"), called,
       h("div", { class: "row" }, recorder("my-name-save", "Save my name", false, () => ({ name: called.value }), "/v1/account/name")),
       h("p", { class: "muted small" }, "No name is on record for this stand-in, so what you record would name only your role. A name is what you type here, not a verified identity.")) : null,
-    here.length ? [h("p", { class: "pop-sub" }, space.workspace.synthetic ? "People of this sample" : "People of this workspace"),
+    here.length ? [h("p", { class: "pop-sub" }, state.maker ? "Roles of this practice copy" : space.workspace.synthetic ? "People of this sample" : "People of this workspace"),
       h("ul", { class: "pop-list", id: "viewing-as-people" }, here.map((p) => h("li", {}, h("a", { href: as(p.key), "aria-current": p.key === state.principal ? "true" : null },
         h("span", { class: "who-initials small", "aria-hidden": "true" }, initialsOf(p.name || p.title || p.key)),
         h("span", { class: "pop-lines" }, h("strong", {}, p.name || "No name given"), h("span", { class: "muted small" }, p.title || "No role")),
@@ -5720,7 +5744,7 @@ function shell(area, space, badge, path, known) {
   const own = known.mine && known.mine.account.kind !== "sample" ? known.mine.workspaces : [];
   const samples = [...new Set(PRINCIPALS.filter((p) => p.workspace).map((p) => p.workspace))].map((label) => {
     const people = PRINCIPALS.filter((p) => p.workspace === label);
-    const open = Boolean(space) && space.workspace.label === label;
+    const open = Boolean(space) && !state.maker && space.workspace.label === label;
     const reader = (open && people.find((p) => p.key === state.principal)) || people.find((p) => p.role === role)
       || people.find((p) => p.role === "technician") || people[0];
     const seatThere = ROLE_NAME[reader.role] || cap(words(reader.role || "reader"));
@@ -5730,7 +5754,7 @@ function shell(area, space, badge, path, known) {
   const row = (href, label, note, current) => h("li", { "data-name": label.toLowerCase() }, h("a", { href, "aria-current": current ? "true" : null },
     h("span", { class: "pop-lines" }, h("strong", {}, label), note ? h("span", { class: "muted small" }, note) : null), current ? tag("Open", "yours") : null));
   const rows = [
-    ...own.map((w) => row(`#${section}?as=${state.principal}&ws=${w.id}`, w.label, `${w.edition} plan · you are its ${ROLE_WORDS[w.role] || w.role}`, Boolean(space) && space.workspace.id === w.id)),
+    ...own.map((w) => row(`#${section}?as=${signIn()}&ws=${w.id}`, w.label, `${w.edition} plan · you are its ${ROLE_WORDS[w.role] || w.role}`, Boolean(space) && space.workspace.id === w.id)),
     ...samples.map((x) => row(`#${section}?as=${x.reader.key}`, x.label, x.note, x.open))];
   const search = rows.length > 6 ? h("input", { type: "search", id: "switcher-search", placeholder: "Find a workspace", autocomplete: "off", "aria-label": "Find a workspace" }) : null;
   if (search) search.addEventListener("input", () => { const q = search.value.trim().toLowerCase(); for (const entry of rows) entry.hidden = Boolean(q) && !entry.getAttribute("data-name").includes(q); });
@@ -5832,7 +5856,11 @@ async function render() {
   }
 
   const as = state.query.get("as");
-  const wanted = PRINCIPALS.some((p) => p.key === as) ? as : DEFAULT_PRINCIPAL;
+  const chosen = state.query.get("ws");
+  // In a practice copy "as" is the role played and "by" the sign-in that made the copy. Together or not at all.
+  const by = state.query.get("by");
+  state.maker = PRACTICE_ID.test(chosen || "") && extDemo.SEAT.test(as || "") && PRINCIPALS.some((p) => p.key === by) ? by : null;
+  const wanted = state.maker || PRINCIPALS.some((p) => p.key === as) ? as : DEFAULT_PRINCIPAL;
   if (wanted !== state.principal) {
     state.principal = wanted;
     state.preview = null;
@@ -5840,8 +5868,7 @@ async function render() {
     delete state.accounts[wanted];
     for (const cache of [state.workspaces, state.people, state.settings]) for (const key of Object.keys(cache)) if (key.startsWith(`${wanted}|`)) delete cache[key];
   }
-  const chosen = state.query.get("ws");
-  state.space = chosen && WORKSPACE_ID.test(chosen) ? chosen : null;
+  state.space = chosen && (state.maker || WORKSPACE_ID.test(chosen)) ? chosen : null;
   document.getElementById("principal").value = state.principal;
   shutPopovers();
 
@@ -5893,7 +5920,7 @@ async function render() {
       : none && !OPEN_PLACES.has(route[3]) ? await (state.principal in ADDED ? viewNotAdded() : viewCreate())
       : extNav.frame(route, path, await decorate(route, await route[1](...args), args, space), space, state.lens);
   } catch (error) {
-    node = failure(error);
+    node = state.maker && !space ? extDemo.gone(failure(error)) : failure(error);
   }
   if (ticket !== state.ticket) return;                    // a newer navigation has replaced this one
   // The header always describes the sign-in now in use, also when a screen could not be shown.
@@ -5904,7 +5931,7 @@ async function render() {
   spaceName.textContent = space ? space.workspace.label : path === "/" ? "No workspace open" : several ? "No workspace chosen yet" : none ? "No workspace yet" : "Workspace not available";
   // A long name is cut short in the header, so the whole of it is also the tooltip of the button it sits in.
   document.getElementById("space-toggle").setAttribute("title", `${spaceName.textContent}. Switch workspace`);
-  document.getElementById("workspace-plan").textContent = space ? `${space.plan.edition} plan${space.workspace.synthetic ? " · sample, read-only" : ""}` : path === "/" ? "Create one, or look around a sample" : "";
+  document.getElementById("workspace-plan").textContent = space ? `${space.plan.edition} plan${space.workspace.synthetic ? " · sample, read-only" : state.maker ? " · practice copy, disposable" : ""}` : path === "/" ? "Create one, or look around a sample" : "";
   // The badge on Workbench is the number of rows that need this person, as the workbench itself counts them. Until
   // the workbench offers that count, it is the number of notices waiting on them.
   const [waiting, folks, mine, needs] = await Promise.all([
@@ -5913,6 +5940,8 @@ async function render() {
     space ? kit.slot("needsYou") : null]);
   if (ticket !== state.ticket) return;
   shell(area, space, Number.isInteger(needs) ? needs : waiting, path, { folks, mine });
+  await extDemo.bar({ space, path, folks, people: PRINCIPALS });
+  if (ticket !== state.ticket) return;
   crumbs(route, path, node);
   // The browser tab names the workspace too, so that two tabs on two workspaces can be told apart.
   if (space && document.title.endsWith(` · ${PRODUCT}`) && !document.title.startsWith("Not available") && !document.title.includes(` · ${space.workspace.label} · `)) {
@@ -5934,8 +5963,10 @@ async function render() {
   }
   chip.hidden = !space;
   // Say what the data in view is, and where it is kept. A workspace the operator made is not sample data.
-  document.getElementById("notice-tag").textContent = own ? "Local workspace" : "Sample data";
-  document.getElementById("notice-text").textContent = own
+  document.getElementById("notice-tag").textContent = state.maker ? "Practice copy" : own ? "Local workspace" : "Sample data";
+  document.getElementById("notice-text").textContent = state.maker
+    ? "This is a practice copy of a sample. Its records are invented, and it is kept in memory only: it is gone when DeputyGuard stops. The roles are played, not signed in to. Nothing here changes any other system."
+    : own
     ? "The sign-in is a local stand-in, not authentication. This workspace holds only what you import, kept in a file on this computer. Nothing here changes any other system."
     : "The sample sign-in is not authentication. Sample workspaces are read-only and rebuilt at each start. Nothing here changes any system.";
   // Said once, on the first screen after the person acting changed without their choosing a stand-in themselves.
@@ -5965,7 +5996,7 @@ async function render() {
   } else if (target && (state.lastPath !== path || state.lastAt !== target.id)) {
     for (let el = target; el && el !== main; el = el.parentElement) if (el.tagName === "DETAILS") el.open = true;
     // A control inside a next step is read with the step it belongs to.
-    scrollTo(0, Math.max(0, (target.closest(".ns-step") || target).getBoundingClientRect().top + scrollY - 104));
+    scrollTo(0, Math.max(0, (target.closest(".ns-step") || target).getBoundingClientRect().top + scrollY - 104 - extDemo.height()));
     (target.querySelector("summary, input, select, textarea, button") || main).focus({ preventScroll: true });
   } else if (returned) returned.focus();
   else if (state.lastPath !== path) { scrollTo(0, 0); main.focus({ preventScroll: true }); }
@@ -6107,7 +6138,7 @@ function checkStrip(groups, label = "Checks") {
 // A button that copies text for the person to send themselves. Nothing leaves this page by itself.
 function copyButton(id, label, text) {
   const status = h("span", { class: "muted small", role: "status" });
-  const button = h("button", { type: "button", id, class: "quiet-button" }, label);
+  const button = h("button", { type: "button", "data-reads": "", id, class: "quiet-button" }, label);
   button.addEventListener("click", async () => {
     try {
       await navigator.clipboard.writeText(typeof text === "function" ? text() : text);
@@ -6153,6 +6184,7 @@ const kit = {
   render: () => render(), workspace, account, settings, people, recordedLine, chronology, checkStrip, copyButton, printButton,
   role: () => state.lens, principal: () => state.principal,
   viz: { axis, bars, flow, icon, mindmap, sample },
+  call, signIn,
   // adding to the console
   // The sidebar is fixed, so nothing a package puts in these two is drawn. They stay so that adding to them is harmless.
   routes: ROUTES, shortcuts: {}, nav: [], tabs: TABS,

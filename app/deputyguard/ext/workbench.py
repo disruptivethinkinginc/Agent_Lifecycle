@@ -22,6 +22,7 @@ import re
 from datetime import date, timedelta
 from typing import Any
 from urllib.parse import parse_qsl
+from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel
 
@@ -209,9 +210,10 @@ def _date_words(value: str | None) -> str:
 BASIS = {"evidence": " (the date comes from a source)", "set": " (a member set the date)"}
 
 
-def _due_says(row: dict, clocks: dict, now) -> str:
+def _due_says(row: dict, clocks: dict, now, zone: str | None) -> str:
     """The one line a row says about its date. A legal deadline is stated once on the page, so a row whose deadline
-    stands in the alerts strip or in the Deadlines panel points there and does not repeat the time."""
+    stands in the alerts strip or in the Deadlines panel points there and does not repeat the time. A role that may
+    not open the clock itself gets the same moment in the workspace's own zone."""
     if not row["due"]:
         return "No date set"
     if row["legal"]:
@@ -223,6 +225,9 @@ def _due_says(row: dict, clocks: dict, now) -> str:
         if clock and clock.get("legal_due_local"):
             zone = str(clock.get("zone") or "UTC").replace("_", " ")
             return f"Legal deadline {_date_words(clock['legal_due_local'])}, {zone} time"
+        if zone and "T" in row["due"]:
+            there = parse_timestamp(row["due"]).astimezone(ZoneInfo(zone)).isoformat()
+            return f"Legal deadline {_date_words(there)}, {zone.replace('_', ' ')} time"
         return f"Legal deadline {_date_words(row['due'])}{' UTC' if 'T' in row['due'] else ''}"
     passed = ", passed" if _stamp(row["due"]) < now.timestamp() else ""
     return f"Due {_date_words(row['due'][:10])}{passed}{BASIS.get(row.get('due_basis'), '')}"
@@ -285,10 +290,11 @@ class Service:
         in_panel = {line["deadline"] for m in modules if m["key"] == "deadlines" for line in m["lines"]}
         in_alert = {a["deadline"] for a in alerts if a["kind"] == "legal_deadline"}
         clocks = {**getattr(seen, "asked_clocks", {}), **{c["id"]: c for c in getattr(seen, "running", [])}}
+        zone = base.setting(tenant.id, "time_zone") or base._sample_zone(tenant)
         for row in rows:
             row["due_shown_in"] = ("alert" if row["deadline"] in in_alert else "panel" if row["deadline"] in in_panel
                                    else "row")
-            row["due_says"] = _due_says(row, clocks, now)
+            row["due_says"] = _due_says(row, clocks, now, zone)
         counts = {tab: sum(1 for row in rows if row["tab"] == tab) for tab in ("needs", "others", "watching")}
         first = next((row for row in rows if row["id"] == "workspace:first-list:first_list"), None)
         return Workbench(
@@ -665,7 +671,9 @@ class _Gather:
             self.add(kind="Incident", key="work", obj={"type": "incident", "id": incident_id, "label": number},
                      ask_key="incident_notice", ask=ask, why=why, actor=actor, mine=mine, due=first["legal_due_utc"],
                      legal=True, deadline=first["id"], consequence="high", since=(first.get("trigger") or {}).get("at_utc"),
-                     href=f"/incident/{incident_id}", action=action, query=self.at(control),
+                     href=f"/incident/{incident_id}", action=action,
+                     # A role that only reads is drawn no form, so it lands on the panel that says whose step it is.
+                     query={"at": "next-step"} if self.read_only else self.at(control),
                      weight=10 if not sender or detail.get("can", {}).get("receipt") else 8)
 
     # -- examinations: gaps and documents (compliance.read) --

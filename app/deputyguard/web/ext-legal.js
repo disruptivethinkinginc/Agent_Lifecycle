@@ -96,7 +96,7 @@ export function install(kit) {
   async function incidentFrom({ kind, caseId, assetId } = {}) {
     if (!CASES[kind] || !caseId) return null;
     const space = await kit.workspace();
-    if (space.workspace.synthetic || !space.principal.permissions.includes("incidents.manage")) return null;
+    if (!space.principal.permissions.includes("incidents.manage")) return null;
     const name = slug(`${kind}-${caseId}`);
     const title = h("input", { id: `incident-from-title-${name}`, type: "text", maxlength: "160" });
     const what = h("textarea", { id: `incident-from-what-${name}`, maxlength: "600", rows: "3" });
