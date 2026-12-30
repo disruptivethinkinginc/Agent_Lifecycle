@@ -63,6 +63,34 @@ its own local data file, bills nothing, sends nothing to a model and issues no c
 one document a disposal case draws is a sample and says so on its first line. The
 product name is provisional.
 
+## The next build, first iteration: structure
+
+This is the newest part of the prototype. It follows a review of the whole console and changes where things are, not
+what is recorded. The sections after this one were written earlier: where one says Today, Groups or People, read
+Workbench, the conditions above the Systems table, and Inventory > People or Settings > Access. Every older address
+still opens and is replaced by its new home.
+
+- **Navigation.** Workbench, Inventory, Cases, Obligations, Assurance and Reports, with Settings in the footer, in the
+  same order for every role and plan. Each section has tabs, shown by permission. The header always names the
+  workspace, the person and the role.
+- **Workbench.** Every role lands on one page worked out by one read, `GET /v1/me/workbench`: what needs you, what
+  waits on others and what you are watching, one alerts strip, the role's own panels and quick actions. One row is one
+  object and one ask, with one button. See it at `#/today?as=ins-cco` in a 1100x700 window.
+- **Inventory.** One Systems table with a column picker. Conditions are counted chips, and the view lives in the
+  address, so a copied link reopens it. People lists everyone named on a system and opens one record per person.
+  Coverage states the population, the three measures and the scope table once.
+- **One way of saying things.** Every screen writes a date as "Wed 30 Dec 2026, 09:30", in one time zone named once in
+  the header. A sample uses its organisation's zone where it states one; your own workspace uses the zone chosen in
+  Settings, or this computer's. The API and exported files keep ISO dates. Ages are whole days counted from the as-of
+  time. Approved, assessed and reviewed are three separate measures, defined on Inventory > Coverage. People appear by
+  name and role. `tests/test_nb_consistency.py` walks every sample role and fails on an ISO date, a raw sign-in key or
+  counts that disagree.
+
+Known limits: a row's button opens the object's page, not always the exact control on it. Going back restores your
+place until the page is reloaded. The Cases list has no sorting or paging. An ISO date inside imported free text is
+shown in the screen's date form, except where the text is an imported name. Search, pins, saved views with columns,
+the intake form and the approval record are not built yet.
+
 ## Run it
 
 Python 3.12, [uv](https://docs.astral.sh/uv/) and, for the browser tests, Node 20 or later and a
