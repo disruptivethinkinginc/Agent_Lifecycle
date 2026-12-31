@@ -356,8 +356,8 @@ class Reports:
         waiting = [p for p in self.ws.clocks.pending(tenant_id)]
         if waiting:
             unresolved.append(f"{_plural(len(waiting), 'point')} on an incident "
-                              f"{'waits' if len(waiting) == 1 else 'wait'} for a named person: an unreviewed "
-                              "calculation, an unconfirmed fact or an unclassified event.")
+                              f"{'waits' if len(waiting) == 1 else 'wait'} for a named person: a calculation "
+                              "nobody else has checked, an unconfirmed fact or an unclassified event.")
 
         sections = [
             Section(key="inventory", title="Systems in the examination population",

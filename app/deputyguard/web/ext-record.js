@@ -128,8 +128,10 @@ export function verdictLine(verdict, id = "verdict-line", stage = null) {
     verdict.not_assessed ? [h("strong", { class: "verdict-outside" }, String(verdict.not_assessed)), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
     verdict.disagrees ? [h("strong", { class: "verdict-clash" }, verdict.disagrees.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
     h("strong", { class: "verdict-stage" }, (stage ? stage.label : verdict.stage_says).replace(" (quarantine)", "")), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
-    h("span", { class: "verdict-known" }, stage ? stage.mark : verdict.known.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
-    h("span", { class: "verdict-remains" }, verdict.remains_says));
+    h("span", { class: "verdict-known" }, stage ? stage.mark : verdict.known.says),
+    // "Nothing open" is about the exit. It is never put beside another record's stage or a disagreement.
+    !verdict.remains.length && (stage || verdict.disagrees) ? null : h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
+    !verdict.remains.length && (stage || verdict.disagrees) ? null : h("span", { class: "verdict-remains" }, verdict.not_assessed ? verdict.remains_says.replace(`${verdict.not_assessed}. `, "") : verdict.remains_says));      // said once
 }
 
 // Both readings, each named for the record it comes from, and which one governs.
@@ -631,7 +633,7 @@ export function install(kit) {
     const verdict = found && found.asset && found.asset.id ? await kit.get(`/v1/assets/${found.asset.id}/verdict`).catch(() => null) : null;
     if (!verdict) return null;
     const held = await kit.slot("stages", found.asset.id);
-    return rail(verdict, { id: "case-rail", stages: held ? held.row : null, heading: [h("p", { class: "muted small" }, "Where ", h("a", { href: kit.link(`/asset/${found.asset.id}`) }, systemName(verdict.asset)), " stands, across every record about it:"), verdictLine(verdict, "case-verdict", held ? held.says : null)] });
+    return rail(verdict, { id: "case-rail", stages: held ? held.row : null, heading: [h("p", { class: "muted small" }, "Where ", h("a", { href: kit.link(`/asset/${found.asset.id}`) }, systemName(verdict.asset)), " stands, across every record about it:"), verdictLine(verdict, "case-verdict")] });
   };
   kit.extend("quarantine.top", caseRail("quarantines"));
   kit.extend("retirement.top", caseRail("retirements"));

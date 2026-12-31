@@ -83,8 +83,8 @@ KINDS = {
     "tool": ("AI tool", "An AI product the business relies on, put in the inventory by a person."),
     "unclassified": ("Type not stated", "A system whose type no source and no person has stated."),
     "ai_app": ("AI app on computers", "An application with AI features that a computer list or an application "
-                                      "summary names. It is counted from software lists. It is not a system on "
-                                      "your list until somebody adds it."),
+                                      "summary names. It is counted from software lists. It is not a "
+                                      "registered system until somebody adds it."),
 }
 SIGNS = {
     "agent_candidate": ("agent_seen", "Seen running as an agent"),

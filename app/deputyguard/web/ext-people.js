@@ -56,7 +56,7 @@ export function install(kit) {
     return h("div", { id: "people-page" },
       kit.head("People", "Who is meant to work in this workspace, in which role, since when and who added them."),
       h("div", { class: "notice-plain", id: "people-rules" },
-        h("strong", {}, "No password here. "), page.rules[0],
+        h("strong", {}, `${kit.sentences(page.rules[0])[0]} `), kit.sentences(page.rules[0]).slice(1).join(" "),
         h("details", {}, h("summary", {}, "The rules that hold"), h("ul", {}, page.rules.slice(1).map((line) => h("li", {}, line))))),
       h("p", { id: "places" }, page.places.says),
       h("div", { class: "table-wrap" }, h("table", { class: "stack", id: "members" },

@@ -309,7 +309,7 @@ OPERATIONS: tuple[Operation, ...] = (
         )),
     Operation(
         name="access_request_submit", path="/v1/access-requests/{request_id}/submit", permission="requests.propose",
-        feature="approvals", method="POST", title="Send a draft for review",
+        feature="approvals", method="POST", title="Send a draft for a decision",
         description="Send a draft to review. What the asset can do at that moment is recorded with it: a material "
                     "path that appears afterwards invalidates the request.",
         call=lambda service, ctx, **a: service.workspace.requests.submit(ctx, **a),

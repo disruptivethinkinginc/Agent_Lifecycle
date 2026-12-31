@@ -565,7 +565,7 @@ def test_g049_the_brief_in_the_console_says_who_decides_the_dates_what_changed_a
 
 def test_g001_people_log_trend_pilot_and_leaving_open_in_a_sample_and_offer_nothing_that_writes(seen):
     s = seen["sample"]
-    assert "No password here." in s["people"]["rules"] and s["people"]["can_add"] is False
+    assert "There is no password." in s["people"]["rules"] and s["people"]["can_add"] is False
     # People left the sidebar: who works here is the Access part of Settings.
     assert len(s["people"]["members"]) >= 1 and "People" not in " ".join(s["people"]["nav"])
     assert (s["people"]["section"], s["people"]["tab"]) == ("Settings", "Access")
