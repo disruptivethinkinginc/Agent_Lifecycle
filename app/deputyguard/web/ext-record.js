@@ -120,14 +120,15 @@ export function evidenceNames(ids, label = "Evidence") {
 // --- the verdict and the rail ----------------------------------------------------------------------
 
 // The one line: stage · how firmly known · what remains. Where records disagree, that is said first.
+// `stage` is one of the eight, with how firmly that stage is known: the two are never taken from different records.
 export function verdictLine(verdict, id = "verdict-line", stage = null) {
   if (!K || !verdict) return null;
   const { h } = K;
   return h("p", { class: `verdict-line${verdict.disagrees ? " disputed" : ""}`, id },
     verdict.not_assessed ? [h("strong", { class: "verdict-outside" }, String(verdict.not_assessed)), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
     verdict.disagrees ? [h("strong", { class: "verdict-clash" }, verdict.disagrees.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
-    h("strong", { class: "verdict-stage" }, (stage || verdict.stage_says).replace(" (quarantine)", "")), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
-    h("span", { class: "verdict-known" }, verdict.known.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
+    h("strong", { class: "verdict-stage" }, (stage ? stage.label : verdict.stage_says).replace(" (quarantine)", "")), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
+    h("span", { class: "verdict-known" }, stage ? stage.mark : verdict.known.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
     h("span", { class: "verdict-remains" }, verdict.remains_says));
 }
 
@@ -468,7 +469,7 @@ async function viewOffboardings() {
       { label: "Last day", cell: (r) => r.last_day },
       { label: "State", cell: (r) => K.tag(r.state === "open" ? "Open" : "Closed", r.state === "open" ? "medium" : "plain") },
       { label: "Tasks ticked", num: true, cell: (r) => `${r.progress.done} of ${r.progress.total}` },
-      { label: "Opened", cell: (r) => h("span", { class: "muted small" }, K.recordedLine(r.opened, "Opened")) },
+      { label: "Opened", cell: (r) => h("span", { class: "muted small" }, K.recordedLine(r.opened, "")) },
     ], page.offboardings, "No offboarding record has been opened. Open one from a person's page, under Inventory, People."),
     asOfLine(page.context), K.limit(K.sentences(page.note).slice(1).join(" ")));      // the page opened with the first
 }
@@ -515,7 +516,7 @@ async function viewMine() {
       page.systems.length ? page.systems.map((s, i) => h("div", { class: "card", id: `mine-system-${i}` },
         h("h3", {}, toConsole(s.console) ? h("a", { href: toConsole(s.console) }, K.named(systemName(s.asset))) : K.named(systemName(s.asset))),
         h("p", { class: "muted" }, `You are its ${K.list(s.roles.map((r) => HELD_AS[r] || r))}.`),
-        verdictLine(s.verdict, `mine-verdict-${i}`, held[i] ? held[i].says : null),
+        verdictLine(s.verdict, `mine-verdict-${i}`, held[i] ? held[i].line.find((x) => x.current) : null),
         held[i] ? miniRail(held[i].line.map((x) => x.state), s.verdict.line, held[i].line.map((x) => x.label), held[i].line.map((x) => x.mark)) : null,
         s.work.length ? [h("h4", {}, "Given to you"), h("ul", { class: "unknowns" }, s.work.map((w) => h("li", {}, w.text, w.due ? ` Due ${w.due}.` : " No date set.", w.overdue ? [" ", K.tag("Overdue", "medium")] : null)))] : null,
         h("h4", {}, "What was decided"),

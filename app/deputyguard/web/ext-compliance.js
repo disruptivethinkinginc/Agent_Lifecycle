@@ -36,7 +36,7 @@ const crumbs = (...extra) => [h("a", { href: link("/assurance") }, "Assurance"),
 // "Marked Mon 28 Dec 2026, 09:00 by Priya Nair, Compliance officer", from a { by, by_says, at, recorded_at }.
 function byLine(entry, verb = "Recorded") {
   if (!entry) return null;
-  return h("span", { class: "recorded-line" }, `${verb} ${kit.when(entry.at)} by ${entry.by_says || kit.actor(entry.by)}.`);
+  return h("span", { class: "recorded-line" }, `${verb}${verb ? " " : ""}${kit.when(entry.at)} by ${entry.by_says || kit.actor(entry.by)}.`);
 }
 
 // A table handed over as a file. A cell a spreadsheet could read as a formula is written as text.
@@ -188,7 +188,7 @@ async function reviewsCard(x, space) {
 export async function viewExaminations(x) {
   const space = await kit.workspace().catch(() => null);
   return h("div", {},
-    kit.head("Examinations", "Examinations of sampled decisions and the records behind them."),
+    kit.head("Examinations", "Sampled decisions, and the records behind each."),
     await reviewsCard(x, space));
 }
 
@@ -880,7 +880,7 @@ async function viewRooms() {
         { label: "Reads", cell: (r) => (r.exam.ref ? h("a", { href: link(`/exam/${r.exam.id}`) }, `${r.exam.ref} · ${r.exam.title}`) : "An examination that is no longer listed") },
         { label: "Until", cell: (r) => r.ends_on },
         { label: "State", cell: (r) => [kit.tag(...pair(ROOM, r.state)), h("div", { class: "muted small" }, r.says)] },
-        { label: "Opened", cell: (r) => [byLine(r.opened, "Opened"), r.closed ? h("div", {}, byLine(r.closed, "Closed")) : null] },
+        { label: "Opened", cell: (r) => [byLine(r.opened, ""), r.closed ? h("div", {}, byLine(r.closed, "Closed")) : null] },
         ...(page.can.open ? [{ label: "End it", cell: (r) => (r.state === "open" ? h("div", { class: "row" }, kit.recorder(`room-close-${r.id}`, "Close the room now", false, () => ({}), `/v1/audit-rooms/${r.id}/closure`)) : "") }] : []),
       ], page.rooms, page.mine ? "No room is listed for you." : "No audit room has been opened. Until one is, an auditor who is a member reads every examination.")),
     page.can.open ? h("details", { class: "card section", id: "room-form", open: !page.rooms.length },

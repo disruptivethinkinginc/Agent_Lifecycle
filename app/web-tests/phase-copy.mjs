@@ -24,8 +24,8 @@ const READ = `(() => { const main = document.getElementById("main"); const about
   const intro = [];
   for (let el = head && head.nextElementSibling; el; el = el.nextElementSibling) {
     if (!seen(el)) continue;
-    if (el.tagName !== "P") break;
-    if (el.matches("[data-quoted], .crumbs, .standing, .rec-id, .toolbar, .empty, [role=status]")) continue;
+    if (el.tagName !== "P" || el.matches(".empty")) break;
+    if (el.matches("[data-quoted], .crumbs, .standing, .rec-id, .toolbar, [role=status]")) continue;
     intro.push({ text: says(el), lines: Math.round(el.getBoundingClientRect().height / lineOf(el)) });
   }
   for (const d of main.querySelectorAll("details")) d.open = true;

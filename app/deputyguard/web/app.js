@@ -2356,12 +2356,14 @@ async function viewQuarantineNew(id) {
     about(page.context));
 }
 
+// The state has a column of its own, so the headline beside it leaves that word out.
+const beside = (headline, [state]) => (headline.toLowerCase().startsWith(`${state.toLowerCase()} · `) ? cap(headline.slice(state.length + 3)) : headline);
 function caseRows(cases, emptyText) {
   return table([
     { label: "Case", cell: (c) => h("a", { href: link(`/quarantine/${c.id}`) }, c.number) },
     { label: "System", cell: (c) => [c.asset.name || "A system with no name", c.deployment ? h("div", { class: "muted small" }, `One place it runs: ${c.deployment}`) : null] },
     { label: "State", cell: (c) => tag(...pair(CASE_STATE, c.state)) },
-    { label: "Where it stands", cell: (c) => [c.headline, c.waits_on ? h("div", { class: "muted small" }, c.waits_on) : null] },
+    { label: "Where it stands", cell: (c) => [beside(c.headline, pair(CASE_STATE, c.state)), c.waits_on ? h("div", { class: "muted small" }, c.waits_on) : null] },
     { label: "Check back", cell: (c) => [c.review_on || day(c.review_due), c.overdue ? [" ", tag("Overdue", "high")] : null] },
   ], cases, emptyText);
 }
@@ -2881,7 +2883,7 @@ function retirementRows(cases, emptyText) {
     { label: "Case", cell: (c) => h("a", { href: link(`/retirement/${c.id}`) }, c.number) },
     { label: "System", cell: (c) => c.asset.name || "Unnamed" },
     { label: "Decision", cell: (c) => [tag(...pair(DECISION, c.decision)), c.generation > 1 ? h("div", { class: "muted small" }, `version ${c.generation}`) : null] },
-    { label: "Where it stands", cell: (c) => c.headline },
+    { label: "Where it stands", cell: (c) => beside(c.headline, pair(DECISION, c.decision)) },
   ], cases, emptyText);
 }
 
@@ -2925,7 +2927,7 @@ function destructionRows(cases, emptyText) {
     { label: "Case", cell: (c) => h("a", { href: link(`/destruction/${c.id}`) }, c.number) },
     { label: "System", cell: (c) => c.asset.name || "Unnamed" },
     { label: "Decision", cell: (c) => [tag(...pair(DESTROY_DECISION, c.decision)), c.generation > 1 ? h("div", { class: "muted small" }, `version ${c.generation}`) : null] },
-    { label: "Where it stands", cell: (c) => c.headline },
+    { label: "Where it stands", cell: (c) => beside(c.headline, pair(DESTROY_DECISION, c.decision)) },
   ], cases, emptyText);
 }
 
@@ -3799,7 +3801,7 @@ async function viewMatter(id) {
       h("dl", { class: "facts" },
         factPair("Learned of on", m.learned_on || "Not recorded", "matter-learned-on"),
         factPair("Description", m.description || "Not recorded", "matter-described"),
-        factPair("Opened", recordedLine(m.opened, "Opened")),
+        factPair("Opened", recordedLine(m.opened, "")),
         factPair("Linked incidents", m.incidents.length ? m.incidents.map((i, n) => [n ? ", " : "", h("a", { href: link(`/incident/${i.id}`) }, i.number)]) : "None. An incident shows nothing of this matter to anybody else.", "matter-incidents")),
       m.can.detail ? h("details", { class: "evidence" },
         h("summary", {}, "Record when you learned of it, and a description"),
@@ -6115,7 +6117,7 @@ function actor(who, nameThen) {
 // entry is kept with it and given by the service (recorded_at), and is not a second time on the screen.
 function recordedLine(entry, verb = "Recorded") {
   if (!entry) return null;
-  return h("span", { class: "recorded-line" }, `${verb} ${when(entry.at || entry.recorded_at)} by ${entry.by_says || actor(entry.by)}.`);
+  return h("span", { class: "recorded-line" }, `${verb}${verb ? " " : ""}${when(entry.at || entry.recorded_at)} by ${entry.by_says || actor(entry.by)}.`);
 }
 
 // What happened, in order: day headers, then one row per entry with its time, a marker for its kind, a sentence,

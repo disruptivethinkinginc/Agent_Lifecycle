@@ -53,7 +53,7 @@ FACTS = {
 }
 PACK_SAYS = ("A synthetic example rule set written for this demonstration. It is not legal advice and not a statement "
              "of what applies to any company. Check each version against the current rule before a named legal "
-             "approver activates it.")
+             "approver switches it on.")
 SOFT_SAYS = {"guidance": "Guidance. It is not a filing requirement and carries no legal due time: it describes "
                          "records to keep ready.",
              "policy": "Internal policy. It is not a filing requirement and carries no legal due time."}

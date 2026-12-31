@@ -811,7 +811,7 @@ def test_console_a_business_owner_is_asked_on_today_and_answers_for_themselves(c
     assert "recorded as your own answer" in owner["decline_asks"]
     assert owner["systems_before"] == ["Invoice assistant"]
     assert owner["systems_after"] == ["Invoice assistant", "Timesheet reminder"]
-    assert owner["verdicts"][1].startswith("Owned · Entered by a person, not verified · ")
+    assert owner["verdicts"][1].startswith("In service · Reported by a source · ")
     assert only(owner["decided"]).endswith("answering for themselves. No access changed.")
     assert local["writes"] == [
         "POST /v1/assets/{id}/purpose", "POST /v1/assets/{id}/approval", "POST /v1/assets/{id}/versions",

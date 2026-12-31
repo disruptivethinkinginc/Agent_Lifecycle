@@ -437,7 +437,7 @@ export function install(kit) {
   kit.provide("approvalRecord", async (assetId) => slotApproval(await lifecycle(assetId)));
   // For the page of a system's record: the bar on its own, and the forms this sign-in may use now.
   kit.provide("lifecycleBar", (assetId, verdict) => bar(assetId, verdict));
-  kit.provide("stages", async (assetId) => { const page = await lifecycle(assetId); return page ? { row: stages(page), line: page.line, says: page.stage.label } : null; });
+  kit.provide("stages", async (assetId) => { const page = await lifecycle(assetId); return page ? { row: stages(page), line: page.line } : null; });
   kit.provide("lifecycleForms", (assetId) => forms(assetId));
   kit.provide("triageCard", (itemId) => triageCard(itemId));
 
