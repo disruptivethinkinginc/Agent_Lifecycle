@@ -42,7 +42,7 @@ def test_a_system_inside_a_part_left_out_by_choice_never_reads_as_nothing_open(w
     ok(send(w, "/v1/boundary", body, SEC, workspace=w.ws))
 
     after = verdict(w, inside)
-    assert after["not_assessed"] == 'Not assessed, by choice: it is inside "Control room"'
+    assert after["not_assessed"] == 'Left out by choice: it is inside "Control room", which this workspace does not cover'
     assert after["line"].startswith(after["not_assessed"])
     assert after["remains"][0].startswith(after["not_assessed"]) and "not a finding that it is clear" in after["remains"][0]
     assert after["remains_says"] != "Nothing open"

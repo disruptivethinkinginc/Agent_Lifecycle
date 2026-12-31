@@ -54,9 +54,9 @@ ROLE_DOES = {
     "technician": "Runs the workspace: adds lists, names owners, opens and works cases, adds and removes people.",
     "viewer": "Reads the inventory and the evidence. Records nothing.",
     "reviewer": "Decides what someone else asked for. Never their own request.",
-    "compliance": "Assembles the record for a review. Operates nothing.",
+    "compliance": "Assembles the record for an examination. Operates nothing.",
     "legal": "Counsel: alone opens a matter and places or releases a hold.",
-    "auditor": "Reads everything a review rests on and freezes a sample. Edits nothing.",
+    "auditor": "Reads everything an examination rests on and freezes a sample. Edits nothing.",
     "security": "Leads containment and records an incident's facts.",
     "owner": "A business owner: reads the inventory and answers for the systems they are named on.",
     "board": "A board or committee reader: opens the one-page brief and nothing else.",
@@ -66,14 +66,14 @@ ROLE_DOES = {
     "steward": "Keeps the retention record.",
 }
 RULES = (
-    "There is no password in this build. A sign-in is a stand-in a person picks, so this page records who is "
+    "There is no password. A sign-in is a stand-in a person picks, so this page records who is "
     "meant to work here. It cannot prove who is at the keyboard.",
-    "Adding a person sends nothing: no email and no invitation. Tell them yourself which stand-in is theirs.",
+    "Adding a person sends nothing: no email and no invitation. Tell them yourself which sign-in is theirs.",
     "A sign-in holds one role in a workspace. To change a role, remove the person and add them again.",
     "A person who asks for something never decides it. The server refuses a decision by the person who asked, "
     "whatever role they hold by then.",
     "You cannot remove yourself or change your own role. Another IT operator does that.",
-    "This build cannot stop one person from picking two stand-ins. That needs real sign-in, which is not built.",
+    "DeputyGuard cannot stop one person from picking two sign-ins. That would take real authentication, and there is none here.",
 )
 # What a line of the log calls the surface a call came through.
 CLIENT_WORDS = {"rest": "DeputyGuard itself", "mcp": "an assistant, over the MCP connection", "local": "a local command"}
@@ -392,20 +392,20 @@ _SINCE_GROUPS: tuple[tuple[str, tuple[str, ...], str, str], ...] = (
     ("incidents", ("incident_", "clock_"), "about incidents and their dates", "incidents.read"),
     ("reviews", ("exam_", "exception_", "sample_", "production_", "evidence_request_", "audit_room_", "review_",
                  "report_", "assurance_", "assessment_", "provider_", "exemption_", "ai_decision", "decision_lookup",
-                 "applicability_", "pack_", "calculation_"), "about reviews and exception cases", "compliance.read"),
+                 "applicability_", "pack_", "calculation_"), "about examinations and exception cases", "compliance.read"),
     ("imports", ("import_", "file_imported", "device_labels", "typed_entry", "fixture_source_", "source_"),
      "about lists brought in", "inventory.read"),
     ("sources", ("connector_", "schedule_"), "about connected sources", "inventory.read"),
     ("people", ("membership_", "profile_", "owner_linked"), "about who is in the workspace", "inventory.read"),
     ("requests", ("request_",), "about access requests", "inventory.read"),
     ("out_of_service", ("quarantine", "release_", "operation_rule_"), "about out-of-service cases", "inventory.read"),
-    ("retirement", ("retirement", "offboarding_"), "about retirement and offboarding", "inventory.read"),
+    ("retirement", ("retirement", "offboarding_"), "about retiring systems and offboarding people", "inventory.read"),
     ("disposal", ("destruction",), "about disposal cases", "inventory.read"),
     ("ownership", ("owner_", "asset_", "product_owner_", "work_", "decision_planned", "approval_", "purpose_",
                    "version_", "lineage_", "signal_", "contract_"), "about owners and what is recorded on a system",
      "inventory.read"),
     ("settings", ("setting_", "plan_", "group_", "route", "audience_", "practice_", "boundary_", "pilot_"),
-     "about settings, groups and routes", "inventory.read"),
+     "about settings, saved views and routes", "inventory.read"),
 )
 
 
@@ -528,7 +528,7 @@ class Service:
                       if store.account_by_key(key) is not None and key not in current] if can else []
         places = Places(limit=limit, used=used, says=(
             f"{used} of {_plural(limit, 'place')} in use on the {tenant.edition} plan. An IT operator, a viewer and a "
-            "security lead each take a place. A reviewer, a business owner, a board reader and the other roles "
+            "security lead each take a place. An approver, a business owner, a board reader and the other roles "
             "that only answer, read or decide take none." if limit is not None else
             f"The {tenant.edition} plan sets no limit on people. {_plural(used, 'person', 'people')} "
             f"{'holds' if used == 1 else 'hold'} a role that would take a place on the Free plan."))
@@ -540,7 +540,7 @@ class Service:
                   "Invented people of a practice copy. Whoever made the copy plays each of them, and none of them is "
                   "a real sign-in." if tenant.practice_of else
                   "The people meant to work here, as the workspace's IT operator recorded them. A sign-in in "
-                  "this build is a stand-in, not authentication."))
+                  "DeputyGuard is a local stand-in, not authentication."))
 
     def person_add(self, ctx: AuthContext, sign_in: str, role: str) -> PeoplePage:
         self.inv.require(ctx, "members.manage")
@@ -549,9 +549,9 @@ class Service:
         if tenant.synthetic:
             raise Forbidden()
         if role not in accounts.ROLES:
-            raise InvalidRequest("role is not a role of this build.")
+            raise InvalidRequest("role is not one of the roles here.")
         if store.account_by_key(sign_in) is None:
-            raise InvalidRequest("sign_in is not a stand-in of this build. Only the local stand-ins can be added.")
+            raise InvalidRequest("sign_in is not one of this computer's local sign-ins. Only those can be added.")
         held = store.members(tenant.id).get(sign_in)
         if held is not None:
             raise Conflict(f"That sign-in is already here as {ROLE_TITLES.get(held, held)}. A sign-in holds one "
@@ -664,7 +664,7 @@ class Service:
             parts.append("No list has been imported yet, so there is nothing to summarise.")
         else:
             parts.append(f"{_plural(summary.get('ai_tools', 0), 'AI tool')} found. {_plural(len(agents), 'automation or agent', 'automations and agents')} "
-                         f"on the list, {len(unowned)} with no accountable owner.")
+                         f"registered, {len(unowned)} with no accountable owner.")
         if dates:
             left = dates[0]["hours_left"]
             parts.append(f"1 legal date is due in {left} h." if 0 <= left < 72 else
@@ -820,7 +820,7 @@ class Service:
                             if looked else "You have not marked this workspace as looked at yet, so this is everything "
                                            "other people have recorded in it.")},
             week={**tally, "says": f"In the last 7 days: {_plural(tally['decided'], 'decision')} "
-                                   f"recorded, {tally['verified']} verified or reviewed, {tally['reopened']} reopened, refused or withdrawn."},
+                                   f"recorded, {tally['verified']} verified or decided, {tally['reopened']} reopened, refused or withdrawn."},
             greeted=sorted(set(marks["greeted"])), can_mark=ctx.allows("attention.acknowledge"), tiles=tiles,
             says="Counts only, read under this workspace's own permissions. Nothing of one workspace appears in another.")
 
@@ -985,11 +985,11 @@ class Service:
                      "What the product lists beyond the evaluator's list is given as extra, for a person to judge.",
                      "The result is a set of counts against one person's list. It is recorded with who scored it and when."],
             dry_run={"built": False,
-                     "says": "There is no separate dry-run switch, because every connector in this build already reads "
-                             "only a scripted source kept on this computer: nothing live is queried. In a pilot, a dry "
+                     "says": "There is no separate dry-run switch, because every connector already reads "
+                             "only a simulated source kept on this computer: nothing live is queried. In a pilot, a dry "
                              "run would read a real source into a holding area, show what would be stored and what "
                              "would be refused, and store nothing until a named person accepts it.",
-                     "steps": ["Load a scripted source with the local command (see Settings).",
+                     "steps": ["Load a simulated source with the local command (see Settings).",
                                "Connect it and ask it to read: the result names what was read and what was left.",
                                "Compare the inventory with ground-truth.csv using the scoring on this page."]},
             scores=scores, example=example, can_score=ctx.allows("pilot.manage") and not tenant.synthetic)

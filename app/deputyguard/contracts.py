@@ -168,7 +168,7 @@ class Contracts:
         if self._owner_gap(owner):
             gaps.append(self._owner_gap(owner))
         if backup.roster_status not in ("active", "on_leave") or backup.person_id == owner.person_id:
-            gaps.append("No backup owner has accepted.")
+            gaps.append("No deputy has accepted.")
         if verifier is None:
             gaps.append("Nobody is named to confirm that it has stopped.")
         elif verifier.roster_status not in ("active", "on_leave"):

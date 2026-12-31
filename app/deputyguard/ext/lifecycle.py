@@ -74,7 +74,7 @@ class Service(State):
     def _listed(self, view, asset_id):
         agent = self.ws._agent(view, asset_id)
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only a system on your list can carry this record. Triage it first.")
+            raise InvalidRequest("Only a registered system can carry this record. Triage it first.")
         return agent
 
     def _append(self, ctx, kind: str, subject: str, payload: dict) -> None:
@@ -142,7 +142,7 @@ class Service(State):
     def _key_for(self, view, name: str, found=None) -> str:
         if any(normalize_name(self._name(a)) == normalize_name(name) or a.key == name_key(name)
                for a in self.ws._registered(view)):
-            raise Conflict("Something with this name is already on your list. Open it, or choose another name.")
+            raise Conflict("Something with this name is already in the inventory. Open it, or choose another name.")
         return found.key if found is not None and found.key else name_key(name)
 
     def _after(self, ctx, key: str):
@@ -220,7 +220,7 @@ class Service(State):
         view, agent = self._after(ctx, key)
         return Page(status="recorded", asset={"id": agent.id, "name": said["name"]}, stage="Proposed",
                     tier=worked, console=f"/#/asset/{agent.id}",
-                    says=f"{said['name']} is on your list as Proposed. {worked['reason']} {owner.display_name} is asked to "
+                    says=f"{said['name']} is in the inventory as Proposed. {worked['reason']} {owner.display_name} is asked to "
                          "accept it. Nothing was sent.")
 
     def tier_set(self, ctx: AuthContext, asset_id: str, **answers) -> Page:
@@ -499,7 +499,7 @@ class Service(State):
             targets=[{"id": a.id, "name": self._name(a)} for a in
                      sorted(self.ws._registered(view), key=lambda a: self._name(a).casefold())] if may else [],
             says=f"{_n(waiting, 'found item')} {'waits' if waiting == 1 else 'wait'} for an outcome." if waiting else
-                 "Every found item has an outcome." if rows else "No source has found anything that is not on the list.")
+                 "Every found item has an outcome." if rows else "No source has found anything that is not registered.")
 
     def triage(self, ctx: AuthContext, item_id: str, outcome: str, reason: str, is_ai: str | None = None,
                target_id: str | None = None) -> Page:
@@ -806,7 +806,7 @@ OPERATIONS: tuple[Operation, ...] = (
               call=_call("tier_preview"), params=_TIERING),
     Operation(name="agent_propose", path="/v1/proposals", permission="agents.propose", method="POST",
               title="Propose a system",
-              description="Put a new system on the list as Proposed, with its intake, its tier and the person asked to "
+              description="Register a new system as Proposed, with its intake, its tier and the person asked to "
                           "own it." + _ONLY_HERE,
               call=_call("propose"),
               params=(Param("name", "What it is called.", required=True, max_length=120),
@@ -865,7 +865,7 @@ OPERATIONS: tuple[Operation, ...] = (
                       Param("next_review", "An earlier date than the tier's, or the date where no tier is set.", max_length=10))),
     Operation(name="triage_list", path="/v1/triage", permission="inventory.read",
               title="List what sources found and what was decided about each",
-              description="Everything a source found that is not on the list, with its source and count, and the outcome "
+              description="Everything a source found that is not registered, with its source and count, and the outcome "
                           "with who chose it.", call=_call("triage_list")),
     Operation(name="triage_record", path="/v1/triage", permission="agents.triage", method="POST",
               title="Give a found item an outcome",

@@ -78,6 +78,10 @@
   .wb-alert-says { white-space: normal; }
   .wb-row .q-kind { white-space: normal; }
 }
+/* One column: what the row asks comes first, and its button stands under it. */
+@media (max-width: 720px) {
+  .wb-row > .q-next { grid-column: 1; grid-row: 2; justify-self: start; margin: 2px 0; }
+}
 @media print {
   .wb-alert-says { white-space: normal; }
   .wb-help, .wb-quick, .wb-tip { display: none; }

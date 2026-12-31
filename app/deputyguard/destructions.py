@@ -88,14 +88,14 @@ STATEMENT = ("Each target named here was reported gone, revoked or detached with
              "that governs it, after the work was cleared. This is scoped to the disposal list named above: it is not a "
              "universal guarantee, it says nothing about copies nobody declared or about what a shared model "
              "learned, and it is not a legal conclusion or a regulatory filing.")
-NEXT_WORDS = {"clear": "Have a reviewer clear the disposal list", "hand_off": "Hand each target to its custodian",
+NEXT_WORDS = {"clear": "Have an approver clear the disposal list", "hand_off": "Hand each target to its custodian",
               "request_evidence": "Ask each system for current proof of disposal", "wait_for_recheck": "Recheck on the date shown",
-              "sign_off": "Have an independent reviewer sign it", "resolve_hold": "Ask whoever placed the hold",
+              "sign_off": "Have an independent approver sign it", "resolve_hold": "Ask whoever placed the hold",
               "check_other_services": "Check the affected service with its owner", "retire_again": "Verify the retirement again",
               "investigate": "See what came back", "export_status": "Export the status"}
-HISTORY = {"destruction_requested": "Case drafted", "destruction_decided": "Disposal list reviewed",
+HISTORY = {"destruction_requested": "Case drafted", "destruction_decided": "Disposal list decided",
            "destruction_task": "Disposal task recorded", "destruction_receipts": "Proof of disposal imported",
-           "destruction_signed": "Signed by an independent reviewer", "destruction_cancelled": "Case stopped"}
+           "destruction_signed": "Signed by an independent approver", "destruction_cancelled": "Case stopped"}
 NOTE_ORDER = {"reopened": 0, "blocked": 1, "recheck_due": 2, "ready_for_sign_off": 3, "draft": 4, "cleared": 5,
               "disposing": 6, "awaiting_recovery_window": 7}
 LISTS = ("destroy", "revoke_or_detach", "preserve", "cannot_verify")
@@ -824,7 +824,7 @@ class Destructions:
                                   f"{', '.join(remaining[:5])}{' and more' if len(remaining) > 5 else ''}.")
             elif unlisted:
                 out.update(state="unknown", reason=f"{_plural(len(unlisted), 'entry is', 'entries are')} in neither "
-                                                   "list. The disposal list has to be reviewed.")
+                                                   "list. The disposal list has to be decided again.")
             else:
                 out.update(state="disposed", receipt=proof(latest))
             return out
@@ -1224,8 +1224,8 @@ class Destructions:
         blocked = []
         live = decision not in ("cancelled", "partial_disposal", "certified_sample")
         if live and not w["reviewer"]:
-            blocked.append({"reason": "No reviewer other than the person who asked is a member of this workspace. "
-                                      "Nothing irreversible starts without one. A reviewer needs no operator seat.",
+            blocked.append({"reason": "No approver other than the person who asked is a member of this workspace. "
+                                      "Nothing irreversible starts without one. An approver needs no operator seat.",
                             "resolver": "A workspace administrator"})
         if live and not w["retired"]:
             blocked.append({"reason": f"{retirement['number']} is not retired within its checked scope. Verify the "
@@ -1244,7 +1244,7 @@ class Destructions:
                                        "expired": "The clearance has lapsed. It is given again before anything "
                                                   "more is handed off or signed.",
                                        "rejected": "The disposal list was rejected."}[approval["state"]],
-                            "resolver": "A reviewer who did not ask for it"})
+                            "resolver": "An approver who did not ask for it"})
         if live:
             for harm in w["collateral"]:
                 blocked.append({"reason": harm["text"], "resolver": harm["to"] or f"{harm['name']} owner"})
@@ -1301,7 +1301,7 @@ class Destructions:
             for a in run.approvals]
         people = {"asked": says(record.by), "cleared": approval["by_says"] if approval["state"] == "current" else None,
                   "signed": says(run.signed["by"]) if run.signed else None,
-                  "says": "A reviewer clears the list and signs. The reviewer is never the person who asked."}
+                  "says": "An approver clears the list and signs. The approver is never the person who asked."}
         kinds = {"destruction_requested": "fact", "destruction_decided": "decision", "destruction_task": "handoff",
                  "destruction_signed": "decision", "destruction_cancelled": "decision"}
         chronology = [{"at": h["at"], "kind": kinds[h["type"]], "text": h["text"], "who": h["by_says"],
@@ -1370,7 +1370,7 @@ class Destructions:
             summary = (f"Draft. {len(w['targets'])} targets and {len(w['holds'])} held. Nothing is handed off until "
                        "someone who did not ask for it clears this disposal list.")
         elif decision == "certified_sample":
-            summary = ("Every target in the disposal list has proof of disposal from its own system, and an independent reviewer "
+            summary = ("Every target in the disposal list has proof of disposal from its own system, and an independent approver "
                        "signed. Scoped to this disposal list; it says nothing about copies nobody declared.")
         else:
             summary = (f"{done} of {len(w['targets'])} targets have proof of disposal from their own system. "
@@ -1664,7 +1664,7 @@ class Destructions:
         reason = ws.typed_text(raw.get("reason"), "reason", 400)
         agent = ws._agent(view, raw.get("asset_id"))
         if not agent.key:
-            raise InvalidRequest("Only a system on your systems list can have a disposal case.")
+            raise InvalidRequest("Only a registered system can have a disposal case.")
         ret = self._retirement(view, an, agent)
         name = agent.display_name or agent.key
         plan = self._manifest(view, an, agent, ret, name)
@@ -1793,7 +1793,7 @@ class Destructions:
             if row["key"] not in w["covered"]:
                 raise CaseRefused("not_cleared", f"\"{row['label']}\" is not in the part of the list that was "
                                                  f"cleared. Cleared: {_names(w['approval']['cleared'])}. Nothing is "
-                                                 "handed off for it until a reviewer clears it too.")
+                                                 "handed off for it until an approver clears it too.")
             kept = next((x for x in w["retention"] if x["key"] == row["key"]), None)
             if kept:
                 raise CaseRefused("retention_not_passed", f"\"{row['label']}\" is blocked by retention. "

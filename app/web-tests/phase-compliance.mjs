@@ -38,7 +38,7 @@ export function phases(t) {
       out.record_links = await d.texts("#review-records a");
       const exam = (await attr('#compliance a[href*="/exam/"]', "href")).match(/exm_[0-9a-f]{20}/)[0];
       await d.fresh("#/reports/downloads?as=ins-cco", 'document.getElementById("digest")', "the downloads tab");
-      out.downloads = { tabs: await tabs(), planned: (await d.shown()).includes("A brief drawn every quarter"), reviews_here: await has('#main a[href*="/exam/"]') };
+      out.downloads = { tabs: await tabs(), planned: ((await one("#about-data")) || "").includes("Not produced here. A brief every quarter"), reviews_here: await has('#main a[href*="/exam/"]') };
       await d.fresh("#/reports?as=ins-it", 'document.getElementById("inventory-file")', "Reports as IT");
       out.it = { tabs: await tabs(), review_links: await has('#main a[href*="/exam/"], #main a[href*="/matters"]') };
       await d.fresh("#/assurance?as=ins-it", 'document.getElementById("compliance")', "Assurance as IT");

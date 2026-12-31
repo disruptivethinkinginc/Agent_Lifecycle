@@ -113,7 +113,7 @@ async function open(path, sample, button) {
   } catch (error) {
     button.disabled = false;
     said.classList.remove("sr-only");
-    said.textContent = `Not opened: ${error.message}`;
+    K.refused(said, error, "Not opened");
   }
 }
 
@@ -144,7 +144,7 @@ function again(id, box) {
       location.hash = address(home, {}, { as: state.principal, ws: fresh.id, by: state.maker });
     } catch (error) {
       await ask().catch(() => null);
-      said.textContent = `Nothing was removed: ${error.message}`;
+      K.refused(said, error, "Nothing was removed");
     }
   });
   fill(box, text, h("span", { class: "row" }, yes, keep, said));
@@ -209,6 +209,4 @@ export function install(kit) {
   // For another package's screen: whether this is a sample or a practice copy, and what to put on a control of its own
   // that is shut in a sample.
   kit.provide("demo", () => ({ sample: on.sample, practice: on.practice, disabled: (reason) => (on.sample ? attributes(reason) : {}) }));
-  kit.contribute("glossary", () => [
-    { term: "Practice copy", means: "A disposable copy of a sample, where one person can play every role and record what the sample only shows. It is kept in memory, belongs to whoever made it, and counts against no plan." }]);
 }

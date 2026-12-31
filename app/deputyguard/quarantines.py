@@ -77,18 +77,18 @@ REVERSE = {
 }
 NEXT_WORDS = {"confirm_plan": "Confirm the plan", "investigate_activity": "Investigate the activity",
               "request_evidence": "Ask for the missing reports", "assign_follow_up": "Assign a follow-up",
-              "export_status": "Export status", "review_dependencies": "Review who depends on it",
-              "extend": "Extend the review", "draft_release": "Draft a release plan",
-              "approve_release": "Review the release plan", "monitor_first_cycle": "Watch the first cycle",
+              "export_status": "Export status", "review_dependencies": "Check who depends on it",
+              "extend": "Move the check-back date", "draft_release": "Draft a release plan",
+              "approve_release": "Decide on the release plan", "monitor_first_cycle": "Watch the first cycle",
               "close": "Close the case"}
 NOT_AUTHORIZED_HERE = [
     "Turning off a shared account. That needs the wider incident authority.",
     "Disposing of or deleting anything. Taking a system out of service keeps the evidence.",
-    "A release without a reviewed release plan.",
+    "A release without an approved release plan.",
     "Lifting a hold. Only the records authority can.",
     "Opening private content.",
 ]
-PLAN_NOTE = ("Independent verification, survivor checks counted as evidence and a reviewed release record are part "
+PLAN_NOTE = ("Independent verification, survivor checks counted as evidence and an approved release record are part "
              "of the Professional plan. On this plan the reports are shown as reported and nothing is called "
              "verified. Known problems are shown on every plan.")
 NOTE_ORDER = {"contradicted": 0, "collateral_impact": 1, "overdue": 2, "draft": 3, "not_verified": 4,
@@ -102,10 +102,10 @@ HISTORY = {
     "quarantine_readings": "Reports brought in",
     "quarantine_recheck": "Fresh reports asked for",
     "quarantine_outcome": "Work in flight decided",
-    "quarantine_match": "Possible copy reviewed",
-    "quarantine_extended": "Review date extended",
+    "quarantine_match": "Possible copy decided",
+    "quarantine_extended": "Check-back date extended",
     "quarantine_release_drafted": "Release plan drafted",
-    "quarantine_release_decided": "Release plan reviewed",
+    "quarantine_release_decided": "Release plan decided",
     "quarantine_closed": "Case closed",
     "quarantine_assigned": "Hand-off given to a named person",
 }
@@ -134,19 +134,19 @@ CHRONO = {"quarantine_requested": "decision", "quarantine_confirmed": "decision"
 TEMPLATES = (
     {"key": "owner_leaving", "name": "Owner leaving", "cycle": "Owner handover", "review_after_days": 7,
      "recheck_every_days": 1,
-     "says": "Review after a week, once a new owner has had time to accept it. Ask for fresh reports daily."},
-    {"key": "incident", "name": "Incident containment", "cycle": "Incident review", "review_after_days": 2,
+     "says": "Check back after a week, once a new owner has had time to accept it. Ask for fresh reports daily."},
+    {"key": "incident", "name": "Incident containment", "cycle": "Incident check", "review_after_days": 2,
      "recheck_every_days": 1,
-     "says": "Review within two days, with the people working the incident. Ask for fresh reports daily."},
-    {"key": "vendor_review", "name": "Vendor under review", "cycle": "Vendor review", "review_after_days": 14,
+     "says": "Check back within two days, with the people working the incident. Ask for fresh reports daily."},
+    {"key": "vendor_review", "name": "Vendor being checked", "cycle": "Vendor check", "review_after_days": 14,
      "recheck_every_days": 2,
-     "says": "Review after two weeks, when the vendor has answered. Ask for fresh reports every two days."},
+     "says": "Check back after two weeks, when the vendor has answered. Ask for fresh reports every two days."},
     {"key": "month_end", "name": "Month-end close", "cycle": "Month-end close", "review_after_days": 35,
      "recheck_every_days": 7,
-     "says": "Review after the next month-end close has run without it. Silence before the close proves nothing."},
+     "says": "Check back after the next month-end close has run without it. Silence before the close proves nothing."},
     {"key": "quarter_end", "name": "Quarter-end close", "cycle": "Quarter-end close", "review_after_days": 95,
      "recheck_every_days": 14,
-     "says": "Review after the next quarter-end close has run without it. Ask for fresh reports every two weeks."},
+     "says": "Check back after the next quarter-end close has run without it. Ask for fresh reports every two weeks."},
 )
 
 
@@ -723,7 +723,7 @@ class Quarantines:
             run.approved_at, run.release_note = None, {"resolution": p["resolution"], "owner_ref": p["owner_ref"]}
         elif kind == "quarantine_release_decided":
             if not case.release or case.release["state"] != "draft":
-                raise model.Refused("no_request", "There is no release plan waiting for a review.")
+                raise model.Refused("no_request", "There is no release plan waiting for a decision.")
             if p["decision"] == "approve":
                 sim.estate = replace(sim.estate, reviewers=sim.estate.reviewers | {event.actor})
                 sim.approve_release(case, reviewer=event.actor)
@@ -925,8 +925,8 @@ class Quarantines:
             summary = f"Draft. {len(checks)} checks proposed. Nothing has been handed off."
         else:
             summary = (f"{counted} of {len(checks)} checks {'confirmed' if independent else 'reported'}. "
-                       + (f"{_names(waiting)} still need{'s' if len(waiting) == 1 else ''} review." if waiting
-                          else "Nothing is waiting for review."))
+                       + (f"{_names(waiting)} still need{'s' if len(waiting) == 1 else ''} a current report." if waiting
+                          else "Nothing is waiting for a decision."))
         overdue = bool(s and s["review"]["state"] == "overdue") and state == "open"
         decision_owner = self._person(an, (run.extension or {}).get("accountable_ref") or body["decision_owner_ref"],
                                       run.case.decision_owner if run.case else body["decision_owner_name"])
@@ -1213,9 +1213,9 @@ class Quarantines:
         # One review date. The day is what a person reads; the moment after it is when it becomes overdue.
         business = clocks["business"]
         if business["review_on"]:
-            review_says = f"Review on {business['review_on']}. It becomes overdue when that day has ended."
+            review_says = f"Check back on {business['review_on']}. It becomes overdue when that day has ended."
         else:
-            review_says = f"First review by {business['review_due']}: an emergency case is reviewed within the hour."
+            review_says = f"First check by {business['review_due']}: an emergency case is checked within the hour."
         review = {"on": business["review_on"], "at": None if business["review_on"] else business["review_due"],
                   "overdue_from": business["review_due"], "state": business["state"], "says": review_says}
 
@@ -1306,7 +1306,7 @@ class Quarantines:
         ]
         kind = "changed" if (new_paths or changed) else "blind" if blind else "nothing_new"
         says = {"changed": "What the sources show no longer matches the list of checks this case froze. Nothing was "
-                           "added to the case: review what is new, then draft a case that covers it or close this one.",
+                           "added to the case: decide on what is new, then draft a case that covers it or close this one.",
                 "blind": "Sources out of date: " + _names(blind) + ". A new path listed there would not be seen.",
                 "nothing_new": "The sources show nothing beyond the list of checks this case froze."}[kind]
         return {"state": kind, "as_of": iso(view.now), "new_paths": new_paths, "gone": gone, "changed": changed,
@@ -1343,7 +1343,7 @@ class Quarantines:
             return f"Possible copy {p['match']}: " + ("the same workload. The plan has to be confirmed again."
                                                       if p["related"] else "not related.")
         if kind == "quarantine_extended":
-            return f"Review moved to {p['review_on']}; {p['accountable_name']} is accountable until then. {p['reason']}"
+            return f"Check-back date moved to {p['review_on']}; {p['accountable_name']} is accountable until then. {p['reason']}"
         if kind == "quarantine_release_drafted":
             return f"Release plan drafted, for {p['owner_name']} to accept. {p['resolution']}"
         if kind == "quarantine_release_decided":
@@ -1390,7 +1390,7 @@ class Quarantines:
             "review_on": (run.extension or {}).get("review_on") or body.get("review_on"), "review_due": review_due,
             "state": business_state, "escalated_to": decision_owner.name if overdue else None,
             "expected_cycle": body.get("expected_cycle"),
-            "text": ("The review date has passed with no decision. Nothing was released or removed; "
+            "text": ("The check-back date has passed with no decision. Nothing was released or removed; "
                      f"{decision_owner.name} decides what happens next." if overdue else
                      "Time for the people who relied on it to notice what stopped. Silence is not proof that "
                      "nobody depends on it.")}
@@ -1411,7 +1411,7 @@ class Quarantines:
             until = f" until {residual['next_recheck']}" if residual["next_recheck"] else ""
             reasons.append(f"{residual['item']} is still recoverable{until}; {residual['custodian']} holds it.")
         reasons.append("Irreversible work needs a verified retirement and the exact disposal list cleared by an "
-                       "independent reviewer. Neither is part of an out-of-service case.")
+                       "independent approver. Neither is part of an out-of-service case.")
         return reasons
 
     @staticmethod
@@ -1419,7 +1419,7 @@ class Quarantines:
         business = v["clocks"]["business"]
         lines = [f"{(v['asset'].name or 'A system with no name').upper()}    Case {v['number']}", v["headline"],
                  f"Requested by: {v['history'][0]['by_says']}    "
-                 f"Review: {business['review_on'] or business['review_due']}",
+                 f"Check back: {business['review_on'] or business['review_due']}",
                  f"As of {v['as_of']}. Reason: {v['reason']}", v["summary"], ""]
         done = [c for c in v["checks"] if c["state"] in ("verified", "reported")]
         rest = [c for c in v["checks"] if c["state"] not in ("verified", "reported")]
@@ -1516,13 +1516,13 @@ class Quarantines:
                 detail = f"{v.collateral_impact[0]['name']} failed its check after a control change."
             elif business["state"] == "overdue":
                 kind, step = "overdue", "Extend, draft a release or close the case"
-                detail = (f"The review was due {business['review_on'] or business['review_due']}. Nothing was "
+                detail = (f"The check-back was due {business['review_on'] or business['review_due']}. Nothing was "
                           f"released or removed. {business['escalated_to']} decides what happens next.")
             elif v.disposition == "release_proposed":
-                kind, detail, step = "release_proposed", "A release plan is waiting for a reviewer who did not draft it.", "Review the release plan"
+                kind, detail, step = "release_proposed", "A release plan is waiting for an approver who did not draft it.", "Decide on the release plan"
             elif v.assurance == "verified_in_scope":
-                kind, step = "verified", "Review it on the date set"
-                detail = f"Contained within the checked scope. Review due {business['review_on'] or business['review_due']}."
+                kind, step = "verified", "Check it on the date set"
+                detail = f"Contained within the checked scope. Check back by {business['review_on'] or business['review_due']}."
             else:
                 kind, step = "not_verified", "Ask for the reports that are missing"
                 open_checks = [c["label"] for c in v.checks if c["state"] not in ("verified", "reported")]
@@ -1573,7 +1573,7 @@ class Quarantines:
         cycle = ws.typed_text(raw.get("expected_cycle"), "expected_cycle", 160, required=False)
         agent = ws._agent(view, raw.get("asset_id"))
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only a system on your systems list can be taken out of service here.")
+            raise InvalidRequest("Only a registered system can be taken out of service here.")
         deployment = (self._deployment(view, an, agent, raw["deployment_id"])
                       if raw.get("deployment_id") is not None else None)
         now = self.inv.clock()
@@ -1585,9 +1585,9 @@ class Quarantines:
                     if raw.get("retrospective_reviewer_id") is not None else None)
         if mode == "emergency":
             if reviewer is None:
-                raise InvalidRequest("An emergency case names who reviews it afterwards.")
+                raise InvalidRequest("An emergency case names who checks it afterwards.")
             if raw.get("review_on") is not None:
-                raise InvalidRequest("An emergency case is first reviewed within the hour. It takes no review date.")
+                raise InvalidRequest("An emergency case is first checked within the hour. It takes no check-back date.")
             review_on, review_at = None, now + timedelta(hours=1)
         else:
             review_on = (ws.future_date(raw["review_on"], "review_on") if raw.get("review_on") is not None

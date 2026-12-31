@@ -283,7 +283,7 @@ export function phases(t) {
       // Naming a role in the address of one's own workspace changes nothing: it is not a role anyone plays there.
       const ws = await t.js(`fetch("/v1/account", { headers: { Authorization: "Bearer local-fixture-operator" } }).then((r) => r.json()).then((a) => a.workspaces[0].id)`);
       await d.fresh(`#/workbench?as=reviewer&ws=${ws}&by=operator`, 'document.querySelector("#main h1")', "a role named beside a workspace of one's own");
-      out.named = { bar: await t.js('!document.getElementById("demo-bar").hidden'), who: await one("#who-role"), playing: t.requests.some((r) => /X-DeputyGuard-Playing/i.test(r.headers)) };
+      out.named = { bar: await t.js('!document.getElementById("demo-bar").hidden'), name: await one("#who-name"), who: await one("#who-role"), playing: t.requests.some((r) => /X-DeputyGuard-Playing/i.test(r.headers)) };
       return d.finish();
     },
   };

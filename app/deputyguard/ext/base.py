@@ -21,7 +21,7 @@ GRANTS: dict[str, frozenset[str]] = {"technician": frozenset({"settings.manage"}
 
 # Actors that are not people. A record made by one of these says so in words.
 NOT_A_PERSON = {"system": "DeputyGuard itself", "fixture": "the sample's own set-up",
-                "collector": "a scripted collector"}
+                "collector": "a simulated collector"}
 NO_LONGER = "a sign-in that is no longer a member"
 
 
@@ -139,7 +139,7 @@ class Service:
             note=("Invented people of a sample workspace. Nothing here is a real sign-in." if tenant.synthetic else
                   "Invented people of a practice copy. Whoever made the copy plays each of them, and none of them is "
                   "a real sign-in." if tenant.practice_of else
-                  "Names are what each person typed about themselves. A sign-in in this build is a stand-in, "
+                  "Names are what each person typed about themselves. A sign-in is a stand-in, "
                   "not authentication."))
 
     # -- settings --

@@ -494,7 +494,7 @@ def practice(store, tenant_id: str, at: datetime, kind: str | None = None) -> st
         raise ValueError(f"kind must be one of: {', '.join(k for k in industry.KINDS if k in PRACTICE_KINDS or k == 'insurer')}")
     if kind is None and said is None:
         raise ValueError("nobody has said what kind of organisation this workspace is. Answer the question on its "
-                         "Today screen first, or name the kind here: practice <workspace-id> <kind>")
+                         "Workbench first, or name the kind here: practice <workspace-id> <kind>")
     wanted = kind or said
     if said is not None and wanted != said:
         raise ValueError(f"this workspace says it is {industry.article(said)}. Practice data for "
@@ -503,7 +503,7 @@ def practice(store, tenant_id: str, at: datetime, kind: str | None = None) -> st
         regulated_fixture.seed_workspace(store, tenant_id, at)
         return wanted
     if wanted not in PRACTICE_KINDS:
-        raise ValueError(f"there is no practice data for {industry.article(wanted)} in this build")
+        raise ValueError(f"there is no practice data for {industry.article(wanted)}")
     if store.observations(tenant_id):
         raise ValueError("this workspace already holds imported records. The practice sources are loaded into an "
                          "empty workspace, so that nothing of its own is replaced")

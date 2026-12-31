@@ -50,12 +50,12 @@ class NoWorkspace(ServiceError):
     """A local operator sign-in that has not created a workspace has nowhere to read from or write to."""
 
     status, code = 409, "no_workspace"
-    default_message = "This sign-in has no workspace yet. Create one to save anything."
+    default_message = "You have no workspace yet. Create one to save anything."
 
 
 class WorkspaceRequired(ServiceError):
     status, code = 400, "workspace_required"
-    default_message = "This sign-in belongs to more than one workspace. Say which one."
+    default_message = "You are a member of more than one workspace. Say which one."
 
 
 class PlanRequired(ServiceError):
@@ -106,7 +106,7 @@ class NotPending(Conflict):
 
 class ApprovalInvalidated(Conflict):
     code = "approval_invalidated"
-    default_message = ("What this system can do changed after the request was sent for review, so the request no "
+    default_message = ("What this system can do changed after the request was sent for approval, so the request no "
                        "longer describes it. Propose it again.")
 
 

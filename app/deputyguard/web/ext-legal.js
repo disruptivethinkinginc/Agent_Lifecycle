@@ -67,7 +67,7 @@ export function install(kit) {
           if (instant(at.value)) sent.at = instant(at.value);
           if (note.value.trim()) sent.note = note.value.trim();
           if (restricted && !message.steps.length) sent.restricted_to = restricted;
-          try { draw(await kit.send("/v1/outbox", sent)); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+          try { draw(await kit.send("/v1/outbox", sent)); } catch (error) { kit.refused(status, error, "Not recorded"); }
         });
         controls.push(h("div", { class: "row outbox-record" },
           kit.field(`outbox-step-${name}`, "What happened", which), kit.field(`outbox-how-${name}`, "How", how),
@@ -108,7 +108,7 @@ export function install(kit) {
         const made = await kit.send("/v1/incident-reports", { title: title.value, what_happened: what.value.trim(), from_kind: kind, from_case_id: caseId,
           ...(assetId ? { asset_ids: [assetId] } : {}) });
         location.hash = kit.link(`/incident/${made.id}`);
-      } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+      } catch (error) { kit.refused(status, error, "Not recorded"); }
     });
     return h("details", { class: "evidence incident-from", id: `incident-from-${name}` },
       h("summary", {}, "Record an incident from this case"),
@@ -132,17 +132,6 @@ export function install(kit) {
   });
 
   // --- what this package hands to shared lists -----------------------------------------------------
-  kit.contribute("glossary", () => [
-    { term: "Outbox", means: "Text for a person to copy and send themselves, with the states that person records afterwards: prepared, sent, seen, done. DeputyGuard sends none of it." },
-    { term: "Not yet sent", means: "Where every custodian of a new hold starts. DeputyGuard tells nobody: counsel copies the notice, sends it and records that they did." },
-    { term: "Custodian", means: "The person or team that holds something a hold covers, in their own system. DeputyGuard preserves nothing there and cannot stop deletion there." },
-    { term: "Confirmed from a file", means: "A hold reads as confirmed only from a file the custodian's own system exported, with who uploaded it. Nothing typed confirms a hold." },
-    { term: "Scope item", means: "Something a hold names that is not a system of this workspace: a person, a mailbox, a vendor's logs. DeputyGuard records that it was named and restricts nothing about it." },
-    { term: "Route", means: "A stand-in for a chat channel or mailbox a notice would be handed to. It belongs to one workspace only, and nothing is sent through it in this build." },
-    { term: "Everyday notice", means: "A notice about routine work, such as an overdue review. By default it is kept in DeputyGuard for a digest. No digest is sent." },
-    { term: "Legal date", means: "A due time worked out from a fact a person recorded under a rule set a named approver switched on. An internal target, a document date and an exception date are not legal dates." },
-    { term: "Exemption record", means: "Counsel's own record that a requirement is treated as exempt, with where the basis is kept. Not a legal conclusion, and it stops no clock." },
-  ]);
   // The one-page brief: that a legal date exists and when, in the same neutral words everyone is given.
   kit.contribute("brief", async (context) => {
     const next = await kit.get("/v1/legal-dates/next");

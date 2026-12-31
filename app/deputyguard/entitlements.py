@@ -41,20 +41,20 @@ FEATURE_SAYS = {
     "connectors": "Connecting a source and asking it to read are part of the Essentials plan. Importing a file by "
                   "hand works on every plan, everything already read stays visible, and a connector can be "
                   "disconnected on any plan.",
-    "groups": "Groups are part of the Essentials plan. Every item a group would show is on the Workbench on every plan.",
-    "digest": "The weekly digest is part of the Essentials plan. Today and What changed show the same items "
+    "groups": "Saved views are part of the Essentials plan. Every item a view would show is on the Workbench on every plan.",
+    "digest": "The weekly digest is part of the Essentials plan. The Workbench and What changed show the same items "
               "on every plan.",
     "mcp_reads": "MCP reads of your own workspace are part of the Essentials plan. The sample workspaces answer "
                  "over MCP on every plan.",
-    "approvals": "Access requests, approvals and recorded review of a change are part of the Professional plan. "
+    "approvals": "Access requests, approvals and recorded decisions on a change are part of the Professional plan. "
                  "New access is still shown on the Workbench on every plan, and requests already recorded stay readable.",
-    "guided_release": "A release plan and its review are part of the Essentials plan. A case on this plan can still "
+    "guided_release": "A release plan and its approval are part of the Essentials plan. A case on this plan can still "
                       "be read, extended and closed, and what is known about it stays visible.",
     "case_tools": "Case and preview tools over MCP are part of the Professional plan. Every case stays readable "
                   "in DeputyGuard itself.",
     "routes": "Notification routes are part of the Professional plan. Everything that needs someone stays in the "
               "in-app queue on every plan, and a preservation block applies on every plan.",
-    "compliance": "The compliance workspace (reviews, samples and decision traces) is part of the "
+    "compliance": "The compliance record (examinations, samples and decision traces) is part of the "
                   "Professional plan. Source gaps, what each source covers and every preservation block stay "
                   "visible on every plan.",
 }
@@ -65,18 +65,18 @@ LIMITS: dict[str, dict[str, int]] = {
 
 
 FEATURE_NAMES = {
-    "groups": "Groups", "digest": "Weekly digest preview", "mcp_reads": "Questions from an approved assistant (MCP)",
+    "groups": "Saved views", "digest": "Weekly digest preview", "mcp_reads": "Questions from an approved assistant (MCP)",
     "connectors": "Connections that read a source for you", "guided_release": "Guided release from out of service",
     "approvals": "Access requests and approvals", "case_tools": "Case tools for an approved assistant (MCP)",
     "verified_quarantine": "Out-of-service checks accepted as evidence",
-    "verified_retirement": "Retirement checks accepted as evidence", "compliance": "Compliance workspace",
+    "verified_retirement": "Retirement checks accepted as evidence", "compliance": "Examinations, samples and decision traces",
     "routes": "Notice routes you choose", "destroy": "Disposal planning and the sample record",
 }
 LIMIT_SAYS = {
     "managed_devices": "Computers kept from a computer list",
-    "tracked_agents": "Automations, agents and tools on your list",
+    "tracked_agents": "Automations, agents and tools in the inventory",
     "inventory_sources": "Computer lists (an application summary with counts only is not counted)",
-    "technicians": "People who run the workspace (reviewers and other readers are not counted)",
+    "technicians": "People who run the workspace (approvers and other readers are not counted)",
 }
 ALWAYS = ("Known risks and warnings", "Gaps in what the sources cover", "Who shares an account or a folder",
           "Earlier imports and the comparison between them", "Every download", "A proposed owner and their answer",
@@ -95,7 +95,7 @@ def comparison(current: str) -> dict:
         "features": [{"name": feature, "says": FEATURE_NAMES[feature], "from": FEATURES[feature]}
                      for feature in sorted(FEATURES, key=lambda f: (order.index(FEATURES[f]), FEATURE_NAMES[f]))],
         "always": list(ALWAYS),
-        "note": "Plans in this build are sample records. Nothing is priced, sold or charged here, there is no "
+        "note": "Plans are sample records. Nothing is priced, sold or charged here, there is no "
                 "trial, and a plan changes only through a command run on this computer. No plan hides a warning, "
                 "a gap in coverage or a download.",
     }

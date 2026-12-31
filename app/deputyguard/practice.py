@@ -123,8 +123,11 @@ def _owner_ref(tenant, service) -> tuple[str, str] | None:
     return ref, people[ref]
 
 
-def build(samples, sample: str, clock, *, ident: str = "", owner: str = "") -> Copy:
-    """A fresh copy of one sample: its rows, its layout, and a seat for each role. The sample is only read."""
+def build(samples, sample: str, clock, *, ident: str = "", owner: str = "", shown: bool = False) -> Copy:
+    """A fresh copy of one sample: its rows, its layout, and a seat for each role. The sample is only read.
+
+    One a sample is `shown` through is never opened as a copy, so it speaks of itself by the sample's own name.
+    """
     from .service import InventoryService
 
     tenant = samples.tenant(sample)
@@ -142,7 +145,7 @@ def build(samples, sample: str, clock, *, ident: str = "", owner: str = "") -> C
     service, now = InventoryService(store, clock=clock), clock()
     seats = _seats(tenant)
     by_sign_in = {seat.stands_for: seat for seat in seats if seat.stands_for}
-    label = f"Practice copy of {plain_label(tenant.label)}"
+    label = tenant.label if shown else f"Practice copy of {plain_label(tenant.label)}"
     store.put_tenant(tenant.model_copy(update={
         "synthetic": False, "practice_of": sample, "label": label,
         "principals": tuple(p.model_copy(update={"key": by_sign_in[p.key].key, "token": secrets.token_hex(16)})
@@ -215,7 +218,7 @@ class Practice:
     def shown(self, sample: str) -> Copy:
         with self._lock:
             if sample not in self._shown:
-                self._shown[sample] = build(self.store, sample, self.clock)
+                self._shown[sample] = build(self.store, sample, self.clock, shown=True)
             return self._shown[sample]
 
 

@@ -51,20 +51,21 @@ function form(id, title, hint, open, ...body) {
   return K.h("details", { class: "card section lc-form", id, open }, K.h("summary", {}, title, hint ? K.h("span", { class: "hint" }, hint) : null), body);
 }
 
-// Buttons that share one status line. Each says what it records; nothing is recorded where a field is missing.
+// Buttons that share one status line. Each says what it records. Where a field is missing, "build" answers with that
+// field and what it needs, and nothing is recorded.
 function actions(...made) {
   const status = K.h("p", { class: "lc-status", role: "status" });
   const buttons = made.filter(Boolean).map(({ id, label, primary, path, build, done }) => {
     const button = K.h("button", { type: "button", id, class: primary ? "primary" : null }, label);
     button.addEventListener("click", async () => {
       const body = build();
-      if (typeof body === "string") { status.textContent = `${body} Nothing was recorded.`; return; }
+      if (Array.isArray(body)) { K.mark(body[0], body[1]); status.textContent = "Nothing was recorded. See the field marked above."; return; }
       status.textContent = "Recording.";
       for (const b of buttons) b.disabled = true;
       try {
         const answer = await K.send(path, body);
         if (done) done(answer); else { K.state.lifecycleSays = answer.message || null; K.render(); }
-      } catch (error) { status.textContent = K.worded(`Not recorded: ${error.message}`); } finally { for (const b of buttons) b.disabled = false; }
+      } catch (error) { K.refused(status, error, "Not recorded"); } finally { for (const b of buttons) b.disabled = false; }
     });
     return button;
   });
@@ -77,6 +78,21 @@ function lines(rows, id) {
 
 // --- the bar --------------------------------------------------------------------------------------------------------
 
+// The eight stages on their own, for the bar and for every page that shows where a system stands.
+function stages(page) {
+  const { h } = K;
+  const reached = (s) => (s.reached_at ? K.day(s.reached_at) : s.due ? K.day(s.due) : "");
+  return h("ol", { class: "rail rail-eight" }, page.line.map((s) => {
+    const href = s.href && s.href.startsWith("/#/") ? K.link(s.href.slice(2)) : null;
+    return h("li", { class: `stage ${STATES.has(s.state) ? s.state : "none"}${s.current ? " current" : ""}`, "data-stage": s.key, "aria-current": s.current ? "step" : null },
+      h("span", { class: "stage-dot", "aria-hidden": "true" }),
+      h("span", { class: "stage-name" }, s.label),
+      h("span", { class: "stage-word" }, s.mark),
+      reached(s) ? h("span", { class: "stage-says" }, reached(s)) : null,
+      href && s.ref ? h("a", { class: "stage-says", href }, s.ref) : null);
+  }));
+}
+
 // Eight stages, each with a mark, a word for its state and the date it was reached. What each rests on is one press
 // away, so the bar itself is read at a glance.
 async function bar(assetId, verdict) {
@@ -84,24 +100,15 @@ async function bar(assetId, verdict) {
   const page = await lifecycle(assetId);
   if (!page) return null;
   const found = page.stage.stage === "found";
-  const reached = (s) => (s.reached_at ? K.day(s.reached_at) : s.due ? K.day(s.due) : "");
   const approval = page.approval_detail;
   const review = page.review;
   const rests = page.line.filter((s) => s.state !== "none" || s.basis || (s.mark !== "Not yet" && s.mark !== "Not started"));
   return h("div", { class: "card rail-card lc-bar", id: "lifecycle", "data-stage": page.stage.stage },
     h("p", { class: "lc-now", id: "lifecycle-now" }, h("strong", { class: "lc-label" }, page.stage.label),
       page.stage.since ? ` since ${K.day(page.stage.since)}` : "", `. ${K.worded(page.says)}.`.replace("..", ".")),
-    h("ol", { class: "rail rail-eight" }, page.line.map((s) => {
-      const href = s.href && s.href.startsWith("/#/") ? K.link(s.href.slice(2)) : null;
-      return h("li", { class: `stage ${STATES.has(s.state) ? s.state : "none"}${s.current ? " current" : ""}`, "data-stage": s.key, "aria-current": s.current ? "step" : null },
-        h("span", { class: "stage-dot", "aria-hidden": "true" }),
-        h("span", { class: "stage-name" }, s.label),
-        h("span", { class: "stage-word" }, s.mark),
-        reached(s) ? h("span", { class: "stage-says" }, reached(s)) : null,
-        href && s.ref ? h("a", { class: "stage-says", href }, s.ref) : null);
-    })),
+    stages(page),
     found ? null : lines([
-      ["Risk tier", page.tier ? [tag(page.tier_detail.label, TIER_KIND[page.tier.tier]), ` ${page.tier.reason} `, h("span", { class: "muted small" }, `${page.tier.basis}. ${page.tier_detail.review}.`)]
+      ["Risk tier", page.tier ? [tag(page.tier_detail.label, TIER_KIND[page.tier.tier]), ` ${K.cap(page.tier.reason.replace(/^(?:Low|Medium|High), /, ""))} `, h("span", { class: "muted small" }, `${page.tier.basis}. ${page.tier_detail.review}.`)]
         : [tag("Not set", "plain"), page.source_tier ? h("span", { class: "muted small" }, ` ${page.source_tier.says}`) : null]],
       ["Approval", tag(approval.label, APPROVAL_KIND[page.approval.state] || "plain"), ` ${approval.says}`,
         page.approval.expiry ? ` Until ${K.day(page.approval.expiry)}.` : "", approval.conditions ? [" On condition: ", h("q", {}, approval.conditions), "."] : null,
@@ -139,7 +146,7 @@ function tiering(questions, held, prefix) {
   };
   for (const [, el] of selects) el.addEventListener("change", show);
   show();
-  const missing = () => { const left = selects.filter(([, el]) => !el.value); return left.length ? `Answer "${left[0][0].label}". If nobody knows, choose "Not sure".` : null; };
+  const missing = () => { const left = selects.filter(([, el]) => !el.value); return left.length ? [left[0][1], `Answer "${left[0][0].label}". If nobody knows, choose "Not sure".`] : null; };
   return { fields: selects.map(([q, el]) => field(`${prefix}-${q.key}`, q.asks, el)), says, values, missing };
 }
 
@@ -172,7 +179,7 @@ async function forms(assetId) {
 
   if (can.accept) {
     const note = input("lc-accept-note", { maxlength: "300" });
-    const answer = (response) => () => (response !== "accept" && !note.value.trim() ? "Say why, or what you want to know first." : { role: "owner", response, ...(note.value.trim() ? { note: note.value.trim() } : {}) });
+    const answer = (response) => () => (response !== "accept" && !note.value.trim() ? [note, "Say why, or what you want to know first."] : { role: "owner", response, ...(note.value.trim() ? { note: note.value.trim() } : {}) });
     out.push(form("lc-accept", "Will you be accountable for it?", "your own answer", true,
       muted("You answer for what it does, attach its evidence and review it by its date. Accepting gives you no access."),
       field("lc-accept-note", "A note, or your question (needed to decline or to ask)", note),
@@ -188,7 +195,7 @@ async function forms(assetId) {
     out.push(form("lc-golive", "Record the go-live", "it starts nothing", open("lc-golive"),
       muted("The stage becomes In service, and the next review date is set from the tier."),
       field("lc-golive-on", "The day it was put to use, today or in the last 31 days", on),
-      actions({ id: "lc-golive-go", label: "Record go-live", primary: true, path: `${base}/go-live`, build: () => (on.value ? { on: on.value } : "Give the day it went live.") })));
+      actions({ id: "lc-golive-go", label: "Record go-live", primary: true, path: `${base}/go-live`, build: () => (on.value ? { on: on.value } : [on, "Give the day it went live."]) })));
   }
 
   if (can.review) {
@@ -202,8 +209,8 @@ async function forms(assetId) {
       field("lc-review-note", owns ? "A note (optional)" : "How they confirmed it, for example by email on a date", note),
       actions({ id: "lc-review-go", label: owns ? "Attest" : "Record their review", primary: true, path: `${base}/review`, build: () => {
         const left = boxes.filter(([, box]) => !box.checked);
-        if (left.length) return `Not confirmed: "${left[0][2]}". Where a line is not right, correct the record first.`;
-        if (!owns && !note.value.trim()) return "Say how they confirmed it.";
+        if (left.length) return [left[0][1], `Not confirmed: "${left[0][2]}". Where a line is not right, correct the record first.`];
+        if (!owns && !note.value.trim()) return [note, "Say how they confirmed it."];
         return { confirms: boxes.map(([key]) => key), ...(note.value.trim() ? { note: note.value.trim() } : {}) };
       } })));
   }
@@ -221,7 +228,7 @@ async function forms(assetId) {
     const who = h("select", { id: "lc-deputy-who" }, K.options(page.people, "Choose a person"));
     out.push(form("lc-deputy", "Name a deputy", "who answers when you cannot", open("lc-deputy"),
       field("lc-deputy-who", "Somebody on the current staff list", who),
-      actions({ id: "lc-deputy-go", label: "Ask them to be the deputy", primary: true, path: `${base}/deputy`, build: () => (who.value ? { person_id: who.value } : "Choose a person.") })));
+      actions({ id: "lc-deputy-go", label: "Ask them to be the deputy", primary: true, path: `${base}/deputy`, build: () => (who.value ? { person_id: who.value } : [who, "Choose a person."]) })));
   }
   if (page.intake) out.push(intakeCard(page));
   if (page.outcome) out.push(outcomeCard(page.outcome));
@@ -238,7 +245,7 @@ function approveForm(page, base, isOpen) {
   const note = area("lc-a-note");
   const path = `${base}/decision`;
   const seen = page.revision;
-  const other = (decision, ask) => () => (note.value.trim() ? { decision, seen, note: note.value.trim() } : ask);
+  const other = (decision, ask) => () => (note.value.trim() ? { decision, seen, note: note.value.trim() } : [note, ask]);
   const ready = !page.blocks.length;
   return form("lc-approve", page.approval.state === "out_of_date" ? "Approve it again, or refuse" : "Approve, refuse or ask for more", "under your own sign-in", isOpen || !ready,
     page.approval.state === "none" ? h("p", { class: "muted small" }, page.no_access) : null,
@@ -250,7 +257,7 @@ function approveForm(page, base, isOpen) {
         field("lc-a-conditions", "Conditions (optional)", conditions)),
       actions({ id: "lc-approve-go", label: "Approve this version", primary: true, path, build: () => {
         const left = [[version, "the version"], [expires, "the date it runs out"], [kept, "where the approval is kept"]].find(([el]) => !el.value.trim());
-        return left ? `Give ${left[1]}.` : { decision: "approve", seen, version: version.value.trim(), expires_on: expires.value, kept_in: kept.value.trim(), ...(conditions.value.trim() ? { conditions: conditions.value.trim() } : {}) };
+        return left ? [left[0], `Give ${left[1]}.`] : { decision: "approve", seen, version: version.value.trim(), expires_on: expires.value, kept_in: kept.value.trim(), ...(conditions.value.trim() ? { conditions: conditions.value.trim() } : {}) };
       } }),
     ] : h("div", { class: "verdict medium", id: "lc-blocks" }, h("strong", {}, "It cannot be approved yet"), h("ul", { class: "unknowns" }, page.blocks.map((b) => h("li", {}, `${b.says}. `, h("span", { class: "muted" }, `${b.who} settles it.`))))),
     h("div", { class: "lc-other" }, field("lc-a-note", "To refuse or to ask for more: your reason or your question", note),
@@ -264,9 +271,10 @@ function evidenceForm(page, base, isOpen) {
   const row = (e, always) => {
     const where = input(`lc-ev-${e.item}`, { maxlength: "300", placeholder: "A folder, a ticket, a document number" });
     const attach = page.can.evidence ? h("div", { class: "lc-attach" }, field(`lc-ev-${e.item}`, e.held ? "Kept somewhere else now" : "Where it is kept", where),
-      actions({ id: `lc-ev-${e.item}-go`, label: e.held ? "Replace the reference" : "Attach", path: `${base}/evidence`, build: () => (where.value.trim() ? { item: e.item, reference: where.value.trim() } : "Say where it is kept.") })) : null;
-    return h("li", { "data-item": e.item, "data-held": String(Boolean(e.held)) }, h("div", { class: "row" }, h("strong", {}, e.label), tag(e.held ? "Attached" : "Missing", e.held ? "ok" : "medium")),
+      actions({ id: `lc-ev-${e.item}-go`, label: e.held ? "Replace the reference" : "Attach", path: `${base}/evidence`, build: () => (where.value.trim() ? { item: e.item, reference: where.value.trim() } : [where, "Say where it is kept."]) })) : null;
+    return h("li", { "data-item": e.item, "data-held": String(Boolean(e.held)) }, h("div", { class: "row" }, h("strong", {}, e.label), tag(e.held ? (e.held.by_says ? "Reference attached" : "Recorded here") : "Missing", e.held ? "ok" : "medium")),
       h("p", { class: "muted small" }, e.means),
+      e.item === "exit_plan" && e.held && e.held.by_says ? h("p", { class: "muted small" }, "This is a reference to a document kept elsewhere. The exit plan recorded here, under Exit plan, is a separate record.") : null,
       e.held ? h("p", {}, "Kept in: ", K.named(e.held.reference), e.held.note ? [". ", K.named(e.held.note)] : null, e.held.by_says ? h("span", { class: "muted small" }, ` · ${e.held.by_says}, ${K.day(e.held.at)}`) : null) : null,
       attach && e.held && !always ? h("details", {}, h("summary", { class: "small" }, "Change"), attach) : attach);
   };
@@ -295,7 +303,7 @@ async function triageCard(itemId) {
   const item = page ? page.items.find((i) => i.id === itemId) : null;
   if (!item) return null;
   if (item.outcome) return outcomeCard(item.outcome);
-  if (!page.can_triage) return K.role() === "technician" ? null : muted(page.why_not);
+  if (!page.can_triage) return K.role() === "technician" ? null : K.standing(page.why_not);
   let chosen = null;
   const isAi = h("select", { id: "lc-triage-ai" }, h("option", { value: "" }, "Choose an answer"), h("option", { value: "ai" }, "Yes, it is AI"), h("option", { value: "not_sure" }, "Not sure yet"));
   const target = h("select", { id: "lc-triage-target" }, K.options(page.targets, "Choose a record"));
@@ -305,9 +313,9 @@ async function triageCard(itemId) {
     duplicate: "The two records stay apart. Nothing a source reported is joined.", not_allowed: "The security lead is asked to take it out of service. Nothing is stopped by this." };
   const effect = h("p", { class: "muted small", id: "lc-triage-says" });
   const go = actions({ id: "lc-triage-go", label: "Record the outcome", primary: true, path: "/v1/triage", build: () => {
-    if (!isAi.value && chosen !== "not_ai") return "Say whether it is AI.";
-    if (chosen === "duplicate" && !target.value) return "Choose the record it duplicates.";
-    if (!reason.value.trim()) return "Say why, in one line.";
+    if (!isAi.value && chosen !== "not_ai") return [isAi, "Say whether it is AI."];
+    if (chosen === "duplicate" && !target.value) return [target, "Choose the record it duplicates."];
+    if (!reason.value.trim()) return [reason, "Say why, in one line."];
     return { item_id: item.id, outcome: chosen, reason: reason.value.trim(), ...(chosen === "not_ai" ? {} : { is_ai: isAi.value }), ...(chosen === "duplicate" ? { target_id: target.value } : {}) };
   }, done: (made) => { K.state.lifecycleSays = made.says; if (chosen === "not_allowed" && made.asset) location.hash = K.link(`/asset/${made.asset.id}`); else K.render(); } });
   const add = h("a", { class: "next", id: "lc-triage-add", href: K.link("/propose", { from: item.id }) }, "Fill in its intake");
@@ -359,8 +367,8 @@ async function viewPropose() {
     [decisions, "the decisions it makes or informs"], [golive, "the planned go-live date"]];
   const build = () => {
     const left = needed.find(([el]) => !el.value.trim());
-    if (left) { left[0].focus(); return `Give ${left[1]}.`; }
-    if (found && !isAi.value) return "Say whether it is AI.";
+    if (left) return [left[0], `Give ${left[1]}.`];
+    if (found && !isAi.value) return [isAi, "Say whether it is AI."];
     const answers = t.missing();
     return answers || { name: name.value.trim(), type: type.value, purpose: purpose.value.trim(), business_unit: unit.value.trim(), owner_id: owner.value, vendor: vendor.value.trim(), model: model.value.trim(),
       ...(version.value.trim() ? { version: version.value.trim() } : {}), data_touched: data.value.trim(), decisions: decisions.value.trim(), go_live: golive.value, ...t.values(),
@@ -389,7 +397,7 @@ function newOwner(select) {
   const team = input("lp-new-team", { maxlength: "80" });
   const status = h("p", { class: "muted small", role: "status", id: "lp-new-status" });
   const asked = h("div", {});
-  const box = h("details", { id: "lp-new-owner" }, h("summary", { class: "small" }, "They are not on the list"));
+  const box = h("details", { id: "lp-new-owner" }, h("summary", { class: "small" }, "They are not on the staff list"));
   const chosen = (person) => {
     if (!Array.from(select.options).some((o) => o.value === person.id)) select.append(h("option", { value: person.id }, person.name));
     select.value = person.id;
@@ -397,7 +405,7 @@ function newOwner(select) {
     status.textContent = `${person.name} is chosen as owner.`;
   };
   const add = async (extra) => {
-    if (!name.value.trim()) { status.textContent = "Give their name. Nothing was recorded."; return; }
+    if (!name.value.trim()) { K.missing(status, "Give their name. Nothing was recorded.", name); return; }
     status.textContent = "Recording.";
     try {
       const made = await K.send("/v1/people/records", { name: name.value.trim(), ...(team.value.trim() ? { team: team.value.trim() } : {}), ...extra });
@@ -405,9 +413,9 @@ function newOwner(select) {
       status.textContent = made.says;
       const button = (id, label, same) => { const b = h("button", { type: "button", id }, label); b.addEventListener("click", () => add({ same_as: same })); return b; };
       K.fill(asked, made.matches.map((m, i) => h("p", {}, `${m.says} `, button(`lp-same-${i}`, "Yes, the same person", m.id))), button("lp-new-anyway", "No, somebody new", "new"));
-    } catch (error) { status.textContent = K.worded(`Not recorded: ${error.message}`); }
+    } catch (error) { K.refused(status, error, "Not recorded"); }
   };
-  const go = h("button", { type: "button", id: "lp-new-go" }, "Put them on the list");
+  const go = h("button", { type: "button", id: "lp-new-go" }, "Add them to the staff list");
   go.addEventListener("click", () => add({}));
   box.append(field("lp-new-name", "Their name", name), field("lp-new-team", "Team (optional)", team), go, status, asked);
   return box;
@@ -429,6 +437,7 @@ export function install(kit) {
   kit.provide("approvalRecord", async (assetId) => slotApproval(await lifecycle(assetId)));
   // For the page of a system's record: the bar on its own, and the forms this sign-in may use now.
   kit.provide("lifecycleBar", (assetId, verdict) => bar(assetId, verdict));
+  kit.provide("stages", async (assetId) => { const page = await lifecycle(assetId); return page ? { row: stages(page), line: page.line } : null; });
   kit.provide("lifecycleForms", (assetId) => forms(assetId));
   kit.provide("triageCard", (itemId) => triageCard(itemId));
 
@@ -446,9 +455,4 @@ export function install(kit) {
     }
     return null;
   });
-  kit.contribute("glossary", () => [
-    { term: "Risk tier", means: "Low, medium or high, worked out from five answers under an example scheme that ships with DeputyGuard. It says which evidence is needed, who approves and how often the system is reviewed." },
-    { term: "Attestation", means: "The accountable owner's statement, under their own sign-in, that a system's record is still right. One entered by IT says so and is not verified." },
-    { term: "Found item", means: "Something a source reported that is on no list here. It gets one outcome: added, not AI, a duplicate, or not allowed." },
-  ]);
 }

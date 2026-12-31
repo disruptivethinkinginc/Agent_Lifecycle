@@ -114,7 +114,7 @@ function markSeen(notices) {
       for (const n of notices) await K.send(`/v1/me/attention/${n.id}/acknowledge`, {});
       K.render();
     } catch (error) {
-      status.textContent = `Not recorded: ${error.message}`;
+      K.refused(status, error, "Not recorded");
     }
   });
   return [button, status];
@@ -205,7 +205,7 @@ export function queue(page, extras) {
   const emptyWords = {
     needs: page.read_only ? "Nothing has been routed to this role to read. The next tab shows what the people who run this workspace have open."
       : "Nothing needs you from what this workspace holds. The next tab shows what is waiting on other people.",
-    others: "Nothing is waiting on anybody else from what this sign-in may read.",
+    others: "Nothing is waiting on anybody else from what your role may read.",
     watching: "Nothing is being watched. A boundary no source covers, or a source that is out of date, would be listed here.",
   };
   const tabs = page.tabs.map((tab) => {
@@ -228,7 +228,7 @@ export function queue(page, extras) {
       h("span", { class: "wb-tip", id: "queue-order", tabindex: "0", role: "note", "data-tip": page.order_rule, "aria-label": `Order. ${page.order_rule}` }, "Order")),
     none,
     h("ol", { class: "queue plain wb-rows", id: "queue" }, cards.map((c) => c.el)),
-    h("p", { class: "muted small", id: "attention-says" }, page.no_date ? `${K.count(page.no_date, "row")} ${page.no_date === 1 ? "has" : "have"} no date set. ` : "", page.says));
+    page.no_date ? h("p", { class: "muted small", id: "attention-says" }, `${K.count(page.no_date, "row")} ${page.no_date === 1 ? "has" : "have"} no date set.`) : null, K.limit({ id: "attention-rule" }, page.says));
 }
 
 // --- the role's panels -------------------------------------------------------------------------------------------
@@ -269,10 +269,4 @@ export function install(kit) {
   K = kit;
   // The number of Needs-you rows for whoever is looking: the navigation's badge shows this and nothing else.
   kit.provide("needsYou", needsYou);
-  kit.contribute("glossary", () => [
-    { term: "Needs you", means: "The rows of the workbench whose next action is yours: assigned to you by name, or to the role you hold here while nobody is named. The count beside Workbench in the menu is the number of these rows." },
-    { term: "Waiting on others", means: "Rows whose next action belongs to another person or role. They are listed so that you can see them, and nothing is asked of you." },
-    { term: "Watching", means: "What nobody can act on from here yet, such as a boundary no source covers. It is listed so that a gap is never read as nothing." },
-    { term: "Mark as seen", means: "A record that you read a notice. It does not do the work: the row stays where it is until the thing itself is done." },
-  ]);
 }

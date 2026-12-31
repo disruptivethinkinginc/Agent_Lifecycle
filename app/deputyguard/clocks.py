@@ -52,7 +52,7 @@ ORIGINS = {"quarantine": ("qtn", "an out of service (quarantine) case", "/quaran
 NO_RULE_SET = ("This incident has no rule set, so it has no clocks. A clock exists only under requirements a named "
                "approver switched on. That is not a statement that nothing is due.")
 SAYS = ("Due times worked out from facts a person recorded and from example rules a named approver switched on. "
-        "Not a legal conclusion: a qualified person reviews each classification and each count. DeputyGuard "
+        "Not a legal conclusion: a qualified person checks each classification and each count. DeputyGuard "
         "notifies nobody outside the company and files nothing.")
 STATE_CODE = ob.JURISDICTION
 
@@ -158,7 +158,7 @@ def _people_says(p: dict) -> str:
     text += " A missing log excludes nobody"
     text += (f": the {p['unlogged']} people whose access cannot be shown either way stay in."
              if p["unlogged"] else ".")
-    return text + f" This is a count for a qualified person to review, not a finding that {n} disclosures took place."
+    return text + f" This is a count for a qualified person to check, not a finding that {n} disclosures took place."
 
 
 # --- one calculation ----------------------------------------------------------------------------------------------
@@ -198,7 +198,7 @@ def _condition(rule: dict, event: str | None, people: dict | None, events: dict)
             met = {">=": value >= limit, "<": value < limit, ">": value > limit}[over]
             verdicts.append(met)
             if not met:
-                why.append(seen + " Not a legal conclusion: a qualified person reviews the counts.")
+                why.append(seen + " Not a legal conclusion: a qualified person checks the counts.")
     if False in verdicts:
         return False, [w for w in why if "not been" not in w]
     return (None if None in verdicts else True), why
@@ -491,10 +491,10 @@ class Clocks:
             status = "running"
             says = f"Running from {noun}. Nothing is recorded as done yet."
         if force["proposed"]:
-            says += (" The newest calculation would end this clock. It stays in force until counsel reviews that."
+            says += (" The newest calculation would end this clock. It stays in force until counsel checks that."
                      if force["proposed"]["effect"] == "would_end" else
                      " The newest calculation would move the due time later. The earlier one stays in force until "
-                     "counsel reviews that.")
+                     "counsel checks that.")
         # A target a person set stands for as long as it is not after the legal date. That date is never moved by it.
         chosen = inc["targets"].get(clock_id)
         chosen = chosen if started and chosen and _moment(chosen) <= _moment(entry["legal_due_utc"]) else None
@@ -578,7 +578,7 @@ class Clocks:
                                 "says": f"{ob.FACTS[name].capitalize()} has not been confirmed."})
             if live and live[-1]["review"] is None:
                 out.append({"what": "unreviewed_calculation", "incident": ref, "calculation": live[-1]["number"],
-                            "at": iso(live[-1]["at"]), "says": "The newest calculation has not been reviewed by counsel."})
+                            "at": iso(live[-1]["at"]), "says": "The newest calculation has not been checked by counsel."})
         return out
 
     # -- reads --
@@ -755,7 +755,7 @@ class Clocks:
             elif event.kind == "calculation_reviewed":
                 rows.append({**row, "kind": "decision",
                              "text": f"Calculation {p['calculation']} {'confirmed' if p['outcome'] == 'confirmed' else 'returned'} "
-                                     "on review."})
+                                     "when it was checked."})
             elif event.kind == "clock_decided":
                 title = titles.get(event.subject, "a requirement")
                 rows.append({**row, "kind": "decision",
@@ -859,7 +859,7 @@ class Clocks:
                             "client_information": "not_known", "sender": None}
         said = self.ws.typed_text(what_happened, "what_happened", 600, required=False) or before["what_happened"]
         if not said:
-            raise InvalidRequest("Say what happened, in a sentence or two.")
+            raise InvalidRequest('Fill in "what happened", in a sentence or two.')
         told = before["provider_told_at"]
         if provider_told_at not in (None, ""):
             try:
@@ -1062,11 +1062,11 @@ class Clocks:
         if outcome not in ("confirmed", "returned"):
             raise InvalidRequest("outcome must be confirmed or returned.")
         if calc["review"] is not None:
-            raise CaseRefused("already_reviewed", "That calculation has been reviewed. A change is a new calculation.")
+            raise CaseRefused("already_reviewed", "That calculation has been checked. A change is a new calculation.")
         if calc["by"] == ctx.principal:
-            raise CaseRefused("own_calculation", "A review is somebody else's. You recorded this calculation.")
+            raise CaseRefused("own_calculation", "A second check is somebody else's. You recorded this calculation.")
         if calc["number"] != inc["calculations"][-1]["number"]:
-            raise CaseRefused("not_newest", "Only the newest calculation is reviewed. The earlier ones are kept as "
+            raise CaseRefused("not_newest", "Only the newest calculation is checked. The earlier ones are kept as "
                                             "they were.")
         self.store.append_event(view.tenant.id, "calculation_reviewed", subject=incident_id, actor=ctx.principal,
                                 at=self.inv.clock(), payload={

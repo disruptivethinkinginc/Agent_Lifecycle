@@ -307,7 +307,7 @@ class Service:
         if listed and "ownership.assign" in held:
             proposal = self.ws._assignments(an).get(agent.key)                                  # noqa: SLF001
             if change is not None and "changes.route" in held and self.inv.plan_allows(ctx, "approvals"):
-                return step("change", "Review the new access", "It gained access that nobody approved.",
+                return step("change", "Decide on the new access", "It gained access that nobody approved.",
                             needs="changes.route", at="change-review", card="open-here")
             if proposal is not None and proposal.state == "awaiting_acceptance":
                 return step("answer", "Record the owner's answer",

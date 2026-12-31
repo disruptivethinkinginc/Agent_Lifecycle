@@ -57,7 +57,7 @@ def test_a_product_that_appears_after_the_baseline_is_one_decision():
 
     finding = only(today(world)["needs_decision"])
     assert (finding["rule"], finding["baseline"], finding["supporting_records"]) == ("unreviewed_ai", False, 6)
-    assert "6 devices" in finding["title"] and finding["next_step"] == "Review product once"
+    assert "6 devices" in finding["title"] and finding["next_step"] == "Triage product once"
     assert finding["first_seen"] == D2
     assert only(c for c in changes(world, since=D1) if c["type"] == "product_appeared")["subject"]["name"] == "Perplexity"
 
@@ -208,7 +208,7 @@ def test_a_new_path_to_external_send_is_one_change_and_potential_is_not_observed
     assert "send outside the company" in change["title"]
     assert (change["confidence"], change["first_seen"], change["baseline"]) == ("potential", D2, False)
     assert "No sending has been observed" in change["detail"]
-    assert change["next_step"] == "Review new access"
+    assert change["next_step"] == "Decide on new access"
 
     # A partial page that omits the binding resolves nothing, and says it cannot recheck.
     world.load(W, platform_run("plat-3", D3, *later(base, "plat-3", D3), complete=False,

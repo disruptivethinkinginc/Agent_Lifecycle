@@ -57,15 +57,15 @@ STEP_KIND = {"accept": "Ownership", "owner": "Ownership", "tier": "Proposed", "e
              "not_allowed": "Not allowed", "rules": "Rule sets"}
 GAP_ASK = {"vendor_revision": "Chase the vendor score revision", "notice_reference": "Chase the notice reference",
            "input_record": "Chase the input record", "model_version": "Chase the model version",
-           "reviewer_record": "Chase the reviewer's record"}
+           "reviewer_record": "Chase the approver's record"}
 GAP_WORDS = {"vendor_revision": "the vendor score's revision", "notice_reference": "the notice reference",
              "input_record": "the input record", "model_version": "the model version",
-             "reviewer_record": "the reviewer's record"}
+             "reviewer_record": "the approver's record"}
 # A reader's own step on a case: the control that records it, and what its button says.
-DESK = {"access_request": ("decide", "Decide the request"), "access_draft": ("submit", "Send for review"),
-        "release_plan": ("release-decide", "Review the release plan"), "draft_case": ("confirm", "Confirm the plan"),
-        "overdue_review": ("extend", "Extend the review"), "case_changed": ("case-watch", "Review what is new"),
-        "retirement_plan": ("approve", "Review the plan"), "retirement_sign": ("sign", "Read and sign"),
+DESK = {"access_request": ("decide", "Decide the request"), "access_draft": ("submit", "Send for approval"),
+        "release_plan": ("release-decide", "Decide on the release plan"), "draft_case": ("confirm", "Confirm the plan"),
+        "overdue_review": ("extend", "Move the check-back date"), "case_changed": ("case-watch", "Decide on what is new"),
+        "retirement_plan": ("approve", "Decide on the plan"), "retirement_sign": ("sign", "Read and sign"),
         "disposal_clearance": ("clear", "Read the list and decide"), "disposal_sign": ("sign", "Compare and sign"),
         "hold_question": ("hold-questions", "Answer the question")}
 # What a button says where the step is somebody else's: it opens the thing and promises nothing more.
@@ -130,7 +130,7 @@ QUICK = {
                 ("Read the workspace log", "/log", "log.read")),
     "board": (("Print the brief", "/brief", None), ("Compare with earlier periods", "/trend", None),
               ("Read the words used here", "/words", None)),
-    "records": (("Review a disposal list", "disposal#clear", "destruction.review"),
+    "records": (("Decide on a disposal list", "disposal#clear", "destruction.review"),
                 ("Record retention", "/retention?for=records#choose-one", "records.manage"), ("Read the disposition log", "/retention", None)),
     "privacy": (("Record an incident", "/deadlines#incident-report-form", "incidents.manage"),
                 ("Record retention", "/retention?for=records#choose-one", "records.manage"), ("Read the one-page brief", "/brief", None)),
@@ -307,7 +307,7 @@ class Service:
             order_rule=ORDER_RULE, alerts=alerts, rows=rows, no_date=sum(1 for row in rows if row["no_date"]),
             modules=modules, quick_actions=self._quick(ctx, tenant, role, seen),
             next_step={"ask": first["ask"], "why": first["why"], "action": first["action"]} if first else None,
-            says="Worked out from what this sign-in may read. A row is one object and one ask; notices about the same "
+            says="Worked out from what your role may read. A row is one object and one ask; notices about the same "
                  "thing are folded into it. Marking a notice as seen does not do the work.")
 
     def own_rows(self, ctx: AuthContext) -> list[dict]:
@@ -499,7 +499,7 @@ class _Gather:
                 return
             label = next((a.get("label") for a in f.get("next_actions", []) if _path(a.get("console"))), "Open")
             self.add(kind="Decision" if key == "decide" else "Found at the first import" if key == "baseline" else
-                     "Waiting on acceptance" if key == "acceptance" else "Waiting on a review",
+                     "Waiting on acceptance" if key == "acceptance" else "Waiting on a decision",
                      key=key, obj={"type": subject["type"], "id": subject.get("id") or f["id"], "label": subject.get("name") or "A system"},
                      ask_key=f["rule"] if key == "decide" else key, ask=f["title"],
                      why=f.get("consequence_says") or f["detail"], actor=actor, mine=mine, due=f.get("due"),
@@ -1131,7 +1131,7 @@ class _Gather:
         lines += [(name, "not connected", "/sources") for name in counted.get("not_connected", [])]
         bar = {"figure": counted["connected"], "of": counted["expected"],
                "label": coverage_says(counted["expected"], counted["connected"], counted["current"])}
-        return "Sources and imports", lines, "Every expected source is connected and up to date.", ("See all sources", "/sources"), bar
+        return "Sources and imports", lines, "Every expected source is connected and up to date." if counted["expected"] else "Add a list and its source is shown here.", ("See all sources", "/sources"), bar
 
     def m_unowned(self):
         agents = (self.read("agents_list", limit=200) or {}).get("agents")
@@ -1147,7 +1147,7 @@ class _Gather:
         counted = ((getattr(self, "setup_page", None) or {}).get("coverage") or {}).get("reviewed")
         if counted and counted.get("not_reviewed"):
             lines.append((f"{_plural(counted['not_reviewed'], 'system')} not reviewed", f"of {counted['of']}", "/inventory/assets"))
-        return "Unowned and unreviewed", lines, "Every system names an accountable owner and has been reviewed.", ("See the inventory", "/inventory/assets")
+        return "Without an owner or a review", lines, "Every system names an accountable owner and has been reviewed." if agents else "No system is in the inventory yet.", ("See the inventory", "/inventory/assets")
 
     def m_exit_plans(self):
         page = self.read("contracts_list")
@@ -1162,7 +1162,7 @@ class _Gather:
             lines.append((f"{t['incomplete']} incomplete", None, "/inventory/contracts"))
         if t.get("needs_refresh"):
             lines.append((f"{t['needs_refresh']} to look at again", None, "/inventory/contracts"))
-        return "Exit plans", lines, "Every system has a complete exit plan.", ("See all exit plans", "/inventory/contracts"), bar
+        return "Exit plans", lines, "Every system has a complete exit plan." if t["assets"] else "No system is in the inventory yet.", ("See all exit plans", "/inventory/contracts"), bar
 
     def m_leaving(self):
         page = self.read("owners_list")
@@ -1202,7 +1202,7 @@ class _Gather:
             return None
         lines = [((s.get("asset") or {}).get("name") or "A system", f"{_plural(len(s.get('work', [])), 'item')} given to you",
                   _path(s.get("console")) or "/mine") for s in page.get("systems", [])]
-        empty = "No system names you yet." if page.get("person") else (page.get("note") or "Nothing is addressed to this sign-in yet.")
+        empty = "No system names you yet." if page.get("person") else (page.get("note") or "Nothing is addressed to you yet.")
         return "My systems", lines, empty, ("Open my systems", "/mine")
 
     def m_upcoming_reviews(self):
@@ -1241,15 +1241,16 @@ class _Gather:
         page = self.read("exams_list")
         if page is None:
             return None
-        lines = []
+        lines, sampled = [], 0
         for exam in page["exams"][:3]:
+            sampled += exam.get("sampled") or 0
             gaps = self.read("evidence_gaps", exam_id=exam["id"])
             for d in (gaps or {}).get("decisions", []):
                 if not d["supported"]:
                     missing = " and ".join(GAP_WORDS.get(m, m.replace("_", " ")) for m in d.get("missing", []))
                     lines.append((f"{d['ref']} · missing {missing}", "exception case open" if d.get("exception") else "no exception case",
                                   f"/decision/{d['id']}"))
-        return "Evidence gaps", lines, "Every sampled decision has its support on record.", ("See all examinations", "/reports/reviews")
+        return "Evidence gaps", lines, "Every sampled decision has its support on record." if sampled else "No decision has been sampled yet.", ("See all examinations", "/reports/reviews")
 
     def m_brief(self):
         return ("The brief", [("One page: counts, dates and who decides", "Staff are given by role, not by name.", "/brief")], None,

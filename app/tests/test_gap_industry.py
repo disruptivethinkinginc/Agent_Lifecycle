@@ -231,7 +231,7 @@ def test_g122_the_insurer_sample_says_which_lines_are_in_scope_and_that_claims_i
     lines = {p["label"]: p for p in page["parts"] if p["kind"] == "line"}
     assert lines["Underwriting"]["state"] == "in_scope" and lines["Pricing"]["state"] == "in_scope"
     claims = lines["Claims"]
-    assert claims["state"] == "no_source" and claims["state_words"] == "Not assessed: no source connected"
+    assert claims["state"] == "no_source" and claims["state_words"] == "No source connected"
     assert "not a finding that" in claims["says"] and "clear" in claims["says"]
     assert [s["name"] for s in claims["systems"]] == ["Claims Triage Draft"]
     assert claims["recorded"]["by_says"] == "Priya Nair (sample person), Compliance officer"
@@ -246,11 +246,11 @@ def test_g125_the_utility_sample_marks_operational_technology_as_not_assessed_by
     page = boundary(w, who)
     zone = only(p for p in page["parts"] if p["kind"] == "zone" and p["state"] == "out_by_choice")
     assert "operational technology" in zone["label"].lower()
-    assert zone["state_words"] == "Not assessed, by choice"
+    assert zone["state_words"] == "Left out by choice"
     assert "not a finding that" in zone["says"] and "clear" in zone["says"]
     inside = only(zone["systems"])
     assert page["assets"][inside["id"]]["state"] == "out_by_choice"
-    assert page["assets"][inside["id"]]["says"].startswith("Not assessed, by choice")
+    assert page["assets"][inside["id"]]["says"].startswith("It is inside \"") and "Nothing about it is read" in page["assets"][inside["id"]]["says"]
     corporate = only(p for p in page["parts"] if p["kind"] == "zone" and p["state"] == "in_scope")
     assert len(corporate["systems"]) >= 2
     # The finance assistant is outside the utility rule set on a recorded basis, and somebody else agreed.
@@ -270,7 +270,7 @@ def test_industry_a_person_states_what_is_in_scope_and_a_part_left_out_is_never_
             "note": "Only approved exports leave the control room", "asset_ids": [asset_id]}
     made = part(ok(send(own, "/v1/boundary", body, SEC, workspace=own.ws)), "Control room")
     assert made["revision"] == 1 and made["recorded"]["by"] == SEC and made["systems"][0]["id"] == asset_id
-    assert made["state_words"] == "Not assessed, by choice" and "not a finding that" in made["says"]
+    assert made["state_words"] == "Left out by choice" and "not a finding that" in made["says"]
     assert boundary(own)["assets"][asset_id]["part"] == "Control room"
     # Said again, it is a new revision of the same part; the earlier one is kept.
     again = part(ok(send(own, "/v1/boundary", {**body, "state": "in_scope", "asset_ids": []})), "Control room")
@@ -479,9 +479,9 @@ def test_industry_console_the_first_screen_offers_a_sample_for_each_kind_and_eac
     assert "Odalys Brennan (sample person), Privacy officer" in clinic["recorded"]
     assert clinic["form"] is False and clinic["disclosures"] is True and "discovery date" in clinic["note"]
     utility = s["utility"]
-    assert "Not assessed, by choice" in utility["states"] and "In scope" in utility["states"]
+    assert "Left out by choice" in utility["states"] and "In scope" in utility["states"]
     assert any("not a finding that" in line for line in utility["says"])
-    assert utility["system"].startswith("Not assessed, by choice")
+    assert utility["system"].startswith("Left out by choice")
     assert "Claims · Line of business" in s["insurer"]["parts"] and "not a finding that" in s["insurer"]["claims"]
     # A sample is read-only: no button, no write, no dead control, nothing fetched from anywhere else.
     assert s["insurer_line"]["tables"] == 0 and "Claims" in s["insurer_line"]["says"] and s["insurer_line"]["href"].startswith("#/inventory/coverage")
@@ -502,7 +502,7 @@ def test_industry_console_the_question_is_asked_once_with_nothing_chosen_and_the
     # A small business is pointed at sample files that look like a studio, on the screen where files are chosen.
     assert k["files"].startswith("Small business or studio") and "samples/studio" in k["files"]
     assert "studio-devices.csv" in k["files"] and "invented" in k["files"]
-    assert any("Imaging network" in row and "Not assessed, by choice" in row for row in k["stated"])
+    assert any("Imaging network" in row and "Left out by choice" in row for row in k["stated"])
     assert k["stated_line"].startswith("1 part of the organisation stated, 1 not assessed: Imaging network.")
     assert [p["state"] for p in seen["stored"]["parts"]] == ["out_by_choice"]
     assert k["dead_controls"] == [] and k["console_errors"] == [] and k["requests_elsewhere"] == []

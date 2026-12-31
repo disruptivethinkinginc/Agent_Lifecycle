@@ -17,23 +17,6 @@ export const WRITES = [
   /^\/v1\/retirements\/ret_[0-9a-f]{20}\/recovery-drills$/, /^\/v1\/retirements\/ret_[0-9a-f]{20}\/replacement$/,
 ];
 
-const GLOSSARY = [
-  ["Disposal list", "The items a disposal case covers, taken from the retirement case. Each line says who holds the item and which system reports on it."],
-  ["Clearance", "A second person's permission to begin work on a disposal list. It proves nothing by itself, and it is kept with their name, the time and the exact list they read."],
-  ["Clearance in part", "A clearance for some items of the list only. Work is handed off for those items, and nothing is signed until the whole list is cleared."],
-  ["Recoverable until", "The last day a copy can still be brought back. One date is shown with its source. Where two sources differ, both are shown and the later one governs."],
-  ["Retention rule", "How long a kind of record is kept and from when, as a member typed it. An example, not legal advice."],
-  ["Record set", "Records a system leaves behind, where they are kept, who holds them and until when."],
-  ["Copy held outside", "A copy a vendor or an AI provider holds. It is never on a disposal list, because nothing here can reach it."],
-  ["Proof of disposal from its holder", "A report from the system that governs an item, with that system's own reference, saying the item is gone."],
-  ["Sample proof-of-disposal document", "A page that sets out a signed disposal case. Always a sample, never an actual certificate."],
-  ["Retirement Evidence Record", "What each system reported about a retired system, within the checked scope. Not erasure and not a certificate."],
-  ["Recovery plan", "How a backup would be restored apart from service, and how what was removed is removed again before release."],
-  ["Restore drill", "A practice restore that somebody ran elsewhere and typed in here. Entered, not verified."],
-  ["Recipe", "The reason and declared items of one retirement case, kept to start the next one from."],
-  ["Disposition log", "One list of what is kept, held, still recoverable and reported gone across every case."],
-];
-
 export function install(kit) {
   const { h, get, link, table, head, tag, field, recorder, section, download, when, day, count, list, named } = kit;
   const text = (id, max, value) => h("input", { type: "text", id, maxlength: String(max), autocomplete: "off", value: value || null });
@@ -203,7 +186,7 @@ export function install(kit) {
       replaced ? h("div", { class: "card", id: "replacements" }, h("h3", {}, "What could take over from it"),
         replaced.recorded ? h("p", { id: "replaced-by" }, replaced.recorded.says) : null,
         replaced.suggestions.length ? h("ul", { class: "unknowns", id: "suggestions" }, replaced.suggestions.map((s) => h("li", {}, h("a", { href: link(`/asset/${s.id}`) }, named(s.name)), ` · ${s.because}`)))
-          : h("p", { class: "muted" }, "Nothing on your systems list is close enough to suggest."),
+          : h("p", { class: "muted" }, "Nothing in the inventory is close enough to suggest."),
         h("p", { class: "muted small" }, replaced.says)) : null);
   }
 
@@ -288,7 +271,7 @@ export function install(kit) {
     if (page.can.write) {
       const summary = text("plan-summary", 400, page.plan && page.plan.summary), isolation = text("plan-isolation", 300, page.plan && page.plan.isolation), reapply = text("plan-reapply", 300, page.plan && page.plan.reapply);
       planForm = h("div", { class: "card", id: "plan-form" }, h("h3", {}, page.plan ? "Rewrite the recovery plan" : "Write the recovery plan"),
-        h("p", { class: "muted small" }, "A rewritten plan is a draft again until someone else reviews it."),
+        h("p", { class: "muted small" }, "A rewritten plan is a draft again until someone else approves it."),
         field("plan-summary", "What would be restored, and when", summary), field("plan-isolation", "Where it is restored, apart from service", isolation),
         field("plan-reapply", "How what was removed is removed again before release", reapply),
         h("div", { class: "row" }, recorder("plan-save", "Save the plan", true, () => filled({ summary, isolation, reapply }), `${base}/recovery-plan`)));
@@ -315,8 +298,8 @@ export function install(kit) {
     if (page.can.review && page.plan && !page.plan.review) {
       const why = text("review-note", 300);
       const decided = (decision) => () => filled({ decision, note: why });
-      reviewForm = h("div", { class: "card", id: "review-form" }, h("h3", {}, "Review the recovery plan"),
-        h("p", { class: "muted small" }, "The person who wrote a plan cannot review it."),
+      reviewForm = h("div", { class: "card", id: "review-form" }, h("h3", {}, "Decide on the recovery plan"),
+        h("p", { class: "muted small" }, "The person who wrote a plan cannot approve it."),
         field("review-note", "Why (needed to send it back)", why),
         h("div", { class: "row" }, recorder("plan-accept", "Accept the plan", false, decided("approve"), `${base}/recovery-plan/review`),
           recorder("plan-send-back", "Send it back", false, decided("reject"), `${base}/recovery-plan/review`)));
@@ -331,7 +314,7 @@ export function install(kit) {
         h("dl", { class: "doc-stamp" }, h("dt", {}, "What would be restored"), h("dd", {}, page.plan.summary), h("dt", {}, "Where, apart from service"), h("dd", {}, page.plan.isolation),
           h("dt", {}, "Removed again before release"), h("dd", {}, page.plan.reapply)),
         h("p", { class: "muted small" }, `Written by ${kit.actor(page.plan.written_by)} · ${when(page.plan.written_at)}`,
-          page.plan.review ? ` · ${page.plan.review.decision === "approve" ? "accepted" : "sent back"} by ${page.plan.review.by_says} · ${when(page.plan.review.at)}${page.plan.review.note ? ` · ${page.plan.review.note}` : ""}` : " · not reviewed by anyone else yet")) : null,
+          page.plan.review ? ` · ${page.plan.review.decision === "approve" ? "accepted" : "sent back"} by ${page.plan.review.by_says} · ${when(page.plan.review.at)}${page.plan.review.note ? ` · ${page.plan.review.note}` : ""}` : " · not approved by anyone else yet")) : null,
       reviewForm, planForm,
       h("h2", {}, "Restore drills"),
       page.drills.length ? h("ul", { class: "unknowns", id: "drills" }, page.drills.map((d) => h("li", {}, tag(d.meets_the_rule ? "Met the rule, as entered" : "Did not meet the rule", d.meets_the_rule ? "plain" : "medium"), ` ${d.says}`)))
@@ -374,5 +357,4 @@ export function install(kit) {
     h("a", { href: link("/retention/recipes") }, "Recipes"), " start a retirement case for several systems from one that was already worked. ",
     h("a", { href: link("/retention/kinds") }, "Kinds of thing a case can hold"), "."));
 
-  kit.contribute("glossary", () => GLOSSARY.map(([term, means]) => ({ term, means })));
 }

@@ -138,7 +138,7 @@ function receiptForm(id, clocks, after) {
     try {
       await K.send(`/v1/deadlines/${which.value}/receipt`, { done_at: done.value, reference: where.value });
       if (after) after(); else K.render();
-    } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+    } catch (error) { K.refused(status, error, "Not recorded"); }
   });
   return h("div", { class: "cw-form", id },
     clocks.length > 1 ? field(`${slug}-clock`, "Which notice", which) : h("p", {}, h("strong", {}, clocks[0].title), clocks[0].to ? `, to ${clocks[0].to}` : ""),
@@ -468,7 +468,7 @@ async function askedOfMe() {
         ? receiptForm(`send-${a.id.slice(6, 46)}`, [{ id: a.clock_id, title: a.title, to: null, due_local: a.due_local, zone: a.zone }])
         : later(a, answerForm(`mine-${a.id.slice(6, 46)}`, a.type === "exception" ? { type: "exception", case_id: a.case_id, evidence: a.evidence }
           : { type: "evidence", kind: a.kind, asset_id: a.asset ? a.asset.id : "" }, null)))),
-    h("p", { class: "muted small" }, page.says));
+    K.brief(page.says, { class: "muted small" }));
 }
 
 // --- one row of the workbench: hand over, put off, comment --------------------------------------------------------
@@ -523,7 +523,7 @@ function itemForms(row, page) {
   const comment = text(`item-comment-${n}`, { maxlength: "300" });
   out.push(h("div", { class: "row wb-item-form" }, field(`item-comment-${n}`, "Comment", comment),
     recorder(`item-say-${n}`, "Add the comment", false, () => ({ item: row.id, text: comment.value }), "/v1/workbench/items/comments")));
-  out.push(h("p", { class: "muted small" }, page.says));
+  out.push(K.brief(page.says, { class: "muted small" }));
   return out;
 }
 
@@ -557,9 +557,9 @@ async function chooseOne() {
   const status = h("span", { class: "muted small", role: "status" });
   const go = h("button", { type: "button", class: "primary", id: "choose-go" }, "Ask them to own it");
   go.addEventListener("click", async () => {
-    if (!which.value || !who.value) { status.textContent = "Choose a system and a person. Nothing was recorded."; return; }
+    if (!which.value || !who.value) { K.missing(status, "Choose a system and a person. Nothing was recorded.", which, who); return; }
     status.textContent = "Recording.";
-    try { await K.send(`/v1/assets/${which.value}/owner`, { owner_id: who.value, role: "owner" }); location.hash = K.link(`/asset/${which.value}`); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+    try { await K.send(`/v1/assets/${which.value}/owner`, { owner_id: who.value, role: "owner" }); location.hash = K.link(`/asset/${which.value}`); } catch (error) { K.refused(status, error, "Not recorded"); }
   });
   return card("Name an owner", h("div", { class: "cw-grid" }, field("choose-system", "System", which), field("choose-person", "Who is asked", who)),
     h("p", { class: "muted small" }, "They accept or decline from their own workbench. Nothing is sent."), h("div", { class: "row" }, go, status));
@@ -589,9 +589,4 @@ export function install(kit) {
   kit.extend("retention.top", () => chooseOne());
   // The same panel for a page outside the case, such as a system's record.
   kit.provide("nextStep", ({ kind, id }) => (Object.hasOwn(PATHS, kind) ? panel(kind, id, null) : null));
-  kit.contribute("glossary", () => [
-    { term: "Next step", means: "At the top of every case: what is due, who does it and, when that is you, the control that records it. It is worked out from the case. Nothing is done by it." },
-    { term: "Second check", means: "A second person's reading of a decision and its basis. The person who decided never makes it, and it is not a legal conclusion." },
-    { term: "Put off", means: "A row kept out of your own Needs you until a date, with your reason. It changes no due date, and a legal deadline, anything a hold touches and anything overdue cannot be put off." },
-  ]);
 }

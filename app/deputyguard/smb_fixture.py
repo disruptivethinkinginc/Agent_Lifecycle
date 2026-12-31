@@ -296,6 +296,20 @@ def _register_runs() -> list[dict]:
     return [enrol, retired, removed]
 
 
+# The line of business and the team each entry of the systems list gives, the way a list with those columns would.
+# Nobody is shown as having entered them. The reconciliation script has no accountable owner; its team is the list's.
+PLACED = {"PAY-01": ("Payroll", "Payroll"), "HLP-05": ("Payroll", "Payroll"),
+          "INV-02": ("Accounts payable", "Finance operations"), "EXP-03": ("Accounts payable", "Finance operations"),
+          "REC-04": ("Month-end close", "Finance operations")}
+
+
+def place(store, tenant_id: str) -> None:
+    """Keep what the systems list says about line of business and team, as an import of such a list does."""
+    for key, (line, team) in PLACED.items():
+        store.append_event(tenant_id, "system_placed", subject=key, actor="fixture", at=syn.parse_timestamp(T_ENROL),
+                           payload={"line": line, "team": team, "source": "list"})
+
+
 def _platform_run(run_id: str, at: str, *, expense_listed: bool, mail_bound: bool) -> dict:
     rows = [
         syn.seen(run_id, at, WF_PAYROLL, display_name="Payroll Runner", state="on"),

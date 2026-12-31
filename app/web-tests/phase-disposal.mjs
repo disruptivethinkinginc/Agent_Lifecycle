@@ -158,7 +158,7 @@ export function phases(t) {
 
       await fresh("#/retention/kinds?as=operator", 'document.getElementById("kinds")', "the kinds of thing");
       out.kinds = { rows: await js('document.querySelectorAll("#kinds tbody tr").length'), added: await js('Array.from(document.querySelectorAll("#kinds tbody tr")).filter((r) => r.textContent.includes("Added")).length'),
-        not_added: await texts("#kinds-not-added li"), lede: await one("#main .lede"), buttons: await texts("#main button:not([aria-disabled])") };
+        not_added: await texts("#kinds-not-added li"), lede: await one("#main .lede"), about: await one("#about-data"), buttons: await texts("#main button:not([aria-disabled])") };
       await scan();
 
       // A recipe is saved from the retirement case, and a case is drafted for another system from it.

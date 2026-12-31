@@ -34,7 +34,7 @@ ROLES = ("technician", "viewer", "reviewer", "compliance", "legal", "auditor", "
 UNCOUNTED_ROLES = frozenset({"reviewer", "compliance", "legal", "auditor",
                              "owner", "board", "records", "privacy", "risk", "steward"})
 OPERATORS = (("operator", "Local operator"), ("operator-2", "Second local operator"),
-             ("reviewer", "Local reviewer"), ("compliance", "Local compliance officer"),
+             ("reviewer", "Local approver"), ("compliance", "Local compliance officer"),
              ("counsel", "Local counsel"), ("auditor", "Local auditor"), ("security", "Local security lead"),
              ("owner", "Local business owner"), ("board", "Local board reader"),
              ("records", "Local records manager"), ("privacy", "Local privacy officer"),
@@ -122,7 +122,7 @@ def create_workspace(store, account_key: str, name, *, now: datetime) -> TenantC
     label = clean_name(name)
     if store.memberships(account_key):
         raise entitlements.exceeded("Free", "workspaces", cap=1, used=len(store.memberships(account_key)),
-                                    message="This sign-in already has a workspace. This build keeps one per "
+                                    message="You already have a workspace. There is one for each "
                                             "sign-in.")
     tenant_id = "ws-" + secrets.token_hex(8)
     config = store.put_tenant(TenantConfig(id=tenant_id, label=label, synthetic=False, edition="Free",

@@ -26,7 +26,7 @@ STATUS_RANK = {"met": 0, "unverified": 1, "open": 2}
 
 USAGE_LABELS = {
     "agent_candidate": ("Agent candidate", "Confirm autonomy, owner and reach"),
-    "ai_use_observed": ("AI use observed", "Review business approval and data category"),
+    "ai_use_observed": ("AI use observed", "Check business approval and data category"),
     "potential_ai_use": ("Could be using AI, not seen doing so", "Ask owner about purpose"),
     "ai_capable": ("AI capable", "Inventory only"),
     "unknown": ("Unknown", "Restore coverage, do not mark clean"),

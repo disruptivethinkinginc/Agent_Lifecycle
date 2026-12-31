@@ -538,7 +538,7 @@ def test_dg03c_h01_five_hundred_split_across_two_states_opens_the_large_path_and
     assert large["status"] == "running" and large["legal_due_utc"] == "2027-02-20T05:59:59Z"
     assert annual["status"] == "not_opened" and annual["legal_due_utc"] is None
     assert media["status"] == "not_opened" and "320" in media["says"] and "more than 500" in media["says"]
-    assert "review" in media["says"].lower()
+    assert "a qualified person checks the counts" in media["says"]
     # 501 in one state: the media path opens as well. Stricter, so it applies before anyone reviews it.
     more = ok(record(r, opened, "One more person identified", in_scope=501, by_state=[{"state": "US-IL", "count": 501}]))
     assert clock(more, "media-notice")["status"] == "running" and clock(more, "media-notice")["review"] == "awaiting"
@@ -982,10 +982,10 @@ def test_dg03c_console_a_profile_activates_nothing_and_counsel_activates_the_pac
     assert "Active" in seen["pack_states"] and seen["requirements"] == 7
     assert seen["soft"] and set(seen["soft"]) == {"No legal due time"}          # guidance and policy carry none
     assert seen["not_assessed"] is True                      # nothing is inferred from the profile
-    assert (seen["decided"], seen["unknown"]) == ("Decided, not reviewed", "With counsel")
+    assert (seen["decided"], seen["unknown"]) == ("Decided, waiting for a second check", "With counsel")
     assert "counsel" in seen["unknown_with"].lower() or "legal" in seen["unknown_with"].lower()
     assert seen["own_review"] == 0                           # nobody reviews a decision of their own
-    assert seen["auditor_buttons"] == ["Agree", "Dispute"] and seen["reviewed"] == "Reviewed"
+    assert seen["auditor_buttons"] == ["Agree", "Dispute"] and seen["reviewed"] == "Second check made"
     assert seen["dead_controls"] == [] and seen["console_errors"] == [] and seen["requests_elsewhere"] == []
     assert set(seen["writes"]) <= set(seen["allowed_writes"])
 
@@ -1006,8 +1006,8 @@ def test_dg03c_console_a_clock_runs_from_a_fact_loosens_only_on_review_and_a_pre
     assert seen["confirmed"]["awaiting"] is False
     # A later trigger would loosen the deadline. The earlier one governs until counsel has reviewed the change.
     assert seen["second"]["due"] == first["due"] and seen["first"]["proposed"] == ""
-    assert seen["second"]["proposed"] == ("Change awaiting counsel's review Calculation 2 would move it to Wed 30 Dec "
-                                          "2026, 11:30 ET. Until it is reviewed, this due time stands.")
+    assert seen["second"]["proposed"] == ("Change awaiting counsel's check Calculation 2 would move it to Wed 30 Dec "
+                                          "2026, 11:30 ET. Until it is checked, this due time stands.")
     assert len(seen["pending"]) == 1 and seen["pending"][0].startswith("INC-0001")
     assert seen["third"]["due"] == "Wed 30 Dec 2026, 11:30 ET" and seen["third"]["awaiting"] is False
     assert seen["third"]["proposed"] == ""

@@ -24,16 +24,15 @@ let K = null;
 
 // The one scale of how firmly a thing is known. The words are the server's; these are its fallbacks and tones.
 const SCALE = {
-  system: ["Read from the system itself (a scripted connection in this build)", "ok"],
+  system: ["Read from the system itself (a simulated connection)", "ok"],
   file: ["From an uploaded file", "plain"],
   person: ["Entered by a person, not verified", "medium"],
   asked: ["Asked, not confirmed", "progress"],
   open: ["Not confirmed", "medium"],
   unknown: ["Not known", "unknown"],
 };
-const STAGES = ["Found", "Owned", "Exit plan agreed", "Out of service (quarantine)", "Retired", "Disposed of"];
 const MARK = { done: "Recorded", now: "In progress", open: "Open", none: "Not started", disputed: "Disputed" };
-const HELD_AS = { business: "accountable owner", technical: "technical owner", backup: "backup owner" };
+const HELD_AS = { business: "accountable owner", technical: "technical owner", backup: "deputy" };
 const CONSOLE = /^\/#(\/[a-z]+(?:\/[a-z]+)?(?:\/[a-z]+_[0-9a-f]{20})?)$/;
 const EVIDENCE_ID = /^ev_[0-9a-f]{20}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -121,15 +120,18 @@ export function evidenceNames(ids, label = "Evidence") {
 // --- the verdict and the rail ----------------------------------------------------------------------
 
 // The one line: stage · how firmly known · what remains. Where records disagree, that is said first.
-export function verdictLine(verdict, id = "verdict-line") {
+// `stage` is one of the eight, with how firmly that stage is known: the two are never taken from different records.
+export function verdictLine(verdict, id = "verdict-line", stage = null) {
   if (!K || !verdict) return null;
   const { h } = K;
   return h("p", { class: `verdict-line${verdict.disagrees ? " disputed" : ""}`, id },
     verdict.not_assessed ? [h("strong", { class: "verdict-outside" }, String(verdict.not_assessed)), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
     verdict.disagrees ? [h("strong", { class: "verdict-clash" }, verdict.disagrees.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
-    h("strong", { class: "verdict-stage" }, verdict.stage_says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
-    h("span", { class: "verdict-known" }, verdict.known.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
-    h("span", { class: "verdict-remains" }, verdict.remains_says));
+    h("strong", { class: "verdict-stage" }, (stage ? stage.label : verdict.stage_says).replace(" (quarantine)", "")), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
+    h("span", { class: "verdict-known" }, stage ? stage.mark : verdict.known.says),
+    // "Nothing open" is about the exit. It is never put beside another record's stage or a disagreement.
+    !verdict.remains.length && (stage || verdict.disagrees) ? null : h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
+    !verdict.remains.length && (stage || verdict.disagrees) ? null : h("span", { class: "verdict-remains" }, verdict.not_assessed ? verdict.remains_says.replace(`${verdict.not_assessed}. `, "") : verdict.remains_says));      // said once
 }
 
 // Both readings, each named for the record it comes from, and which one governs.
@@ -159,27 +161,15 @@ export function railNotes(verdict, id) {
       earlier.map((c, i) => [i ? "; " : "", toConsole(c.console) ? h("a", { href: toConsole(c.console) }, c.number) : c.number, ` ${c.says}`]), ".") : null];
 }
 
-// Six stages of a case's record, each with a mark and a word for its state. A system's own record has the eight
-// stages of the lifecycle package.
-export function rail(verdict, { id = "lifecycle", heading = null } = {}) {
+// Where a system stands, on a page that is about something else: its eight stages, the same on every page, and what remains.
+export function rail(verdict, { id = "lifecycle", heading = null, stages = null } = {}) {
   if (!K || !verdict) return null;
-  const { h } = K;
-  return h("div", { class: "card rail-card", id },
-    heading,
-    h("ol", { class: "rail rail-six" }, verdict.rail.map((st) => {
-      const href = toConsole(st.href);
-      return h("li", { class: `stage ${st.state in MARK ? st.state : "none"}` },
-        h("span", { class: "stage-dot", "aria-hidden": "true" }),
-        h("span", { class: "stage-name" }, st.name),
-        h("span", { class: "stage-word" }, st.mark || MARK[st.state] || ""),
-        h("span", { class: "stage-says" }, href ? h("a", { href }, st.ref ? `${st.ref}: ${st.says}` : st.says) : st.says));
-    })),
-    railNotes(verdict, id));
+  return K.h("div", { class: "card rail-card", id }, heading, stages, railNotes(verdict, id));
 }
 
 // A row of stages in the width of a table cell: one mark per stage, and the states in words for a reader. The words
 // are the service's own where it gives them (`said`), so a row never says something else than the record.
-export function miniRail(states, line, names = STAGES, said = null) {
+export function miniRail(states, line, names, said = null) {
   if (!K) return null;
   const { h } = K;
   return h("span", { class: "mini-rail", title: line || null },
@@ -215,7 +205,7 @@ export function stopsCard(card) {
   return h("div", { class: `card what-stops ${view.state === "on_record" ? "on-record" : "not-on-record"}`, id: "what-stops" },
     h("p", { class: "stops-sentence", id: "stops-sentence" }, view.sentence),
     view.known ? h("p", {}, chip(view.known)) : null,
-    view.also_affected.length ? h("p", { class: "muted" }, `Also leaning on the same things: ${K.list(view.also_affected).replace(/\.$/, "")}.`) : null,
+    view.also_affected.length ? h("div", {}, h("p", { class: "muted" }, "Also leaning on the same things:"), h("ul", { class: "unknowns" }, view.also_affected.map((line) => h("li", {}, line)))) : null,
     view.recorded ? h("p", { class: "muted small" }, K.recordedLine(view.recorded, "Entered")) : null,
     form, view.state === "on_record" || view.can_record ? personNote(view) : null);
 }
@@ -414,7 +404,7 @@ function departurePicture(off) {
       { label: "They are its", cell: (r) => K.list(r.b.roles.map((role) => HELD_AS[role] || role)) },
       { label: "Where it stands", cell: (r) => r.b.verdict },
       { label: "It touches", cell: (r) => K.cap(r.t) },
-    ], rows, "No system on your systems list names this person by staff reference."));
+    ], rows, "No system in the inventory names this person by staff reference."));
 }
 
 // --- screens ---------------------------------------------------------------------------------------
@@ -476,15 +466,14 @@ async function viewOffboardings() {
   const page = await K.get("/v1/offboardings");
   return h("div", {},
     K.head("Offboarding records", "One record per person who is leaving: what they answer for, who takes each thing over and by when.", h("a", { href: K.link("/inventory/owners") }, "Owners")),
-    asOfLine(page.context),
     K.table([
       { label: "Person", cell: (r) => (toConsole(r.console) ? h("a", { href: toConsole(r.console) }, K.named(r.person.name)) : K.named(r.person.name)) },
       { label: "Last day", cell: (r) => r.last_day },
       { label: "State", cell: (r) => K.tag(r.state === "open" ? "Open" : "Closed", r.state === "open" ? "medium" : "plain") },
       { label: "Tasks ticked", num: true, cell: (r) => `${r.progress.done} of ${r.progress.total}` },
-      { label: "Opened", cell: (r) => h("span", { class: "muted small" }, K.recordedLine(r.opened, "Opened")) },
-    ], page.offboardings, "No offboarding record has been opened. Open one from a person's page, under Inventory, Owners."),
-    h("p", { class: "muted small" }, page.note));
+      { label: "Opened", cell: (r) => h("span", { class: "muted small" }, K.recordedLine(r.opened, "")) },
+    ], page.offboardings, "No offboarding record has been opened. Open one from a person's page, under Inventory, People."),
+    asOfLine(page.context), K.limit(K.sentences(page.note).slice(1).join(" ")));      // the page opened with the first
 }
 
 // One question put to the person signed in, with their own answer: accept, ask first, or decline in two steps.
@@ -516,11 +505,12 @@ async function viewMine() {
   const { h } = K;
   const page = await K.get("/v1/me/systems");
   const who = page.person ? page.person.display_name : null;
+  const held = await Promise.all(page.systems.map((s) => K.slot("stages", s.asset.id)));
   return h("div", { class: "mine" },
     K.head("My systems", who ? `What names ${who}, and what is being asked of you.` : "What names you, and what is being asked of you.", h("a", { href: K.link("/workbench") }, "Workbench")),
     asOfLine(page.context),
     h("div", { class: "toolbar" }, K.printButton("print-mine")),
-    !page.person ? h("div", { class: "verdict medium", id: "mine-nobody" }, h("strong", {}, "Nothing is addressed to this sign-in yet"), page.note) : null,
+    !page.person ? h("div", { class: "verdict medium", id: "mine-nobody" }, h("strong", {}, "Nothing is addressed to you yet"), page.note) : null,
     page.person ? [
       h("h2", {}, `Systems you are asked to answer for (${page.asks.length})`),
       page.asks.length ? page.asks.map(askCard) : h("p", { class: "empty", id: "mine-no-asks" }, "Nobody is waiting for you to accept a system."),
@@ -528,14 +518,14 @@ async function viewMine() {
       page.systems.length ? page.systems.map((s, i) => h("div", { class: "card", id: `mine-system-${i}` },
         h("h3", {}, toConsole(s.console) ? h("a", { href: toConsole(s.console) }, K.named(systemName(s.asset))) : K.named(systemName(s.asset))),
         h("p", { class: "muted" }, `You are its ${K.list(s.roles.map((r) => HELD_AS[r] || r))}.`),
-        verdictLine(s.verdict, `mine-verdict-${i}`),
-        miniRail(s.verdict.rail.map((st) => st.state), s.verdict.line),
+        verdictLine(s.verdict, `mine-verdict-${i}`, held[i] ? held[i].line.find((x) => x.current) : null),
+        held[i] ? miniRail(held[i].line.map((x) => x.state), s.verdict.line, held[i].line.map((x) => x.label), held[i].line.map((x) => x.mark)) : null,
         s.work.length ? [h("h4", {}, "Given to you"), h("ul", { class: "unknowns" }, s.work.map((w) => h("li", {}, w.text, w.due ? ` Due ${w.due}.` : " No date set.", w.overdue ? [" ", K.tag("Overdue", "medium")] : null)))] : null,
         h("h4", {}, "What was decided"),
         s.decisions.length ? h("ul", { class: "unknowns" }, s.decisions.slice(0, 5).map((d) => h("li", {}, `${moment(d.at)}: ${d.text}`, d.reason ? [" ", h("q", {}, d.reason)] : null)))
           : h("p", { class: "muted" }, "No decision about it is recorded.")))
-        : h("p", { class: "empty" }, "No system on your systems list names you by staff reference."),
-      h("p", { class: "muted small", id: "mine-note" }, page.note)] : null);
+        : h("p", { class: "empty" }, "No system in the inventory names you by staff reference."),
+      K.brief(page.note, { class: "muted small", id: "mine-note" })] : null);
 }
 
 // --- blocks on screens that belong to someone else ---------------------------------------------------
@@ -626,7 +616,7 @@ export function install(kit) {
     const page = await kit.get("/v1/me/systems").catch(() => null);
     if (!page || (!page.person && role !== "owner")) return null;
     if (!page.person) {
-      return h("div", { class: "verdict medium", id: "owner-today" }, h("strong", {}, "Nothing is addressed to this sign-in yet"), page.note);
+      return h("div", { class: "verdict medium", id: "owner-today" }, h("strong", {}, "Nothing is addressed to you yet"), page.note);
     }
     const work = page.systems.reduce((sum, s) => sum + s.work.length, 0);
     return h("div", { class: "card owner-today", id: "owner-today" },
@@ -637,33 +627,17 @@ export function install(kit) {
       h("p", {}, h("a", { class: "next", id: "open-mine", href: kit.link("/mine") }, page.asks.length ? "Answer" : "Open my systems")));
   });
 
-  // The same six stages on every case, and where an earlier case of the system stands.
+  // The same eight stages on every case, and where an earlier case of the system stands.
   const caseRail = (kind) => async ({ id }) => {
     const found = await kit.get(`/v1/${kind}/${id}`).catch(() => null);
     const verdict = found && found.asset && found.asset.id ? await kit.get(`/v1/assets/${found.asset.id}/verdict`).catch(() => null) : null;
     if (!verdict) return null;
-    return rail(verdict, { id: "case-rail", heading: [h("p", { class: "muted small" }, "Where ", h("a", { href: kit.link(`/asset/${found.asset.id}`) }, systemName(verdict.asset)), " stands, across every record about it:"), verdictLine(verdict, "case-verdict")] });
+    const held = await kit.slot("stages", found.asset.id);
+    return rail(verdict, { id: "case-rail", stages: held ? held.row : null, heading: [h("p", { class: "muted small" }, "Where ", h("a", { href: kit.link(`/asset/${found.asset.id}`) }, systemName(verdict.asset)), " stands, across every record about it:"), verdictLine(verdict, "case-verdict")] });
   };
   kit.extend("quarantine.top", caseRail("quarantines"));
   kit.extend("retirement.top", caseRail("retirements"));
   kit.extend("destruction.top", caseRail("destructions"));
-
-  // Inventory: a miniature of the rail beside each system's name.
-  kit.extend("inventory.end", async ({ args, node }) => {
-    if (args[0] && args[0] !== "assets") return null;
-    const page = await kit.get("/v1/verdicts").catch(() => null);
-    if (!page) return null;
-    const byId = new Map(page.verdicts.map((v) => [v.asset.id, v]));
-    let drawn = 0;
-    for (const anchor of node.querySelectorAll('td a[href*="/asset/agt_"]')) {
-      const found = /\/asset\/(agt_[0-9a-f]{20})/.exec(anchor.getAttribute("href"));
-      const verdict = found ? byId.get(found[1]) : null;
-      if (!verdict || anchor.parentElement.querySelector(".mini-rail")) continue;
-      anchor.after(h("div", { class: "row-verdict" }, miniRail(verdict.rail, verdict.line), h("span", { class: "muted small" }, ` ${verdict.disagrees ? "Evidence disagrees · " : ""}${verdict.stage_says}`)));
-      drawn += 1;
-    }
-    return drawn ? h("p", { class: "muted small", id: "rail-key" }, `The six marks under a name are its stages, in order: ${STAGES.join(", ")}. A filled mark is recorded, a half mark is under way, a ring is open, a diamond is disputed.`) : null;
-  });
 
   // The one-page brief, for a business owner: what is asked of them.
   kit.contribute("brief", async () => {
@@ -673,16 +647,4 @@ export function install(kit) {
       ...page.asks.map((a) => ({ part: "decision", text: a.text, figure: null, of: null, who: page.person.display_name, due: null }))];
   });
 
-  kit.contribute("glossary", () => [
-    { term: "Verdict", means: "The one line that says where a system stands: its stage, how firmly that is known, and what remains. It is made in one place on the server, so every screen shows the same line." },
-    { term: "How firmly known", means: "One scale used for every statement: read from the system itself, from an uploaded file, entered by a person and not verified, asked and not confirmed, not confirmed, or not known." },
-    { term: "Evidence disagrees", means: "Two records say different things about the same system. Both are named with their dates, and the more cautious one governs until a fresh source settles it." },
-    { term: "Nothing known", means: "No connected source lists anything. That is not the same as switched off, and it is never worded as confirmed." },
-    { term: "Superseded", means: "An earlier case about the same system that a later case replaced. It is kept and is no longer the one a verdict reads." },
-    { term: "Approval record", means: "Who approved a system, on what date, which version, and where the approval itself is kept. A person enters it; DeputyGuard does not check the place it names." },
-    { term: "What stops", means: "A sentence a person enters about a system: the work that stops if it is switched off, how much, what people do meanwhile and how it is turned back on." },
-    { term: "Exit-plan item", means: "One unanswered part of a system's exit plan, or one step to turn it off, given to a named person with a date." },
-    { term: "Offboarding record", means: "One record for a person who is leaving: the systems they answer for, who takes each over, and a list of tasks that are assigned, dated and ticked. It sends nothing and changes no other system." },
-    { term: "My systems", means: "The page a business owner sees: the systems that name them and the questions waiting for their own answer." },
-  ]);
 }

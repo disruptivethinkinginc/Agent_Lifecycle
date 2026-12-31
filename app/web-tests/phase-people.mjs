@@ -259,7 +259,7 @@ export function phases(t) {
       await d.fresh("#/add?as=operator-2", 'document.getElementById("choose-workspace")', "adding lists with two workspaces");
       out.many = { asked_first: await one("#main h1"), cards: await d.texts("#clients-board .space-card .space-name"),
         opens: await t.js('Array.from(document.querySelectorAll("#clients-board a.space-open")).map((a) => a.getAttribute("href").split("?")[0])'),
-        says: await one("#board-says"), weekly_list: await has("#weekly-list"), facts: await d.texts("#clients-board .space-facts .tag") };
+        says: await one("#board-says"), limits: await t.js('document.getElementById("about-data").textContent'), weekly_list: await has("#weekly-list"), facts: await d.texts("#clients-board .space-facts .tag") };
       await d.fresh("#/workspaces?as=operator-2", 'document.getElementById("clients-board")', "the board");
       const firstWeekly = await t.js('document.querySelector("#clients-board button[id^=weekly-]").id');
       out.many.weekly_before = await t.js(`document.getElementById(${JSON.stringify(firstWeekly)}).closest(".space-card").textContent.includes("not marked done")`);

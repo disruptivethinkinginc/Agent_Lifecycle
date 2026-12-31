@@ -76,7 +76,7 @@ class _Case:
         r = self.s.ws.requests.request_get(self.ctx, case_id)
         base = self.s.ws.ext("base")
         if r.state == "draft":
-            self.step("submit", "Send this request for review", self.named(base.who(self.view.tenant.id, r.requested.by)),
+            self.step("submit", "Send this request for approval", self.named(base.who(self.view.tenant.id, r.requested.by)),
                       can=r.can.submit, control="submit", why="Nobody is asked to decide it until it is sent.")
         elif r.state == "in_review":
             self.step("decide", "Approve, refuse or send back this request", self.holders("reviewer"), can=r.can.decide,
@@ -95,7 +95,7 @@ class _Case:
             else:
                 self.done = f"Nothing is due. The access is in place as approved, and the approval ends on {_date_words(until)}."
         else:
-            self.done = {"changes_requested": "Sent back for changes. Draft it again with what the reviewer asked for.",
+            self.done = {"changes_requested": "Sent back for changes. Draft it again with what the approver asked for.",
                          "rejected": "Refused. Nothing is due.", "withdrawn": "Withdrawn. Nothing is due.",
                          "expired": "The approval has ended. Draft a renewal if the access is still needed.",
                          "invalidated": "The access changed while this was open, so it can no longer be decided. Draft it "
@@ -227,7 +227,7 @@ class _Case:
                           can="decide_release" in offers, control="release-decide",
                           why="By someone who did not draft it. Approving lifts nothing by itself.")
             if c.clocks["business"]["state"] == "overdue":
-                self.step("overdue", "Decide what happens next: the review date has passed", lead, can="extend" in offers,
+                self.step("overdue", "Decide what happens next: the check-back date has passed", lead, can="extend" in offers,
                           control="extend", why="Extend it, draft a release or close the case. A date passing changes nothing.",
                           due=due)
             unasked = [k for k in open_ if k["task"] == "open_native_control"]
@@ -243,7 +243,7 @@ class _Case:
             if not open_ and not release:
                 self.step("after", "Every check is confirmed. Draft a release, or plan its retirement", lead,
                           can="draft_release" in offers, control="release-form", due=due,
-                          why=f"The review is due on {_date_words(due)}." if due else "")
+                          why=f"The check-back date is {_date_words(due)}." if due else "")
         else:
             self.done = "Released and confirmed. Nothing is due." if c.state == "released" else \
                 "Closed. What was put in place stays as it was, and nothing is due here."
@@ -285,7 +285,7 @@ class _Case:
                       why="By someone who did not ask for the case.")
         elif first == "review_obligations":
             o = min(c.obligations, key=lambda o: o.get("review_on") or "9999")
-            self.step("obligations", f"Review what remains: {_names([x['item'] for x in c.obligations])}",
+            self.step("obligations", f"Check what remains: {_names([x['item'] for x in c.obligations])}",
                       self.named(o.get("custodian")) if o.get("custodian") else it, can=c.can["manage"], mine=c.can["manage"],
                       control="remains", place="jump", due=o.get("review_on"),
                       why="A date passing never means that it is gone. Its system has to report it.")

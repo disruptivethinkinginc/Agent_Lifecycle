@@ -13,7 +13,7 @@ export const WRITES = [/^\/v1\/people$/,
   /^\/v1\/me\/marks$/, /^\/v1\/pilot\/scores$/];
 
 const FIGURES = [["open_decisions", "Open decisions"], ["high_decisions", "Of them, high consequence"], ["overdue", "Overdue"],
-  ["sources_out_of_date", "Sources out of date"], ["unowned", "Systems with no accountable owner"], ["systems", "Systems on the list"]];
+  ["sources_out_of_date", "Sources out of date"], ["unowned", "Systems with no accountable owner"], ["systems", "Registered systems"]];
 
 export function install(kit) {
   const { h } = kit;
@@ -48,7 +48,7 @@ export function install(kit) {
       add.hidden = !(chosen && person && chosen.fits);
       says.className = chosen && !chosen.fits ? "warning" : "muted";
       says.textContent = !chosen || !person ? (chosen ? `${chosen.does}${chosen.fits ? "" : ` ${chosen.why_not}`}` : "Choose a local sign-in and a role.")
-        : !chosen.fits ? `Not possible on this plan. ${chosen.why_not} A business owner, a board reader or a reviewer can read here without taking a place.`
+        : !chosen.fits ? `Not possible on this plan. ${chosen.why_not} A business owner, a board reader or an approver can read here without taking a place.`
           : `This will record: ${person.name || person.label} works here as ${chosen.title}. ${chosen.does} Nothing is sent to them: tell them yourself that their sign-in is "${person.label}".`;
     };
     who.addEventListener("change", choose);
@@ -56,13 +56,13 @@ export function install(kit) {
     return h("div", { id: "people-page" },
       kit.head("People", "Who is meant to work in this workspace, in which role, since when and who added them."),
       h("div", { class: "notice-plain", id: "people-rules" },
-        h("strong", {}, "No password here. "), page.rules[0],
+        h("strong", {}, `${kit.sentences(page.rules[0])[0]} `), kit.sentences(page.rules[0]).slice(1).join(" "),
         h("details", {}, h("summary", {}, "The rules that hold"), h("ul", {}, page.rules.slice(1).map((line) => h("li", {}, line))))),
       h("p", { id: "places" }, page.places.says),
       h("div", { class: "table-wrap" }, h("table", { class: "stack", id: "members" },
         h("thead", {}, h("tr", {}, ["Person", "Role", "Here since", "Added by", "Takes a place", page.can_manage ? "Change" : null].filter(Boolean).map((label) => h("th", { scope: "col" }, label)))),
         h("tbody", {}, rows))),
-      h("p", { class: "muted small" }, page.says),
+      kit.brief(page.says, { class: "muted small" }),
       page.can_manage ? h("div", { class: "card", id: "add-person" },
         h("h2", {}, "Give a sign-in a role"),
         h("p", { class: "muted" }, "One of this computer's local sign-ins is given one role here. No invitation or email is sent. To add somebody to the staff list, use ",
@@ -94,7 +94,7 @@ export function install(kit) {
             h("td", { "data-label": "Did" }, e.did, e.subject ? [" ", h("span", { class: "mono small" }, e.subject)] : e.subject_withheld ? h("span", { class: "muted small" }, " · a record this role may not open") : null),
             h("td", { "data-label": "Outcome" }, e.refused ? kit.tag(`Refused: ${kit.words(e.outcome)}`, "medium") : kit.tag(e.kind === "write" ? "Recorded" : "Read", "plain")))))))
           : h("p", { class: "empty" }, "Nothing of this kind is in the log yet."),
-        h("p", { class: "muted small" }, `Showing the newest ${page.shown}. ${page.says}`));
+        h("p", { class: "muted small" }, `Showing the newest ${page.shown}.`), kit.limit(page.says));
     };
     buttons.forEach((button, i) => button.addEventListener("click", () => show(LOG_FILTERS[i][0])));
     await show("");
@@ -105,7 +105,7 @@ export function install(kit) {
       h("div", { class: "segs", role: "group", "aria-label": "Which lines to show" }, buttons),
       body,
       usage ? kit.section("How the product was used, as counts", `${usage.counters.length} rows`, false,
-        h("p", { class: "muted" }, usage.says),
+        kit.brief(usage.says, { class: "muted" }),
         kit.table([{ label: "Day", cell: (c) => c.day }, { label: "Person (a code)", cell: (c) => h("span", { class: "mono" }, c.person) }, { label: "Role", cell: (c) => c.role },
           { label: "Part of the product", cell: (c) => kit.words(c.area) }, { label: "Calls", num: true, cell: (c) => c.calls }, { label: "Writes", num: true, cell: (c) => c.writes },
           { label: "Refused", num: true, cell: (c) => c.refused }], usage.counters.slice(-40), "Nothing has been counted yet."),
@@ -144,7 +144,7 @@ export function install(kit) {
         const result = await kit.send("/v1/pilot/scores", { rows });
         status.textContent = "Scored. The counts are recorded; the rows are not kept.";
         kit.fill(out, scoreCard(result, "score-result"));
-      } catch (error) { status.textContent = `Not scored: ${error.message}`; }
+      } catch (error) { kit.refused(status, error, "Not scored"); }
     });
     return h("div", { id: "pilot-page" },
       kit.head("Pilot workbook", "For someone evaluating DeputyGuard: what to write down first, how the result is scored, and what a dry run is here."),
@@ -163,7 +163,7 @@ export function install(kit) {
       page.scores.length ? [h("h3", {}, "Scores recorded so far"), h("ul", { class: "plain-list", id: "scores" }, page.scores.map((sc) => h("li", {},
         `${sc.counts.found} found, ${sc.counts.missed} missed, ${sc.counts.unexpected} unexpected, ${sc.counts.extra} extra, from ${kit.count(sc.rows, "row")}. `, kit.recordedLine(sc))))] : null,
       h("h2", {}, "Dry run"),
-      h("div", { class: "card", id: "dry-run" }, kit.tag("Not built as a switch", "medium"), h("p", {}, page.dry_run.says), h("ol", { class: "steps" }, page.dry_run.steps.map((line) => h("li", {}, line)))));
+      h("div", { class: "card", id: "dry-run" }, kit.tag("No separate switch", "medium"), h("p", {}, page.dry_run.says), h("ol", { class: "steps" }, page.dry_run.steps.map((line) => h("li", {}, line)))));
   }
 
   // --- Leaving DeputyGuard -----------------------------------------------------------------------
@@ -177,7 +177,7 @@ export function install(kit) {
         const doc = await kit.get("/v1/leaving/export");
         kit.download(JSON.stringify(doc, null, 2), "application/json", "deputyguard-export.json");
         status.textContent = `Downloaded ${kit.count(doc.events.length, "entry", "entries")}. Records held by ${kit.list(doc.not_included)} are not in it.`;
-      } catch (error) { status.textContent = `Not exported: ${error.message}`; }
+      } catch (error) { kit.refused(status, error, "Not exported"); }
     });
     return h("div", { id: "leaving-page" },
       kit.head("Leaving DeputyGuard", page.says),
@@ -211,7 +211,7 @@ export function install(kit) {
         h("tbody", {}, FIGURES.map(([key, label]) => h("tr", {}, h("th", { scope: "row" }, label),
           columns.map((c) => h("td", { class: "num" }, c.figures[key] === undefined || c.figures[key] === null ? "Not kept" : c.figures[key]))))))),
       page.periods.length ? h("p", { class: "muted small" }, `Kept by: ${[...new Set(page.periods.map((p) => kit.actor(p.by)))].join("; ")}.`) : null,
-      h("p", { class: "muted small", id: "trend-note" }, page.note),
+      kit.brief(page.note, { class: "muted small", id: "trend-note" }),
       h("p", {}, h("a", { class: "next quiet", href: kit.link("/brief") }, "Open the one-page brief")));
   }
 
@@ -235,12 +235,4 @@ export function install(kit) {
       can(space, "inventory.read") ? h("li", {}, h("a", { href: kit.link("/pilot") }, "Pilot workbook"), ": templates and scoring for someone evaluating DeputyGuard.") : null,
       can(space, "inventory.read") ? h("li", {}, h("a", { href: kit.link("/leaving") }, "Leaving DeputyGuard"), ": what you take with you and what still has to be managed.") : null)));
 
-  kit.contribute("glossary", () => [
-    { term: "Place", means: "A person who counts against the plan's limit on people. An IT operator, a viewer and a security lead take a place; roles that only answer, read or decide do not." },
-    { term: "Board copy", means: "The one-page brief with staff given by role and not by name." },
-    { term: "Weekly check", means: "A mark a person leaves to say they looked through a workspace this week. It also keeps that period's figures for the trend." },
-    { term: "Period", means: "The figures kept at one weekly check. The trend compares periods; nothing is worked out for a period nobody kept." },
-    { term: "Workspace log", means: "One line per call: who asked, in DeputyGuard or through an assistant, for which operation, and how it ended. No question, answer or content." },
-    { term: "Waiting on you", means: "Work that is your role's to do next, or that names you. Everything else is Waiting on others." },
-  ]);
 }

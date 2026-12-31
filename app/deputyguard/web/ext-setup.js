@@ -53,9 +53,9 @@ export async function aiOrNot() {
     const status = h("span", { class: "muted small", role: "status", id: "ai-status" });
     const go = h("button", { type: "button", id: "ai-record" }, "Record the answer");
     go.addEventListener("click", async () => {
-      if (!why.value.trim()) { status.textContent = "Give the reason. Nothing was recorded."; return; }
+      if (!why.value.trim()) { K.missing(status, "Give the reason. Nothing was recorded.", why); return; }
       status.textContent = "Recording.";
-      try { await K.send(`/v1/assets/${which.value}/ai-decision`, { answer: what.value, reason: why.value.trim() }); K.render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+      try { await K.send(`/v1/assets/${which.value}/ai-decision`, { answer: what.value, reason: why.value.trim() }); K.render(); } catch (error) { K.refused(status, error, "Not recorded"); }
     });
     form = h("div", { class: "card", id: "ai-decide" }, h("h3", {}, "Record an answer"), h("p", { class: "muted small" }, page.note),
       h("div", { class: "row" }, K.field("ai-system", "System", which), K.field("ai-answer", "Is it AI?", what), K.field("ai-reason", "Because", why), go, status));
@@ -85,7 +85,7 @@ export async function whoUses() {
   const page = await get("/v1/people/uses");
   return h("div", { class: "card", id: "who-uses" },
     h("h3", {}, "Who uses what"),
-    h("p", { class: "muted small" }, page.says),
+    K.brief(page.says, { class: "muted small" }),
     page.people.length ? table([
       { label: "Main user", cell: (p) => named(p.user) },
       { label: "Computers", cell: (p) => p.computers.map((c) => h("div", {}, c.name ? [named(c.name), h("span", { class: "muted small mono" }, ` ${c.device}`)] : h("span", { class: "mono" }, c.device))) },
@@ -163,7 +163,7 @@ export async function typedForms() {
         K.state.typed = made.says;
         K.render();
       } catch (error) {
-        result.textContent = `Not recorded: ${error.message}`;
+        K.refused(result, error, "Not recorded");
       }
     });
     return button;
@@ -220,7 +220,7 @@ export async function sourceAccount() {
   const page = await K.get("/v1/sources/account");
   return [
     h("p", { class: "counts-lead", id: "source-count" }, page.count.says),
-    h("p", { class: "muted small" }, page.says),
+    K.brief(page.says, { class: "muted small" }),
     h("div", { id: "sources-account" }, table([
       { label: "Source", cell: (s) => named(s.label) },
       { label: "State", cell: (s) => [tag(s.status_says, s.status === "fresh" ? "ok" : "medium"), s.reasons.map((r) => h("div", { class: "muted small" }, r.says))] },
@@ -261,7 +261,7 @@ export async function dataRules() {
         K.recorder("signal-rules-save", "Save signal rules", false, () => ({ signal_retention_days: Number(days.value), signal_min_group: Number(group.value) }), "/v1/settings")) : null),
     h("div", { class: "card", id: "marks-summary" },
       h("h3", {}, "Marks on systems"),
-      h("p", { class: "muted" }, "A person can mark a system on its own page. A mark changes what is shown and counted here and nothing about the system."),
+      [h("p", { class: "muted" }, "A person can mark a system on its own page."), K.limit("A mark changes what is shown and counted here and nothing about the system.")],
       h("ul", { class: "plain-list" }, page.marks.choices.map((m) => h("li", {}, `${page.marks.counts[m.mark]} marked. `, m.says)))),
   ];
 }
@@ -279,18 +279,18 @@ export async function schedules() {
   const save = h("button", { type: "button", id: "schedule-save" }, "Save the schedule");
   save.addEventListener("click", async () => {
     status.textContent = "Recording.";
-    try { await K.send(`/v1/connectors/${pick.value}/schedule`, { every_hours: Number(hours.value) }); K.render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+    try { await K.send(`/v1/connectors/${pick.value}/schedule`, { every_hours: Number(hours.value) }); K.render(); } catch (error) { K.refused(status, error, "Not recorded"); }
   });
   const run = h("button", { type: "button", id: "schedule-run" }, "Read what is due now");
   run.addEventListener("click", async () => {
     status.textContent = "Reading.";
-    try { const made = await K.send("/v1/schedules/run", {}); K.state.scheduleSaid = made.says; K.render(); } catch (error) { status.textContent = `Not read: ${error.message}`; }
+    try { const made = await K.send("/v1/schedules/run", {}); K.state.scheduleSaid = made.says; K.render(); } catch (error) { K.refused(status, error, "Not read"); }
   });
   if (K.state.scheduleSaid) { status.textContent = K.worded(K.state.scheduleSaid); K.state.scheduleSaid = null; }
   return [
     h("h2", { id: "schedules-head" }, "Read schedules"),
     h("p", { class: "muted", id: "schedules-simulation" }, page.simulation),
-    h("p", { class: "muted small" }, page.rules),
+    K.brief(page.rules, { class: "muted small" }),
     h("div", { id: "schedules" }, table([
       { label: "Connection", cell: (s) => s.title },
       { label: "Read every", cell: (s) => (s.every_hours ? K.count(s.every_hours, "hour") : "No schedule") },
@@ -356,7 +356,7 @@ function coverageNote(page, measures) {
       h("ul", { class: "unknowns" }, c.no_source_for.map((line) => h("li", {}, line))),
       h("p", { class: "muted small" }, "Nothing here says these are clean, and their size is not known.")),
     h("details", { id: "today-counts" }, h("summary", {}, "How the figures on this page relate to the inventory"),
-      h("p", {}, page.counts.says.systems), h("p", {}, page.counts.says.today), h("p", { class: "muted" }, page.counts.says.deployments)));
+      h("p", {}, page.counts.says.today), K.limit(page.counts.says.systems), K.limit(page.counts.says.deployments)));
 }
 
 function notCovered(id) {
@@ -387,12 +387,12 @@ async function marksBlock(context) {
       const button = h("button", { type: "button", id }, label);
       button.addEventListener("click", async () => {
         status.textContent = "Recording.";
-        try { await K.send(`/v1/assets/${context.id}/marks`, { mark: which.value, on, ...(why.value.trim() ? { reason: why.value.trim() } : {}) }); K.render(); } catch (error) { status.textContent = `Not recorded: ${error.message}`; }
+        try { await K.send(`/v1/assets/${context.id}/marks`, { mark: which.value, on, ...(why.value.trim() ? { reason: why.value.trim() } : {}) }); K.render(); } catch (error) { K.refused(status, error, "Not recorded"); }
       });
       return button;
     };
     form = h("details", { id: "mark-form" }, h("summary", {}, "Mark this system"),
-      h("p", { class: "muted small" }, page.says),
+      K.brief(page.says, { class: "muted small" }),
       h("div", { class: "row" }, K.field("mark-which", "Mark", which), K.field("mark-reason", "Because", why), act("mark-on", "Put the mark on", "on"), act("mark-off", "Take the mark off", "off"), status));
   }
   return h("div", { class: "card", id: "asset-marks" },
@@ -417,8 +417,8 @@ export function install(kit) {
   // Reports: the coverage every report is counted from, and what the inventory download holds (G-057).
   kit.extend("reports.top", async () => {
     const [d, measures] = await Promise.all([downloadSays(), kit.slot("measures")]);
-    return [measures ? h("p", { id: "reports-coverage" }, `${measures.coverage.says}. `, h("a", { href: kit.link("/inventory/coverage") }, "How this is counted")) : null,
-      d ? h("p", { class: "muted", id: "download-says" }, d.says, ` As of ${kit.when(d.as_of)}.`) : null];
+    return h("div", { class: "card", id: "report-basis" }, measures ? h("p", { id: "reports-coverage" }, `${measures.coverage.says}. `, h("a", { href: kit.link("/inventory/coverage") }, "How this is counted")) : null,
+      d ? h("p", { class: "muted", id: "download-says" }, d.says, ` As of ${kit.when(d.as_of)}.`) : null);
   });
   // A system's page: what a person marked it as (G-106).
   kit.extend("asset.top", marksBlock);
@@ -442,14 +442,4 @@ export function install(kit) {
       ...(page ? [{ part: "limit", text: page.coverage.not_covered_says, figure: null, of: null, who: null, due: null }] : []),
     ];
   });
-  kit.contribute("glossary", () => [
-    { term: "Your list", means: "The automations, agents and tools you imported or typed in yourself. A registry export and what a connection reads are separate sources." },
-    { term: "AI app", means: "An application with AI features that a computer list or an application summary names. It is not a system on your list until somebody adds it." },
-    { term: "Left out", means: "Named by a file and not kept because of a plan limit. It is not assessed, which is not the same as clean." },
-    { term: "No sign of AI seen", means: "No connected source showed a sign of AI for this system. It does not mean the system is not AI." },
-    { term: "Identified by name", means: "The file had no staff number or key, so the name itself tells this person or system apart. Two with the same name cannot be told apart." },
-    { term: "Files only", means: "A workspace setting that refuses every connection. Lists come in as files a person chooses." },
-    { term: "Read schedule", means: "How often a connection is to be read. In this build a read happens when a person asks for what is due." },
-    { term: "Mark", means: "What a person recorded about a system: sensitive, out of scope or operational technology. It changes what is shown here and nothing about the system." },
-  ]);
 }

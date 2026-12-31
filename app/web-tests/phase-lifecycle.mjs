@@ -144,7 +144,7 @@ export function phases(t) {
       await d.set("lp-is-ai", "ai");
       await d.press("lp-go");
       await t.until(`location.hash.includes("/asset/agt_") && ${BAR}`, "the added record");
-      out.outcomes.push((await one("#lc-done")).includes("on your list as Proposed") ? "Added" : "");
+      out.outcomes.push((await one("#lc-done")).includes("in the inventory as Proposed") ? "Added" : "");
 
       const settle = async (name, outcome, fill) => { await open(name); await d.press(`lc-outcome-${outcome}`); await fill(); await d.set("lc-triage-reason", "Settled in the test"); await d.press("lc-triage-go"); await says(); await d.scan(); return one("#lc-done"); };
       out.outcomes.push((await settle("Cursor", "not_ai", async () => {})).includes("not AI") ? "Not AI" : "");

@@ -266,7 +266,7 @@ class Service:
         for note in ws.requests.notes(view, an):
             where = f"/requests/{note.id}"          # the screen's own address, so that the notice opens it and folds into its row
             if note.state == "in_review":
-                add("request_waiting", "reviewer", note.id, 1, 0, f"Waiting for a reviewer: {note.title}.", now,
+                add("request_waiting", "reviewer", note.id, 1, 0, f"Waiting for an approver: {note.title}.", now,
                     "normal", where, everyday=True, asset=note.asset.id)
             elif note.state in ("in_place_without_approval", "still_in_place_after_expiry", "broader_than_approved"):
                 add("access_changed", "technician", note.id, note.state, 0, f"{note.title}. {note.next_step}.", now,
@@ -282,12 +282,12 @@ class Service:
                 review = None
             if business["state"] == "overdue":
                 add("quarantine_review", "security", case.id, str(day), 1,
-                    f"{case.number} · {case.asset.name} is out of service (quarantine) and its review was due "
+                    f"{case.number} · {case.asset.name} is out of service (quarantine) and its check-back date was "
                     f"{str(day)[:10]}. Nothing was released or removed. Extend it, draft a release or close the case.",
                     review or now, "high", f"/quarantine/{case.id}", everyday=True, asset=case.asset.id)
             elif review is not None and review - now <= SOON:
                 add("quarantine_review", "security", case.id, str(day), 0,
-                    f"{case.number} · {case.asset.name} is out of service (quarantine) and its review is due "
+                    f"{case.number} · {case.asset.name} is out of service (quarantine) and its check-back date is "
                     f"{str(day)[:10]}.", review - SOON, "normal", f"/quarantine/{case.id}", everyday=True,
                     asset=case.asset.id)
         for case in retirements:
@@ -296,7 +296,7 @@ class Service:
             overdue = [o for o in case.obligations if o["overdue"]]
             if overdue:
                 add("handoff_waiting", "technician", case.id, f"{case.generation}:overdue", 1,
-                    f"{case.number} · {case.asset.name}: the review of {overdue[0]['item']} was due "
+                    f"{case.number} · {case.asset.name}: the check of {overdue[0]['item']} was due "
                     f"{overdue[0]['review_on']}. Nothing was assumed gone. Ask its custodian what happened to it.",
                     now, "high", f"/retirement/{case.id}", everyday=True, asset=case.asset.id)
             elif case.decision == "incomplete":
@@ -532,7 +532,7 @@ OPERATIONS: tuple[Operation, ...] = (
         name="audience_route_test", path="/v1/notifications/audience-routes/test", permission="routes.manage",
         method="POST", feature="routes", title="Test an audience's own route",
         description="Hands one fixed line with nothing sensitive in it to the stand-in for that audience's route "
-                    "and records whether it was accepted. Nothing leaves this build.",
+                    "and records whether it was accepted. Nothing leaves DeputyGuard.",
         call=lambda inventory, ctx, /, audience: inventory.workspace.notify.route_test(ctx, f"for_{audience}"),
         params=(Param("audience", "technician, security, compliance or reviewer.", required=True, max_length=12),)),
     Operation(

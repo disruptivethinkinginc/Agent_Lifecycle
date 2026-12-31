@@ -214,7 +214,7 @@ class Service:
         over = [room for room in mine if room["exam_id"] == exam_id]
         if over:
             last = over[-1]
-            raise Forbidden(f"The audit room for this review {'was closed' if last['closed'] else 'ended'} on "
+            raise Forbidden(f"The audit room for this examination {'was closed' if last['closed'] else 'ended'} on "
                             f"{iso(last['closed'].at)[:10] if last['closed'] else last['ends_on']}. Ask the "
                             "compliance officer to open another.")
         raise NotFound()                     # a review outside the room looks the same as one that does not exist
@@ -244,8 +244,8 @@ class Service:
                 "ends_on": room["ends_on"], "state": room["state"], "opened": self._stamp(tenant_id, room["opened"]),
                 "closed": self._stamp(tenant_id, closed) if closed else None,
                 "says": {"open": f"Open. Reading ends after {room['ends_on']}.",
-                         "ended": f"Ended on {room['ends_on']}. This sign-in reads no review now.",
-                         "closed": "Closed early by a person. This sign-in reads no review now."}[room["state"]]}
+                         "ended": f"Ended on {room['ends_on']}. This sign-in reads no examination now.",
+                         "closed": "Closed early by a person. This sign-in reads no examination now."}[room["state"]]}
 
     def audit_rooms_list(self, ctx: AuthContext) -> RoomsPage:
         view = self.reads._view(ctx, "compliance.read")
@@ -267,12 +267,12 @@ class Service:
                 "until": max((room["ends_on"] for room in live), default=None),
                 "says": ("You are reading through an audit room: " + ", ".join(
                     f"{exams[room['exam_id']][0]['ref']} until {room['ends_on']}" for room in live
-                    if room["exam_id"] in exams) + ". The other reviews of this workspace are not shown to you.")
+                    if room["exam_id"] in exams) + ". The other examinations of this workspace are not shown to you.")
                 if live else "Your audit room has ended. Ask the compliance officer to open another."},
             can={"open": manage and not view.tenant.synthetic},
-            says="An audit room lets an auditor's sign-in read one review until a date. Inside it they read that "
-                 "review, its samples, its decisions, its cases and its previews. After the date, or when a person "
-                 "closes the room, that sign-in reads no review at all. The inventory stays readable, as for every "
+            says="An audit room lets an auditor's sign-in read one examination until a date. Inside it they read that "
+                 "examination, its samples, its decisions, its cases and its previews. After the date, or when a person "
+                 "closes the room, that sign-in reads no examination at all. The inventory stays readable, as for every "
                  "member. A sign-in is still a local stand-in here, not authentication.")
 
     def audit_room_open(self, ctx: AuthContext, member: str, exam_id: str, ends_on: str) -> RoomsPage:
@@ -328,7 +328,7 @@ class Service:
             key = agent.id if agent else ""
             issued[key] += 1
             names[key] = ({"name": agent.display_name or agent.key, "key": agent.key} if agent
-                          else {"name": "Not tied to a system on your systems list", "key": None})
+                          else {"name": "Not tied to a registered system", "key": None})
         silent = [{"name": a.display_name or a.key, "key": a.key, "lifecycle": self.reads._lifecycle(a)}
                   for a in view.agents() if a.id not in issued and a.lifecycle == "registered"]
         sources = [{"label": cfg.label or cfg.key, "owner": cfg.owner, "status": view.states[cfg.key].status.value,
@@ -347,12 +347,12 @@ class Service:
                 + "Any other kind of business has no decision source connected here, so a decision of that kind "
                   "cannot be in this population or in any sample drawn from it.")
         else:
-            outside.append("No decision source is connected, so this review has no population of decisions.")
+            outside.append("No decision source is connected, so this examination has no population of decisions.")
         behind = [s["label"] for s in sources if s["status"] != "fresh"]
         if behind:
             outside.append("Out of date or incomplete, so later decisions may be missing: " + ", ".join(behind) + ".")
         if silent:
-            outside.append(f"{len(silent)} systems on your systems list issued no decision that the source lists in this "
+            outside.append(f"{len(silent)} registered systems issued no decision that the source lists in this "
                            "period. That is what the source shows, not proof that they issued none.")
         outside.append("How many decisions the business system itself holds is not known to DeputyGuard. It holds "
                        "the references a source exported. Reconcile against the business system's own count below.")
@@ -383,7 +383,7 @@ class Service:
                              key=lambda row: (-row["decisions"], row["name"])),
             silent_systems=silent, outside=outside, stated=stated, reconciliation=reconciliation,
             can={"state_scope": ctx.allows("compliance.manage") and not view.tenant.synthetic},
-            says="Where this review's decisions come from and what cannot be in them. A count here is a count of "
+            says="Where this examination's decisions come from and what cannot be in them. A count here is a count of "
                  "what the connected source lists. It is not a count of the book of business.")
 
     def review_scope_record(self, ctx: AuthContext, exam_id: str, covers: str, outside: list | None = None,
@@ -394,7 +394,7 @@ class Service:
         left_out = []
         for row in outside or []:
             if not isinstance(row, dict) or set(row) != {"what", "why"}:
-                raise InvalidRequest("Each thing outside the review is {what, why}.")
+                raise InvalidRequest("Each thing outside the examination is {what, why}.")
             left_out.append({"what": self.ws.typed_text(row["what"], "what", 80),
                              "why": self.ws.typed_text(row["why"], "why", 200)})
         if (control_total is None) != (control_source is None):
@@ -745,7 +745,7 @@ class Service:
         return ReleasesPage(
             workspace=self._space(view), releases=list(reversed(rows)), kinds=RELEASE_KINDS, formats=RELEASE_FORMATS,
             can={"record": ctx.allows("compliance.manage") and not view.tenant.synthetic},
-            says="A release record says that a named person reviewed something and handed it over: what, to whom, "
+            says="A release record says that a named person checked something and handed it over: what, to whom, "
                  "in what form and when, with a fingerprint of what DeputyGuard held at that moment. DeputyGuard "
                  "sent nothing and filed nothing. A print or a download is a convenience copy, not a records "
                  "archive.")
@@ -806,7 +806,7 @@ class Service:
         self.review_scope_record(
             compliance, exam_id, "Underwriting and pricing decisions issued in 2026",
             outside=[{"what": "Claims", "why": "No decision source is connected for claims. The only claims system "
-                                               "on your systems list is in development."}],
+                                               "in the inventory is in development."}],
             control_total=20, control_source="Underwriting system, decisions issued in 2026")
         view = self.inv.view(compliance)
         systems = {a.key: a.id for a in view.agents()}
@@ -837,7 +837,7 @@ def _exams(method: str):
     return lambda service, ctx, **a: getattr(service.workspace.examinations, method)(ctx, **a)
 
 
-_EXAM = Param("exam_id", "Review identifier from exams_list.", required=True, in_path=True, max_length=64)
+_EXAM = Param("exam_id", "Examination identifier from exams_list.", required=True, in_path=True, max_length=64)
 _CHOICES = (
     Param("method", "random or judgment.", required=True, max_length=12),
     Param("size", "How many to draw, for a random sample.", type="integer", minimum=1, maximum=200),
@@ -858,9 +858,9 @@ OPERATIONS: tuple[Operation, ...] = (
         call=_exams("sampling_method")),
     Operation(
         name="sample_revisions", path="/v1/exams/{exam_id}/sample-revisions", permission="compliance.read",
-        feature="compliance", title="List every sample frozen for a review",
-        description="Every sample frozen for one review, with who drew it, when, how and its result, which one the "
-                    "review relies on and on whose word, and the caller's own working samples. A new sample "
+        feature="compliance", title="List every sample frozen for an examination",
+        description="Every sample frozen for one examination, with who drew it, when, how and its result, which one the "
+                    "examination relies on and on whose word, and the caller's own working samples. A new sample "
                     "replaces nothing.",
         call=_exams("sample_revisions"), params=(_EXAM,)),
     Operation(
@@ -878,27 +878,27 @@ OPERATIONS: tuple[Operation, ...] = (
         call=_exams("sample_freeze_private"), params=(_EXAM, *_CHOICES)),
     Operation(
         name="sample_rely", path="/v1/exams/{exam_id}/relied-sample", permission="compliance.manage", method="POST",
-        feature="compliance", title="Mark the sample a review relies on",
-        description="Mark one shared sample as the one the review reports, with a reason. The person who drew a "
+        feature="compliance", title="Mark the sample an examination relies on",
+        description="Mark one shared sample as the one the examination reports, with a reason. The person who drew a "
                     "sample cannot mark it. Every earlier mark is kept.",
         call=_exams("sample_rely"),
         params=(_EXAM, Param("sample_id", "Sample identifier from sample_revisions.", required=True, max_length=64),
                 Param("reason", "Why this sample is the one relied on.", required=True, max_length=300))),
     Operation(
         name="decision_population", path="/v1/exams/{exam_id}/decision-population", permission="compliance.read",
-        feature="compliance", title="Show where a review's decisions come from",
+        feature="compliance", title="Show where an examination's decisions come from",
         description="The rule a decision is in the population by, the sources behind it with their dates, what is "
-                    "outside it, what a person stated the review covers, and whether the count was reconciled to "
+                    "outside it, what a person stated the examination covers, and whether the count was reconciled to "
                     "a count from the business system.",
         call=_own("decision_population"), params=(_EXAM,)),
     Operation(
         name="review_scope_record", path="/v1/exams/{exam_id}/scope", permission="compliance.manage", method="POST",
-        feature="compliance", title="State what a review covers",
-        description="Record what a review covers and what is outside it, each with a reason, and optionally the "
+        feature="compliance", title="State what an examination covers",
+        description="Record what an examination covers and what is outside it, each with a reason, and optionally the "
                     "business system's own count of decisions to reconcile against. Entered by a person, not "
                     "verified.",
         call=_own("review_scope_record"),
-        params=(_EXAM, Param("covers", "What the review covers, in a sentence.", required=True, max_length=200),
+        params=(_EXAM, Param("covers", "What the examination covers, in a sentence.", required=True, max_length=200),
                 Param("outside", "What is outside it, each {what, why}.", type="list", maximum=20),
                 Param("control_total", "The business system's own count of decisions in the period.", type="integer",
                       minimum=0, maximum=10_000_000),
@@ -1004,10 +1004,10 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="release_record", path="/v1/releases", permission="compliance.manage", method="POST",
         feature="compliance", title="Record that something was handed over",
-        description="Record that the caller reviewed a report preview, a frozen sample, a review or a decision "
+        description="Record that the caller checked a report preview, a frozen sample, an examination or a decision "
                     "sheet and handed it to someone as a file or a print. Sends nothing and files nothing.",
         call=_own("release_record"),
-        params=(Param("kind", "report, sample, review or decision.", required=True, max_length=12),
+        params=(Param("kind", "report, sample, review (an examination) or decision.", required=True, max_length=12),
                 Param("subject_id", "The identifier of what was handed over.", required=True, max_length=64),
                 Param("recipient", "Who it was handed to.", required=True, max_length=120),
                 Param("format", "print, pdf, csv or text.", required=True, max_length=8),
@@ -1015,21 +1015,21 @@ OPERATIONS: tuple[Operation, ...] = (
     Operation(
         name="audit_rooms_list", path="/v1/audit-rooms", permission="compliance.read", feature="compliance",
         title="List audit rooms",
-        description="Audit rooms of this workspace: which auditor's sign-in reads which review, and until when.",
+        description="Audit rooms of this workspace: which auditor's sign-in reads which examination, and until when.",
         call=_own("audit_rooms_list")),
     Operation(
         name="audit_room_open", path="/v1/audit-rooms", permission="compliance.manage", method="POST",
         feature="compliance", title="Open an audit room",
-        description="Let an auditor's sign-in read one review until a date. From then on that sign-in reads only "
-                    "the reviews it has an open room for. A local membership record: nothing is sent to anyone.",
+        description="Let an auditor's sign-in read one examination until a date. From then on that sign-in reads only "
+                    "the examinations it has an open room for. A local membership record: nothing is sent to anyone.",
         call=_own("audit_room_open"),
         params=(Param("member", "The auditor's sign-in, from audit_rooms_list.", required=True, max_length=64),
-                Param("exam_id", "The review, from exams_list.", required=True, max_length=64),
+                Param("exam_id", "The examination, from exams_list.", required=True, max_length=64),
                 Param("ends_on", "The last day it can be read (YYYY-MM-DD).", required=True, max_length=10))),
     Operation(
         name="audit_room_close", path="/v1/audit-rooms/{room_id}/closure", permission="compliance.manage",
         method="POST", feature="compliance", title="Close an audit room early",
-        description="End an audit room before its date. The sign-in reads no review afterwards.",
+        description="End an audit room before its date. The sign-in reads no examination afterwards.",
         call=_own("audit_room_close"),
         params=(Param("room_id", "Room identifier.", required=True, in_path=True, max_length=64),)),
 )

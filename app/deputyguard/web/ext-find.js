@@ -203,7 +203,7 @@ function change(path, body, says) {
     } catch (error) {
       pins.delete(key);                                  // what was shown ahead of the answer is put back
       await askPins().catch(() => null);
-      if (key === reader()) { sayPinned(`Not recorded: ${error.message}`); const said = byId("pin-said"); if (said) said.textContent = error.message; }
+      if (key === reader()) { const why = K.plain(error.message); sayPinned(`Not recorded: ${why}`); const said = byId("pin-said"); if (said) said.textContent = why; }
       return;
     }
     if (key === reader()) { drawPins(); drawPinHere(); }
@@ -368,7 +368,7 @@ export function viewsMenu({ kept, current, words, open, saved, removed }) {
       if (v.can_remove) {
         off = h("button", { type: "button", class: "quiet-button view-off", "aria-label": `Remove the view ${v.name}` }, "Remove");
         off.addEventListener("click", async () => {
-          try { await K.send(`/v1/groups/${v.id}/remove`, {}); K.state.wrote = null; await removed(v); } catch (error) { status.textContent = `Not removed: ${error.message}`; }
+          try { await K.send(`/v1/groups/${v.id}/remove`, {}); K.state.wrote = null; await removed(v); } catch (error) { K.refused(status, error, "Not removed"); }
         });
       }
       return h("li", { class: "view-row" }, pick, h("span", { class: "muted small" }, `${count(v.count, "row")} · ${v.mine ? (v.shared ? "yours, shared" : "yours alone") : `shared by ${v.by_says}`}`), off);
@@ -395,7 +395,7 @@ export function viewsMenu({ kept, current, words, open, saved, removed }) {
       for (const [key, value] of [["type", t.type], ["sort", t.sort], ["grouping", t.group]]) if (value) body[key] = value;
       if (t.sort) body.direction = t.dir;
       if (into) body.view_id = into.id;
-      try { const made = await K.send("/v1/groups", body); K.state.wrote = null; await saved(made.group); byId("view-status").textContent = `Saved: ${made.group.name}.`; } catch (error) { status.textContent = `Not saved: ${error.message}`; }
+      try { const made = await K.send("/v1/groups", body); K.state.wrote = null; await saved(made.group); byId("view-status").textContent = `Saved: ${made.group.name}.`; } catch (error) { K.refused(status, error, "Not saved"); }
     };
     const anew = h("button", { type: "button", id: "view-save", class: mine ? "quiet-button" : null }, mine ? "Save as another view" : "Save this view");
     anew.addEventListener("click", keep(null));

@@ -910,8 +910,8 @@ class WorkspaceService:
                            "deleted: every record, warning, earlier import and export is still here.")
             groups = self._saved_group_count(view.ctx)
             if groups and not entitlements.includes(edition, "groups"):
-                notices.append(f"{_plural(groups, 'saved group')} {'is' if groups == 1 else 'are'} kept and will "
-                               "work again on a plan that includes groups.")
+                notices.append(f"{_plural(groups, 'saved view')} {'is' if groups == 1 else 'are'} kept and will "
+                               "work again on a plan that includes saved views.")
             for name, noun, verb in (("managed_devices", "device", "recorded"), ("tracked_agents", "system", "tracked")):
                 if limits[name] is not None and usage[name] > limits[name]:
                     notices.append(f"{_plural(usage[name], noun)} are {verb}, above the {edition} limit of "
@@ -930,7 +930,7 @@ class WorkspaceService:
             edition=edition, source="workspace_record",
             includes={feature: entitlements.includes(edition, feature) for feature in entitlements.FEATURES},
             limits=limits, usage=usage, history=history, notices=notices,
-            note="The plan is read from the workspace record. Known risks, source gaps, shared users, earlier "
+            note="Known risks, source gaps, shared users, earlier "
                  "evidence, the change comparison and exports are shown on every plan.")
 
     def _saved_group_count(self, ctx: AuthContext) -> int:
@@ -954,8 +954,7 @@ class WorkspaceService:
                 cfg = view.scope_cfg[keys[gap.scope_id]]
                 absent = sorted(set(cfg.expected_partitions) - set(state.observed_partitions))
                 detail = ((f"{', '.join(absent)} did not report. " if absent else "")
-                          + "The latest import was incomplete (" + ", ".join(gap.reason_codes) + "). The last "
-                          "complete state is kept. Nothing is concluded from what this import did not list.")
+                          + "The latest import was incomplete. The last complete state is kept. Nothing is concluded from what this import did not list.")
                 step = "Fix and import again"
             elif gap.status == "never_collected":
                 detail, step = "Nothing has been received from this source.", "Connect or import"
@@ -1087,11 +1086,11 @@ class WorkspaceService:
                 "detail": f"{finding.detail} Removal was asked for on {on}.{said} It stays open until a source "
                           "shows the access is gone."})
         person = an.people_by_ref.get(routed.get("refer_to") or "")
-        who = person.display_name if person else "a reviewer"
+        who = person.display_name if person else "an approver"
         return finding.model_copy(update={
-            "status": "referred", "next_step": "Wait for the review",
-            "detail": f"{finding.detail} Referred to {who} for review on {on}.{said} It stays open until a "
-                      "reviewer decides or a source shows the access is gone."})
+            "status": "referred", "next_step": "Wait for the decision",
+            "detail": f"{finding.detail} Referred to {who} on {on}.{said} It stays open until a "
+                      "approver decides or a source shows the access is gone."})
 
     def _reviews_due(self, view: View, an: Analysis) -> list[ReviewDue]:
         due = []
@@ -1115,8 +1114,8 @@ class WorkspaceService:
         review = None
         if baseline:
             review = BaselineReview(
-                count=len(baseline), findings=baseline, next_step="Review each product once",
-                title=f"{_plural(len(baseline), 'item')} already present at the first import and not yet reviewed")
+                count=len(baseline), findings=baseline, next_step="Triage each product once",
+                title=f"{_plural(len(baseline), 'item')} already present at the first import and not yet triaged")
         actions = [self._go("open_inventory", "Open the inventory", "products_list", "/#/inventory"),
                    self._go("export_inventory", "Export the inventory", None, "/#/reports")]
         return Today(context=self._context(view, "/#/today", next_actions=actions), summary=self._summary(view),
@@ -1423,25 +1422,25 @@ class WorkspaceService:
         may = ctx.allows("ownership.assign") and agent.lifecycle == "registered"
         recorded = [AssetAction(action=action, label=label, available=may,
                                 status="available" if may else "not_permitted",
-                                reason=reason if may else f"{reason} This sign-in cannot record it.")
+                                reason=reason if may else f"{reason} Your role cannot record it.")
                     for action, (label, reason) in _RECORDED.items()]
         can = ctx.allows("quarantine.manage") and agent.lifecycle == "registered"
         label, reason = _QUARANTINE
         quarantine = AssetAction(action="quarantine", label=label, available=can,
                                  status="available" if can else "not_permitted",
-                                 reason=reason if can else f"{reason} This sign-in cannot open one.")
+                                 reason=reason if can else f"{reason} Your role cannot open one.")
         ends = ctx.allows("retirement.manage") and bool(agent.key)
         label, reason = _RETIRE
         retire = AssetAction(action="retire", label=label, available=ends,
                              status="available" if ends else "not_permitted",
-                             reason=reason if ends else f"{reason} This sign-in cannot open one.")
+                             reason=reason if ends else f"{reason} Your role cannot open one.")
         label, reason = _DESTROY
         premium = entitlements.includes(edition, "destroy")
         plans = ctx.allows("destruction.manage") and bool(agent.key)
         destroy = AssetAction(
             action="destroy", label=label, available=plans and premium,
             status="available" if plans and premium else "plan_required" if plans else "not_permitted",
-            reason=reason if plans else f"{reason} This sign-in cannot open one.")
+            reason=reason if plans else f"{reason} Your role cannot open one.")
         return [*recorded, quarantine, retire, destroy]             # always last: never the first thing offered
 
     def _asset_history(self, an: Analysis, agent: Agent) -> list[HistoryEntry]:
@@ -1493,11 +1492,11 @@ class WorkspaceService:
                 role = payload.get("role", "business")
                 proposed[role] = payload["person_id"]
                 add(event, "owner_proposed", lambda by: f"{who(payload['person_id'])} proposed as "
-                    f"{'accountable owner' if role == 'business' else 'backup owner'} by {by}.")
+                    f"{'accountable owner' if role == 'business' else 'deputy'} by {by}.")
             elif event.kind == "owner_responded":
                 role, name = payload["role"], who(proposed.get(payload["role"]))
                 said = "accepted" if payload["response"] == "accept" else "declined"
-                slot = "accountable owner" if role == "business" else "backup owner"
+                slot = "accountable owner" if role == "business" else "deputy"
                 add(event, f"owner_{said}", (lambda by: f"{name} {said} as {slot}, answering for themselves. No "
                                              "access changed.") if payload.get("own") else
                     (lambda by: f"{name} {said} as {slot}. Recorded by {by} on their behalf. No access changed."),
@@ -1512,7 +1511,7 @@ class WorkspaceService:
                     f"{payload['revision']}).")
             elif event.kind == "change_routed":
                 text = ("Removal of new access asked for" if payload["decision"] == "ask_removal"
-                        else f"New access referred to {who(payload.get('refer_to'))} for review")
+                        else f"New access referred to {who(payload.get('refer_to'))} for a decision")
                 add(event, "change_routed", lambda by: f"{text} by {by}.", payload.get("note"))
             elif event.kind == "change_approved":
                 add(event, "change_approved", lambda by: f"New access accepted by {by} until {payload['until']}: "
@@ -1531,7 +1530,7 @@ class WorkspaceService:
     def _asset_in_register(self, view: View, asset_id) -> Agent:
         agent = self._agent(view, asset_id)
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only a system on your systems list can be given an owner.")
+            raise InvalidRequest("Only a registered system can be given an owner.")
         return agent
 
     def person_on_roster(self, view: View, an: Analysis, person_id) -> Person:
@@ -1582,12 +1581,12 @@ class WorkspaceService:
         if person is None:
             raise NotFound()
         if agent.lifecycle != "registered" or not agent.key:
-            raise InvalidRequest("Only a system on your systems list can be given an owner.")
+            raise InvalidRequest("Only a registered system can be given an owner.")
         if an.person_state(person) not in ("active", "on_leave"):
             raise InvalidRequest("That person has left or is leaving. Choose someone on the current roster.")
         other = next(s for s in an.owner_slots(agent) if s.role == ("backup" if slot == "business" else "business"))
         if slot == "backup" and other.person_id == person.id:
-            raise InvalidRequest("The accountable owner cannot also be the backup. Choose someone else.")
+            raise InvalidRequest("The accountable owner cannot also be the deputy. Choose someone else.")
         self.inv.store.append_event(view.tenant.id, "owner_assigned", subject=agent.key, actor=ctx.principal,
                                     at=self.inv.clock(), payload={"person_id": person.person_id, "role": slot})
         held = self._assignments(self.analysis(self.inv.view(ctx)), slot)[agent.key]
@@ -1652,9 +1651,9 @@ class WorkspaceService:
         labels = {"verified_quarantine": "Confirmed out of service (quarantine)", "destroy": "Dispose of what it leaves"}
         texts = {
             "verified_quarantine": (f"It cannot be confirmed out of service: {count}." if reasons else
-                                    "Nothing in connected sources stands in the way. This build takes nothing out of service."),
+                                    "Nothing in connected sources stands in the way. DeputyGuard takes nothing out of service itself."),
             "destroy": (f"Not safe to dispose of: {count}. Missing evidence is not permission." if reasons else
-                        "Nothing in connected sources stands in the way. This build disposes of nothing."),
+                        "Nothing in connected sources stands in the way. DeputyGuard disposes of nothing."),
         }
         gates = []
         for action in ("verified_quarantine", "destroy"):
@@ -2134,7 +2133,7 @@ class WorkspaceService:
                                  "subset.")
         source, format_id, rows, complete = body["source"], body["format"], body["rows"], body.get("complete", True)
         if not isinstance(format_id, str) or format_id not in csvio.ROW_MODELS:
-            raise InvalidRequest("format is not one this build imports.")
+            raise InvalidRequest("format is not one of the lists that can be imported.")
         if not isinstance(complete, bool):
             raise InvalidRequest("complete must be true or false.")
         if not isinstance(rows, list) or len(rows) > csvio.MAX_ROWS:

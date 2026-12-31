@@ -95,7 +95,11 @@ export function install(kit) {
   for (const place of NOTE_PLACES) {
     kit.extend(`${place}.top`, async () => {
       const page = await organisation();
-      return page && page.notes[place] ? h("p", { class: "kind-note", id: `kind-note-${place}` }, tag(page.label, "plain"), " ", page.notes[place]) : null;
+      if (!page || !page.notes[place]) return null;
+      // What a part of the page does not cover stays in view. A word read differently is explained beside the limits.
+      const open = ["inventory", "sources", "reports"].includes(place);
+      return open ? h("p", { class: "kind-note standing", id: `kind-note-${place}` }, tag(page.label, "plain"), " ", page.notes[place])
+        : kit.limit({ class: "kind-note", id: `kind-note-${place}` }, `${page.label}: `, page.notes[place]);
     });
   }
 
@@ -106,7 +110,7 @@ export function install(kit) {
     const rules = page.rule_set;
     return h("div", { class: "card rule-pointer", id: "rule-set-pointer" },
       h("p", {}, `At set-up this workspace was said to be ${article(page.label)}. `,
-        rules ? `The example rule set written for that is "${rules.title}". ${rules.says}` : "No example rule set is written for that kind of organisation."),
+        rules ? `The example rule set for that is "${rules.title}". ${rules.says.replace(/^An example rule set written for this kind of organisation\. /, "")}` : "No example rule set is written for that kind of organisation."),
       page.profile_differs ? h("p", { class: "warning" }, "The profile on this page names a different kind of organisation from the one given at set-up. One of the two is out of date: correct whichever is wrong.") : null);
   });
 
@@ -153,7 +157,7 @@ export function install(kit) {
     for (const [assetId, mine] of Object.entries(page ? page.assets : {})) {
       for (const anchor of node.querySelectorAll(`a[href*="/asset/${assetId}"]`)) {
         if (anchor.closest("table.inv")) continue;        // the systems table says it itself, and keeps it when it is redrawn
-        anchor.after(" ", tag(mine.state === "no_source" ? "Not assessed: no source connected" : "Not assessed, by choice", STATE_TAG[mine.state]));
+        anchor.after(" ", tag(mine.state === "no_source" ? "No source connected" : "Left out by choice", STATE_TAG[mine.state]));
       }
     }
     // The table of sources and parts is shown once in Inventory, on its Coverage page.
@@ -174,15 +178,15 @@ export function install(kit) {
     if (!page || !page.parts.length) return null;
     const inside = page.parts.filter((p) => p.state === "in_scope").map((p) => p.label);
     const out = page.parts.filter((p) => p.state !== "in_scope");
-    return h("p", { class: "kind-note", id: "exam-scope" }, h("strong", {}, "Scope of this workspace. "),
+    return h("div", { class: "card kind-note", id: "exam-scope" }, h("strong", {}, "Scope of this workspace. "),
       inside.length ? `In scope: ${inside.join(", ")}. ` : "",
-      out.length ? `${out.map((p) => `${p.label}: ${p.state_words.toLowerCase()}`).join(". ")}. A part that is not assessed is not part of this review and is never counted as clear.` : "");
+      out.length ? `Not assessed: ${out.map((p) => `${p.label} (${p.state_words.toLowerCase()})`).join(", ")}. A part that is not assessed is not part of this examination and is never counted as clear.` : "");
   });
   // On a system inside a part that is left out: said at the top, in the state's own words.
   kit.extend("asset.top", async ({ id }) => {
     const page = await boundary();
     const mine = page ? page.assets[id] : null;
-    return mine ? h("div", { class: "card out-of-scope", id: "asset-boundary" }, h("p", {}, tag(mine.state === "no_source" ? "Not assessed: no source connected" : "Not assessed, by choice", STATE_TAG[mine.state]), " ", mine.says)) : null;
+    return mine ? h("div", { class: "card out-of-scope", id: "asset-boundary" }, h("p", {}, tag(mine.state === "no_source" ? "No source connected" : "Left out by choice", STATE_TAG[mine.state]), " ", mine.says)) : null;
   });
   // Settings: stating a part.
   kit.extend("sources.end", async () => {
@@ -197,14 +201,14 @@ export function install(kit) {
       h("input", { type: "checkbox", id: `boundary-in-${a.id}`, value: a.id }), h("span", {}, kit.named(a.display_name || a.key || "Unnamed system"))));
     return h("section", { class: "card", id: "boundary-edit" },
       h("h2", {}, "What this workspace covers"),
-      h("p", { class: "muted" }, "State each line of business or zone once: in scope, left out by choice, or not assessed because no source is connected. A part that is left out is shown as not assessed everywhere. It is never shown as clear."),
+      [h("p", { class: "muted" }, "State each line of business or zone once: in scope, left out by choice, or not assessed because no source is connected."), kit.limit("A part that is left out is shown as not assessed everywhere. It is never shown as clear.")],
       boundaryLine(page, "boundary-stated"),
       h("h3", {}, "State a part"),
-      h("div", { class: "row" }, kit.field("boundary-kind", "It is a", kind), kit.field("boundary-label", "Called", label), kit.field("boundary-state", "It is", stateOf)),
+      h("div", { class: "row" }, kit.field("boundary-kind", "It is a", kind), kit.field("boundary-label", "What it is called", label), kit.field("boundary-state", "It is", stateOf)),
       kit.field("boundary-note", "Why, in a sentence (optional)", note),
       boxes.length ? h("fieldset", { class: "kind-choices" }, h("legend", {}, "Systems that sit in it (optional)"), boxes) : null,
       h("div", { class: "row" }, kit.recorder("boundary-save", "Save this part", false, () => ({
-        kind: kind.value, label: label.value, state: stateOf.value, note: note.value || null,
+        kind: kind.value, label: label.value, state: stateOf.value, ...(note.value.trim() ? { note: note.value } : {}),
         asset_ids: boxes.map((b) => b.querySelector("input")).filter((input) => input.checked).map((input) => input.value),
       }), "/v1/boundary")));
   });
@@ -278,7 +282,7 @@ export function install(kit) {
     if (!cards.length) return null;
     return h("div", { class: "card kind-samples", id: "kind-samples" },
       h("div", { class: "row" }, h("h3", {}, "A sample for your kind of organisation"), tag("Samples", "plain")),
-      h("p", { class: "muted small" }, "Each is an invented organisation, read-only, opened as the role you choose. A workspace of your own asks what kind of organisation it is, once, and starts empty."),
+      [h("p", { class: "muted small" }, "Each is an invented organisation, read-only, opened as the role you choose."), kit.limit("A workspace of your own asks what kind of organisation it is, once, and starts empty.")],
       h("div", { class: "kind-grid" }, cards));
   });
 
@@ -288,25 +292,15 @@ export function install(kit) {
     const page = await kit.get("/v1/organisation").catch(() => null);
     return page && page.kind ? { kind: page.kind, label: page.label, words: page.words, notes: page.notes } : null;
   });
-  kit.contribute("glossary", async () => {
+  // The words this kind of organisation reads here, beside what the rest of the product says for the same things.
+  kit.contribute("kindwords", async () => {
     const page = await kit.get("/v1/organisation").catch(() => null);
-    const general = [
-      { term: "Kind of organisation", means: "What the person who set the workspace up said it is. It picks the words used, the example rule set pointed at and the sample to look at. It switches nothing on." },
-      { term: "In scope", means: "This workspace is given lists and exports for that part of the organisation." },
-      { term: "Not assessed, by choice", means: "A part of the organisation somebody decided to leave out. Nothing is read from it. It is a limit of what is known here, never a finding that the part is clear." },
-      { term: "Not assessed: no source connected", means: "A part of the organisation nothing has been added for, so nothing is known about it here." },
-      { term: "Practice data", means: "Invented systems loaded by a command on this computer so that a team can practise. They are not the organisation's own." },
-      { term: "Risk assessment (healthcare incident)", means: "Four factors a named person writes down, with that person's own report. DeputyGuard weighs nothing and concludes nothing." },
-      { term: "Example state clock", means: "An invented state rule shown beside the federal example. It is no state's actual rule." },
-    ];
-    if (!page || !page.kind) return general;
+    if (!page || !page.kind) return [];
     const own = { hold: "Hold", disposal: "Disposal", retention: "How long something is kept", series: "Kind of record", provider: "Vendor", customer: "Customer", records: "Records" };
-    const mine = Object.entries(own).filter(([key, plain]) => page.words[key] && page.words[key].toLowerCase() !== plain.toLowerCase())
-      .map(([key, plain]) => ({ term: kit.cap(page.words[key]), means: `For ${article(page.label)}: what this product elsewhere calls "${plain.toLowerCase()}".` }));
-    return [...general, ...mine];
+    return Object.entries(own).filter(([key, plain]) => page.words[key] && page.words[key].toLowerCase() !== plain.toLowerCase()).map(([key, plain]) => ({ said: kit.cap(page.words[key]), plain }));
   });
   kit.contribute("brief", async () => {
     const page = await kit.get("/v1/boundary").catch(() => null);
-    return page ? page.parts.filter((p) => p.state !== "in_scope").map((p) => ({ part: "limit", text: `${p.label}: ${p.state_words.toLowerCase()}. It is not counted as clear.` })) : [];
+    return page ? page.parts.filter((p) => p.state !== "in_scope").map((p) => ({ part: "limit", text: `${p.label} is not assessed: ${p.state_words.toLowerCase()}. It is not counted as clear.` })) : [];
   });
 }

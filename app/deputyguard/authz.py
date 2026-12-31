@@ -60,7 +60,7 @@ ROLE_PERMISSIONS = {
 # which is not a member of anything, cannot.
 ROLE_PERMISSIONS = {role: held | {"attention.acknowledge"} for role, held in ROLE_PERMISSIONS.items()}
 # What each role is called where a person reads it.
-ROLE_TITLES = {"technician": "IT operator", "viewer": "Viewer", "reviewer": "Reviewer", "compliance": "Compliance officer",
+ROLE_TITLES = {"technician": "IT operator", "viewer": "Viewer", "reviewer": "Approver", "compliance": "Compliance officer",
                "legal": "Counsel", "auditor": "Internal audit", "security": "Security lead", "owner": "Business owner",
                "board": "Board or committee reader", "records": "Records manager", "privacy": "Privacy officer",
                "risk": "Risk owner", "steward": "Data steward"}

@@ -80,9 +80,9 @@ WORDS: dict[str, dict[str, str]] = {
 # One sentence for the top of a screen, by the screen's place name, where a kind reads a word differently.
 NOTES: dict[str, dict[str, str]] = {
     "adviser": {
-        "exam": "A review here is your own firm's internal review. It is not a regulator's examination, and "
+        "exam": "An examination here is your own firm's internal one. It is not a regulator's examination, and "
                 "nobody from outside is arriving.",
-        "reports": "Reviews listed here are your own firm's internal reviews. Opening one is not a regulator's "
+        "reports": "Examinations listed here are your own firm's internal ones. Opening one is not a regulator's "
                    "examination.",
         "deadlines": "For an adviser, a service provider's notice to the firm and the firm's notice to clients "
                      "are two separate clocks, each from its own starting fact.",
@@ -111,7 +111,7 @@ NOTES: dict[str, dict[str, str]] = {
                    "operational technology and issues no command to any system.",
     },
     "insurer": {
-        "reports": "A review covers the lines of business it names. A line with no source connected is not "
+        "reports": "An examination covers the lines of business it names. A line with no source connected is not "
                    "assessed, and is never counted as clear.",
     },
 }
@@ -119,10 +119,10 @@ NOTES: dict[str, dict[str, str]] = {
 STATES = {
     "in_scope": ("In scope", "This workspace is given lists and exports for it, and what it shows about it comes "
                              "from them."),
-    "out_by_choice": ("Not assessed, by choice", "Nothing about it is read into this workspace, by a decision of "
+    "out_by_choice": ("Left out by choice", "Nothing about it is read into this workspace, by a decision of "
                                                  "the person named. That is a limit of what this workspace knows. "
                                                  "It is not a finding that anything there is clear."),
-    "no_source": ("Not assessed: no source connected", "No list or export about it has been added, so nothing is "
+    "no_source": ("No source connected", "No list or export about it has been added, so nothing is "
                                                        "known here. That is not a finding that anything there is "
                                                        "clear."),
 }
@@ -307,7 +307,7 @@ class Service:
             return None
         differs = kind is not None and kind != loaded["kind"]
         says = (f"This workspace holds practice data: the invented systems of {loaded['label']}, "
-                f"{article(loaded['kind'])}. A command on this computer loaded them on {iso(loaded['at'])[:10]}. "
+                f"{article(loaded['kind'])}. They were loaded on {iso(loaded['at'])[:10]}. "
                 "They are not your organisation's systems.")
         if differs:
             says += (f" You said this is {article(kind)}, so the practice systems do not match it. To see your own, "
@@ -362,7 +362,7 @@ class Service:
             words = STATES[row["state"]][0]
             for asset_id in row["asset_ids"]:
                 out.setdefault(asset_id, {"part": row["label"], "state": row["state"], "words": words,
-                                          "says": f"{words}: it is inside \"{row['label']}\""})
+                                          "says": f"{words}: it is inside \"{row['label']}\", which this workspace does not cover"})
         return out
 
     def boundary_get(self, ctx: AuthContext) -> BoundaryPage:
@@ -386,7 +386,7 @@ class Service:
             if row["state"] != "in_scope":
                 for system in systems:
                     assets[system["id"]] = {"part": row["label"], "state": row["state"],
-                                            "says": f"{words}: it is inside \"{row['label']}\". {says}"}
+                                            "says": f"It is inside \"{row['label']}\". {says}"}
         parts.sort(key=lambda p: (p.kind, p.state != "in_scope", p.label.casefold()))
         out = [p.label for p in parts if p.state != "in_scope"]
         return BoundaryPage(

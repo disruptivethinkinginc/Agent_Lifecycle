@@ -52,7 +52,7 @@ RETESTS = ("passed", "failed")
 # code and get the same decisions. The wording follows _draw below, line for line.
 METHOD_NAME = "Hash-ordered draw, version 1"
 METHOD_STEPS = (
-    "Take the frozen population: every decision reference the decision source lists in the review's period, "
+    "Take the frozen population: every decision reference the decision source lists in the examination's period, "
     "after the filter and the exclusions. It is kept with the sample, in ascending order of reference.",
     "For each reference, write the sample label, then the single character U+001F (unit separator), then the "
     "reference, as UTF-8 text.",
@@ -401,7 +401,7 @@ class Examinations:
             raise InvalidRequest("The period ends before it starts.")
         exam_id = make_id("exm", view.tenant.id, ref)
         if exam_id in self.reads._exams(view.tenant.id):
-            raise CaseRefused("exists", "A review with that reference is already recorded.")
+            raise CaseRefused("exists", "An examination with that reference is already recorded.")
         self.store.append_event(view.tenant.id, "exam_opened", subject=exam_id, actor=ctx.principal,
                                 at=self.inv.clock(), payload={
                                     "ref": ref, "title": self.ws.typed_text(title, "title", 160),
@@ -587,10 +587,10 @@ class Examinations:
             says = (f"This would be kept as {label}, a working sample only you can open. No figure anyone else "
                     "reads would change.")
         elif first:
-            says = (f"This would be kept as {label}. It is the first sample frozen for this review, so the review "
+            says = (f"This would be kept as {label}. It is the first sample frozen for this examination, so the examination "
                     "would report it until a compliance officer marks another as the one relied on.")
         else:
-            says = (f"This would be kept as {label}, beside the samples already frozen. The review's result would "
+            says = (f"This would be kept as {label}, beside the samples already frozen. The examination's result would "
                     "not change: it follows the sample marked as relied on, and nobody marks a sample they drew "
                     "themselves.")
         return SamplePreview(
@@ -635,7 +635,7 @@ class Examinations:
                     "reason": last["reason"]}
         return {"sample_id": frozen[0]["id"], "snapshot": self._label(exam, frozen[0], 1), "how": "first_frozen",
                 "by": None, "by_says": None, "at": iso(frozen[0]["at"]), "recorded_at": None,
-                "reason": "The first sample frozen for this review. Nobody has marked another as the one relied on."}
+                "reason": "The first sample frozen for this examination. Nobody has marked another as the one relied on."}
 
     def sample_get(self, ctx: AuthContext, sample_id: str) -> SampleView:
         self.inv.require(ctx, "compliance.read")
@@ -689,7 +689,7 @@ class Examinations:
             can={"freeze": own_workspace and ctx.allows("audit.sample"),
                  "working": own_workspace and ctx.allows("audit.sample"),
                  "rely": own_workspace and ctx.allows("compliance.manage") and bool(frozen)},
-            says="Every sample frozen for this review is kept. A new one replaces nothing. The review reports the "
+            says="Every sample frozen for this examination is kept. A new one replaces nothing. The examination reports the "
                  "one that is relied on: the first one frozen, until a compliance officer marks another and says "
                  "why. Nobody marks a sample they drew themselves. A working sample is private to the person who "
                  "drew it.")
@@ -707,10 +707,10 @@ class Examinations:
         why = self.ws.typed_text(reason, "reason", 300)
         if snap["by"] == ctx.principal:
             raise SelfApproval("The person who drew a sample does not mark it as the one relied on. Someone else "
-                               "who may manage the review marks it.")
+                               "who may manage the examination marks it.")
         now = self._relied(tenant_id, exam, frozen)
         if now["how"] == "marked" and now["sample_id"] == snap["id"]:
-            raise CaseRefused("already_relied", "That sample is already marked as the one this review reports.")
+            raise CaseRefused("already_relied", "That sample is already marked as the one this examination reports.")
         self.store.append_event(tenant_id, "sample_relied", subject=exam.id, actor=ctx.principal,
                                 at=self.inv.clock(), payload={"sample_id": snap["id"], "reason": why})
         return self.sample_revisions(ctx, exam_id)
@@ -755,8 +755,8 @@ class Examinations:
 
         says = {"open": ("Open again. A retest after the fix failed, so the earlier closure no longer stands. "
                          "The gap is treated as a gap." if reopened else
-                         "Open. The risk owner refused to accept the risk, so the gap has to be closed."
-                         if case["refused"] else "Open. The gap is still a gap."),
+                         "The risk owner refused to accept the risk, so the gap has to be closed."
+                         if case["refused"] else "The gap is still a gap."),
                 "risk_accepted": "The risk is accepted until a date. That is a decision: it supplies no evidence, "
                                  "and the gap is still counted as a gap.",
                 "closed": ("Closed. What was missing is on record, and an independent retest passed." if passed else

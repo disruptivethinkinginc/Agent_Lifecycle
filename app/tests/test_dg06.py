@@ -298,7 +298,7 @@ def test_dg06_a_request_is_a_draft_until_someone_else_clears_the_exact_manifest(
 def test_dg06_q15_with_no_reviewer_nothing_irreversible_can_start(p):
     accounts.revoke(p.store, p.ws, REV, actor="fixture", now=p.clock())
     made = ok(request(p))
-    assert any("reviewer" in b["reason"] and "irreversible" in b["reason"] for b in made["blocked_by"])
+    assert any("approver" in b["reason"] and "irreversible" in b["reason"] for b in made["blocked_by"])
     assert err(task(p, made["id"], BACKUP, "t1")) == (409, "not_approved")
     assert err(clear(p, made["id"], OP)) == (403, "forbidden")
     assert "clear" not in made["offers"] and made["decision"] == "draft"

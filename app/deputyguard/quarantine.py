@@ -36,7 +36,7 @@ NEVER_BY_QUARANTINE = {
     "dispose": "The right to take a system out of service does not include disposing of anything.",
     "purge": "The right to take a system out of service does not include disposing of anything.",
     "delete": "The right to take a system out of service does not include disposing of anything.",
-    "release": "Release is a separate, reviewed change. It is never part of containment.",
+    "release": "Release is a separate, approved change. It is never part of containment.",
     "lift_hold": "Only the records authority can lift a hold.",
     "expose_content": "Containment never opens private content.",
 }
@@ -350,7 +350,7 @@ class Simulation:
         blockers = [f"{s['label']}: {s['reason']}" for s in states if s["state"] != "verified"]
         blockers += [f"Possible copy not resolved: {m['name']}" for m in case.matches.values() if m["state"] == "unresolved"]
         if not (case.owner and case.review_at and self.estate.escalation):
-            blockers.append("A current owner, a review date and an escalation contact are required.")
+            blockers.append("A current owner, a check-back date and an escalation contact are required.")
         return not blockers, blockers, states
 
     def _contained_from(self, case: Case, states: list[dict]) -> datetime | None:
@@ -543,7 +543,7 @@ class Simulation:
             if actor not in self.estate.emergency_responders:
                 self._refuse("not_authorized", f"{actor} is not a pre-authorized emergency responder.", actor=actor)
             if not reason or not retrospective_reviewer:
-                self._refuse("incomplete_request", "An emergency case names its reason and its retrospective reviewer.", actor=actor)
+                self._refuse("incomplete_request", "An emergency case names its reason and its retrospective approver.", actor=actor)
             decision_owner, review_at = decision_owner or actor, review_at or now + timedelta(hours=1)
         elif not reason or not decision_owner:
             self._refuse("incomplete_request", "An out-of-service plan names its reason and its decision owner.", actor=actor)
@@ -579,7 +579,7 @@ class Simulation:
 
     def review_plan(self, case: Case, by: str) -> None:
         if by != case.decision_owner:
-            self._refuse("not_authorized", "Only the decision owner can review the revised scope.", actor=by)
+            self._refuse("not_authorized", "Only the decision owner can approve the revised scope.", actor=by)
         case.approved_revision = case.scope_revision
 
     # --- control tasks: proposed work only --------------------------------------------------
@@ -591,7 +591,7 @@ class Simulation:
         if case.tasks[control_key]["state"] == "uncertain":
             self._refuse("reconcile_first", "The last request has an unknown outcome. Read the current state before acting.")
         if case.mode == "planned" and case.control_revision[control_key] > case.approved_revision:
-            self._refuse("approval_stale", "The scope changed after the plan was approved. Review it again.")
+            self._refuse("approval_stale", "The scope changed after the plan was approved. Approve it again.")
         verdict = self.permitted(case, case.requested_by, control.effect, control_key)
         if not verdict["allowed"]:
             self._refuse("not_permitted", verdict["reason"])
@@ -676,7 +676,7 @@ class Simulation:
         if now > case.review_at and not (case.released or case.certified) and case.review_at not in case.escalated:
             case.escalated.add(case.review_at)
             self.notices.append({"kind": "escalation", "to": self.estate.escalation, "case": case.id,
-                                 "text": "The review date has passed with no decision. Nothing was released or removed."})
+                                 "text": "The check-back date has passed with no decision. Nothing was released or removed."})
         for residual in self._residuals(case):
             due = residual.get("next_recheck")
             if due and stamp(now) >= due and (residual["type"], due) not in case.escalated:
@@ -737,7 +737,7 @@ class Simulation:
             "steps": [{"control": c.key, "native_control": c.native_control, "who": c.administrator} for c in order],
             "access": "Grant current approved rights anew; do not restore old credential material.",
             "replay": list(replay), "replay_authorized_by": replay_authorized_by,
-            "rollback": "A failed check returns the case to containment review.", "approver": None,
+            "rollback": "A failed check returns the case to containment, to be checked again.", "approver": None,
         }
         return copy.deepcopy(case.release)
 
@@ -745,7 +745,7 @@ class Simulation:
         if not case.release or case.release["state"] != "draft":
             self._refuse("no_request", "There is no release plan to approve.")
         if reviewer == case.release["author"] or reviewer not in self.estate.reviewers:
-            self._refuse("independent_review_required", "A release is approved by a reviewer who did not draft it.", actor=reviewer)
+            self._refuse("independent_review_required", "A release is approved by an approver who did not draft it.", actor=reviewer)
         case.release.update(state="approved", approver=reviewer)
         for step in case.release["steps"]:              # schedules come back last
             self._handoff("release_step", case, step["control"], step["who"], native_control=step["native_control"])
@@ -766,9 +766,9 @@ class Simulation:
 
     def extend(self, case: Case, *, reason: str, review_at: datetime, accountable: str) -> None:
         if not reason or not accountable or review_at <= self.clock.now():
-            self._refuse("incomplete_request", "An extension needs a reason, a later review date and an accountable person.")
+            self._refuse("incomplete_request", "An extension needs a reason, a later check-back date and an accountable person.")
         case.review_at, case.decision_owner = review_at, accountable
-        self._refresh(case, "controls whose evidence expires before the new review date")
+        self._refresh(case, "controls whose evidence expires before the new check-back date")
 
     def transfer(self, case: Case, *, to: str, accepted: bool) -> None:
         if not accepted:
@@ -839,9 +839,9 @@ class Simulation:
     def approve_destruction(self, case: Case, *, reviewer: str) -> dict:
         d = case.destruction
         if not d:
-            self._refuse("no_request", "There is no disposal request to review.", actor=reviewer)
+            self._refuse("no_request", "There is no disposal request to decide on.", actor=reviewer)
         if reviewer == d["requested_by"] or reviewer not in self.estate.reviewers:
-            self._refuse("independent_review_required", "Irreversible work needs a distinct, authorized reviewer.", actor=reviewer)
+            self._refuse("independent_review_required", "Irreversible work needs a distinct, authorized approver.", actor=reviewer)
         now = self.clock.now()
         d["approval"] = {"reviewer": reviewer, "at": now, "expires": now + APPROVAL_LIFE,
                          "manifest_revision": d["manifest_revision"]}

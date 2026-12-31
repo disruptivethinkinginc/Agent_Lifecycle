@@ -76,7 +76,7 @@ def test_g001_the_people_page_says_who_is_here_since_when_and_that_nothing_is_a_
     assert page["can_manage"] is True and page["places"]["limit"] == 1 and page["places"]["used"] == 1
     said = " ".join(page["rules"])
     assert "no password" in said and "sends nothing" in said and "one role" in said and "never decides it" in said
-    assert "cannot stop one person from picking two stand-ins" in said           # said plainly, not hidden
+    assert "cannot stop one person from picking two sign-ins" in said           # said plainly, not hidden
     # Every role of the build is offered with what it does and whether it fits the plan, before anything is tried.
     roles = {r["role"]: r for r in page["roles"]}
     assert set(roles) == set(accounts.ROLES) and all(r["does"] and r["title"] for r in roles.values())
@@ -118,7 +118,7 @@ def test_g001_one_role_per_sign_in_and_nobody_removes_themselves(local):
     world, client, ws = local
     assert post(client, "/v1/people", {"sign_in": "reviewer", "role": "reviewer"}).status_code == 200
     again = post(client, "/v1/people", {"sign_in": "reviewer", "role": "records"})
-    assert again.status_code == 409 and "already here as Reviewer" in again.json()["error"]["message"]
+    assert again.status_code == 409 and "already here as Approver" in again.json()["error"]["message"]
     assert post(client, "/v1/people", {"sign_in": "operator", "role": "reviewer"}).status_code == 409   # nor a second role for yourself
     assert post(client, "/v1/people/operator/removal", {}).status_code == 409
     assert world.store.members(ws)["operator"] == "technician"
@@ -291,12 +291,12 @@ def test_g099_since_i_last_looked_and_a_weekly_check_marked_done(local):
     post(client, "/v1/settings", {"time_zone": "Europe/London"})                    # somebody else records something
     after = get(client, "/v1/me/desk", who="reviewer")
     assert [(x["kind"], x["says"], x["count"]) for x in after["since"]["entries"]] == [
-        ("settings", "about settings, groups and routes", 1)]
+        ("settings", "about settings, saved views and routes", 1)]
     # A mark is per person: the operator's own desk is not moved by the reviewer's.
     assert get(client, "/v1/me/desk")["looked"] is None
 
     done = post(client, "/v1/me/marks", {"mark": "weekly_check"}, who="reviewer").json()
-    assert done["weekly_check"]["by_says"] == "the reviewer role, no person recorded" and done["weekly_check"]["recorded_at"]
+    assert done["weekly_check"]["by_says"] == "the approver role, no person recorded" and done["weekly_check"]["recorded_at"]
     assert "In the last 7 days" in done["week"]["says"]
     assert post(client, "/v1/me/marks", {"mark": "everything"}, who="reviewer").status_code == 400
     assert post(client, "/v1/me/marks", {"mark": "looked"}, who="acct-tech").status_code == 403     # a sample is read-only
@@ -565,7 +565,7 @@ def test_g049_the_brief_in_the_console_says_who_decides_the_dates_what_changed_a
 
 def test_g001_people_log_trend_pilot_and_leaving_open_in_a_sample_and_offer_nothing_that_writes(seen):
     s = seen["sample"]
-    assert "No password here." in s["people"]["rules"] and s["people"]["can_add"] is False
+    assert "There is no password." in s["people"]["rules"] and s["people"]["can_add"] is False
     # People left the sidebar: who works here is the Access part of Settings.
     assert len(s["people"]["members"]) >= 1 and "People" not in " ".join(s["people"]["nav"])
     assert (s["people"]["section"], s["people"]["tab"]) == ("Settings", "Access")
@@ -573,7 +573,7 @@ def test_g001_people_log_trend_pilot_and_leaving_open_in_a_sample_and_offer_noth
     assert s["log"]["rows"] >= 1 and s["log"]["refused_pressed"] is True
     assert s["trend"]["columns"][0] == "Figure" and s["trend"]["columns"][-1] == "Now" and "invented" in s["trend"]["note"]
     assert s["pilot"]["sheets"][:3] == ["ground-truth.csv", "sessions.csv", "findings-review.csv"]
-    assert s["pilot"]["example"] is True and s["pilot"]["form"] is False and "Not built as a switch" in s["pilot"]["dry_run"]
+    assert s["pilot"]["example"] is True and s["pilot"]["form"] is False and "There is no separate dry-run switch" in s["pilot"]["dry_run"]
     assert s["leaving"]["remains"] >= 3 and s["leaving"]["export_offered"] is False and "sample" in s["leaving"]["no_export"]
     assert s["settings_links"][0] == "People" and "Leaving DeputyGuard" in s["settings_links"]
     assert len(s["board"]["cards"]) == 1 and s["board"]["buttons"] == 0
@@ -599,7 +599,7 @@ def test_g008_a_change_of_stand_in_is_said_once_and_adding_lists_asks_which_work
     many = own["many"]
     assert many["asked_first"] == "Which workspace?" and sorted(many["cards"]) == ["Harbor Line Architecture", "Second Client"]
     assert many["opens"] == ["#/add", "#/add"]                               # the screen asked for, in the one chosen
-    assert "counts only" in many["says"] and many["weekly_list"] is True
+    assert "The one that needs you most" in many["says"] and "holds counts only" in many["limits"] and many["weekly_list"] is True
     assert many["weekly_before"] is True and many["weekly_after"] is True
 
 
@@ -623,7 +623,7 @@ def test_g003_a_person_is_added_and_removed_from_the_console_and_the_plan_is_sai
     assert "Nothing is sent to them" in people_["board"]["says"]
     assert len(people_["after"]) == 4 and len(people_["after_removal"]) == 3
     assert people_["own_row_has_no_remove"] is True and "no longer works here" in people_["confirm_says"]
-    assert not any("Reviewer" in row and "Local reviewer" in row for row in people_["after_removal"])
+    assert not any("Approver" in row and "Local approver" in row for row in people_["after_removal"])
     assert seen["members"] == {"operator": "technician", "board": "board", "operator-2": "reviewer"}
     assert len(people_["viewing_as"]) == 3                                   # the panel lists this workspace's people
     assert "under Settings, Access" in seen["own"]["not_added"] and "no invitation" in seen["own"]["not_added"].lower()

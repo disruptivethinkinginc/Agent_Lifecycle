@@ -270,7 +270,7 @@ async function newCase(panel, space) {
   const kinds = KINDS.filter((kind) => space.principal.permissions.includes(kind.needs));
   if (!kinds.length) {
     fill(panel, h("p", { id: "new-case-none" },
-      "This sign-in's role starts no case here. The IT operator, the security lead, the compliance officer and counsel each start their own kinds."));
+      "Your role starts no case here. The IT operator, the security lead, the compliance officer and counsel each start their own kinds."));
     return;
   }
   const kind = h("select", { id: "new-case-kind" }, h("option", { value: "" }, "Choose a kind of case"), kinds.map((k) => h("option", { value: k.key }, k.label)));
@@ -353,9 +353,9 @@ export function trail(route, path, node) {
 // kind the sign-in may not read is not asked for, so no row and no count tells of it.
 const LISTS = [
   { key: "requests", type: "Request", path: "/v1/access-requests", needs: "inventory.read", rows: (page) => page.requests.map((r) => ({
-    ref: `Access to ${r.resource}`, href: `/requests/${r.id}`, about: r.asset.name || "A system with no name", stands: K.cap(K.words(r.state)), at: r.requested_at })) },
+    ref: `Access to ${r.resource}`, href: `/requests/${r.id}`, about: r.asset.name || "A system with no name", stands: r.state === "in_review" ? "Waiting for an approver" : K.cap(K.words(r.state)), at: r.requested_at })) },
   { key: "incidents", type: "Incident", path: "/v1/incidents", needs: "incidents.read", rows: (page) => page.incidents.map((i) => ({
-    ref: i.number, href: `/incident/${i.id}`, about: i.title, stands: i.open_clocks ? `${K.count(i.open_clocks, "clock")} running${i.awaiting_review ? ", awaiting counsel's review" : ""}` : "No clock running" })) },
+    ref: i.number, href: `/incident/${i.id}`, about: i.title, stands: i.open_clocks ? `${K.count(i.open_clocks, "clock")} running${i.awaiting_review ? ", awaiting counsel's check" : ""}` : "No clock running" })) },
   { key: "exceptions", type: "Exception case", path: "/v1/exceptions", needs: "compliance.read", rows: (page) => page.cases.map((c) => ({
     ref: c.number, href: `/exception/${c.id}`, about: `${K.cap(c.gap_says)}${c.about ? ` · ${c.about.text}` : ""}`, stands: `${K.cap(K.words(c.state))}${c.due ? `, due ${c.due}` : ""}${c.overdue ? ", overdue" : ""}` })) },
   { key: "holds", type: "Hold or matter", path: "/v1/matters", needs: "matters.read", rows: (page) => page.matters.map((m) => ({
@@ -374,7 +374,7 @@ async function viewCases(type) {
   const space = await K.workspace();
   const wanted = LISTS.filter((list) => (!type || list.key === type) && space.principal.permissions.includes(list.needs));
   // A type this sign-in may not read is refused. It is never answered with "none".
-  if (type && !wanted.length) throw Object.assign(new Error("This sign-in is not permitted to see that."), { status: 403 });
+  if (type && !wanted.length) throw Object.assign(new Error("Your role is not permitted to see that."), { status: 403 });
   // A list that cannot be read just now, or that the plan leaves out, is named under the table. It is never shown as empty.
   const read = await Promise.all(wanted.map((list) => K.get(list.path).then((page) => ({ list, rows: list.rows(page) })).catch((error) => ({ list, rows: null, why: error.message || "It could not be read." }))));
   const rows = read.flatMap(({ list, rows: found }) => (found || []).map((row) => ({ ...row, type: list.type })));
@@ -382,7 +382,7 @@ async function viewCases(type) {
   const label = type ? SECTIONS.cases.tabs.find((t) => t.key === type).label : "All cases";
   return h("div", { id: "cases-page" },
     K.head(label, null),
-    h("p", { class: "muted small", id: "cases-count" }, `${K.count(rows.length, "case")}${type ? "" : `, of ${K.count(wanted.length - missing.length, "kind")} this sign-in may read`}.`),
+    h("p", { class: "muted small", id: "cases-count" }, `${K.count(rows.length, "case")}${type ? "" : `, of ${K.count(wanted.length - missing.length, "kind")} your role may read`}.`),
     rows.length ? h("div", { id: "cases-index" }, table([
       { label: "Type", cell: (r) => r.type },
       { label: "Case", cell: (r) => h("a", { href: link(r.href) }, named(r.ref)) },
