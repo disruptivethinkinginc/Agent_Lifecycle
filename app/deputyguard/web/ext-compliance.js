@@ -157,7 +157,7 @@ async function reviewsCard(x, space) {
   return [rooms && rooms.mine ? h("div", { class: "verdict plain", id: "audit-room-note" }, h("strong", {}, "Audit room"), ` ${rooms.mine.says}`) : null,
     h("div", { class: "card", id: "compliance" },
       h("h3", {}, "Examinations"),
-      [h("p", { class: "muted" }, "The same evidence, read for an examination: what the connected sources list, which sampled decisions have their support on record, and the chain behind one decision."), kit.limit("Counts only. No rate, score or conclusion is given.")],
+      [kit.limit("The same evidence, read for an examination: what the connected sources list, which sampled decisions have their support on record, and the chain behind one decision."), kit.limit("Counts only. No rate, score or conclusion is given.")],
       kit.table([
         { label: "Examination", cell: (e) => [h("a", { href: link(`/exam/${e.id}`) }, `${e.ref} · ${e.title}`)] },
         { label: "Period", cell: (e) => `${kit.day(e.period_start)} to ${kit.day(e.period_end)}` },
@@ -375,7 +375,8 @@ export async function viewExam(x, id) {
         { label: "Support incomplete", value: gaps.incomplete, of: dp.in_period, tone: gaps.incomplete ? "warn" : "ok", note: `${gaps.incomplete} of ${gaps.sampled} sampled` }] })),
         kit.limit("Bars are measured against the decisions in the period. Counts only: no rate, score or conclusion is given, and nothing is said about a decision that was not sampled.")] : null,
       gaps.gaps.length ? h("ul", { class: "unknowns", id: "gap-list" }, gaps.gaps.map((g) => h("li", {}, `${gap(g.type)} · ${g.count}`))) : null,
-      h("p", {}, gaps.statement),
+      // The heading says the count. What follows it says what is missing and what the count is not.
+      h("p", {}, gaps.sampled ? gaps.statement.replace(/^[^.]*\.\s+/, "") : gaps.statement),
       h("p", { class: "muted small" }, `Scope: ${gaps.scope}. `,
         row.sample_id ? ["The sample relied on is ", h("a", { class: "mono", id: "snapshot", href: link(`/sample/${row.sample_id}`) }, gaps.snapshot)] : `Snapshot ${gaps.snapshot}, not frozen`,
         `, as of ${kit.when(gaps.as_of)}. ${kit.cap(gaps.disposition)}.`),
@@ -405,7 +406,7 @@ export async function viewExam(x, id) {
         kit.table([
           { label: "System", cell: (r) => [h("a", { href: link(`/asset/${r.id}`) }, r.name || r.key || r.id), r.key ? h("div", { class: "muted small mono" }, r.key) : null] },
           { label: "Lifecycle", cell: (r) => kit.tag(x.LIFE[r.lifecycle] || kit.cap(kit.words(r.lifecycle)), r.lifecycle === "in_use" ? "ok" : "plain") },
-          { label: "Listed by", cell: (r) => r.sources.join(", ") || "No systems list" },
+          { label: "Listed by", cell: (r) => r.sources.map((key) => (pop.scope.find((s) => s.key === key) || { label: key }).label).join(", ") || "No systems list" },
           { label: "Places it runs", num: true, cell: (r) => r.deployments },
         ], pop.bridge)),
       several.length ? h("p", { class: "muted small" }, `Counted once though two sources list them: ${kit.list(several.map((r) => r.key || r.name))}.`) : null,
@@ -846,8 +847,9 @@ async function viewReleases() {
   const page = await kit.get("/v1/releases");
   const target = (r) => ({ report: `/report/${r.subject_id}`, sample: `/sample/${r.subject_id}`, review: `/exam/${r.subject_id}`, decision: `/decision/${r.subject_id}` })[r.kind];
   const columns = ["Number", "What", "Kind", "Handed to", "Form", "By", "When", "Fingerprint"];
+  const [says, sent] = kit.apart(page.says, "sent nothing");
   return h("div", { class: "doc" },
-    kit.head("Documents handed over", page.says, crumbs("Documents handed over")),
+    kit.head("Documents handed over", says, crumbs("Documents handed over")), sent,
     tools(page.releases.length ? csvButton("releases-csv", columns, () => page.releases.map((r) => [r.number, r.title, r.kind_says, r.recipient, r.format_says, r.by_says, r.at, r.fingerprint]), "handed-over.csv", null) : null),
     h("div", { class: "card", id: "releases" },
       kit.table([
@@ -867,8 +869,9 @@ async function viewRooms() {
   const who = choice("room-member", page.auditors.map((a) => [a.key, a.says]));
   const review = choice("room-exam", exams.exams.map((e) => [e.id, `${e.ref} · ${e.title}`]));
   const ends = date("room-ends");
+  const [says, signIn] = kit.apart(page.says, "not authentication");
   return h("div", {},
-    kit.head("Audit rooms", page.says, crumbs("Audit rooms")),
+    kit.head("Audit rooms", says, crumbs("Audit rooms")), signIn,
     page.mine ? h("div", { class: "verdict plain", id: "my-room" }, h("strong", {}, "Your audit room"), ` ${page.mine.says}`) : null,
     h("div", { class: "card", id: "rooms" },
       kit.table([

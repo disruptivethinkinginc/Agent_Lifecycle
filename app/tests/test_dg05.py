@@ -832,7 +832,7 @@ def test_dg05_the_preview_and_the_case_read_the_same_over_mcp_and_nothing_there_
         assert over_mcp[key] == over_rest[key], key
     assert results[0].structuredContent["plan_digest"] == read(r, f"/v1/assets/{r.a1}/retirement-preview")["plan_digest"]
     assert over_rest["summary"] == ("9 of 11 checks confirmed. Its entries in Finance index removed and Runner on "
-                                    "FIN-14 removed still need review.")
+                                    "FIN-14 removed still need a current report.")
     report = over_rest["status_report"]
     for part in ("CONFIRMED", "STILL OPEN", "WHAT REMAINS", "NEXT: ", "Execution:", "Access:", "Data:", "Coverage:"):
         assert part in report, part

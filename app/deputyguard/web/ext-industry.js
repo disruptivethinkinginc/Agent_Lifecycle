@@ -106,7 +106,7 @@ export function install(kit) {
     const rules = page.rule_set;
     return h("div", { class: "card rule-pointer", id: "rule-set-pointer" },
       h("p", {}, `At set-up this workspace was said to be ${article(page.label)}. `,
-        rules ? `The example rule set written for that is "${rules.title}". ${rules.says}` : "No example rule set is written for that kind of organisation."),
+        rules ? `The example rule set for that is "${rules.title}". ${rules.says.replace(/^An example rule set written for this kind of organisation\. /, "")}` : "No example rule set is written for that kind of organisation."),
       page.profile_differs ? h("p", { class: "warning" }, "The profile on this page names a different kind of organisation from the one given at set-up. One of the two is out of date: correct whichever is wrong.") : null);
   });
 

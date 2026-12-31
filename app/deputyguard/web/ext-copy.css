@@ -44,3 +44,10 @@
   .table-wrap.cued th { min-width: 0 !important; }
   .field-error { display: none; }
 }
+
+/* A card starts at its heading. */
+.card > h2:first-child { margin-top: 0; }
+
+.due-strip + .card { margin-top: 12px; }
+.lede + .card, .standing + .card { margin-top: 10px; }
+.seg + .table-wrap, .toolbar + .table-wrap { margin-top: 10px; }

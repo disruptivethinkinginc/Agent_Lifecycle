@@ -767,7 +767,7 @@ def test_dg04_partial_containment_reads_the_same_over_rest_and_mcp_with_the_same
     # The approved form of the sentence, and a status export laid out like the specification's example.
     assert view["summary"] == over_mcp["summary"] == (
         "5 of 7 checks confirmed. Existing access through Finance Automation and Payroll runner still working "
-        "still need review.")
+        "still need a current report.")
     for part in ("CONFIRMED", "STILL OPEN", "NEXT: ", "Disposal unavailable: 2 required checks remain unresolved."):
         assert part in view["status_report"], part
     # Every reading can be reviewed, with whether it counted and why not.

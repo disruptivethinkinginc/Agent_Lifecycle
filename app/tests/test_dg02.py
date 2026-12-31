@@ -905,7 +905,7 @@ def test_dg02_09_a_register_row_that_disappears_is_reported_and_decides_nothing(
 
     assert result["comparable"] is True
     assert [(i["kind"], i["name"]) for i in result["removed"]] == [("asset", "Timesheet reminder")]
-    assert "still on your systems list" in result["removed"][0]["detail"]
+    assert "still on the systems list" in result["removed"][0]["detail"]
     assert [(i["kind"], i["name"]) for i in result["changed"]] == [("asset", "Invoice matcher")]
     assert len(read(w, "/v1/agents", limit=200)["agents"]) == 2                 # nothing was retired by omission
     assert not [f for f in today(w)["needs_decision"] if f["subject"]["name"] == "Invoice matcher"]
@@ -1030,7 +1030,7 @@ def test_dg02_12_a_downgrade_hides_nothing_and_freezes_only_what_is_new(w):
     info = read(w, "/v1/workspace")["plan"]
     assert info["edition"] == "Free" and [h["edition"] for h in info["history"]] == ["Free", "Essentials", "Free"]
     notices = " ".join(info["notices"])
-    for said in ("Essentials", "1 saved group", "30 devices", "7 systems", "Nothing was deleted"):
+    for said in ("Essentials", "1 saved view", "30 devices", "7 systems", "Nothing was deleted"):
         assert said in notices, said
     assert info["usage"]["managed_devices"] == 30 and info["limits"]["managed_devices"] == 25
 

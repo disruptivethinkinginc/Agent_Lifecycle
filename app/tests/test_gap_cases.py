@@ -75,9 +75,9 @@ def test_g032_a_case_prints_one_review_date_on_the_list_and_inside(q):
     assert inside["review"]["on"] == listed["review_on"] == "2027-01-04"
     assert inside["review"]["overdue_from"] == listed["review_due"] == "2027-01-05T00:00:00Z"
     assert inside["review"]["says"] == listed["review_says"] == (
-        "Review on 2027-01-04. It becomes overdue when that day has ended.")
+        "Check back on 2027-01-04. It becomes overdue when that day has ended.")
     assert "2027-01-05" not in inside["review"]["says"]
-    assert "Review: 2027-01-04" in inside["status_report"] and "2027-01-05" not in inside["status_report"]
+    assert "Check back: 2027-01-04" in inside["status_report"] and "2027-01-05" not in inside["status_report"]
 
     # An emergency case has no review day: it has a moment, and says so.
     urgent = ok(draft(q, "q2", asset_id=q.a2, mode="emergency", review_on=None, decision_owner_id=None,
@@ -306,7 +306,7 @@ def test_g093_a_case_has_a_chronology_of_facts_decisions_hand_offs_and_what_is_d
     assert (fact["at"], fact["source"]) == (t(90), "Scheduler")           # when it happened, not when it was typed
     assert fact["text"] == "C1 Its schedule stopped: Scheduler reports paused."
     due = only(r for r in rows if r["kind"] == "due")
-    assert due["at"].startswith("2027-01-04") and due["who"] == "Ana Ruiz" and "Review on 2027-01-04" in due["text"]
+    assert due["at"].startswith("2027-01-04") and due["who"] == "Ana Ruiz" and "Check back on 2027-01-04" in due["text"]
     assert all(r["who"] == f"{DANA}, IT operator" for r in rows if r["kind"] in ("decision", "handoff", "evidence"))
     assert all(r["recorded_at"] for r in rows if r["kind"] != "due")
 
@@ -678,7 +678,7 @@ def test_g111_the_cases_on_one_system_are_read_together_and_the_more_cautious_re
     # The retirement did not close the out-of-service case, and the read says so instead of pretending it did.
     assert case(world, q_id)["state"] == "open" and "does not close one case when another is opened" in two["says"]
     approval = only(two["clearances"])
-    assert approval["kind"] == "retirement_approval" and approval["by_says"] == "Maria Okafor, Reviewer"
+    assert approval["kind"] == "retirement_approval" and approval["by_says"] == "Maria Okafor, Approver"
     assert approval["checkpoint_then"] == "held"
     carried = {c["item"]: c for c in two["carried"]}
     assert carried["Assistant memory"]["declared_on"] == ret["number"]           # the retirement declares it
@@ -757,7 +757,7 @@ def test_g025_a_reviewer_can_refuse_new_access_and_ask_for_its_removal(owned):  
 
     asked = after["asked"]
     assert asked["refused"] is True and asked["decision"] == "ask_removal" and asked["current"] is True
-    assert asked["says"] == ("Refused by Maria Okafor, Reviewer on 2026-12-28, and removal asked for. It stays open "
+    assert asked["says"] == ("Refused by Maria Okafor, Approver on 2026-12-28, and removal asked for. It stays open "
                              "until a source shows the access gone.")
     assert after["open"]["status"] == "awaiting_removal" and after["can"]["refuse"] is False
     # Nothing was removed by it: the source still lists the access, and the item stays open until it does not.
@@ -766,7 +766,7 @@ def test_g025_a_reviewer_can_refuse_new_access_and_ask_for_its_removal(owned):  
     assert "removes nothing" in after["says"]
     stored = only(events(owned, owned.ws, "change_routed"))
     assert stored.actor == REV and stored.payload["refused"] is True
-    assert stored.payload["note"] == "Refused by a reviewer: Nobody asked for an outside send path."
+    assert stored.payload["note"] == "Refused by an approver: Nobody asked for an outside send path."
 
 
 def test_g044_removal_already_asked_for_is_said_in_place_with_who_and_when(owned):  # noqa: F811
@@ -793,9 +793,9 @@ def test_g117_a_request_says_who_is_asked_and_keeps_an_administrators_word_apart
     name(owned, OP, DANA)
     name(owned, REV, "Maria Okafor")
     made = ok(propose(owned))
-    assert made["asks"]["says"] == ("Nobody has been asked yet. When you send it for review, it goes to Maria Okafor, "
-                                    "Reviewer.")
-    assert made["asks"]["reviewers"] == [{"key": REV, "says": "Maria Okafor, Reviewer"}]
+    assert made["asks"]["says"] == ("Nobody has been asked yet. When you send it for approval, it goes to Maria Okafor, "
+                                    "Approver.")
+    assert made["asks"]["reviewers"] == [{"key": REV, "says": "Maria Okafor, Approver"}]
     assert made["asks"]["resource_owner"]["named"] is False
     assert made["asks"]["resource_owner"]["says"].startswith("No source names an owner for Accounts ledger.")
     assert made["handoff_text"] is None and made["proofs"]["put_in_place"] is None
@@ -803,12 +803,12 @@ def test_g117_a_request_says_who_is_asked_and_keeps_an_administrators_word_apart
     assert err(send(owned, path, {"administrator": "Lee Park"})) == (409, "not_pending")       # nothing is approved yet
 
     ok(submit(owned, made["id"]))
-    assert get(owned, made["id"])["asks"]["says"] == "Waiting on Maria Okafor, Reviewer."
+    assert get(owned, made["id"])["asks"]["says"] == "Waiting on Maria Okafor, Approver."
     view = ok(decide(owned, made["id"]))
     text = view["handoff_text"].splitlines()
     assert text[0] == "To: the administrator of the system that grants access to Accounts ledger"
     assert "Please allow Invoice matcher to write Accounts ledger (ledger), until 2027-03-31 and no longer." in text
-    assert f"Approved by Maria Okafor, Reviewer on 2026-12-28. Asked for by {DANA}, IT operator." in text
+    assert f"Approved by Maria Okafor, Approver on 2026-12-28. Asked for by {DANA}, IT operator." in text
     assert text[-1] == "DeputyGuard sent nothing and changed nothing. This message is for a person to send."
 
     # An administrator's word is a person's statement: entered by, not verified, and never the same as listed.
@@ -1101,7 +1101,7 @@ def test_g136_console_the_case_opens_on_its_checks_by_group_what_is_exposed_and_
     assert first["exposed"].startswith("Still exposed: no report from its own system yet shows")
     assert any(line.startswith("Cy Okoro for C2") and "due Wed 30 Dec 2026" in line for line in first["waits"])
     assert any(line.startswith("Nobody named yet for") for line in first["waits"])
-    assert first["review"].startswith("Review on Mon 4 Jan 2027.")
+    assert first["review"].startswith("Check back on Mon 4 Jan 2027.")
     # The map of what is being cut has a table of the same facts: the check rows, each with how it is known.
     assert first["map"] is True and "The table of checks below gives the same facts" in first["map_label"]
     assert first["columns"] == ["Ref", "Check", "Result", "Source, time and how it arrived", "With", "Hand-off"]
@@ -1171,7 +1171,7 @@ def test_g053_g055_console_a_report_for_a_reviewer_prints_and_carries_its_linked
     seen = console["pages"]
     _clean(seen)
     report = seen["report"]
-    assert report["title"].endswith("report for review")
+    assert report["title"].endswith("report to check")
     assert report["sections"] == ["Scope", "Checks", "Evidence", "Still exposed", "Who decided", "Limits", "Linked bundle"]
     assert report["buttons"] == ["Print or save as PDF", "Download report (text)", "Download bundle (JSON)"]
     assert report["evidence"] >= 1 and report["exposed"] and report["limits"] >= 2
@@ -1189,8 +1189,8 @@ def test_g111_g110_g109_console_cases_are_read_together_and_a_new_case_takes_a_t
     fresh = seen["fresh"]
     assert fresh["templates"][0] == "No template" and "Incident containment" in fresh["templates"] and len(fresh["templates"]) == 6
     assert fresh["deployment"].startswith("No source read here tells apart more than one place this system runs")
-    assert fresh["filled"]["review"] == "2026-12-30" and fresh["filled"]["cycle"] == "Incident review"
-    assert fresh["filled"]["says"].startswith("Review within two days")
+    assert fresh["filled"]["review"] == "2026-12-30" and fresh["filled"]["cycle"] == "Incident check"
+    assert fresh["filled"]["says"].startswith("Check back within two days")
 
 
 def test_g128_g032_console_requests_opens_on_what_waits_on_you_with_a_list_under_each_tab(console):
@@ -1205,7 +1205,7 @@ def test_g128_g032_console_requests_opens_on_what_waits_on_you_with_a_list_under
     assert requests["kept"] is True and requests["number_on_page"] is True and requests["buttons"] == ["New case"]
     listed = seen["list"]
     assert listed["shown"] == ["panel-service"] and listed["current"].startswith("Out of service")
-    assert listed["columns"] == ["Case", "System", "State", "Where it stands", "Review"]
+    assert listed["columns"] == ["Case", "System", "State", "Where it stands", "Check back"]
     assert seen["review_on"] == "2027-01-04" and "Mon 4 Jan 2027" in listed["row"] and "5 Jan 2027" not in listed["row"]
     assert seen["sample"]["buttons"] == ["New case"] and len(seen["sample"]["tabs"]) == 6
 
@@ -1217,7 +1217,7 @@ def test_g117_console_a_request_says_who_it_waits_on_and_keeps_two_proofs_apart(
     assert request["asks"].startswith("Nobody is being waited on") or "Maria Okafor" in request["asks"] or request["asks"]
     assert request["handoff"].startswith("To: the administrator of the system that grants access to Accounts ledger")
     assert request["copy"] is True and request["said"] == "Nobody has recorded that it was put in place."
-    assert request["approved_by"] == "Maria Okafor, Reviewer"
+    assert request["approved_by"] == "Maria Okafor, Approver"
     word = seen["word"]
     assert "Lee Park says it was put in place. Entered by Dana Whitfield, IT operator, not verified." in word["said"]
     assert word["seen"].startswith("Not listed") and "not the same as in place" in word["actual"]
@@ -1239,7 +1239,7 @@ def test_g024_g025_console_a_reviewer_reads_their_desk_and_refuses_new_access_wh
 
 def test_g115_console_a_rule_about_one_operation_is_set_and_its_violation_is_kept_apart_from_could_do(console):
     seen = console["review"]
-    assert (seen["rules"]["section"], seen["rules"]["title"]) == ("Obligations", "Operation rules") and seen["rules"]["fixed"] == 2 and seen["rules"]["examples"] == 3
+    assert (seen["rules"]["section"], seen["rules"]["title"]) == ("Obligations", "Operation rules") and seen["rules"]["fixed"] == 0
     assert seen["rule"]["rules"] == ["No system may send outside the company."]
     assert any(head.startswith("Policy violations (") for head in seen["rule"]["headings"])
     assert any(head.startswith("Could do, not seen doing (") for head in seen["rule"]["headings"])

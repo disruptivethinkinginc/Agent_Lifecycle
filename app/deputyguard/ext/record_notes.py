@@ -214,8 +214,9 @@ class Notes:
         if record.kind == "activity_observed":
             return f"Reports that {subject} did {record.action or 'something'} on {other}: {record.result or 'no result given'}."
         if record.kind == "agent_declared":
-            return (f"Systems list entry for {subject}: lifecycle {details.get('lifecycle', 'not stated')}, approval "
-                    f"{details.get('approval', 'not stated')}.")
+            return (f"Systems list entry for {subject}: lifecycle {details.get('lifecycle', 'not stated')}, "
+                    + {"approved": "approval claimed", "unreviewed": "no approval claimed", None: "approval not stated"}.get(
+                        details.get("approval"), f"listed as {details.get('approval')}") + ".")
         if record.kind == "deployment_mapped":
             version = f", version {details['revision_label']}" if details.get("revision_label") else ""
             return f"Maps {subject}, where it runs, to {other}{version}."

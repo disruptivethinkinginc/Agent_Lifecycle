@@ -49,7 +49,7 @@ MAX_ATTEMPTS = 3
 ACK_WINDOW = timedelta(minutes=5)           # fixture policy, for an immediate alert
 REMIND_BEFORE = timedelta(days=2)           # fixture policy, for an exception's due date
 TEST_TEXT = "DeputyGuard test message. Nothing needs doing."
-SIMULATED = ("Simulated. DeputyGuard sends nothing: each route is a stand-in that records what would have been "
+SIMULATED = ("Simulated: DeputyGuard sends nothing. Each route is a stand-in that records what would have been "
              "delivered and answers as a provider would.")
 SAYS = (SIMULATED + " Accepted by a provider is not seen by a person, and seen is not done. A "
         "message to a responder is not evidence that a customer, a regulator or anyone outside was told.")
@@ -373,7 +373,8 @@ class Notify:
                 "The last test failed, so this route is not used." if last else
                 "Not tested yet, so it is not used. Send a test first.")
         if failing:
-            says = (f"Its last delivery failed ({delivery['reason'] or 'no reason given'}). The test before that was "
+            why = (delivery["reason"] or "no reason given").replace("_", " ")
+            says = (f"Its last delivery failed: {why}. The test before that was "
                     "accepted, so it is still tried. Test it again.")
         elif stale:
             says += f" The accepted test is more than {days} days old: test it again."

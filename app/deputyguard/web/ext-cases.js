@@ -185,8 +185,8 @@ export function install(kit) {
     const page = await read("/v1/cases/templates");
     if (!page || !page.templates.length) return null;
     const pick = h("select", { id: "case-template" }, h("option", { value: "" }, "No template"), page.templates.map((t) => h("option", { value: t.key }, t.name)));
-    const says = kit.brief(page.says, { class: "muted small", id: "template-says" });
-    return { page, pick, says, node: [kit.field("case-template", "Start from a template (optional)", pick), says] };
+    const [says, rest] = kit.brief(page.says, { class: "muted small", id: "template-says" });      // the line a chosen template rewrites
+    return { page, pick, says, node: [kit.field("case-template", "Start from a template (optional)", pick), says, rest] };
   });
 
   // --- G-024, G-128: what waits on the person signed in ---
@@ -194,8 +194,9 @@ export function install(kit) {
   kit.provide("casesDesk", async () => {
     const desk = await read("/v1/cases/desk");
     if (!desk) return h("div", { id: "waiting-on-you" }, h("p", { class: "muted" }, "What waits on you could not be read just now."));
+    const [says, byName] = kit.apart(desk.says, "a match of names");
     return h("div", { id: "waiting-on-you" },
-      h("p", { id: "desk-says" }, desk.says),
+      byName, kit.limit({ id: "desk-says" }, says),
       h("h3", {}, `To do (${desk.waiting.length})`),
       kit.table([
         { label: "What", cell: (w) => [to(w.href, w.title), h("div", { class: "muted small" }, w.detail)] },

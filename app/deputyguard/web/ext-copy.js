@@ -40,6 +40,13 @@ export function standing(text, attrs = {}) {
   return text ? K.h("p", { ...attrs, class: `standing${attrs.class ? ` ${attrs.class}` : ""}` }, text) : null;
 }
 
+// The sentence of a longer text that must stay in view: the text without it, and the sentence as a standing line.
+export function apart(text, phrase) {
+  const said = String(text).split(/(?<=[.?!])\s+(?=[A-Z"])/);
+  const kept = said.filter((line) => line.includes(phrase));
+  return [said.filter((line) => !kept.includes(line)).join(" "), standing(kept.join(" "))];
+}
+
 const panel = () => document.getElementById("about-data");
 const opener = () => document.getElementById("about-open");
 export function shut(focus = false) {
@@ -190,6 +197,7 @@ export function plain(message, label = null, field = null) {
   const key = keyIn(said, field);
   const name = (k) => `“${label && k === key ? label : called(k)}”`;
   let text = said;
+  if (said === "The request body is not valid JSON.") return "What was sent could not be read. Try again.";
   if (key && said === "A required parameter is missing.") return `Fill in ${name(key)}.`;
   if (/^Fill in "/.test(said)) text = said.replace(/^Fill in "[^"]+"/, `Fill in ${name(key)}`);
   else if (key) {
@@ -301,8 +309,10 @@ export function install(kit) {
   kit.limit = limit;
   kit.brief = brief;
   kit.standing = standing;
+  kit.apart = apart;
   kit.refused = refused;
   kit.missing = missing;
   kit.mark = mark;
+  kit.plain = plain;
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", panelKeys); else panelKeys();
 }

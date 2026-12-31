@@ -407,7 +407,7 @@ def test_dg02c_s04_fresh_activity_after_retirement_reopens_the_case_and_alerts_t
     assert (out["decision"], out["generation"]) == ("reopened", 2)
     alert = only(n for n in notices(r) if n["event"] == "recurrence")
     assert (alert["audience"], alert["urgency"], alert["state"], alert["stage"]) == ("security", "immediate", "accepted", 0)
-    assert alert["text"] == "DG-1042 · Review required. Activity returned after retirement. Acknowledge and open the case."
+    assert alert["text"] == "DG-1042 · Check required. Activity returned after retirement. Acknowledge and open the case."
     assert alert["destination"] == f"/retirement/{case_id}" and alert["subject_generation"] == 2
     assert only(i for i in attention(r, SEC) if i["event"] == "recurrence")["priority"] == "immediate"
     # A message to a responder is not evidence that anyone outside was told.

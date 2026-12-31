@@ -108,7 +108,7 @@ async function bar(assetId, verdict) {
       page.stage.since ? ` since ${K.day(page.stage.since)}` : "", `. ${K.worded(page.says)}.`.replace("..", ".")),
     stages(page),
     found ? null : lines([
-      ["Risk tier", page.tier ? [tag(page.tier_detail.label, TIER_KIND[page.tier.tier]), ` ${page.tier.reason} `, h("span", { class: "muted small" }, `${page.tier.basis}. ${page.tier_detail.review}.`)]
+      ["Risk tier", page.tier ? [tag(page.tier_detail.label, TIER_KIND[page.tier.tier]), ` ${K.cap(page.tier.reason.replace(/^(?:Low|Medium|High), /, ""))} `, h("span", { class: "muted small" }, `${page.tier.basis}. ${page.tier_detail.review}.`)]
         : [tag("Not set", "plain"), page.source_tier ? h("span", { class: "muted small" }, ` ${page.source_tier.says}`) : null]],
       ["Approval", tag(approval.label, APPROVAL_KIND[page.approval.state] || "plain"), ` ${approval.says}`,
         page.approval.expiry ? ` Until ${K.day(page.approval.expiry)}.` : "", approval.conditions ? [" On condition: ", h("q", {}, approval.conditions), "."] : null,

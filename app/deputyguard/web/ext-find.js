@@ -203,7 +203,7 @@ function change(path, body, says) {
     } catch (error) {
       pins.delete(key);                                  // what was shown ahead of the answer is put back
       await askPins().catch(() => null);
-      if (key === reader()) { sayPinned(`Not recorded: ${error.message}`); const said = byId("pin-said"); if (said) said.textContent = error.message; }
+      if (key === reader()) { const why = K.plain(error.message); sayPinned(`Not recorded: ${why}`); const said = byId("pin-said"); if (said) said.textContent = why; }
       return;
     }
     if (key === reader()) { drawPins(); drawPinHere(); }

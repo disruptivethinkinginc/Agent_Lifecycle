@@ -433,7 +433,7 @@ async function dg03() {
   out.columns = await js('Array.from(document.querySelectorAll("#three h3")).map((e) => e.textContent.trim())');
   await scan();
   await click("#submit-request");
-  await until(stateIs("In review"), "the request in review");
+  await until(stateIs("Waiting for a decision"), "the request in review");
   out.submitted = { state: await js(textOf("#request-state")) };
   out.own_request = { technician_can_decide: (await controls("#decide")).length > 0 || (await api(`/v1/access-requests/${first}`)).can.decide };
   await scan();
@@ -453,7 +453,7 @@ async function dg03() {
   await pick("refer-to", "Cy Okoro");
   await set("route-note", "Asked whether the reminder should email people outside");
   await click("#refer-change");
-  await until('document.getElementById("main").textContent.includes("Referred for review")', "the recorded referral");
+  await until('document.getElementById("main").textContent.includes("Referred, not yet decided")', "the recorded referral");
   await fresh("#/today?as=operator", 'document.getElementById("coverage")', "Today with the referral");
   out.change = { routed: await js(textOf("#reviewing")) };
   await scan();
@@ -461,7 +461,7 @@ async function dg03() {
   // Asked again, with the new access now in front of the reviewer, and decided by someone else.
   const second = await draft('<img src=x onerror="window.__ran=1"> Mark a timesheet as reminded');
   await click("#submit-request");
-  await until(stateIs("In review"), "the second request in review");
+  await until(stateIs("Waiting for a decision"), "the second request in review");
   await fresh(`#/requests/${second}?as=reviewer`, 'document.getElementById("approve-request")', "the reviewer's decision controls");
   await scan();
   await click("#approve-request");
@@ -1371,7 +1371,7 @@ async function dg03c() {
   await d.set("apply-decision", "applies");
   await d.set("apply-activity", "underwriting_pricing");
   await d.set("apply-basis", "Prices new business in the underwriting workflow");
-  await d.record("apply-decide", `${cell("#applicability", "UW-07", ".apply-state")} === "Decided, not reviewed"`, "the first decision");
+  await d.record("apply-decide", `${cell("#applicability", "UW-07", ".apply-state")} === "Decided, waiting for a second check"`, "the first decision");
   await d.pick("apply-asset", "UW-11");
   await d.set("apply-decision", "unknown");
   await d.set("apply-activity", "general_office");
@@ -1385,7 +1385,7 @@ async function dg03c() {
   await d.fresh("#/obligations?as=auditor", 'document.querySelector(\'#applicability button[id^="agree-"]\')', "obligations as the auditor");
   out.auditor_buttons = await d.texts("#applicability button");
   await js('(window.__before = document.querySelector("#main > *"), document.querySelector(\'#applicability button[id^="agree-"]\').click(), true)');
-  await until(`document.querySelector("#main > *") !== window.__before && ${cell("#applicability", "UW-07", ".apply-state")} === "Reviewed"`, "the reviewed decision");
+  await until(`document.querySelector("#main > *") !== window.__before && ${cell("#applicability", "UW-07", ".apply-state")} === "Second check made"`, "the reviewed decision");
   await d.scan();
   out.reviewed = await js(cell("#applicability", "UW-07", ".apply-state"));
 
@@ -1406,7 +1406,7 @@ async function dg03c() {
   };
   await fact("2026-12-27T09:30", "Determination recorded by the incident lead", `${due} !== ""`, "the running clock");
   const reading = async () => ({ state: await js(clockState), due: await js(due), utc: await js(cell("#incident-clocks", NOTICE, ".legal-utc")),
-    awaiting: (await js(cell("#incident-clocks", NOTICE, "td:nth-child(6)"))).includes("Awaiting counsel's review"),
+    awaiting: (await js(cell("#incident-clocks", NOTICE, "td:nth-child(6)"))).includes("Awaiting counsel's check"),
     proposed: await js(cell("#incident-clocks", NOTICE, ".proposed")) });
   out.first = await reading();
   out.method = (await js(cell("#incident-clocks", NOTICE, "td:nth-child(2)"))).includes("72 hours after the determination");

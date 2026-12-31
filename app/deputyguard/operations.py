@@ -49,7 +49,8 @@ def bind(operation: Operation, raw: Mapping[str, Any]) -> dict:
             raise InvalidRequest(f"{name} is too long: {len(value)} characters, and at most {param.max_length} characters fit.")
         arguments[name] = value
     if any(p.required and p.name not in arguments for p in operation.params):
-        raise InvalidRequest("A required parameter is missing.")
+        raise InvalidRequest("A required parameter is missing.", fields={"field": next(
+            p.name for p in operation.params if p.required and p.name not in arguments)})
     return arguments
 
 
@@ -115,7 +116,7 @@ OPERATIONS: tuple[Operation, ...] = (
         call=lambda service, ctx, **a: service.workspace.workspace_get(ctx, **a)),
     Operation(
         name="findings_list", path="/v1/findings", permission="inventory.read",
-        title="Today: what needs a decision",
+        title="Workbench: what needs a decision",
         description="The short queue from five rules (owner missing, AI not triaged, material access change, exit "
                     "incomplete, retired activity returned), ordered by consequence, deadline and confidence. "
                     "What was already present at the first import is grouped as one baseline review. Sources "
@@ -123,7 +124,7 @@ OPERATIONS: tuple[Operation, ...] = (
         call=lambda service, ctx, **a: service.workspace.findings_list(ctx, **a)),
     Operation(
         name="asset_get", path="/v1/assets/{asset_id}", permission="inventory.read",
-        title="Open an asset card",
+        title="Open a system's record",
         description="One automation or agent: who owns it, where it runs, what it can do, what it has been "
                     "observed doing, and what turning it off would involve. Possible access, observed use and "
                     "unknowns are kept apart. Nothing is changed.",
@@ -227,7 +228,7 @@ OPERATIONS: tuple[Operation, ...] = (
         )),
     Operation(
         name="owner_assign", path="/v1/assets/{asset_id}/owner", permission="ownership.assign", method="POST",
-        title="Propose an owner or a deputy for an asset",
+        title="Propose an owner or a deputy for a system",
         description="Record a person on the current roster as the proposed accountable owner, or as the backup. "
                     "The owner-missing item stays open until their acceptance is recorded. No access is granted, "
                     "restored or removed.",
@@ -377,7 +378,7 @@ OPERATIONS: tuple[Operation, ...] = (
         call=lambda service, ctx, **a: service.workspace.contracts.contracts_list(ctx, **a)),
     Operation(
         name="contract_get", path="/v1/assets/{asset_id}/contract", permission="inventory.read",
-        title="Open an asset's exit plan",
+        title="Open a system's exit plan",
         description="How to turn this asset off: what starts it, what it runs as, each thing it can reach with who "
                     "else is on it and the exit action, who confirms it has stopped, what happens to its data and "
                     "when this is next reviewed. Rebuilt from evidence; anything unanswered is a named gap.",
@@ -838,7 +839,7 @@ OPERATIONS: tuple[Operation, ...] = (
                     "contract, how often it should read, what it is able to do (every one reads, two can verify a "
                     "check, none restricts, pauses, releases or disposes), how to disconnect it, whether this "
                     "workspace has connected it, what its newest read did and any task that read left. Every "
-                    "source is a scripted fixture on this computer. Shown on every plan.",
+                    "source is simulated on this computer. Shown on every plan.",
         call=lambda service, ctx, **a: service.workspace.connectors.catalog(ctx, **a)),
     Operation(
         name="connector_enroll", path="/v1/connectors/{key}/enrollment", permission="connectors.manage",
@@ -925,7 +926,7 @@ OPERATIONS: tuple[Operation, ...] = (
         call=lambda service, ctx, **a: service.workspace.compliance.ai_use_list(ctx, **a)),
     Operation(
         name="disposition_constraints", path="/v1/assets/{asset_id}/constraints", permission="inventory.read",
-        title="Show what restricts disposal of an asset",
+        title="Show what restricts disposal of a system",
         description="Whether anything of this asset's is blocked from disposal, in neutral words: that preservation "
                     "is required, with a routing reference, and any copy that can still be recovered. Never a "
                     "matter's title, contents or count. Taking the asset out of service is not affected. Shown on "
@@ -996,7 +997,7 @@ OPERATIONS: tuple[Operation, ...] = (
         params=(Param("title", "The matter's title. Counsel's eyes only.", required=True, max_length=160),)),
     Operation(
         name="hold_place", path="/v1/matters/{matter_id}/holds", permission="matters.manage", method="POST",
-        title="Place a hold on an asset's records",
+        title="Place a hold on a system's records",
         description="Counsel places a hold under a matter. From then on nothing of that asset's is handed off for "
                     "disposal in this workspace, a retry included, on every plan. Stopping the asset and removing "
                     "its access are not affected. Each custodian starts as requested: nothing is preserved "

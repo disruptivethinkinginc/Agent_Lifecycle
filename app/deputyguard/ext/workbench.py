@@ -1131,7 +1131,7 @@ class _Gather:
         lines += [(name, "not connected", "/sources") for name in counted.get("not_connected", [])]
         bar = {"figure": counted["connected"], "of": counted["expected"],
                "label": coverage_says(counted["expected"], counted["connected"], counted["current"])}
-        return "Sources and imports", lines, "Every expected source is connected and up to date.", ("See all sources", "/sources"), bar
+        return "Sources and imports", lines, "Every expected source is connected and up to date." if counted["expected"] else "Add a list and its source is shown here.", ("See all sources", "/sources"), bar
 
     def m_unowned(self):
         agents = (self.read("agents_list", limit=200) or {}).get("agents")
@@ -1147,7 +1147,7 @@ class _Gather:
         counted = ((getattr(self, "setup_page", None) or {}).get("coverage") or {}).get("reviewed")
         if counted and counted.get("not_reviewed"):
             lines.append((f"{_plural(counted['not_reviewed'], 'system')} not reviewed", f"of {counted['of']}", "/inventory/assets"))
-        return "Unowned and unreviewed", lines, "Every system names an accountable owner and has been reviewed.", ("See the inventory", "/inventory/assets")
+        return "Without an owner or a review", lines, "Every system names an accountable owner and has been reviewed." if agents else "No system is in the inventory yet.", ("See the inventory", "/inventory/assets")
 
     def m_exit_plans(self):
         page = self.read("contracts_list")
@@ -1162,7 +1162,7 @@ class _Gather:
             lines.append((f"{t['incomplete']} incomplete", None, "/inventory/contracts"))
         if t.get("needs_refresh"):
             lines.append((f"{t['needs_refresh']} to look at again", None, "/inventory/contracts"))
-        return "Exit plans", lines, "Every system has a complete exit plan.", ("See all exit plans", "/inventory/contracts"), bar
+        return "Exit plans", lines, "Every system has a complete exit plan." if t["assets"] else "No system is in the inventory yet.", ("See all exit plans", "/inventory/contracts"), bar
 
     def m_leaving(self):
         page = self.read("owners_list")
@@ -1241,15 +1241,16 @@ class _Gather:
         page = self.read("exams_list")
         if page is None:
             return None
-        lines = []
+        lines, sampled = [], 0
         for exam in page["exams"][:3]:
+            sampled += exam.get("sampled") or 0
             gaps = self.read("evidence_gaps", exam_id=exam["id"])
             for d in (gaps or {}).get("decisions", []):
                 if not d["supported"]:
                     missing = " and ".join(GAP_WORDS.get(m, m.replace("_", " ")) for m in d.get("missing", []))
                     lines.append((f"{d['ref']} · missing {missing}", "exception case open" if d.get("exception") else "no exception case",
                                   f"/decision/{d['id']}"))
-        return "Evidence gaps", lines, "Every sampled decision has its support on record.", ("See all examinations", "/reports/reviews")
+        return "Evidence gaps", lines, "Every sampled decision has its support on record." if sampled else "No decision has been sampled yet.", ("See all examinations", "/reports/reviews")
 
     def m_brief(self):
         return ("The brief", [("One page: counts, dates and who decides", "Staff are given by role, not by name.", "/brief")], None,

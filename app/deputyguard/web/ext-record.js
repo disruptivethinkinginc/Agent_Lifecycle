@@ -120,13 +120,13 @@ export function evidenceNames(ids, label = "Evidence") {
 // --- the verdict and the rail ----------------------------------------------------------------------
 
 // The one line: stage · how firmly known · what remains. Where records disagree, that is said first.
-export function verdictLine(verdict, id = "verdict-line") {
+export function verdictLine(verdict, id = "verdict-line", stage = null) {
   if (!K || !verdict) return null;
   const { h } = K;
   return h("p", { class: `verdict-line${verdict.disagrees ? " disputed" : ""}`, id },
     verdict.not_assessed ? [h("strong", { class: "verdict-outside" }, String(verdict.not_assessed)), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
     verdict.disagrees ? [h("strong", { class: "verdict-clash" }, verdict.disagrees.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
-    h("strong", { class: "verdict-stage" }, verdict.stage_says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
+    h("strong", { class: "verdict-stage" }, stage || verdict.stage_says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
     h("span", { class: "verdict-known" }, verdict.known.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
     h("span", { class: "verdict-remains" }, verdict.remains_says));
 }
@@ -202,7 +202,7 @@ export function stopsCard(card) {
   return h("div", { class: `card what-stops ${view.state === "on_record" ? "on-record" : "not-on-record"}`, id: "what-stops" },
     h("p", { class: "stops-sentence", id: "stops-sentence" }, view.sentence),
     view.known ? h("p", {}, chip(view.known)) : null,
-    view.also_affected.length ? h("p", { class: "muted" }, `Also leaning on the same things: ${K.list(view.also_affected).replace(/\.$/, "")}.`) : null,
+    view.also_affected.length ? h("div", {}, h("p", { class: "muted" }, "Also leaning on the same things:"), h("ul", { class: "unknowns" }, view.also_affected.map((line) => h("li", {}, line)))) : null,
     view.recorded ? h("p", { class: "muted small" }, K.recordedLine(view.recorded, "Entered")) : null,
     form, view.state === "on_record" || view.can_record ? personNote(view) : null);
 }
@@ -516,7 +516,7 @@ async function viewMine() {
       page.systems.length ? page.systems.map((s, i) => h("div", { class: "card", id: `mine-system-${i}` },
         h("h3", {}, toConsole(s.console) ? h("a", { href: toConsole(s.console) }, K.named(systemName(s.asset))) : K.named(systemName(s.asset))),
         h("p", { class: "muted" }, `You are its ${K.list(s.roles.map((r) => HELD_AS[r] || r))}.`),
-        verdictLine(s.verdict, `mine-verdict-${i}`),
+        verdictLine(s.verdict, `mine-verdict-${i}`, held[i] ? held[i].says : null),
         held[i] ? miniRail(held[i].line.map((x) => x.state), s.verdict.line, held[i].line.map((x) => x.label), held[i].line.map((x) => x.mark)) : null,
         s.work.length ? [h("h4", {}, "Given to you"), h("ul", { class: "unknowns" }, s.work.map((w) => h("li", {}, w.text, w.due ? ` Due ${w.due}.` : " No date set.", w.overdue ? [" ", K.tag("Overdue", "medium")] : null)))] : null,
         h("h4", {}, "What was decided"),
@@ -544,7 +544,7 @@ export function ownerBlocks(page, space, offboardings, members) {
     const last = dateBox("off-last-day", { value: p.end_date || null });
     record.push(h("p", { class: "muted" }, "One record for this person: what they answer for, who takes each thing over and by when. Opening it changes nothing in any other system and tells nobody."),
       K.field("off-last-day", p.end_date ? "Their last day, as the staff list gives it" : "Their last day (the staff list gives none)", last),
-      h("div", { class: "row" }, K.recorder("start-offboarding", "Start its retirement", true, () => filled([["last_day", last.value]]), `/v1/owners/${p.id}/offboarding`,
+      h("div", { class: "row" }, K.recorder("start-offboarding", "Start offboarding", true, () => filled([["last_day", last.value]]), `/v1/owners/${p.id}/offboarding`,
         (made) => { location.hash = K.link(`/offboarding/${made.id}`); })));
   } else {
     record.push(h("p", { class: "muted", id: "offboarding-none" }, "No offboarding record is open for this person. An IT operator opens one."));
@@ -631,7 +631,7 @@ export function install(kit) {
     const verdict = found && found.asset && found.asset.id ? await kit.get(`/v1/assets/${found.asset.id}/verdict`).catch(() => null) : null;
     if (!verdict) return null;
     const held = await kit.slot("stages", found.asset.id);
-    return rail(verdict, { id: "case-rail", stages: held ? held.row : null, heading: [h("p", { class: "muted small" }, "Where ", h("a", { href: kit.link(`/asset/${found.asset.id}`) }, systemName(verdict.asset)), " stands, across every record about it:"), verdictLine(verdict, "case-verdict")] });
+    return rail(verdict, { id: "case-rail", stages: held ? held.row : null, heading: [h("p", { class: "muted small" }, "Where ", h("a", { href: kit.link(`/asset/${found.asset.id}`) }, systemName(verdict.asset)), " stands, across every record about it:"), verdictLine(verdict, "case-verdict", held ? held.says : null)] });
   };
   kit.extend("quarantine.top", caseRail("quarantines"));
   kit.extend("retirement.top", caseRail("retirements"));

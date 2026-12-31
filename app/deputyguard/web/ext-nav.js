@@ -353,7 +353,7 @@ export function trail(route, path, node) {
 // kind the sign-in may not read is not asked for, so no row and no count tells of it.
 const LISTS = [
   { key: "requests", type: "Request", path: "/v1/access-requests", needs: "inventory.read", rows: (page) => page.requests.map((r) => ({
-    ref: `Access to ${r.resource}`, href: `/requests/${r.id}`, about: r.asset.name || "A system with no name", stands: K.cap(K.words(r.state)), at: r.requested_at })) },
+    ref: `Access to ${r.resource}`, href: `/requests/${r.id}`, about: r.asset.name || "A system with no name", stands: r.state === "in_review" ? "Waiting for an approver" : K.cap(K.words(r.state)), at: r.requested_at })) },
   { key: "incidents", type: "Incident", path: "/v1/incidents", needs: "incidents.read", rows: (page) => page.incidents.map((i) => ({
     ref: i.number, href: `/incident/${i.id}`, about: i.title, stands: i.open_clocks ? `${K.count(i.open_clocks, "clock")} running${i.awaiting_review ? ", awaiting counsel's check" : ""}` : "No clock running" })) },
   { key: "exceptions", type: "Exception case", path: "/v1/exceptions", needs: "compliance.read", rows: (page) => page.cases.map((c) => ({

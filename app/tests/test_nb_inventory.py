@@ -165,7 +165,7 @@ def test_inv6_a_review_is_not_asked_where_nobody_answers_and_never_by_a_sample_o
     assert send(ten, "/v1/inventory/reviews/ask", {"asset_ids": [some], "due": "2027-01-31"}, TECH).status_code in (403, 404)
     # What each role is offered, and why not, is said by the server and not worked out in the browser.
     can = systems(ten, "reviewer")["can"]
-    assert can["ask_review"] == {"allowed": False, "why": "The Reviewer role does not ask for reviews. The IT operator "
+    assert can["ask_review"] == {"allowed": False, "why": "The Approver role does not ask for reviews. The IT operator "
                                                          "or the compliance officer does."}
     sample = systems(ten, TECH)["can"]
     assert {k: v["allowed"] for k, v in sample.items()} == {"assign": False, "ask_review": False, "decide_rules": False,
@@ -484,7 +484,7 @@ def test_console_inv5_the_default_columns_fit_a_1100_window_with_eight_rows_on_a
 def test_console_inv1_inv3_chips_filter_the_table_and_the_filter_lives_in_the_address(console):
     s = console["sample"]
     chips = s["chips"]
-    assert {"Unreviewed AI 1", "Not assessed against a rule set 12"} <= set(chips["with_something"])
+    assert {"AI not triaged 1", "Not assessed against a rule set 12"} <= set(chips["with_something"])
     assert chips["all"] >= 20 and chips["groups_and_show_options_missing"] == []
     f = s["filter"]
     assert f["after_chip"]["count"] == "12 of 18 rows shown" and f["after_chip"]["rows"] == 12

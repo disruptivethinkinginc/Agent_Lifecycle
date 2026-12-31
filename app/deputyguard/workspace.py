@@ -954,8 +954,7 @@ class WorkspaceService:
                 cfg = view.scope_cfg[keys[gap.scope_id]]
                 absent = sorted(set(cfg.expected_partitions) - set(state.observed_partitions))
                 detail = ((f"{', '.join(absent)} did not report. " if absent else "")
-                          + "The latest import was incomplete (" + ", ".join(gap.reason_codes) + "). The last "
-                          "complete state is kept. Nothing is concluded from what this import did not list.")
+                          + "The latest import was incomplete. The last complete state is kept. Nothing is concluded from what this import did not list.")
                 step = "Fix and import again"
             elif gap.status == "never_collected":
                 detail, step = "Nothing has been received from this source.", "Connect or import"

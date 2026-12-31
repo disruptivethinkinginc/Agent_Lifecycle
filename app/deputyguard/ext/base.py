@@ -21,7 +21,7 @@ GRANTS: dict[str, frozenset[str]] = {"technician": frozenset({"settings.manage"}
 
 # Actors that are not people. A record made by one of these says so in words.
 NOT_A_PERSON = {"system": "DeputyGuard itself", "fixture": "the sample's own set-up",
-                "collector": "a scripted collector"}
+                "collector": "a simulated collector"}
 NO_LONGER = "a sign-in that is no longer a member"
 
 

@@ -647,7 +647,7 @@ def test_g082_the_appendix_lists_the_systems_every_sampled_decision_and_every_cl
     first = ok(preview(x, "ai_governance_appendix", exam_id=x.exam["id"]))
     parts = sections_of(first)
     systems = parts["inventory"]["table"]
-    assert systems["columns"] == ["Key", "System", "State on your systems list", "What the systems list calls it",
+    assert systems["columns"] == ["Key", "System", "State in the inventory", "What the systems list calls it",
                                   "Signs of AI use seen", "Accountable person"]
     assert len(systems["rows"]) == 17 and all(len(row) == 6 for row in systems["rows"])
     decisions = parts["decisions"]["table"]
@@ -746,7 +746,7 @@ def test_g083_the_examiner_package_is_assembled_from_what_is_on_record_and_says_
     second = ok(preview(x, "examiner_package", exam_id=x.exam["id"]))
     later = sections_of(second)
     assert second["supersedes"] == made["number"] and later["scope"]["state"] == "supported"
-    assert any("Outside the review, as stated: Claims" in line for line in later["scope"]["lines"])
+    assert any("Outside the examination, as stated: Claims" in line for line in later["scope"]["lines"])
     assert any("RL-0001" in line and "Examiner (synthetic)" in line for line in later["handed_over"]["lines"])
     assert "DeputyGuard sent nothing" in later["handed_over"]["lines"][-1]
 
@@ -993,7 +993,7 @@ def test_g072_console_the_review_has_sections_a_results_picture_and_a_way_back(c
 
 def test_g069_console_every_sample_is_listed_and_the_review_follows_the_mark_and_nothing_else(console):
     s, p = console["sample"], console["practice"]
-    assert s["review"]["relied"].startswith("The review reports EX-17:r1 Marked as the one relied on by Priya Nair")
+    assert s["review"]["relied"].startswith("The examination reports EX-17:r1 Marked as the one relied on by Priya Nair")
     assert "Noah Brandt" in only(s["review"]["revisions"]) and "Relied on" in only(s["review"]["revisions"])
     assert s["review"]["forms"] == 0 and s["auditor"]["freeze"] is False             # a sample is read-only
     # A second sample replaces nothing: the headline and the sample relied on stay as they were.
@@ -1140,7 +1140,7 @@ def test_g083_g056_console_the_examiner_package_says_what_is_missing_and_a_perso
     s, p = console["sample"], console["practice"]
     package = p["package"]
     assert package["title"] == "RP-0001 · Examiner package" and package["state"].startswith("Preview · not final")
-    assert len(package["sections"]) == 9 and package["sections"][0].startswith("Scope of the review")
+    assert len(package["sections"]) == 9 and package["sections"][0].startswith("Scope of the examination")
     assert package["sections"][-1].startswith("Documents asked for and handed over")
     assert package["missing"] == ["Missing: The population differs from the business system's own count.",
                                   "Missing: 2 gaps have nobody named."]
@@ -1158,13 +1158,13 @@ def test_g078_g059_console_the_documents_are_drawn_from_previews_and_each_lists_
     s, p = console["sample"], console["practice"]
     assert p["subjects"] == ["Appendix · EX-31 Underwriting review, second run"]       # the first form is as it was
     assert p["documents"] == ["Examiner package · EX-31 Underwriting review, second run",
-                              "Annual review · EX-31 Underwriting review, second run",
+                              "Annual compliance review · EX-31 Underwriting review, second run",
                               "Service provider accountability report · this workspace",
                               "Records and disposition list · this workspace"]
     assert len(s["previews"]["documents"]) == 6 and s["previews"]["forms"] == 0
     linked = s["report"]["linked"]
     assert [line.split(":")[0].split(" · ")[0] for line in linked] == [
-        "Annual review", "Service provider accountability report", "Regulatory decision and deadline record",
+        "Annual compliance review", "Service provider accountability report", "Regulatory decision and deadline record",
         "Records and disposition list"]
     assert "RP-0002" in linked[2] and "not drawn yet" in linked[0]
 

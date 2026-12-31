@@ -371,7 +371,7 @@ def test_g037_one_statement_reconciles_today_the_systems_the_download_and_the_de
                                 "one system or one application.")
     assert "one system, counted in two places" in says["deployments"]
     assert {k["kind"] for k in counts["kinds"]} == {"automation", "agent", "tool", "unclassified", "ai_app"}
-    assert all(k["says"] for k in counts["kinds"]) and "register" not in counts["statement"].lower()
+    assert all(k["says"] for k in counts["kinds"]) and not re.search(r"\bregister\b", counts["statement"].lower())
 
 
 def test_g038_one_count_of_sources_names_the_one_that_is_not_connected(w):
@@ -413,7 +413,7 @@ def test_g137_everything_is_one_list_with_purpose_owner_account_and_reach(w):
     assert len(systems) == 17 and len(apps) == page["counts"]["ai_apps"] == 1
     for row in systems:
         assert set(row["reach"]) == {"inside", "outside", "sensitive"} and isinstance(row["runs_as"], list)
-        assert row["kind_says"] and row["listed_says"] in ("On your list", "Found by a source, not listed")
+        assert row["kind_says"] and row["listed_says"] in ("Registered", "Found, not registered")
         assert row["ai"]["code"] in pkg.SIGN_ORDER and row["console"] == f"/#/asset/{row['id']}"
     assert any(r["purpose"] for r in systems) and any(r["owner"]["name"] for r in systems)
     assert any(r["reach"]["sensitive"] for r in systems) and any(r["shared_account"] for r in systems)
@@ -546,7 +546,7 @@ def test_g102_a_schedule_reads_what_is_due_waits_backs_off_and_stops(e):
            frame(REGISTRY, 60 * 60))
 
     page = ok(send(e, "/v1/connectors/registry_api/schedule", {"every_hours": 6}))
-    assert "Nothing in this build runs by itself" in page["simulation"] and "no incremental update" in page["simulation"]
+    assert "Nothing runs by itself" in page["simulation"] and "no incremental update" in page["simulation"]
     assert schedule(e)["state"] == "due"
     ran = ok(send(e, "/v1/schedules/run", {}))
     assert [(r["key"], r["complete"]) for r in ran["ran"]] == [("registry_api", True)]
@@ -644,7 +644,7 @@ def test_g105_each_source_says_how_its_data_arrived_and_its_state_in_words(e):
     assert devices["reasons"] == [{"code": "declared_incomplete",
                                    "says": "The latest import was marked as not being the whole list."}]
     read_by = only(r for r in page["sources"] if r["arrived"]["how"] == "connection")
-    assert "which is connected" in read_by["arrived"]["says"] and "scripted stand-in" in read_by["arrived"]["says"]
+    assert "which is connected" in read_by["arrived"]["says"] and "simulated" in read_by["arrived"]["says"]
     assert "A connection is a separate thing" in page["says"]
     assert page["count"]["expected"] == len(page["sources"]) == 3
     sample = read(e, "/v1/sources/account", "acct-tech")
@@ -923,7 +923,7 @@ def test_console_owners_answers_marks_and_typed_entries_carry_a_name(console):
     assert "1 as not AI" in o["ai"]["people"]
     assert "Sensitive" in o["mark"] and "Holds client payment details" in o["mark"] and "Marked" in o["mark"]
     t_ = o["typed"]
-    assert "Meeting notes bot is on your list, typed in by" in t_["tool"] and "what a person entered" in t_["tool"]
+    assert "Meeting notes bot is in the inventory, typed in by" in t_["tool"] and "what a person entered" in t_["tool"]
     assert "Sam Okafor was added" in t_["person"] and "Fri 15 Jan 2027" in t_["leaving"]
     assert {"typed_entry", "product_owner_set", "ai_decision", "asset_mark"} <= set(console["events"])
 
@@ -947,7 +947,7 @@ def test_console_a_read_schedule_runs_when_asked_and_a_person_can_name_a_team(co
     assert clean(p), (p["dead_controls"], p["console_errors"])
     assert any("Not connected" in row for row in p["before"])
     assert any(row.startswith("Model registry") and "6 hours" in row and "Due now" in row for row in p["scheduled"])
-    assert "1 connection was read: 1 finished" in p["ran"]["said"] and "Nothing in this build runs by itself" in p["ran"]["simulation"]
+    assert "1 connection was read: 1 finished" in p["ran"]["said"] and "Nothing runs by itself" in p["ran"]["simulation"]
     assert any(row.startswith("Model registry") and "Not due yet" in row for row in p["ran"]["rows"])
     sig = p["signals"]
     assert "fewer than 3" in " ".join(sig["computers"]) and "30 days" in sig["note"] and sig["form"] is True

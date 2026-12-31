@@ -307,7 +307,7 @@ class Service:
             return None
         differs = kind is not None and kind != loaded["kind"]
         says = (f"This workspace holds practice data: the invented systems of {loaded['label']}, "
-                f"{article(loaded['kind'])}. A command on this computer loaded them on {iso(loaded['at'])[:10]}. "
+                f"{article(loaded['kind'])}. They were loaded on {iso(loaded['at'])[:10]}. "
                 "They are not your organisation's systems.")
         if differs:
             says += (f" You said this is {article(kind)}, so the practice systems do not match it. To see your own, "
@@ -362,7 +362,7 @@ class Service:
             words = STATES[row["state"]][0]
             for asset_id in row["asset_ids"]:
                 out.setdefault(asset_id, {"part": row["label"], "state": row["state"], "words": words,
-                                          "says": f"{words}: it is inside \"{row['label']}\""})
+                                          "says": f"{words}: it is inside \"{row['label']}\", which this workspace does not cover"})
         return out
 
     def boundary_get(self, ctx: AuthContext) -> BoundaryPage:

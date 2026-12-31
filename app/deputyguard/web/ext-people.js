@@ -94,7 +94,7 @@ export function install(kit) {
             h("td", { "data-label": "Did" }, e.did, e.subject ? [" ", h("span", { class: "mono small" }, e.subject)] : e.subject_withheld ? h("span", { class: "muted small" }, " · a record this role may not open") : null),
             h("td", { "data-label": "Outcome" }, e.refused ? kit.tag(`Refused: ${kit.words(e.outcome)}`, "medium") : kit.tag(e.kind === "write" ? "Recorded" : "Read", "plain")))))))
           : h("p", { class: "empty" }, "Nothing of this kind is in the log yet."),
-        h("p", { class: "muted small" }, `Showing the newest ${page.shown}. ${page.says}`));
+        h("p", { class: "muted small" }, `Showing the newest ${page.shown}.`), kit.limit(page.says));
     };
     buttons.forEach((button, i) => button.addEventListener("click", () => show(LOG_FILTERS[i][0])));
     await show("");

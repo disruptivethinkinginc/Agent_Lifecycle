@@ -112,7 +112,7 @@ def test_g031_two_reports_that_differ_are_a_disagreement_and_the_later_date_gove
     world.retirement = backed_up(world, until="2027-01-27")          # the retirement case was told 27 January
     case_id = pending_backup(world)                                  # its own system now reports 16 January
     # Nobody in this workspace has said who they are, so a record names the role and says no person is recorded.
-    assert dcase(world, case_id)["approval"]["by_says"] == "the reviewer role, no person recorded"
+    assert dcase(world, case_id)["approval"]["by_says"] == "the approver role, no person recorded"
     view = dcase(world, case_id)
     left = only(view["recovery"])
     assert (left["until"], left["disagree"], left["days_remaining"]) == ("2027-01-27", True, 30)
@@ -202,7 +202,7 @@ def test_g068_a_clearance_names_the_person_and_keeps_the_exact_list_they_saw(p):
     case_id = cleared(p)                                             # through the older route: the same record
     view = dcase(p, case_id)
     given = only(view["clearances"])
-    assert given["by"] == REV and given["by_says"] == "Ravi Menon, Reviewer"
+    assert given["by"] == REV and given["by_says"] == "Ravi Menon, Approver"
     assert given["fingerprint"] == view["manifest"]["digest"] and given["same_list_as_now"] is True
     assert [(x["ref"], x["label"]) for x in given["list"]] == [(m["ref"], m["label"]) for m in view["manifest"]["rows"]]
     assert given["at"] and given["recorded_at"]
@@ -217,10 +217,10 @@ def test_g068_a_clearance_names_the_person_and_keeps_the_exact_list_they_saw(p):
 def test_g068_the_sample_document_names_who_asked_cleared_and_signed(p):
     case_id = certified(p)
     sample = read(p, f"/v1/destructions/{case_id}/certificate")["certificate"]
-    assert sample["signed_by_says"].endswith(", Reviewer") and sample["requested_by_says"].endswith(", IT operator")
-    assert all(a["by_says"].endswith(", Reviewer") for a in sample["approvals"])
+    assert sample["signed_by_says"].endswith(", Approver") and sample["requested_by_says"].endswith(", IT operator")
+    assert all(a["by_says"].endswith(", Approver") for a in sample["approvals"])
     first = sample["text"].splitlines()[5]
-    assert "Requested by" in first and ", IT operator" in first and ", Reviewer" in first
+    assert "Requested by" in first and ", IT operator" in first and ", Approver" in first
 
 
 # --- G-020: one plan sentence ---------------------------------------------------------------------------------------
@@ -300,7 +300,7 @@ def test_g036_a_history_says_who_brought_in_which_check_and_each_check_keeps_its
     assert by(view, "Its schedule removed")["decided"] is None
     # Who asked, who decides and who approved are named apart.
     people = view["people"]
-    assert people["asked"].endswith(", IT operator") and people["approved"].endswith(", Reviewer")
+    assert people["asked"].endswith(", IT operator") and people["approved"].endswith(", Approver")
     assert people["decides"] == view["decision_owner"]["name"]
     assert view["plan"]["approval"]["by_says"] == people["approved"]
     # One chronology in the order things happened, each with when it was stored.
@@ -460,7 +460,7 @@ def test_g114_derived_and_replicated_copies_are_drawn_as_links_with_their_run_an
 def test_g051_the_retirement_evidence_record_is_a_stamped_document_that_states_its_limits(p):
     doc = read(p, f"/v1/retirements/{p.retirement}/document")
     assert (doc["kind"], doc["title"], doc["available"]) == ("retirement_evidence_record", "Retirement Evidence Record", True)
-    assert doc["banner"] == "SYNTHETIC RECORD · made from fixtures · not a certificate"
+    assert doc["banner"] == "SYNTHETIC RECORD · made from sample data · not a certificate"
     stamp_ = doc["stamp"]
     assert stamp_["fingerprint"].startswith("sha256:") and stamp_["prepared_for"].endswith(", IT operator")
     assert stamp_["as_of"] and stamp_["case"] and stamp_["system"]
@@ -474,7 +474,7 @@ def test_g051_the_retirement_evidence_record_is_a_stamped_document_that_states_i
     assert doc["text"].startswith(doc["banner"]) and doc["stamp"]["fingerprint"] in doc["text"]
     # The same content gives the same fingerprint, and another reader's page is stamped for them.
     again = read(p, f"/v1/retirements/{p.retirement}/document", REV)
-    assert again["stamp"]["fingerprint"] == stamp_["fingerprint"] and again["stamp"]["prepared_for"].endswith(", Reviewer")
+    assert again["stamp"]["fingerprint"] == stamp_["fingerprint"] and again["stamp"]["prepared_for"].endswith(", Approver")
     ok(copy(p))
     assert read(p, f"/v1/retirements/{p.retirement}/document")["stamp"]["fingerprint"] != stamp_["fingerprint"]
     # A case with no record says why, and is not dressed up as one.
@@ -489,14 +489,14 @@ def test_g052_a_sample_proof_of_disposal_document_and_a_list_export_each_state_t
     waiting = read(p, f"/v1/destructions/{case_id}/document")
     assert waiting["available"] is False and waiting["why_not"][0] == "No sample document can be made yet."
     assert any(BACKUP in why for why in waiting["why_not"])
-    assert waiting["banner"] == "SAMPLE ONLY · not an actual certificate · this prototype disposes of nothing"
+    assert waiting["banner"] == "SAMPLE ONLY · not an actual certificate · DeputyGuard disposes of nothing"
     export = read(p, f"/v1/destructions/{case_id}/disposal-list")
     assert export["filename"].startswith("disposal-list-DG-") and export["csv"].splitlines()[0] == ",".join(export["columns"])
     assert len(export["rows"]) == len(dcase(p, case_id)["manifest"]["rows"])
     line = only(x for x in export["rows"] if x[3] == BACKUP)
     record_ = dict(zip(export["columns"], line))
     assert (record_["Standing"], record_["Recoverable until"], record_["Cleared"]) == ("recoverable", "2027-01-16", "yes")
-    assert record_["Cleared by"].endswith(", Reviewer") and record_["List fingerprint"].startswith("sha256:")
+    assert record_["Cleared by"].endswith(", Approver") and record_["List fingerprint"].startswith("sha256:")
     assert "disposes of nothing" in " ".join(export["limits"]) and export["stamp"]["fingerprint"].startswith("sha256:")
     # Text from a file never becomes a formula in a spreadsheet.
     assert pkg.to_csv(["a"], [["=SUM(A1)"], ["plain, with a comma"], [None]]) == "a\r\n'=SUM(A1)\r\n\"plain, with a comma\"\r\n\r\n"
@@ -515,7 +515,7 @@ def test_g052_a_signed_case_has_a_sample_document_that_is_never_called_a_certifi
     assert "never an actual certificate" in text and "all traces erased" not in text and "fully compliant" not in text
     assert "its gates are simulated" in text
     who = " ".join(only(s for s in doc["sections"] if s["heading"] == "Who")["lines"])
-    assert ", Reviewer" in who and ", IT operator" in who and "List fingerprint sha256:" in who
+    assert ", Approver" in who and ", IT operator" in who and "List fingerprint sha256:" in who
 
 
 def test_g059_one_list_shows_what_is_kept_held_and_disposed_of_across_cases(p):
@@ -673,7 +673,7 @@ def test_g113_a_recovery_plan_is_reviewed_by_someone_else_and_a_drill_is_kept_as
              "isolation": "A network with no route to the finance system",
              "reapply": "Remove the assistant's 120 index entries again and compare by identifier"}
     drafted = ok(send(p, f"{path}/recovery-plan", plan_))
-    assert drafted["plan"]["review"] is None and "Nobody else has reviewed it, so it is a draft" in drafted["standing"]
+    assert drafted["plan"]["review"] is None and "Nobody else has approved it, so it is a draft" in drafted["standing"]
     assert drafted["plan"]["written_by"].endswith(", IT operator")
     assert err(send(p, f"{path}/recovery-plan", plan_, REV))[0] == 403
     assert err(send(p, f"{path}/recovery-plan/review", {"decision": "reject"}, REV))[0] == 400
@@ -681,8 +681,8 @@ def test_g113_a_recovery_plan_is_reviewed_by_someone_else_and_a_drill_is_kept_as
     back = ok(send(p, f"{path}/recovery-plan/review", {"decision": "reject", "note": "Name who releases it"}, RECORDS))
     assert "sent back: Name who releases it" in back["standing"]
     accepted = ok(send(p, f"{path}/recovery-plan/review", {"decision": "approve"}, REV))
-    assert accepted["plan"]["review"]["by_says"].endswith(", Reviewer")
-    assert "reviewed and accepted by" in accepted["standing"] and "No restore drill is recorded" in accepted["standing"]
+    assert accepted["plan"]["review"]["by_says"].endswith(", Approver")
+    assert "read and accepted by" in accepted["standing"] and "No restore drill is recorded" in accepted["standing"]
     # A drill is what a person reports about work done elsewhere. A typed yes is not evidence.
     drill = {"held_on": "2026-12-20", "in_isolation": "yes", "dispositions_reapplied": "no",
              "result": "Restored to the lab; the entries were not removed again", "reference": "CHG-5521"}
@@ -816,7 +816,7 @@ def test_console_the_retirement_evidence_record_is_a_stamped_page_that_prints(sh
 def test_console_a_recovery_plan_is_reviewed_by_someone_else_and_a_drill_is_kept_as_entered(shown):
     seen = shown["cases"]["recovery"]
     assert "restores nothing" in seen["simulation"] and BACKUP in seen["why"]
-    assert "A recovery plan is needed" in seen["before"] and "Nobody else has reviewed it, so it is a draft" in seen["before"]
+    assert "A recovery plan is needed" in seen["before"] and "Nobody else has approved it, so it is a draft" in seen["before"]
     assert seen["operator_reviews"] is False and seen["reviewer_writes"] is False
     drill = only(seen["drills"])
     assert drill.startswith("Met the rule, as entered") and "not verified" in drill

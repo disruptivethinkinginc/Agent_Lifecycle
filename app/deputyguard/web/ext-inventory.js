@@ -197,7 +197,7 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
     const some = page.conditions.filter((c) => c.count > 0 || view.c.includes(c.key));
     const none = page.conditions.filter((c) => c.count === 0 && !view.c.includes(c.key));
     K.fill(chips, some.map(chip),
-      none.length ? h("details", { class: "chips-none", id: "conditions-none" }, h("summary", {}, `${none.length} more, each with nothing in it`), h("div", { class: "chips" }, none.map(chip))) : null);
+      none.length ? h("details", { class: "chips-none", id: "conditions-none" }, h("summary", {}, some.length ? `${none.length} more, each with nothing in it` : `${none.length} conditions, each with nothing in it`), h("div", { class: "chips" }, none.map(chip))) : null);
   }
 
   function drawPicker() {
@@ -284,7 +284,7 @@ export async function systemsTab({ miniRail = null, download = null, savePlan = 
         let made = 0;
         const failed = [];
         for (const r of systems()) {
-          try { await K.send("/v1/applicability", { asset_id: r.id, pack: pack.value, decision: decision.value, activity: activity.value, basis: basis.value.trim() }); made += 1; } catch (error) { failed.push(`${r.name}: ${error.message}`); }
+          try { await K.send("/v1/applicability", { asset_id: r.id, pack: pack.value, decision: decision.value, activity: activity.value, basis: basis.value.trim() }); made += 1; } catch (error) { failed.push(`${r.name}: ${K.plain(error.message)}`); }
         }
         await after(`A rule-set decision was recorded for ${count(made, "system")}, entered by you and not verified.${failed.length ? ` Not recorded for ${failed.length}: ${failed[0]}` : ""}`);
       });

@@ -16,7 +16,7 @@ ROUTES: dict[str, tuple[str, ...]] = {
 # is not part of it. "Close record" is the person record's way back, where the departure preview said "Close preview".
 BUTTONS: set[str] = {
     # The conditions, one chip each.
-    "Owner missing", "Unreviewed AI", "Material access change", "Exit incomplete", "Retired activity returned",
+    "Owner missing", "AI not triaged", "Material access change", "Exit incomplete", "Retired activity returned",
     "Nobody named as owner", "Owner leaving", "No deputy named", "Not reviewed", "High risk, no approval record",
     "Approval out of date", "Not assessed against a rule set", "Review overdue", "Review asked for",
     "No exit plan recorded", "Can send outside the company", "Can reach sensitive information", "Shares an account",

@@ -9,7 +9,8 @@
 const PER_KIND = { asset: 5, owners: 3, product: 2, evidence: 3, quarantine: 3, retirement: 3, destruction: 3, incident: 3, exam: 2, decision: 2,
   matter: 2, sample: 2, exception: 3, report: 6, requests: 3, offboarding: 2 };
 const START = ["#/workbench", "#/inventory/systems", "#/inventory/applications", "#/inventory/people", "#/inventory/contracts", "#/inventory/aiuse",
-  "#/inventory/changes", "#/inventory/coverage", "#/inventory/map", "#/cases", "#/obligations", "#/obligations/deadlines", "#/obligations/rules",
+  "#/inventory/changes", "#/inventory/coverage", "#/inventory/map", "#/cases", "#/cases/requests", "#/cases/incidents", "#/cases/exceptions", "#/cases/holds", "#/cases/service",
+  "#/cases/retirement", "#/cases/disposal", "#/cases/offboarding", "#/obligations", "#/obligations/deadlines", "#/obligations/rules",
   "#/assurance", "#/assurance/evidence", "#/assurance/providers", "#/assurance/rooms", "#/assurance/releases", "#/reports", "#/reports/brief", "#/reports/board",
   "#/reports/previews", "#/reports/trend", "#/settings", "#/settings/connections", "#/settings/signals", "#/settings/imports", "#/settings/access", "#/settings/plan",
   "#/settings/rules", "#/settings/notifications", "#/settings/log", "#/settings/glossary", "#/add", "#/requests/new"];
@@ -47,6 +48,9 @@ const READ = `(() => { const main = document.getElementById("main"); const about
     named: Array.from(document.querySelectorAll("[title], [aria-label], [data-tip]")).filter(seen).flatMap((el) => ["title", "aria-label", "data-tip"].map((a) => el.getAttribute(a))).filter(Boolean),
     about: about ? Array.from(about.querySelectorAll("p, li, td, h4")).map((el) => el.textContent.trim().replace(/\\s+/g, " ")) : null, about_open: (() => { const b = document.getElementById("about-open"); return Boolean(b && !b.hidden && seen(b)); })(),
     about_boxes: document.querySelectorAll("#about-data").length, loose: main.querySelectorAll("[data-about]").length - (about ? about.querySelectorAll("[data-about]").length : 0),
+    cover_lines: (() => { const c = document.querySelector(".as-of-cover"); return c && seen(c) ? Math.round(c.getBoundingClientRect().height / lineOf(c)) : 0; })(),
+    stages: Array.from(main.querySelectorAll("ol.rail")).map((ol) => Array.from(ol.querySelectorAll(".stage-name")).map(says)),
+    glossary: Array.from(main.querySelectorAll("#words-list dt")).map(says),
     tables, spill, terms: main.querySelectorAll("#glossary dt, .glossary dt, .words dt").length,
     links: Array.from(main.querySelectorAll('a[href^="#/"]')).map((a) => a.getAttribute("href")) }; })()`;
 
@@ -57,7 +61,7 @@ export function phases(t) {
     const own = (hash) => { const [path, query = ""] = hash.slice(1).split("?"); const q = new URLSearchParams(query); q.set("as", who); if (space) q.set("ws", space); if (by) q.set("by", by); return `#${path}?${q}`; };
     const queue = START.map(own);
     const [seen, taken, pages] = [new Set(), {}, []];
-    while (queue.length && pages.length < 130) {
+    while (queue.length && pages.length < 150) {
       const hash = queue.shift();
       if (seen.has(hash)) continue;
       seen.add(hash);
@@ -101,8 +105,8 @@ export function phases(t) {
     async panel() {
       const out = {};
       await size(1100, 700);
-      await t.send("Page.navigate", { url: `${t.base}/#/inventory/systems?as=ins-cco` });
-      await until('document.querySelector("#main table") && !document.getElementById("about-open").hidden', "the inventory", 1200);
+      await t.send("Page.navigate", { url: `${t.base}/#/reports?as=ins-cco` });
+      await until('document.querySelector("#main h1") && !document.getElementById("about-open").hidden', "a page with something to say about its data", 1200);
       await settled();
       out.shut = await box();
       await js('document.getElementById("about-open").focus()');

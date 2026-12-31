@@ -273,7 +273,7 @@ def test_dg03_03_the_draft_is_set_against_what_the_asset_holds_today(owned):
     assessed = draft["evaluation"]
     assert assessed["additional"] == ["write"] and assessed["already_held"] == ["read"]
     assert assessed["shared_with"] == ["Timesheet reminder"]             # another asset reaches the same folder
-    assert assessed["material"] is True and "independent reviewer" in assessed["needs"]
+    assert assessed["material"] is True and "independent approver" in assessed["needs"]
     assert draft["resource"]["name"] == "Invoices folder"                 # the source's own name for it
     assert draft["actual"]["operations"] == ["read"] and draft["actual"]["status"] == "not_in_place"
     quiet = ok(propose(owned, "k2", resource="new-share", resource_name="Scans", operations=["read"]))["evaluation"]
@@ -611,7 +611,7 @@ def test_dg03_09_a_contract_is_rebuilt_from_evidence_and_its_gaps_are_named(pro)
     assert binding["evidence"]
     assert contract["gaps"] == [
         "The accountable owner, Bo Lind, has left.",
-        "No backup owner has accepted.",
+        "No deputy has accepted.",
         "Nobody is named to confirm that it has stopped.",
         "What starts it is not known.",
         "The account it runs as is not known.",
@@ -640,7 +640,7 @@ def test_dg03_09_recorded_answers_close_gaps_and_a_material_change_reopens_the_c
     first = ok(send(pro, path, answers))
 
     assert (first["state"], first["revision"], first["recorded"]["by"]) == ("incomplete", 1, OP)
-    assert first["gaps"] == ["The accountable owner, Bo Lind, has left.", "No backup owner has accepted."]
+    assert first["gaps"] == ["The accountable owner, Bo Lind, has left.", "No deputy has accepted."]
     assert only(first["bindings"])["exit_action"] == "Remove the automation from the folder's access list"
     assert (first["verifier"]["name"], first["starts"], first["runs_as"], first["retention"], first["review_on"]) == (
         "Cy Okoro", "schedule", "svc-invoices", "kept_under_policy", "2027-06-30")
@@ -821,13 +821,13 @@ def test_dg03_console_a_request_is_drafted_invalidated_by_a_send_path_and_then_a
     assert seen["console_errors"] == [] and seen["requests_elsewhere"] == [] and seen["dead_controls"] == []
     assert seen["nav"].count("Cases") == 1 and "Requests" not in seen["nav"]        # requests are a type of case now
     assert seen["draft"]["state"] == "Draft" and seen["draft"]["decide_controls"] == []
-    assert seen["submitted"]["state"] == "In review"
+    assert seen["submitted"]["state"] == "Waiting for a decision"
     assert seen["invalidated"]["state"] == "Invalidated"
     assert "can now send to Outside recipients" in seen["invalidated"]["text"]
     assert seen["invalidated"]["decide_controls_for_reviewer"] == []          # nothing to press on a dead approval
     assert seen["own_request"]["technician_can_decide"] is False
     assert seen["approved"]["state"] == "Approved" and "not the same as in place" in seen["approved"]["actual"]
-    assert seen["approved"]["approved_by"] == "the reviewer role, no person recorded"
+    assert seen["approved"]["approved_by"] == "the approver role, no person recorded"
     assert seen["in_place"]["actual"].startswith("In place as approved")
     assert seen["columns"] == ["Requested", "Approved", "Actual"]
 
@@ -839,7 +839,7 @@ def test_dg03_console_ownership_contract_and_change_review(browser):
     assert seen["owner"]["today_waiting_before"].startswith("Waiting on acceptance · ") and seen["owner"]["today_waiting_after"] is None
     assert seen["contract"]["before"]["state"] == "Missing" and seen["contract"]["before"]["gaps"] >= 6
     assert seen["contract"]["after"]["gaps"] < seen["contract"]["before"]["gaps"]
-    assert seen["change"]["routed"].startswith("Waiting on a review · ")
+    assert seen["change"]["routed"].startswith("Waiting on a decision · ")
     assert seen["hostile"] == {"injected_elements": 0, "script_ran": False}
     assert sorted(set(seen["writes"])) == sorted(set(seen["writes"]) & set(seen["allowed_writes"]))
     # The page offers what every page of Cases does, the type filter and New case, and nothing of the feature left out.

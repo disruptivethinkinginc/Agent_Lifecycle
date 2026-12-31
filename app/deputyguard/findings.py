@@ -247,7 +247,7 @@ class _Rules:
                            f"{len(agents)} system{'' if len(agents) == 1 else 's'}",
                      detail=f"Accountable owner of {len(business)}; named in another role on "
                             f"{len(agents) - len(business)}. Each needs a decision before the last day.",
-                     next_step="Start its retirement", confidence="confirmed", due=person.end_date,
+                     next_step="Start offboarding", confidence="confirmed", due=person.end_date,
                      consequence="high" if any(a.risk_class == "high" for a in business) else "medium",
                      evidence=person.evidence[:1] + [e for a in agents for e in a.evidence[:1]],
                      actions=[open_person(person.id)], current=self.roster_current(), supporting=len(agents))

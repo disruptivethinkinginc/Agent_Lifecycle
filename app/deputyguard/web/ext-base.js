@@ -85,7 +85,9 @@ export function install(kit) {
   }, "words", "words"]);
 
   // Settings: the zone times are shown in, with who chose it and when.
-  kit.extend("sources.top", async () => {
+  kit.extend("sources.top", async ({ node }) => {
+    const first = node.querySelector("#settings-sources");      // one card, on the first part only
+    if (!first || first.hidden) return null;
     const page = await kit.settings();
     const zone = page.settings.time_zone;
     const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf("timeZone") : [];

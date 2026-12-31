@@ -187,7 +187,7 @@ export function phases(t) {
       out.renewal = { state: await text("#request-state"), says: await text("#renewal-says"), differs: await d.texts("#renewal-differs li"), other: await js("location.hash.includes(" + JSON.stringify(request.id) + ")") };
       // A reviewer reads what waits on them and what they approved.
       await d.fresh("#/requests?as=reviewer", 'document.getElementById("waiting-on-you")', "Requests as a reviewer");
-      out.desk = { says: await text("#desk-says"), heads: await d.texts("#waiting-on-you h3"), given: await text("#waiting-on-you table:nth-of-type(1)") };
+      out.desk = { says: await t.js('document.getElementById("desk-says").textContent'), heads: await d.texts("#waiting-on-you h3"), given: await text("#waiting-on-you table:nth-of-type(1)") };
       return d.finish();
     },
 

@@ -457,4 +457,4 @@ def test_console_start_again_asks_says_what_goes_and_leaves_the_sample_as_it_was
 def test_console_a_workspace_of_one_s_own_has_neither_the_bar_nor_the_roles(walked):
     o = walked["own"]
     assert o["bar"] == [False] * 8
-    assert o["named"]["bar"] is False and o["named"]["playing"] is False and "Approver" not in (o["named"]["who"] or "")
+    assert o["named"]["bar"] is False and o["named"]["playing"] is False and o["named"]["name"] != "Role you are playing"

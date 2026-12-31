@@ -514,7 +514,7 @@ def test_g093_an_incidents_chronology_has_each_fact_record_decision_and_due_date
     assert any(text.startswith("The provider became aware") or "provider" in text.lower() for text in facts)
     assert any("(not confirmed)" in text for text in facts)
     assert any(kind == "evidence" and "calculation 1" in text.lower() for kind, text in kinds)
-    assert any(kind == "decision" and "confirmed on review" in text for kind, text in kinds)
+    assert any(kind == "decision" and "confirmed when it was checked" in text for kind, text in kinds)
     # Facts sit at the time they happened; the record of them carries who stored it and when.
     aware = only(row for row in rows if row["at"] == "2026-12-28T14:00:00Z")
     assert aware["source"] == "Provider notice" and aware["who"] and aware["recorded_at"]
@@ -668,7 +668,7 @@ def test_g085_after_the_kind_of_organisation_is_set_the_page_says_a_matching_rul
     assert "US-NY" in insurer["place_match"] and "decides nothing" in insurer["place_match"]
     assert all(row["state"] == "not_assessed" for row in page["applicability"]) or page["applicability"] == []
     # Nobody has recorded checking it: it says it is an example no lawyer has reviewed.
-    assert insurer["validation"] is None and "no lawyer has reviewed" in insurer["validation_says"]
+    assert insurer["validation"] is None and "no lawyer has checked" in insurer["validation_says"]
     assert err(send(r, "/v1/obligations/validations", {"pack": "insurer-example", "version": "2026.1", "checked_ref": "x"}, CCO)) == (403, "forbidden")
     checked = ok(send(r, "/v1/obligations/validations",
                       {"pack": "insurer-example", "version": "2026.2", "checked_ref": "Legal file LF-2026-118"}, LEGAL))

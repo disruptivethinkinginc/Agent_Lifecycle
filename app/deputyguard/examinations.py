@@ -755,8 +755,8 @@ class Examinations:
 
         says = {"open": ("Open again. A retest after the fix failed, so the earlier closure no longer stands. "
                          "The gap is treated as a gap." if reopened else
-                         "Open. The risk owner refused to accept the risk, so the gap has to be closed."
-                         if case["refused"] else "Open. The gap is still a gap."),
+                         "The risk owner refused to accept the risk, so the gap has to be closed."
+                         if case["refused"] else "The gap is still a gap."),
                 "risk_accepted": "The risk is accepted until a date. That is a decision: it supplies no evidence, "
                                  "and the gap is still counted as a gap.",
                 "closed": ("Closed. What was missing is on record, and an independent retest passed." if passed else

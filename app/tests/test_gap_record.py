@@ -182,8 +182,8 @@ def test_g034_every_statement_says_how_firmly_it_is_known_on_one_scale(q):
     assert said["usage"]["known"]["basis"] == "unknown" and said["usage"]["known"]["says"] == "Not known"
     # A collected source is a system's own answer, and the sample says the connection is scripted.
     quote = {s["topic"]: s for s in card(q, sample_asset(q, "UW-03", "ins-it"), "ins-it")["summary"]}
-    assert quote["owner"]["known"]["basis"] == "system" and quote["owner"]["known"]["by"] == "a scripted collector"
-    assert "scripted" in quote["owner"]["known"]["says"]
+    assert quote["owner"]["known"]["basis"] == "system" and quote["owner"]["known"]["by"] == "a simulated collector"
+    assert "simulated connection" in quote["owner"]["known"]["says"]
 
 
 # -- G-042: a page that cannot contradict itself --------------------------------------------------------------------
@@ -247,8 +247,8 @@ def test_g047_the_samples_auditor_reads_the_reference_and_a_collected_record_is_
     seen = read(w, f"/v1/evidence/{record}", "ins-audit")
 
     assert seen["source_reference"]["status"] == "available"
-    assert seen["provenance"]["kind"] == "system" and "scripted" in seen["provenance"]["kind_says"]
-    assert seen["provenance"]["brought"]["by_says"] == "a scripted collector"
+    assert seen["provenance"]["kind"] == "system" and "simulated connection" in seen["provenance"]["kind_says"]
+    assert seen["provenance"]["brought"]["by_says"] == "a simulated collector"
     assert read(w, f"/v1/evidence/{record}", "ins-it")["source_reference"]["status"] == "withheld"
 
 
@@ -581,7 +581,7 @@ def test_g029_todays_next_step_leads_to_the_record_and_only_it_writes_one(w):  #
     leaving = only(f for f in today(w, "acct-tech")["needs_decision"] if f["variant"] == "owner_leaving")
     person = leaving["subject"]["id"]
 
-    assert leaving["next_step"] == "Start offboarding" and leaving["action"] == "Start offboarding"
+    assert leaving["next_step"] == "Start offboarding" and leaving["action"] == "Start its retirement"
     assert err(send(w, f"/v1/owners/{person}/offboarding", {}, "acct-tech")) == (403, "forbidden")
     assert read(w, "/v1/offboardings", "acct-tech")["offboardings"] == []
 
@@ -628,9 +628,9 @@ def test_what_a_person_enters_is_never_stored_as_evidence_and_the_log_keeps_who(
 
 # -- in a browser -------------------------------------------------------------------------------------------------
 
-SCALE_WORDS = {"Read from the system itself (a scripted connection in this build)", "From an uploaded file",
+SCALE_WORDS = {"Read from the system itself (a simulated connection)", "From an uploaded file",
                "Entered by a person, not verified", "Asked, not confirmed", "Not confirmed", "Not known"}
-SIX = ["Found", "Owned", "Exit plan agreed", "Out of service (quarantine)", "Retired", "Disposed of"]
+EIGHT = ["Proposed", "Assessed", "Approved", "In service", "Under review", "Out of service", "Retired", "Disposed"]
 # A system and an inventory row show the eight stages of its life; a case keeps the six of its own rail.
 EIGHT = ["Proposed", "Assessed", "Approved", "In service", "Under review", "Out of service", "Retired", "Disposed"]
 
@@ -712,14 +712,14 @@ def test_console_statements_use_one_scale_and_evidence_is_named_not_coded(consol
     assert all(row.endswith(tuple(SCALE_WORDS)) for row in system["evidence_rows"])
     evidence = console["sample"]["evidence"]
     assert "Brought in by" in evidence["provenance"] and "not a fingerprint of the original file" in evidence["provenance"]
-    assert evidence["chip"] == "From an uploaded file" and evidence["reference"].startswith("Not shown to this sign-in.")
+    assert evidence["chip"] == "From an uploaded file" and evidence["reference"].startswith("Not shown to your role.")
 
 
 def test_console_inventory_rows_and_cases_each_carry_their_rail(console):
     inventory, case = console["sample"]["inventory"], console["local"]["case"]
     assert inventory["rails"] == inventory["rows"] >= 5 and inventory["marks"] == 8 * inventory["rows"]
     assert inventory["spoken"].startswith("Proposed: Not recorded, Assessed: Not recorded, ") and "Under review" in inventory["key"]
-    assert case["stages"] == SIX and case["words"][3] == "In progress"
+    assert case["stages"] == EIGHT and case["words"][5] == "In progress"
     assert case["line"] == case["line_on_system"]                                  # one verdict, wherever it is shown
     assert case["line"].startswith("Going out of service (quarantine) · Asked, not confirmed · ")
 

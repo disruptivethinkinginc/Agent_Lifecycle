@@ -568,7 +568,7 @@ class Service:
                 "label": "Assessed", "figure": None, "of": n, "rule": RULES["assessed"],
                 "says": (f"Rule sets are not part of the {view.tenant.edition} plan" if ctx.allows("compliance.read") else
                          f"Rule-set decisions are not shown to {'the ' + _lower(title) + ' role' if title else 'this sign-in'}. "
-                         "The compliance officer reads them.")}
+                         "The compliance officer reads them")}
         expected, connected, current = sources["expected"], sources["connected"], sources["current"]
         measures["coverage"] = {
             "label": "Coverage", "figure": connected if expected else None, "of": expected,

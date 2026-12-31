@@ -21,7 +21,8 @@ export function phases(t) {
   const openBoxes = () => t.js('document.querySelectorAll(".prov-pop:not([hidden])").length');
   // Everything the record's page holds that is not the header, the tabs or a pane, below the tabs.
   const below = () => t.js(`(() => { const bar = document.querySelector("#main .record-tabs"); const out = [];
-    for (let el = bar.nextElementSibling; el; el = el.nextElementSibling) if (!el.matches(".record-pane")) out.push(el.id || el.className || el.tagName);
+    // The panel "About this data" is closed and opens from the crumb row.
+    for (let el = bar.nextElementSibling; el; el = el.nextElementSibling) if (!el.matches(".record-pane, #about-data")) out.push(el.id || el.className || el.tagName);
     for (let el = bar.parentElement; el && el.id !== "main"; el = el.parentElement) for (let s = el.nextElementSibling; s; s = s.nextElementSibling) out.push(s.id || s.className || s.tagName);
     return out; })()`);
   const inWindow = (selector) => t.js(`(() => { const r = document.querySelector(${q(selector)}).getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && r.right <= innerWidth; })()`);

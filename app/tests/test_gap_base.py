@@ -121,7 +121,7 @@ def test_members_are_listed_with_name_role_and_title(local):
 
     assert people["operator"] == {"key": "operator", "name": "Dana Whitfield", "role": "technician",
                                   "title": "IT operator", "you": True, "says": "Dana Whitfield, IT operator"}
-    assert people["reviewer"]["name"] is None and people["reviewer"]["says"] == "the reviewer role, no person recorded"
+    assert people["reviewer"]["name"] is None and people["reviewer"]["says"] == "the approver role, no person recorded"
     # The same sentence the service uses when it writes about somebody.
     base = world.service.workspace.ext("base")
     assert base.who(ws, "operator") == "Dana Whitfield, IT operator"
@@ -242,7 +242,7 @@ def seen():
 
 def test_words_used_here_explains_the_terms_and_the_reference_numbers(seen):
     assert seen["title"].startswith("Glossary · Settings")            # the glossary is a part of Settings now
-    for term in ("Record", "First import", "Exit plan", "Out of service (quarantine)", "Disposal case", "Review",
+    for term in ("Case", "Stage", "Exit plan", "Out of service (quarantine)", "Disposal list", "Review",
                  "Rule set", "Hold", "Confirmed", "Not known", "Stand-in"):
         assert term in seen["terms"], term
     assert seen["terms"] == sorted(seen["terms"], key=str.casefold) and len(seen["terms"]) >= 25

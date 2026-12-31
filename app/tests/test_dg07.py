@@ -148,12 +148,12 @@ def test_dg07_the_catalog_says_what_each_connector_reads_and_never_does_and_ever
         assert (caps["restrict"], caps["pause"], caps["release"], caps["dispose"]) == (False, False, False, False), c["key"]
         assert caps["verify"] is (c["key"] in ("scheduler", "access_authority"))
         assert c["state"] == "not_enrolled" and c["last_run"] is None and c["offers"] == ["enroll"]
-        assert "fixture" in c["where"].lower()
+        assert "simulated" in c["where"].lower()
     assert only(c for c in page["connectors"] if c["key"] == "scheduler")["authority"] == "Scheduler"
     assert only(c for c in page["connectors"] if c["key"] == "access_authority")["authority"] == "Resource owner"
     # No named customer integration exists, and the page says what one would need.
     assert page["named_integrations"] == [] and "separate permission" in page["permission_note"]
-    assert "fixture" in page["simulation"].lower() and page["tasks"] == []
+    assert "simulated" in page["simulation"].lower() and page["tasks"] == []
     assert len(events(e, e.ws)) == before                                  # reading the catalog records nothing
     # A sample sign-in reads the same catalog and is offered nothing.
     seen = catalog(e, "acct-tech")
