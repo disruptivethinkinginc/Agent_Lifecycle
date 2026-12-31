@@ -382,7 +382,7 @@ class Notes:
             sentence = "If this is switched off: what stops is not known. Nobody has entered what it does, how much, " \
                        "what people do meanwhile or how to turn it back on."
             if agent.purpose:
-                sentence += f" The systems list gives its purpose as: {agent.purpose}."
+                sentence += f" The systems list gives its purpose as: {agent.purpose.rstrip(". ")}."
         else:
             sentence = (f"If this is switched off: this work stops: {held['does']}. "
                         f"How much: {held.get('volume') or 'not entered'}. "

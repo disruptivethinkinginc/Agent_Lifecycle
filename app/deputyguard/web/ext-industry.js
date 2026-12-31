@@ -95,7 +95,11 @@ export function install(kit) {
   for (const place of NOTE_PLACES) {
     kit.extend(`${place}.top`, async () => {
       const page = await organisation();
-      return page && page.notes[place] ? h("p", { class: "kind-note", id: `kind-note-${place}` }, tag(page.label, "plain"), " ", page.notes[place]) : null;
+      if (!page || !page.notes[place]) return null;
+      // What a part of the page does not cover stays in view. A word read differently is explained beside the limits.
+      const open = ["inventory", "sources", "reports"].includes(place);
+      return open ? h("p", { class: "kind-note standing", id: `kind-note-${place}` }, tag(page.label, "plain"), " ", page.notes[place])
+        : kit.limit({ class: "kind-note", id: `kind-note-${place}` }, `${page.label}: `, page.notes[place]);
     });
   }
 
@@ -200,11 +204,11 @@ export function install(kit) {
       [h("p", { class: "muted" }, "State each line of business or zone once: in scope, left out by choice, or not assessed because no source is connected."), kit.limit("A part that is left out is shown as not assessed everywhere. It is never shown as clear.")],
       boundaryLine(page, "boundary-stated"),
       h("h3", {}, "State a part"),
-      h("div", { class: "row" }, kit.field("boundary-kind", "It is a", kind), kit.field("boundary-label", "Called", label), kit.field("boundary-state", "It is", stateOf)),
+      h("div", { class: "row" }, kit.field("boundary-kind", "It is a", kind), kit.field("boundary-label", "What it is called", label), kit.field("boundary-state", "It is", stateOf)),
       kit.field("boundary-note", "Why, in a sentence (optional)", note),
       boxes.length ? h("fieldset", { class: "kind-choices" }, h("legend", {}, "Systems that sit in it (optional)"), boxes) : null,
       h("div", { class: "row" }, kit.recorder("boundary-save", "Save this part", false, () => ({
-        kind: kind.value, label: label.value, state: stateOf.value, note: note.value || null,
+        kind: kind.value, label: label.value, state: stateOf.value, ...(note.value.trim() ? { note: note.value } : {}),
         asset_ids: boxes.map((b) => b.querySelector("input")).filter((input) => input.checked).map((input) => input.value),
       }), "/v1/boundary")));
   });

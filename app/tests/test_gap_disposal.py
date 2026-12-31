@@ -820,7 +820,7 @@ def test_console_a_recovery_plan_is_reviewed_by_someone_else_and_a_drill_is_kept
     assert seen["operator_reviews"] is False and seen["reviewer_writes"] is False
     drill = only(seen["drills"])
     assert drill.startswith("Met the rule, as entered") and "not verified" in drill
-    assert "reviewed and accepted by Ravi Menon, " in seen["after"]
+    assert "read and accepted by Ravi Menon, " in seen["after"]
     assert "Last drill that met the rule" in seen["after"] and "as entered and not verified" in seen["after"]
 
 
@@ -905,7 +905,7 @@ def test_console_the_disposition_log_the_kinds_and_a_recipe_are_each_a_screen(sh
     # G-112: exactly which kinds were added and which were not.
     kinds = seen["kinds"]
     assert kinds["added"] == len(MORE_THINGS) + len(MORE_DATA_THINGS) == 23 and kinds["rows"] > kinds["added"]
-    assert len(kinds["not_added"]) == len(KINDS_NOT_ADDED) and "This workspace is on the Premium plan." in kinds["lede"]
+    assert len(kinds["not_added"]) == len(KINDS_NOT_ADDED) and "This workspace is on the Premium plan." in kinds["about"]
     assert kinds["buttons"] == ["Download a sample file (CSV)"]
     # G-108: a recipe saved from a case, a draft for another system, and what replaced the first.
     recipes = seen["recipes"]

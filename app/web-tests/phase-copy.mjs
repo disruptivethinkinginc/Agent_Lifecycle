@@ -25,7 +25,7 @@ const READ = `(() => { const main = document.getElementById("main"); const about
   for (let el = head && head.nextElementSibling; el; el = el.nextElementSibling) {
     if (!seen(el)) continue;
     if (el.tagName !== "P") break;
-    if (el.matches(".crumbs, .standing, .rec-id, .toolbar, .empty, [role=status]")) continue;
+    if (el.matches("[data-quoted], .crumbs, .standing, .rec-id, .toolbar, .empty, [role=status]")) continue;
     intro.push({ text: says(el), lines: Math.round(el.getBoundingClientRect().height / lineOf(el)) });
   }
   for (const d of main.querySelectorAll("details")) d.open = true;
@@ -56,8 +56,12 @@ const READ = `(() => { const main = document.getElementById("main"); const about
 
 export function phases(t) {
   const { js, until } = t;
+  const led = new Set();
   const size = (width, height) => t.send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: false });
   async function walk(who, space, by) {
+    const home = space || who.split("-")[0];
+    const lead = !led.has(home) || ["ins-cco", "ins-it"].includes(who);
+    led.add(home);
     const own = (hash) => { const [path, query = ""] = hash.slice(1).split("?"); const q = new URLSearchParams(query); q.set("as", who); if (space) q.set("ws", space); if (by) q.set("by", by); return `#${path}?${q}`; };
     const queue = START.map(own);
     const [seen, taken, pages] = [new Set(), {}, []];
@@ -75,7 +79,8 @@ export function phases(t) {
         const other = new URLSearchParams(link.split("?")[1] || "").get("as");
         if (!(kind in PER_KIND) || (other && other !== who) || seen.has(own(link)) || queue.includes(own(link))) continue;
         const group = /\/new\//.test(link) ? `${kind}-new` : kind;
-        if ((taken[group] || 0) >= (group === kind ? PER_KIND[kind] : 2)) continue;
+        // Every kind of record is read as every sign-in. The first sign-in of a workspace reads several of each.
+        if ((taken[group] || 0) >= (!lead ? 1 : group === kind ? PER_KIND[kind] : 2)) continue;
         taken[group] = (taken[group] || 0) + 1;
         queue.push(own(link));
       }
@@ -84,7 +89,8 @@ export function phases(t) {
     }
     return pages;
   }
-  const settled = () => js("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 60))))");
+  // A headless window stops drawing after a sent key, so it is brought back before anything is waited for.
+  const settled = async () => { await t.send("Page.bringToFront"); await js("new Promise((done) => { setTimeout(done, 400); requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 60))); })"); };
   const box = () => js(`(() => { const b = document.getElementById("about-data"); const o = document.getElementById("about-open"); const r = b && b.getBoundingClientRect();
     return { there: Boolean(b), open: Boolean(b && !b.hidden && r.height > 0), says: o.getAttribute("aria-expanded"), inside: Boolean(b && b.contains(document.activeElement)), back: document.activeElement === o,
       fits: Boolean(r && r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight + 1), text: b ? b.textContent.replace(/\\s+/g, " ").trim() : "" }; })()`);
@@ -111,8 +117,9 @@ export function phases(t) {
       out.shut = await box();
       await js('document.getElementById("about-open").focus()');
       await t.key("Enter", "Enter", 13);
+      await settled();
       out.by_key = await box();
-      await t.key("Escape", "Escape", 27);
+      await t.key("Escape", "Escape", 27); await settled();
       out.after_escape = await box();
       const press = () => js('document.getElementById("about-open").click()');
       await press(); out.pressed = await box();
@@ -127,7 +134,7 @@ export function phases(t) {
       // Every row of the workbench shows what it asks before its button.
       await js('location.hash = "#/workbench?as=ins-cco"');
       await until('document.querySelector(".wb-row")', "the workbench rows", 1200); await settled();
-      out.rows = await js(`Array.from(document.querySelectorAll(".wb-row")).filter((el) => el.offsetParent).slice(0, 12).map((row) => { const title = row.querySelector(".q-title"); const act = row.querySelector(":scope > .q-next");
+      out.rows = await js(`Array.from(document.querySelectorAll(".wb-row")).filter((el) => el.offsetParent).slice(0, 12).map((row) => { const title = row.querySelector(".q-title"); const act = row.querySelector(":scope > .q-next"); row.scrollIntoView({ block: "center" });
         const a = title.getBoundingClientRect(); const b = act ? act.getBoundingClientRect() : null; const at = document.elementFromPoint(a.left + 4, a.top + a.height / 2);
         return { title: title.textContent.trim(), wide: a.width, overlaps: Boolean(b && a.right > b.left + 1 && a.left < b.right - 1 && a.bottom > b.top + 1 && a.top < b.bottom - 1), above: !b || b.top >= a.bottom - 1 || b.left >= a.right - 1, seen: at === null || row.contains(at) }; })`);
       return t.driver(out).finish();
@@ -150,7 +157,7 @@ export function phases(t) {
         await until('document.querySelector("#main .field-error") || Array.from(document.querySelectorAll("#main [role=status], #main .problem")).some((e) => /Not |Nothing/.test(e.textContent))', `a refusal of ${step.name}`);
         out[step.name] = await js(`(() => { const note = document.querySelector("#main .field-error"); const at = document.querySelector("#main [aria-invalid=true]");
           return { said: note ? note.textContent : null, beside: Boolean(note && at && (note.previousElementSibling === at || at.closest("fieldset"))), described: Boolean(note && at && (at.getAttribute("aria-describedby") || "").split(" ").includes(note.id)),
-            focus: Boolean(at && document.activeElement === at), label: at ? (document.querySelector('label[for="' + at.id + '"]') || at.closest("fieldset, label") || at).textContent.trim() : null,
+            focus: Boolean(at && document.activeElement === at), label: at ? ((at.type === "checkbox" ? at.closest("fieldset") : null) || document.querySelector('label[for="' + at.id + '"]') || at.closest("fieldset, label") || at).textContent.trim() : null,
             status: Array.from(document.querySelectorAll("#main [role=status]")).map((e) => e.textContent.trim()).filter(Boolean) }; })()`);
       }
       return t.driver(out).finish();

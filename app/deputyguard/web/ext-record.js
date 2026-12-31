@@ -126,7 +126,7 @@ export function verdictLine(verdict, id = "verdict-line", stage = null) {
   return h("p", { class: `verdict-line${verdict.disagrees ? " disputed" : ""}`, id },
     verdict.not_assessed ? [h("strong", { class: "verdict-outside" }, String(verdict.not_assessed)), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
     verdict.disagrees ? [h("strong", { class: "verdict-clash" }, verdict.disagrees.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · ")] : null,
-    h("strong", { class: "verdict-stage" }, stage || verdict.stage_says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
+    h("strong", { class: "verdict-stage" }, (stage || verdict.stage_says).replace(" (quarantine)", "")), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
     h("span", { class: "verdict-known" }, verdict.known.says), h("span", { class: "verdict-sep", "aria-hidden": "true" }, " · "),
     h("span", { class: "verdict-remains" }, verdict.remains_says));
 }
@@ -463,7 +463,6 @@ async function viewOffboardings() {
   const page = await K.get("/v1/offboardings");
   return h("div", {},
     K.head("Offboarding records", "One record per person who is leaving: what they answer for, who takes each thing over and by when.", h("a", { href: K.link("/inventory/owners") }, "Owners")),
-    asOfLine(page.context),
     K.table([
       { label: "Person", cell: (r) => (toConsole(r.console) ? h("a", { href: toConsole(r.console) }, K.named(r.person.name)) : K.named(r.person.name)) },
       { label: "Last day", cell: (r) => r.last_day },
@@ -471,7 +470,7 @@ async function viewOffboardings() {
       { label: "Tasks ticked", num: true, cell: (r) => `${r.progress.done} of ${r.progress.total}` },
       { label: "Opened", cell: (r) => h("span", { class: "muted small" }, K.recordedLine(r.opened, "Opened")) },
     ], page.offboardings, "No offboarding record has been opened. Open one from a person's page, under Inventory, People."),
-    K.brief(page.note, { class: "muted small" }));
+    asOfLine(page.context), K.limit(K.sentences(page.note).slice(1).join(" ")));      // the page opened with the first
 }
 
 // One question put to the person signed in, with their own answer: accept, ask first, or decline in two steps.

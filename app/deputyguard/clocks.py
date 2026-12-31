@@ -859,7 +859,7 @@ class Clocks:
                             "client_information": "not_known", "sender": None}
         said = self.ws.typed_text(what_happened, "what_happened", 600, required=False) or before["what_happened"]
         if not said:
-            raise InvalidRequest("Say what happened, in a sentence or two.")
+            raise InvalidRequest('Fill in "what happened", in a sentence or two.')
         told = before["provider_told_at"]
         if provider_told_at not in (None, ""):
             try:

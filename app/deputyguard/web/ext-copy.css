@@ -51,3 +51,4 @@
 .due-strip + .card { margin-top: 12px; }
 .lede + .card, .standing + .card { margin-top: 10px; }
 .seg + .table-wrap, .toolbar + .table-wrap { margin-top: 10px; }
+.card + .table-wrap { margin-top: 12px; }

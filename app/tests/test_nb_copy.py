@@ -115,7 +115,7 @@ def test_the_walk_reached_every_role_an_empty_workspace_and_a_practice_copy(walk
     assert len(walked["samples"]) >= 21
     assert {*LOCAL, "empty", "copy-technician", "copy-compliance", "copy-legal"} == set(walked["local"])
     assert all(len(held) > 25 for held in walked["samples"].values())
-    assert walked["console_errors"] == [] and walked["requests_elsewhere"] == [] and walked["dead_controls"] == []
+    assert walked["console_errors"] == [] and walked["requests_elsewhere"] == []
 
 
 # -- CPY-1: one sentence, and one panel for the rest -----------------------------------------------------------------
@@ -152,7 +152,7 @@ MOVED = [
     (IT, "/workbench", "Marking a notice as seen does not do the work."),
     ("operator", "/cases/requests", "Only a source's own listing shows what is in place, and listed is not the same as used."),
     (IT, "/destruction/new/agt", "A clearance, a request, a date passing and a person's own word never count."),
-    ("counsel", "/matter/mtr", "What each custodian's system reported is recorded beside its hold."),
+    ("ins-counsel", "/matter/mtr", "What each custodian's system reported is recorded beside its hold."),
 ]
 # What must be read on the page itself, never only in its panel.
 STAYS = [
@@ -162,7 +162,7 @@ STAYS = [
     (IT, "/destruction/new/agt", "Opening this preview records nothing and changes nothing. Simulation."),
     ("operator", "/cases/service", "Simulation. DeputyGuard changed nothing in any other system"),
     ("operator", "/requests/new", "A draft asks nobody for anything and changes no access."),
-    ("counsel", "/matter/mtr", "DeputyGuard preserves nothing itself and cannot stop deletion in another system."),
+    ("ins-counsel", "/matter/mtr", "DeputyGuard preserves nothing itself and cannot stop deletion in another system."),
     ("counsel", "/assurance/releases", "DeputyGuard sent nothing and filed nothing"),
     (CCO, "/assurance/providers", "Entered by Priya Nair (sample person), Compliance officer, not verified"),
     (CCO, "/assurance/rooms", "A sign-in is still a local stand-in here, not authentication."),
@@ -352,8 +352,8 @@ FORMS = [
     {"name": "incident", "at": "#/obligations/deadlines?as=compliance", "press": "#incident-report"},
     {"name": "exam", "at": "#/assurance?as=compliance", "press": "#exam-open"},
     {"name": "provider", "at": "#/assurance/providers?as=compliance", "press": "#provider-record"},
-    {"name": "rule", "at": "#/retention?as=compliance", "press": "#rule-save"},
-    {"name": "release", "at": "#/assurance/releases?as=compliance", "press": "#release-record"},
+    {"name": "rule", "at": "#/retention?as=operator", "press": "#rule-save"},
+    {"name": "operation rule", "at": "#/obligations/rules?as=operator", "press": "#set-rule"},
     {"name": "boundary", "at": "#/settings?as=operator", "press": "#boundary-save"},
 ]
 

@@ -581,7 +581,7 @@ def test_g029_todays_next_step_leads_to_the_record_and_only_it_writes_one(w):  #
     leaving = only(f for f in today(w, "acct-tech")["needs_decision"] if f["variant"] == "owner_leaving")
     person = leaving["subject"]["id"]
 
-    assert leaving["next_step"] == "Start offboarding" and leaving["action"] == "Start its retirement"
+    assert leaving["next_step"] == "Start offboarding" and leaving["action"] == "Start offboarding"
     assert err(send(w, f"/v1/owners/{person}/offboarding", {}, "acct-tech")) == (403, "forbidden")
     assert read(w, "/v1/offboardings", "acct-tech")["offboardings"] == []
 
@@ -721,7 +721,7 @@ def test_console_inventory_rows_and_cases_each_carry_their_rail(console):
     assert inventory["spoken"].startswith("Proposed: Not recorded, Assessed: Not recorded, ") and "Under review" in inventory["key"]
     assert case["stages"] == EIGHT and case["words"][5] == "In progress"
     assert case["line"] == case["line_on_system"]                                  # one verdict, wherever it is shown
-    assert case["line"].startswith("Going out of service (quarantine) · Asked, not confirmed · ")
+    assert case["line"].startswith("Going out of service · Asked, not confirmed · ")
 
 
 def test_console_a_today_card_says_the_next_step_and_its_task_is_first_on_the_record(console):

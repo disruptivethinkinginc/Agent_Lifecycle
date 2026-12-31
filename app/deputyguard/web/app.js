@@ -395,7 +395,7 @@ function head(title, lede, crumbs) {
   document.title = `${title} · ${PRODUCT}`;
   // One sentence opens a page. What the same text goes on to say is a rule or a limit: it goes to "About this data".
   const [first, rest] = extCopy.opening(lede);
-  return [crumbs ? h("p", { class: "crumbs" }, crumbs) : null, h("h1", {}, title), first ? h("p", { class: "lede" }, first) : null, rest ? extCopy.limit(rest) : null];
+  return [crumbs ? h("p", { class: "crumbs" }, crumbs) : null, h("h1", {}, title), first ? h("p", { class: "lede", "data-quoted": Array.isArray(lede) ? "" : null }, first) : null, rest ? extCopy.limit(rest) : null];
 }
 
 function asOf(context) {
@@ -1787,7 +1787,7 @@ async function viewAsset(id) {
         h("h4", {}, nmf(r.deployment.runtime), ` · ${r.deployment.environment === "prod" ? "production" : r.deployment.environment}`),
         h("dl", { class: "kv" },
           h("dt", {}, "Version"), h("dd", {}, r.deployment.revision_label || "Not recorded"),
-          h("dt", {}, "Host"), h("dd", {}, h("span", { class: "mono" }, `${r.deployment.runtime.native.type} ${r.deployment.runtime.native.id}`),
+          h("dt", {}, "Host"), h("dd", {}, h("span", { class: "mono" }, r.deployment.runtime.native.id), ` · ${words(r.deployment.runtime.native.type.replace(/\./g, " "))}`,
             r.deployment.runtime.referenced_only ? " · never listed by a connected source" : ` · ${words(r.deployment.runtime.observed_state)}${r.deployment.runtime.state ? `, ${r.deployment.runtime.state}` : ""}`),
           h("dt", {}, "Tied to this system"), h("dd", {}, `${words(r.deployment.attribution.status)} (${r.deployment.attribution.basis.join(", ") || "no basis"})`)),
       ]) : h("p", { class: "muted" }, "No source shows where this system runs.")),
@@ -2016,7 +2016,7 @@ async function viewRequests(tab) {
     h("div", { class: "tabs", role: "navigation", "aria-label": "Lists of requests", id: "request-tabs" },
       REQUEST_LISTS.map(([key, label]) => h("a", { href: link(key === "waiting" ? "/requests" : `/requests/${key}`), "aria-current": key === current ? "page" : null },
         key in counts ? `${label} (${counts[key]})` : label))),
-    page.can_propose && ["waiting", "access"].includes(current) ? h("p", {}, h("a", { class: "next", id: "new-request", href: link("/requests/new") }, "Draft a request")) : null,
+    page.can_propose && ["waiting", "access"].includes(current) ? h("div", { class: "row" }, h("a", { class: "next", id: "new-request", href: link("/requests/new") }, "Draft a request")) : null,
     panel("waiting", desk),
     panel("access",
       table([
@@ -2107,7 +2107,7 @@ async function viewRequestNew() {
       field("req-asset", "System, from the systems list", asset),
       field("req-resource", "Resource: the granting system's own identifier for it", resource),
       field("req-resource-name", "What people call it (optional)", resourceName),
-      h("fieldset", { class: "field" }, h("legend", {}, "What it needs to do there"), h("div", { class: "row" }, boxes.map((b) => b.node))),
+      h("fieldset", { class: "field", "data-key": "operations" }, h("legend", {}, "What it needs to do there"), h("div", { class: "row" }, boxes.map((b) => b.node))),
       field("req-purpose", "Why it needs this, in a sentence or two", purpose),
       field("req-sensitivity", "How sensitive the data there is", sensitivity),
       field("req-narrower", "Why narrower access would not do (optional; an approver will ask if it can change, remove or send)", narrower),
@@ -4407,7 +4407,7 @@ async function viewDeadlines() {
       cases.can.report ? h("details", { class: "evidence", id: "incident-report-form" },
         h("summary", {}, "Record an incident in plain terms"),
         h("p", { class: "muted small" }, "What happened, whose incident it is and what it touched. It needs no rule set: without one it is a plain record with no clocks, which is not a statement that nothing is due. What you type is shown as entered by you, not verified. The title and the account stay in DeputyGuard."),
-        field("report-title", "Working title", told), field("report-what", "What happened, in a sentence or two", what),
+        field("report-title", "Working title", told), field("report-what", "What happened", what),
         field("report-pack", "Rule set and classification", under),
         h("div", { class: "row" }, field("report-provider", "The provider whose incident this is, if it is one", provider), field("report-provider-at", "When the provider told you", providerAt)),
         field("report-systems", "Systems affected (hold Ctrl or Command to choose several)", affected),

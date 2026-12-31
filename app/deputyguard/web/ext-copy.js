@@ -41,8 +41,9 @@ export function standing(text, attrs = {}) {
 }
 
 // The sentence of a longer text that must stay in view: the text without it, and the sentence as a standing line.
+export const sentences = (text) => String(text).split(/(?<=[.?!])\s+(?=[A-Z"])/);
 export function apart(text, phrase) {
-  const said = String(text).split(/(?<=[.?!])\s+(?=[A-Z"])/);
+  const said = sentences(text);
   const kept = said.filter((line) => line.includes(phrase));
   return [said.filter((line) => !kept.includes(line)).join(" "), standing(kept.join(" "))];
 }
@@ -200,7 +201,7 @@ export function plain(message, label = null, field = null) {
   if (said === "The request body is not valid JSON.") return "What was sent could not be read. Try again.";
   if (key && said === "A required parameter is missing.") return `Fill in ${name(key)}.`;
   if (/^Fill in "/.test(said)) text = said.replace(/^Fill in "[^"]+"/, `Fill in ${name(key)}`);
-  else if (key) {
+  else if (key && LEAD.test(said)) {
     const rest = said.replace(LEAD, "");
     const two = LEAD.exec(said);
     const both = two && two[3] ? `${name(two[1])} and ${name(two[3])}` : name(key);
@@ -211,6 +212,7 @@ export function plain(message, label = null, field = null) {
       const tail = after ? (after[1] ? `, ${after[1]}` : after[2]) : ".";
       text = `Give ${both} as a date${timed ? " and a time" : ""}${tail}`;
     } else if (/^(?:is|are) not valid\.$/.test(rest)) text = `${both} could not be read. Choose or type it again.`;
+    else if (/^must name each of /.test(rest)) text = `Choose at least one answer for ${both}.`;
     else text = `${both} ${rest}`;
   }
   // Whatever is left of the service's own names is said as words.
@@ -239,7 +241,8 @@ function controlFor(status, key, sent) {
     const last = key.split("_").pop();
     const score = (el) => {
       const id = String(el.id || el.name || "").replace(/-/g, "_");
-      if (el.dataset.key === key) return 100;
+      const said = el.closest("[data-key]");
+      if (said && said.dataset.key === key) return 100;
       if (id === key || id.endsWith(`_${key}`)) return 60;
       const value = sent && Object.prototype.hasOwnProperty.call(sent, key) ? sent[key] : undefined;
       if (typeof value === "string" && value && el.value === value) return 50;
@@ -310,6 +313,7 @@ export function install(kit) {
   kit.brief = brief;
   kit.standing = standing;
   kit.apart = apart;
+  kit.sentences = sentences;
   kit.refused = refused;
   kit.missing = missing;
   kit.mark = mark;

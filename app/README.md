@@ -122,6 +122,20 @@ DeputyGuard's own, not requirements.
 `tests/test_nb_lifecycle.py`, `test_nb_agent.py` and `test_nb_casework.py` cover the three parts, and
 `tests/test_nb_iteration2.py` what they say to each other.
 
+## The next build, last part: wording
+
+A page opens with one sentence. Its limits, counting rules and disclaimers are in one panel, **About this data**, which
+opens from the row above the page and prints in full. Known risks, source gaps, holds, "simulated" beside a control that
+could be thought to act, and what a person typed without proof stay on the page itself.
+
+One word is used for one thing in every screen, message and export, and the glossary holds 40 of them. A refused form
+names the field by its label, beside the field, and moves to it. A table that is wider than its place says so and keeps
+its first column in view.
+
+`tests/test_nb_copy.py` walks every page of every sample sign-in, of a workspace of one's own, of an empty workspace and
+of a practice copy, and fails on a second opening sentence, a build note, a dropped word, an internal name or a table
+that is cut off without saying so.
+
 ## Run it
 
 Python 3.12, [uv](https://docs.astral.sh/uv/) and, for the browser tests, Node 20 or later and a
@@ -177,10 +191,10 @@ the file layouts keep their column names, so nothing that calls them has to chan
 | Reading, receipt | Report from a system, proof of disposal |
 | Weighed, counted | Accepted as evidence |
 | Potential | Could do, not seen doing |
-| Examination, pack, activated | Review, rule set, switched on |
+| Pack, activated | Rule set, switched on |
 | Runtime, deployments | The place it runs, places they run |
 
-**Words used here**, in the menu, lists every term with its meaning and explains each reference series
+**Glossary**, under Settings, lists 40 terms with one meaning each and explains each reference series
 (DG-, C1 to C7, M1, LR-, INC- and the others).
 
 ### What was added
@@ -194,7 +208,7 @@ the file layouts keep their column names, so nothing that calls them has to chan
   holds, consequence, due date and age. Each card says who it waits on, by when, how long it has
   been open and why it carries its level. A business owner answers for their own systems on
   **My systems**. A board reader opens the one-page brief and nothing else.
-- **A system's record.** One verdict and a six-stage rail lead the page, drawn by one function so
+- **A system's record.** One verdict and a row of eight stages lead the page, drawn by one function so
   that no two screens can disagree. The page is read in parts (Overview, Connections, Activity,
   Exit plan, Evidence, History, Everything) and opens on the task you came for. Every statement
   carries one scale of how firmly it is known: read from the system itself (a scripted connection
@@ -348,8 +362,8 @@ outstanding documents, custodians not yet confirmed and dates that are running. 
 role, not a person, so work that names a person is listed as theirs. The arrangement grants
 nothing: every list is what that sign-in may already read.
 
-**Pictures, each with a table.** A record has a six-stage rail (found, owned, exit plan agreed, out of service,
-retired, disposed of) and a map of what starts the system, what it runs as and what it can reach.
+**Pictures, each with a table.** A record has a row of eight stages (proposed, assessed, approved, in service, under
+review, out of service, retired, disposed) and a map of what starts the system, what it runs as and what it can reach.
 **Inventory → Map** draws people, systems, accounts and what each can reach for the whole workspace.
 A decision trace is drawn as lineage, a hold shows each custodian in three steps (asked,
 acknowledged, confirmed by its own system), and dates are a strip in order of urgency. Every
@@ -454,7 +468,7 @@ headless browser test drives steps 2 to 8 with the same files.
    someone. Today moves it to *Waiting on a review*. It stays open until a source shows the access
    gone, or a reviewer accepts it until a date. An acceptance is a recorded decision, not evidence
    that the access is safe.
-7. Draft the request again and send it for review. Change the sign-in to **Reviewer** and
+7. Draft the request again and send it for review. Change the sign-in to **Approver** and
    **Approve**. The state is *Approved*, and *Actual* reads *Approved is not the same as in place*.
 8. As the operator, import `workspace-9-access-week-3.csv`. *Actual* now reads *In place as
    approved*, because a source lists it. Listed is not the same as used.
@@ -506,7 +520,7 @@ screens on a second pair of systems.
    a verification record is listed under **Records**, and **Kept, and what remains** names a hold
    and a recoverable backup copy with who holds each.
 7. **Draft a release plan** with how the reason was resolved and the owner who accepts it. You
-   drafted it, so you are offered no decision. Change the sign-in to **Reviewer** and **Approve the
+   drafted it, so you are offered no decision. Change the sign-in to **Approver** and **Approve the
    release plan**. The steps are listed in order, what starts it last. The case counts as released
    only when reports taken after the approval show the downstream systems, the first cycle and
    the other service all passed; a failed one sends it back to containment review.
@@ -567,7 +581,7 @@ drives the same screens on a second system.
 3. Under **Import system reports** choose `workspace-12-retirement-declared.csv` and import it. It
    declares the run history and the backup copy, which no connected source lists. Each becomes a
    check, so the plan now has nine and a new digest.
-4. You drafted the plan, so you are offered no approval. Change the sign-in to **Reviewer**, open
+4. You drafted the plan, so you are offered no approval. Change the sign-in to **Approver**, open
    the case from Requests and **Approve this plan**. Change back to **Operator**: each check now
    has one hand-off control. Record one. The headline does not move, because a hand-off confirms
    nothing.
@@ -671,7 +685,7 @@ server last started at 16:30 by the fixtures' clock, using `workspace-16` and `w
 3. **Draft a disposal case**: give a reason and **Save draft case**. The case is *DG-1044*. You
    asked for it, so you are offered no clearance and no task: only a way to stop it and its status
    to download.
-4. Change the sign-in to **Reviewer**, open the case from Requests and **Clear this disposal list to
+4. Change the sign-in to **Approver**, open the case from Requests and **Clear this disposal list to
    begin**. The case reads *Cleared to begin · nothing is disposed of yet*. Change back to
    **Operator** and record a task for each target. The count of receipts does not move.
 5. Stop the server and start it again at `DEPUTYGUARD_CLOCK=2026-12-28T18:00:00Z`. Import

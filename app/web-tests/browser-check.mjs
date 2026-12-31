@@ -109,7 +109,7 @@ async function connect() {
 
 async function js(expression) {
   const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
-  if (exceptionDetails) throw new Error(`page script failed: ${exceptionDetails.text} in ${expression.slice(0, 80)}`);
+  if (exceptionDetails) throw new Error(`page script failed: ${exceptionDetails.text} ${(exceptionDetails.exception || {}).description || ""} in ${expression.slice(0, 80)}`);
   return result.value;
 }
 
